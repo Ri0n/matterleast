@@ -45,6 +45,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   QT_WINDOWS_VERSION: "6.12.0"
@@ -213,6 +214,11 @@ jobs:
             ${{ steps.package.outputs.sdk }}
           if-no-files-found: error
           compression-level: 0
+
+  installed-sdk-smoke:
+    if: github.event_name != 'pull_request'
+    needs: debian
+    uses: ./.github/workflows/plugin-sdk-package-smoke.yml
 
   debian13:
     if: github.event_name != 'pull_request'

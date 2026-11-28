@@ -1,0 +1,63 @@
+name: Installed plugin SDK smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Workflow run ID containing the Ubuntu 24.04 DEB artifact
+        required: true
+        type: string
+  workflow_call:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  ubuntu-sdk:
+    name: Build external plugin using installed Ubuntu 24.04 SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tests/plugin-sdk-smoke
+          persist-credentials: false
+
+      - name: Download the actual Ubuntu package artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: matterleast-deb-ubuntu-24.04-amd64
+          path: sdk-packages
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id || github.run_id }}
+
+      - name: Install only the SDK and build in clean Ubuntu
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/tests/plugin-sdk-smoke:/source:ro" \
+            -v "$PWD/sdk-packages:/packages:ro" \
+            ubuntu:24.04 bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential cmake
+              sdks=(/packages/matterleast-*-ubuntu-24.04-amd64-dev.deb)
+              test "${#sdks[@]}" -eq 1 && test -f "${sdks[0]}"
+              test "$(dpkg-deb -f "${sdks[0]}" Package)" = matterleast-dev
+              apt-get install -y --no-install-recommends "${sdks[0]}"
+              dpkg-query -W matterleast-dev qt6-base-dev
+              if dpkg -s matterleast >/dev/null 2>&1; then
+                echo "SDK unexpectedly requires MatterLeast runtime" >&2
+                exit 1
+              fi
+              cmake -S /source -B /tmp/plugin-build \
+                -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF \
+                -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
+              arch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+              grep -Fx "MatterLeastPluginApi_DIR:PATH=/usr/lib/$arch/cmake/MatterLeastPluginApi" \
+                /tmp/plugin-build/CMakeCache.txt
+              cmake --build /tmp/plugin-build --parallel 2
+              test -s /tmp/plugin-build/libmatterleast-plugin-sdk-smoke.so
+            '

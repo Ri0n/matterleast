@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Audit the actual SDK payload and build a plugin against only that payload.
 set -euo pipefail
-test "$#" -eq 3
+test "$#" -eq 3 || { test "$#" -eq 4 && test "$4" = --manifest-only; }
 format=$1
 artifact=$(realpath "$2")
 build_dir=$3
@@ -37,6 +37,10 @@ sdk_dir="usr/$libdir/cmake/MatterLeastPluginApi"
 } | LC_ALL=C sort > "$work/expected"
 (cd "$stage" && find . \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) > "$work/actual"
 diff -u "$work/expected" "$work/actual"
+if [[ "${4:-}" = --manifest-only ]]; then
+  echo "Verified $format plugin SDK manifest"
+  exit 0
+fi
 cp -R tests/plugin-sdk-smoke "$work/source"
 cmake -S "$work/source" -B "$work/build" \
     -DCMAKE_PREFIX_PATH="$stage/usr" \

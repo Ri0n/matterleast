@@ -120,7 +120,7 @@ jobs:
           test -n "$runtime"
           test -n "$calls"
           test -n "$sdk"
-          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build
+          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build --manifest-only
           bash scripts/check-linux-package-layout.sh deb "$runtime" build
           version=$(dpkg-deb -f "$runtime" Version)
           test "$(dpkg-deb -f "$calls" Version)" = "$version"

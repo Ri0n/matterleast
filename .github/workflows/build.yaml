@@ -94,7 +94,7 @@ jobs:
           test "${#sdks[@]}" -eq 1 && test -f "${sdks[0]}"
           deb=${debs[0]}
           sdk=${sdks[0]}
-          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build
+          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build --manifest-only
           bash scripts/check-linux-package-layout.sh deb "$deb" build
           test "$(dpkg-deb -f "$deb" Version)" = "$version"
           depends=$(dpkg-deb -f "$deb" Depends)
