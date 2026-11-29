@@ -41,3 +41,8 @@ Baseline: master 0d07e15b29239dd0921d0e5d192f3c2b952e3279. Inventory from Git tr
 - `sources/workspaces/WorkspaceTreeModel.cpp` and corresponding header: matterleast-models (QtCore)
 - Header-only support: navigation/NavigationTabsModel.h, workspaces/AccountConnectionState.h. Six existing model tests use same production library, no GUI application.
 - All other files retain exact current CMake ownership; no path-based mass classification is applied. Full transitive header/link audit, generated moc/uic, resource and macro ownership, desktop Qt5/6 packaging dependency graph, and characterization of GUI performance remain open. Add actual dependency findings to relevant milestone before moving each group. No speculative split of mixed dirs.
+
+## A1 progress
+
+- [PR #428](https://github.com/Ri0n/matterleast/pull/428) accepted and squash-merged at `be913a656b219558d63c8a7e6770e768e8e96735`; all required CI completed successfully, including Qt5/Qt6 headless tests and desktop Windows. The six verified translation units are now linked from matterleast-models.
+- [PR #429](https://github.com/Ri0n/matterleast/pull/429) proposes `cmake/MatterLeastDesktopSources.cmake` as explicit ownership of the remaining sources (247 ordinary mixed, 3 AI, 1 Windows update, 4 spellcheck cpp + 1 macOS mm, 4 entrypoints, plus the 6 already extracted models = 266 active translation units). Source coverage and old/new feature-gated selection tests are included; verification pending. This is not yet the final separation of business logic from Widgets.
