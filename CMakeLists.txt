@@ -171,19 +171,6 @@ if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
     return()
 endif()
 
-# QtCreator supports the following variables for Android, which are identical to qmake Android variables.
-# Check http://doc.qt.io/qt-5/deployment-android.html for more information.
-# They need to be set before the find_package(Qt5 ...) call.
-
-#if(ANDROID)
-#    set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
-#    if(ANDROID_ABI STREQUAL "armeabi-v7a")
-#        set(ANDROID_EXTRA_LIBS
-#            ${CMAKE_CURRENT_SOURCE_DIR}/path/to/libcrypto.so
-#            ${CMAKE_CURRENT_SOURCE_DIR}/path/to/libssl.so)
-#    endif()
-#endif()
-
 option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
 
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
@@ -475,212 +462,174 @@ include_directories(${Qt${QT_VERSION_MAJOR}Network_INCLUDE_DIRS} sources/)
 add_subdirectory(plugins)
 add_subdirectory(third_party/QSourceHighlite)
 
-if(ANDROID)
-  add_library(${APPID} SHARED
-    main.cpp
-    mainwindow.cpp
-    mainwindow.h
-    mainwindow.ui
-    logindialog.cpp
-    logindialog.h
-    logindialog.ui
-    qmattermostbackend.cpp
-    qmattermostbackend.h
-    resource.qrc
-  )
-else()
-  # Keep an existing build tree aware of newly added/removed implementation
-  # files. CI always configures from scratch, but local incremental builds must
-  # also rerun CMake when the recursive source set changes.
-  file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS sources/*.cpp)
-  # deprecated/ is intentionally a compile-time quarantine. There are no
-  # forwarding headers: any remaining dependency on the old chat timeline must
-  # fail at its real active call site and become part of the migration checklist.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)deprecated/")
-  # Native Win32 helpers are standalone executables; not part of Qt core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/win/")
-  if(NOT WIN32 OR NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/WindowsUpdateController\\.cpp$")
-  endif()
-  # Build the spell checker once and share its real implementation between
-  # the application and isolated composer tests. The former standalone test
-  # compiled MessageTextEditWidget.cpp without its SpellChecker definitions,
-  # producing undefined symbols on Linux and Windows.
-  add_library(matterleast-spellcheck STATIC
-    sources/spellcheck/SpellChecker.cpp
-    sources/spellcheck/SpellChecker.h
-    sources/spellcheck/SpellBackendFallback.cpp
-    sources/spellcheck/SpellBackendHunspell.cpp
-    sources/spellcheck/SpellBackendWindows.cpp)
-  target_include_directories(matterleast-spellcheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sources")
-  target_link_libraries(matterleast-spellcheck PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
-  if(APPLE)
-    target_sources(matterleast-spellcheck PRIVATE sources/spellcheck/SpellBackendMac.mm)
-    target_link_libraries(matterleast-spellcheck PUBLIC "-framework AppKit")
-  elseif(WIN32)
-    target_link_libraries(matterleast-spellcheck PUBLIC ole32)
-  elseif(TARGET PkgConfig::MATTERLEAST_HUNSPELL)
-    target_link_libraries(matterleast-spellcheck PUBLIC PkgConfig::MATTERLEAST_HUNSPELL)
-    target_compile_definitions(matterleast-spellcheck PRIVATE MATTERLEAST_HAVE_HUNSPELL)
-    message(STATUS "MatterLeast spell check: Hunspell enabled")
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(WARNING "Hunspell development files not found: spell check disabled")
-  endif()
+include(cmake/MatterLeastDesktopSources.cmake)
+matterleast_validate_desktop_source_ownership("${CMAKE_CURRENT_SOURCE_DIR}")
+set(_matterleast_windows_update_source OFF)
+if(WIN32 AND MATTERLEAST_ENABLE_UPDATE_CHECKS)
+  set(_matterleast_windows_update_source ON)
+endif()
+matterleast_select_desktop_mixed_sources(SOURCES
+  "${MATTERLEAST_ENABLE_AI}" "${_matterleast_windows_update_source}")
 
-  # Avoid compiling the same spellcheck translation units twice when the
-  # application and standalone tests consume the shared target.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)spellcheck/")
-  # Share the production implementation with integration tests, including the
-  # real repository, HTTP connector and source/widget signal wiring.
-  list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/sources/main.cpp")
-  # Separate stdio bridge has a different main(), exclude it from the GUI core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/McpStdioBridge\\.cpp$")
-  # This is a compile-time feature gate, not merely a hidden UI setting.
-  if(NOT MATTERLEAST_ENABLE_AI)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/")
-  endif()
-  # The model library is also built by the headless configuration. Do not
-  # compile the same implementation again into the desktop object library.
-  list(REMOVE_ITEM SOURCES ${MATTERLEAST_MODEL_SOURCES})
-  add_library(matterleast-core OBJECT ${SOURCES})
-  target_link_libraries(matterleast-core PUBLIC matterleast-models)
-  if(MATTERLEAST_ENABLE_AI)
-    # SettingsWindow.h has feature-dependent members: propagate the definition
-    # to all consumers of the object library to preserve class layout.
-    target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_ENABLE_AI)
-  endif()
-  target_link_libraries(matterleast-core PUBLIC matterleast-spellcheck)
-  if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_DEBUG_UPLOAD_HEADERS)
-  endif()
-  if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
-  endif()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_compile_definitions(matterleast-core PRIVATE
-      "MATTERLEAST_SYSTEM_PLUGIN_RELATIVE_DIR=\"${MATTERLEAST_NATIVE_PLUGIN_FROM_BINDIR}\"")
-  endif()
-  if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
-  endif()
-  target_include_directories(matterleast-core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  if(NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_UPDATES_DISABLED)
-  endif()
-  if(MATTERLEAST_USE_KEYCHAIN)
-    target_link_libraries(matterleast-core PUBLIC ${MATTERLEAST_KEYCHAIN_TARGET})
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_KEYCHAIN)
-  endif()
-  target_link_libraries(matterleast-core PUBLIC
-    matterleast-crypto
-    Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network
-    Qt${QT_VERSION_MAJOR}::Sql Qt${QT_VERSION_MAJOR}::WebSockets
-    Qt${QT_VERSION_MAJOR}::Svg qsourcehighlite
-    matterleast-plugin-api)
-  if(WIN32)
-    # GetLastInputInfo is exported from user32.dll, not the Qt GUI DLLs.
-    target_link_libraries(matterleast-core PUBLIC user32)
-  endif()
+# Build the spell checker once and share its real implementation between
+# the application and isolated composer tests. The former standalone test
+# compiled MessageTextEditWidget.cpp without its SpellChecker definitions,
+# producing undefined symbols on Linux and Windows.
+add_library(matterleast-spellcheck STATIC
+  ${MATTERLEAST_SPELLCHECK_SOURCES}
+  sources/spellcheck/SpellChecker.h)
+target_include_directories(matterleast-spellcheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sources")
+target_link_libraries(matterleast-spellcheck PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
+if(APPLE)
+  target_sources(matterleast-spellcheck PRIVATE ${MATTERLEAST_SPELLCHECK_MAC_SOURCES})
+  target_link_libraries(matterleast-spellcheck PUBLIC "-framework AppKit")
+elseif(WIN32)
+  target_link_libraries(matterleast-spellcheck PUBLIC ole32)
+elseif(TARGET PkgConfig::MATTERLEAST_HUNSPELL)
+  target_link_libraries(matterleast-spellcheck PUBLIC PkgConfig::MATTERLEAST_HUNSPELL)
+  target_compile_definitions(matterleast-spellcheck PRIVATE MATTERLEAST_HAVE_HUNSPELL)
+  message(STATUS "MatterLeast spell check: Hunspell enabled")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  message(WARNING "Hunspell development files not found: spell check disabled")
+endif()
 
-  # Electron's powerMonitor reads system-wide idle time. XScreenSaver is the
-  # corresponding desktop-wide mechanism for MatterLeast on native X11.
-  # Optional for custom/headless/Wayland environments: Qt input monitoring
-  # remains available even when X11 development files are absent.
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(X11 QUIET)
-    find_path(MATTERLEAST_XSS_INCLUDE_DIR X11/extensions/scrnsaver.h)
-    find_library(MATTERLEAST_XSS_LIBRARY NAMES Xss)
-    if(X11_FOUND AND MATTERLEAST_XSS_INCLUDE_DIR AND MATTERLEAST_XSS_LIBRARY)
-      target_include_directories(matterleast-core PRIVATE
-        ${X11_INCLUDE_DIR} ${MATTERLEAST_XSS_INCLUDE_DIR})
-      target_link_libraries(matterleast-core PUBLIC
-        ${X11_LIBRARIES} ${MATTERLEAST_XSS_LIBRARY})
-      target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_XSS)
-      message(STATUS "MatterLeast presence: X11 desktop-wide idle monitoring enabled")
-    else()
-      message(STATUS "MatterLeast presence: Qt input fallback (no XScreenSaver)")
-    endif()
-  endif()
-  if(BUILD_MULTIMEDIA)
-    # matterleast-core compiles the multimedia-aware production sources. Keep
-    # those Qt modules in its public link interface so integration tests that
-    # consume the object library inherit the same link requirements instead of
-    # duplicating them target by target.
-    target_link_libraries(matterleast-core PUBLIC matterleast-qite)
-    # The voice recorder is a private optional implementation; Qt Multimedia
-    # is not required by non-multimedia distribution builds.
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_VOICE_RECORDING)
-  endif()
-  if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
-    target_link_libraries(matterleast-core PUBLIC Qt${QT_VERSION_MAJOR}::DBus)
-    target_compile_definitions(matterleast-core PRIVATE MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
-  endif()
-  include(GNUInstallDirs)
-  if(MATTERLEAST_ENABLE_AI)
-    add_executable(matterleast-mcp-stdio sources/ai/McpStdioBridge.cpp)
-    target_link_libraries(matterleast-mcp-stdio PRIVATE
-      Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network)
-    install(TARGETS matterleast-mcp-stdio RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-            COMPONENT Runtime)
-  endif()
-  add_executable(${APPID} sources/main.cpp resource.qrc)
-  target_link_libraries(${APPID} PRIVATE matterleast-core)
-  target_compile_definitions(${APPID} PRIVATE MATTERLEAST_BUILD_VERSION="${PROJECT_VERSION}")
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Retain <build-output>/plugins for direct developer runs, but distinguish
-    # that from the installed /usr/bin binary. This also handles multi-config
-    # generators, where the executable and plugins both live in <build>/<config>.
-    target_compile_definitions(matterleast-core PRIVATE
-      "MATTERLEAST_BUILD_EXECUTABLE_DIR=\"$<TARGET_FILE_DIR:${APPID}>\"")
-  endif()
+add_library(matterleast-core OBJECT ${SOURCES})
+target_link_libraries(matterleast-core PUBLIC matterleast-models)
+if(MATTERLEAST_ENABLE_AI)
+  # SettingsWindow.h has feature-dependent members: propagate the definition
+  # to all consumers of the object library to preserve class layout.
+  target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_ENABLE_AI)
+endif()
+target_link_libraries(matterleast-core PUBLIC matterleast-spellcheck)
+if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_DEBUG_UPLOAD_HEADERS)
+endif()
+if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS)
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_compile_definitions(matterleast-core PRIVATE
+    "MATTERLEAST_SYSTEM_PLUGIN_RELATIVE_DIR=\"${MATTERLEAST_NATIVE_PLUGIN_FROM_BINDIR}\"")
+endif()
+if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
+endif()
+target_include_directories(matterleast-core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+if(NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_UPDATES_DISABLED)
+endif()
+if(MATTERLEAST_USE_KEYCHAIN)
+  target_link_libraries(matterleast-core PUBLIC ${MATTERLEAST_KEYCHAIN_TARGET})
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_KEYCHAIN)
+endif()
+target_link_libraries(matterleast-core PUBLIC
+  matterleast-crypto
+  Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network
+  Qt${QT_VERSION_MAJOR}::Sql Qt${QT_VERSION_MAJOR}::WebSockets
+  Qt${QT_VERSION_MAJOR}::Svg qsourcehighlite
+  matterleast-plugin-api)
+if(WIN32)
+  # GetLastInputInfo is exported from user32.dll, not the Qt GUI DLLs.
+  target_link_libraries(matterleast-core PUBLIC user32)
+endif()
 
-  if(WIN32)
-    # Keep Windows Explorer/AV/product metadata tied to the same version that
-    # CMake and CPack publish. A fourth numeric component is required by PE.
-    set(MATTERLEAST_VERSION_PATCH "${PROJECT_VERSION_PATCH}")
-    if(MATTERLEAST_VERSION_PATCH STREQUAL "")
-      set(MATTERLEAST_VERSION_PATCH 0)
-    endif()
-    # The configured .rc lives in the build tree, so make the icon path
-    # independent of the resource file's output location. Forward slashes are
-    # accepted by the Windows resource compiler and avoid RC string escaping.
-    file(TO_CMAKE_PATH
-      "${CMAKE_CURRENT_SOURCE_DIR}/resources/matterleast.ico"
-      MATTERLEAST_WINDOWS_ICON)
-    configure_file(
-      resources/matterleast.rc
-      "${CMAKE_CURRENT_BINARY_DIR}/matterleast.rc"
-      @ONLY)
-    set(MATTERLEAST_WINDOWS_FILE_VERSION
-      "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${MATTERLEAST_VERSION_PATCH}.0")
-    target_sources(${APPID} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/matterleast.rc")
-    set_property(TARGET ${APPID} PROPERTY WIN32_EXECUTABLE true)
-
-    # A permanent Win32 launcher and a version-owned atomic switcher.
-    # For nightly packages, this identity must equal the manifest buildId
-    # (not v${PROJECT_VERSION}, which is shared by every nightly).
-    include(cmake/MatterLeastWindowsInstallIdentity.cmake)
-    matterleast_resolve_windows_install_identity(
-      "${PROJECT_VERSION}" "${MATTERLEAST_UPDATE_DEFAULT_CHANNEL}")
-    file(WRITE "${CMAKE_BINARY_DIR}/matterleast-install-id.txt"
-      "${MATTERLEAST_INSTALL_ID}\n")
-    message(STATUS "MatterLeast Windows install identity: ${MATTERLEAST_INSTALL_ID}")
-    target_compile_definitions(${APPID} PRIVATE
-      MATTERLEAST_BUILD_ID="${MATTERLEAST_INSTALL_ID}")
-    target_link_libraries(matterleast-core PRIVATE matterleast-miniz)
-    configure_file(sources/update/win/LauncherVersion.h.in
-      "${CMAKE_CURRENT_BINARY_DIR}/LauncherVersion.h" @ONLY)
-    add_executable(MatterLeastLauncher WIN32 sources/update/win/launcher.cpp)
-    target_include_directories(MatterLeastLauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    configure_file(resources/matterleast-launcher.rc.in
-      "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc" @ONLY)
-    target_sources(MatterLeastLauncher PRIVATE
-      "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc")
-    target_link_libraries(MatterLeastLauncher PRIVATE shell32)
-    add_executable(MatterLeastUpdater WIN32 sources/update/win/updater.cpp)
-    target_link_libraries(MatterLeastUpdater PRIVATE shell32)
+# Electron's powerMonitor reads system-wide idle time. XScreenSaver is the
+# corresponding desktop-wide mechanism for MatterLeast on native X11.
+# Optional for custom/headless/Wayland environments: Qt input monitoring
+# remains available even when X11 development files are absent.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(X11 QUIET)
+  find_path(MATTERLEAST_XSS_INCLUDE_DIR X11/extensions/scrnsaver.h)
+  find_library(MATTERLEAST_XSS_LIBRARY NAMES Xss)
+  if(X11_FOUND AND MATTERLEAST_XSS_INCLUDE_DIR AND MATTERLEAST_XSS_LIBRARY)
+    target_include_directories(matterleast-core PRIVATE
+      ${X11_INCLUDE_DIR} ${MATTERLEAST_XSS_INCLUDE_DIR})
+    target_link_libraries(matterleast-core PUBLIC
+      ${X11_LIBRARIES} ${MATTERLEAST_XSS_LIBRARY})
+    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_XSS)
+    message(STATUS "MatterLeast presence: X11 desktop-wide idle monitoring enabled")
+  else()
+    message(STATUS "MatterLeast presence: Qt input fallback (no XScreenSaver)")
   endif()
+endif()
+if(BUILD_MULTIMEDIA)
+  # matterleast-core compiles the multimedia-aware production sources. Keep
+  # those Qt modules in its public link interface so integration tests that
+  # consume the object library inherit the same link requirements instead of
+  # duplicating them target by target.
+  target_link_libraries(matterleast-core PUBLIC matterleast-qite)
+  # The voice recorder is a private optional implementation; Qt Multimedia
+  # is not required by non-multimedia distribution builds.
+  target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_VOICE_RECORDING)
+endif()
+if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
+  target_link_libraries(matterleast-core PUBLIC Qt${QT_VERSION_MAJOR}::DBus)
+  target_compile_definitions(matterleast-core PRIVATE MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
+endif()
+include(GNUInstallDirs)
+if(MATTERLEAST_ENABLE_AI)
+  add_executable(matterleast-mcp-stdio ${MATTERLEAST_MCP_ENTRYPOINT})
+  target_link_libraries(matterleast-mcp-stdio PRIVATE
+    Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network)
+  install(TARGETS matterleast-mcp-stdio RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+          COMPONENT Runtime)
+endif()
+add_executable(${APPID} ${MATTERLEAST_DESKTOP_ENTRYPOINT} resource.qrc)
+target_link_libraries(${APPID} PRIVATE matterleast-core)
+target_compile_definitions(${APPID} PRIVATE MATTERLEAST_BUILD_VERSION="${PROJECT_VERSION}")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Retain <build-output>/plugins for direct developer runs, but distinguish
+  # that from the installed /usr/bin binary. This also handles multi-config
+  # generators, where the executable and plugins both live in <build>/<config>.
+  target_compile_definitions(matterleast-core PRIVATE
+    "MATTERLEAST_BUILD_EXECUTABLE_DIR=\"$<TARGET_FILE_DIR:${APPID}>\"")
+endif()
 
+if(WIN32)
+  # Keep Windows Explorer/AV/product metadata tied to the same version that
+  # CMake and CPack publish. A fourth numeric component is required by PE.
+  set(MATTERLEAST_VERSION_PATCH "${PROJECT_VERSION_PATCH}")
+  if(MATTERLEAST_VERSION_PATCH STREQUAL "")
+    set(MATTERLEAST_VERSION_PATCH 0)
+  endif()
+  # The configured .rc lives in the build tree, so make the icon path
+  # independent of the resource file's output location. Forward slashes are
+  # accepted by the Windows resource compiler and avoid RC string escaping.
+  file(TO_CMAKE_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/matterleast.ico"
+    MATTERLEAST_WINDOWS_ICON)
+  configure_file(
+    resources/matterleast.rc
+    "${CMAKE_CURRENT_BINARY_DIR}/matterleast.rc"
+    @ONLY)
+  set(MATTERLEAST_WINDOWS_FILE_VERSION
+    "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${MATTERLEAST_VERSION_PATCH}.0")
+  target_sources(${APPID} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/matterleast.rc")
+  set_property(TARGET ${APPID} PROPERTY WIN32_EXECUTABLE true)
+
+  # A permanent Win32 launcher and a version-owned atomic switcher.
+  # For nightly packages, this identity must equal the manifest buildId
+  # (not v${PROJECT_VERSION}, which is shared by every nightly).
+  include(cmake/MatterLeastWindowsInstallIdentity.cmake)
+  matterleast_resolve_windows_install_identity(
+    "${PROJECT_VERSION}" "${MATTERLEAST_UPDATE_DEFAULT_CHANNEL}")
+  file(WRITE "${CMAKE_BINARY_DIR}/matterleast-install-id.txt"
+    "${MATTERLEAST_INSTALL_ID}\n")
+  message(STATUS "MatterLeast Windows install identity: ${MATTERLEAST_INSTALL_ID}")
+  target_compile_definitions(${APPID} PRIVATE
+    MATTERLEAST_BUILD_ID="${MATTERLEAST_INSTALL_ID}")
+  target_link_libraries(matterleast-core PRIVATE matterleast-miniz)
+  configure_file(sources/update/win/LauncherVersion.h.in
+    "${CMAKE_CURRENT_BINARY_DIR}/LauncherVersion.h" @ONLY)
+  add_executable(MatterLeastLauncher WIN32 ${MATTERLEAST_LAUNCHER_ENTRYPOINT})
+  target_include_directories(MatterLeastLauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  configure_file(resources/matterleast-launcher.rc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc" @ONLY)
+  target_sources(MatterLeastLauncher PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc")
+  target_link_libraries(MatterLeastLauncher PRIVATE shell32)
+  add_executable(MatterLeastUpdater WIN32 ${MATTERLEAST_UPDATER_ENTRYPOINT})
+  target_link_libraries(MatterLeastUpdater PRIVATE shell32)
 endif()
 
 add_subdirectory (tools)
