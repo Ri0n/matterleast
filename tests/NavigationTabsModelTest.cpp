@@ -243,6 +243,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(NavigationTabsModelTest)
+QTEST_GUILESS_MAIN(NavigationTabsModelTest)
 
 #include "NavigationTabsModelTest.moc"

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - feat/android
   pull_request:
   workflow_dispatch:
 
@@ -15,6 +16,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  headless-models:
+    name: Headless models / Qt ${{ matrix.qt }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            qt: 5
+            qt-package: qtbase5-dev
+            prefer-qt6: "OFF"
+          - os: ubuntu-24.04
+            qt: 6
+            qt-package: qt6-base-dev
+            prefer-qt6: "ON"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt base and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build ${{ matrix.qt-package }}
+      - name: Configure and build only the shared model subset
+        run: |
+          cmake -S . -B build-headless -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 \
+            -DMATTERLEAST_BUILD_HEADLESS_MODELS_ONLY=ON \
+            -DBUILD_TESTING=ON -DQT_6=${{ matrix.prefer-qt6 }} \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Gui=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Widgets=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Qml=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Quick=ON
+          cmake --build build-headless --parallel 4
+      - name: Verify runtime dependencies and run without a display
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DISPLAY WAYLAND_DISPLAY
+          export QT_QPA_PLATFORM=not-a-platform
+          for exe in view-navigation-session workspace-tree-model account-list-model workspace-layout workspace-account-catalog navigation-tabs-model; do
+            deps=$(ldd "build-headless/tests/$exe-test")
+            echo "$deps"
+            grep -q "libQt${{ matrix.qt }}Core" <<< "$deps"
+            if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
+              echo "::error::GUI dependency in $exe-test"
+              exit 1
+            fi
+          done
+          ctest --test-dir build-headless --output-on-failure -L headless-models
+
   dependency-lock:
     name: QCA and QtKeychain dependency lock
     runs-on: ubuntu-latest

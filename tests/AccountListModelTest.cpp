@@ -68,5 +68,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(AccountListModelTest)
+QTEST_GUILESS_MAIN(AccountListModelTest)
 #include "AccountListModelTest.moc"
