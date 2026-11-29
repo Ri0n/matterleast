@@ -23,6 +23,7 @@ namespace Mattermost {
 
 class Backend;
 class AccountManager;
+class ApplicationRuntime;
 class PluginHost;
 
 struct PluginInfo
@@ -50,7 +51,7 @@ public:
     // Optional: tests may construct widgets without the application plugin service.
     static PluginManager* instance();
     static void restoreBackendConnections(Backend& backend);
-    explicit PluginManager(AccountManager& accounts, QObject* parent = nullptr);
+    explicit PluginManager(ApplicationRuntime* runtime);
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
@@ -125,7 +126,8 @@ private:
     void shutdown();
     MatterLeast::PluginApi::CallsProviderInterface* callsProvider() const;
 
-    AccountManager& accounts_;
+    AccountManager& accounts() const;
+    ApplicationRuntime* const runtime_;
     QPointer<QWidget> _mainWindow;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
