@@ -68,5 +68,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(PresenceActivityPolicyTest)
+QTEST_GUILESS_MAIN(PresenceActivityPolicyTest)
 #include "PresenceActivityPolicyTest.moc"
