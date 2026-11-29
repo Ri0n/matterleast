@@ -196,16 +196,17 @@ void AccountManager::onNetworkChanged()
 void AccountManager::reloadSessionAfterReplayGap(const QString& id)
 {
     Account* item = account(id);
-    if (!item || !item->backend() || _suspendingProfileAccounts.contains(id))
+    if (!item || !item->backend() || _retirements.contains(id))
         return;
     Backend* backend = item->backend();
     qCWarning(accountRestoreLog) << "Unverified WebSocket replay; rebuilding session" << id;
     cancelRetry(id);
     _suspendingProfileAccounts.insert(id);
+    _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
     backend->prepareForLogout();
-    // Keep keychain token; dispose widgets before destroying Storage.
-    emit profileSuspensionRequested(item, backend);
+    // Keep keychain token; release presentation before destroying Storage.
+    requestSuspensionAcknowledgement(item, backend);
 }
 
 bool AccountManager::load(const QByteArray& json, QString* error)
@@ -549,6 +550,11 @@ void AccountManager::reconcileActiveProfile()
             if (_suspendingProfileAccounts.contains(item->id()))
                 continue;
             _suspendingProfileAccounts.insert(item->id());
+            // An explicit logout already owns retirement of this Backend.
+            // Fence the profile transition, but do not prepare/reset twice.
+            if (_retirements.contains(item->id()))
+                continue;
+            _retirements.insert(item->id(), RetirementPhase::Preparing);
             outgoing.append({item, backend});
         }
     }
@@ -565,7 +571,7 @@ void AccountManager::reconcileActiveProfile()
         entry.second->prepareForLogout();
     }
     for (const auto& entry : outgoing)
-        emit profileSuspensionRequested(entry.first, entry.second);
+        requestSuspensionAcknowledgement(entry.first, entry.second);
 
     // A profile is exclusive. Its new sessions may start only AFTER the
     // outgoing backend-dependent Widgets have been destroyed and acknowledged.
@@ -582,6 +588,48 @@ void AccountManager::reconcileActiveProfile()
     }
 }
 
+bool AccountManager::isRetiring(const Backend* backend) const
+{
+    const Account* item = accountForBackend(backend);
+    return item && item->backend() == backend && _retirements.contains(item->id());
+}
+
+bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
+{
+    Account* item = accountForBackend(&backend);
+    if (!item || item->backend() != &backend || _retirements.contains(item->id()))
+        return false;
+    _retirements.insert(item->id(), RetirementPhase::Preparing);
+    prepareStop(item, authenticationExpired);
+    _retirements.insert(item->id(), authenticationExpired
+        ? RetirementPhase::Expired : RetirementPhase::Logout);
+    emit sessionRetirementRequested(item, &backend);
+    return true;
+}
+
+void AccountManager::requestSuspensionAcknowledgement(Account* item, Backend* backend)
+{
+    _retirements.insert(item->id(), RetirementPhase::Suspension);
+    emit sessionRetirementRequested(item, backend);
+}
+
+void AccountManager::finishSessionRetirement(Account* item, Backend* backend)
+{
+    if (!item || !backend || item->backend() != backend)
+        return;
+    auto retirement = _retirements.find(item->id());
+    if (retirement == _retirements.end()
+        || retirement.value() == RetirementPhase::Preparing
+        || retirement.value() == RetirementPhase::Finishing)
+        return;
+    const auto phase = retirement.value();
+    retirement.value() = RetirementPhase::Finishing;
+    if (phase == RetirementPhase::Suspension)
+        finishProfileSuspension(item, backend);
+    else
+        finishStop(item, phase == RetirementPhase::Expired);
+}
+
 void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
 {
     if (!item || !backend || !_suspendingProfileAccounts.contains(item->id())
@@ -595,6 +643,7 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
     emit accountUnregistered(backend);
     item->releaseBackend();
     ensureViewSessions();
+    _retirements.remove(item->id());
     _suspendingProfileAccounts.remove(item->id());
     rebuildModel();
     reconcileActiveProfile();
@@ -847,6 +896,8 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
     // and clearing later would silently erase its newly scheduled retry.
     cancelRetry(item->id());
     const QString registeredId = item->id();
+    connect(backend, &Backend::authenticationExpired, this,
+            [this, backend] { requestLogout(*backend, true); });
     connect(backend, &Backend::serverVersionChanged, this, [this, registeredId, backend] {
         const Account* current = account(registeredId);
         if (current && current->backend() == backend)
@@ -950,7 +1001,7 @@ void AccountManager::cancelPendingRestore(
 bool AccountManager::disconnectAccount(const QString& id)
 {
     Account* item = account(id);
-    if (!item || _suspendingProfileAccounts.contains(id))
+    if (!item || _retirements.contains(id))
         return false;
     Backend* backend = item->backend();
     if (!backend || item->state() != AccountConnectionState::Connected)
@@ -961,11 +1012,12 @@ bool AccountManager::disconnectAccount(const QString& id)
     _manuallyDisconnected.insert(id);
     cancelRetry(id);
     _suspendingProfileAccounts.insert(id);
+    _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
     backend->prepareForLogout();
-    // The app destroys dependent widgets and acknowledges suspension, just
-    // as when switching an exclusive profile. No logout or keychain erase.
-    emit profileSuspensionRequested(item, backend);
+    // The presentation acknowledges suspension, just as when switching
+    // an exclusive profile. No logout or keychain erase.
+    requestSuspensionAcknowledgement(item, backend);
     return true;
 }
 
@@ -1102,6 +1154,7 @@ void AccountManager::finishBackendRemoval(Account* item, Backend* backend)
         return;
     emit accountUnregistered(backend);
     item->releaseBackend();
+    _retirements.remove(item->id());
     ensureViewSessions();
     if (item->id() == _selectedId)
         emit activeBackendChanged(nullptr);

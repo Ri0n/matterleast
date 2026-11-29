@@ -671,9 +671,17 @@ private slots:
         // fresh, authenticated requests. Do not assert a preferences count:
         // other services can independently refresh preferences in the background.
         QPointer<Backend> firstGuard = backendOne;
-        sessions.prepareStop(accountOne, true);
+        QSignalSpy retirement(&sessions, &AccountManager::sessionRetirementRequested);
+        // Auth expiry is handled even with no MainWindow attached.
+        emit backendOne->authenticationExpired();
+        QCOMPARE(retirement.count(), 1);
+        QVERIFY(sessions.isRetiring(backendOne));
         QVERIFY(!backendOne->loggedIn());
-        sessions.finishStop(accountOne, true);
+        QCOMPARE(accountOne->backend(), backendOne);
+        QVERIFY(backendOne->getStorage().loginUser);
+        QVERIFY(!sessions.requestLogout(*backendOne, true));
+        sessions.finishSessionRetirement(accountOne, backendOne);
+        sessions.finishSessionRetirement(accountOne, backendOne);
         QTRY_VERIFY(!accountOne->backend());
         QTRY_VERIFY(firstGuard.isNull());
         QVERIFY(backendTwo->loggedIn());
@@ -709,14 +717,14 @@ private slots:
             backend, QStringLiteral("user"), QStringLiteral("Office"));
         QVERIFY(account);
         QCOMPARE(sessions.registeredBackends().size(), 1);
-        QSignalSpy suspended(&sessions, &AccountManager::profileSuspensionRequested);
+        QSignalSpy suspended(&sessions, &AccountManager::sessionRetirementRequested);
         const int logoutBaseline = server.logoutRequests;
         QVERIFY(sessions.disconnectAccount(account->id()));
         QCOMPARE(suspended.count(), 1);
         QCOMPARE(account->state(), AccountConnectionState::Disconnected);
         QVERIFY(!sessions.disconnectAccount(account->id()));
         QCOMPARE(server.logoutRequests, logoutBaseline);
-        sessions.finishProfileSuspension(account, backend);
+        sessions.finishSessionRetirement(account, backend);
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
         sessions.restoreActiveProfile();
@@ -818,8 +826,8 @@ private slots:
         // The first account's logout must not drop the second account's
         // authentication, HTTP connection state or registration.
         QPointer<Backend> firstGuard = first;
-        sessions.prepareStop(firstAccount, true);
-        sessions.finishStop(firstAccount, true);
+        QVERIFY(sessions.requestLogout(*first, true));
+        sessions.finishSessionRetirement(firstAccount, first);
         QTRY_VERIFY(!firstAccount->backend());
         QCOMPARE(sessions.registeredBackends().size(), 1);
         QVERIFY(sessions.activeBackend() == nullptr);
@@ -1006,7 +1014,7 @@ private slots:
         QSignalSpy modelResets(manager.workspaceTreeModel(),
                               &QAbstractItemModel::modelReset);
         QVector<QPair<Account*, Backend*>> suspensionRequests;
-        connect(&manager, &AccountManager::profileSuspensionRequested, this,
+        connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* account, Backend* backend) {
             suspensionRequests.append({account, backend});
         });
@@ -1044,7 +1052,7 @@ private slots:
         QCOMPARE(suspensionRequests.size(), 1);
         QCOMPARE(firstAccount->backend(), first);
         QVERIFY(!thirdAccount->pendingBackend());
-        manager.finishProfileSuspension(firstAccount, first);
+        manager.finishSessionRetirement(firstAccount, first);
         QVERIFY(!firstAccount->backend());
         QVERIFY(firstAccount->pendingBackend());
         QVERIFY(!thirdAccount->pendingBackend());
@@ -1121,7 +1129,7 @@ private slots:
                                             QStringLiteral("Second"), {}, false),
                  manager.account(QStringLiteral("b")));
         QVector<QPair<Account*, Backend*>> suspensions;
-        connect(&manager, &AccountManager::profileSuspensionRequested, this,
+        connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* item, Backend* backend) {
             suspensions.append({item, backend});
         });
@@ -1139,12 +1147,12 @@ private slots:
         QCOMPARE(firstServer.logoutRequests, 0);
         QCOMPARE(secondServer.logoutRequests, 0);
 
-        manager.finishProfileSuspension(suspensions.first().first,
+        manager.finishSessionRetirement(suspensions.first().first,
                                          suspensions.first().second);
         QCOMPARE(suspensions.size(), 2);
         QVERIFY(!manager.account(QStringLiteral("c"))->pendingBackend());
 
-        manager.finishProfileSuspension(suspensions.last().first,
+        manager.finishSessionRetirement(suspensions.last().first,
                                          suspensions.last().second);
         QVERIFY(manager.account(QStringLiteral("c"))->pendingBackend());
         QVERIFY(!manager.account(QStringLiteral("a"))->backend());
@@ -1158,6 +1166,66 @@ private slots:
         QVERIFY(!manager.account(QStringLiteral("c"))->pendingBackend());
         QVERIFY(manager.account(QStringLiteral("a"))->pendingBackend());
         QVERIFY(manager.account(QStringLiteral("b"))->pendingBackend());
+    }
+
+    void profileSwitchWaitsForAnAlreadyRequestedLogout()
+    {
+        FakeMattermostServer oldServer(QByteArrayLiteral("logout-old"));
+        FakeMattermostServer newServer(QByteArrayLiteral("logout-new"));
+        QVERIFY(oldServer.listen(QHostAddress::LocalHost));
+        QVERIFY(newServer.listen(QHostAddress::LocalHost));
+
+        WorkspaceLayout layout;
+        layout.accounts = {
+            {QStringLiteral("old"), QStringLiteral("Old"), oldServer.origin(),
+             QStringLiteral("logout-old"), QStringLiteral("old-login")},
+            {QStringLiteral("new"), QStringLiteral("New"), newServer.origin(),
+             QStringLiteral("logout-new"), QStringLiteral("new-login")}
+        };
+        layout.profiles = {
+            {QStringLiteral("old-profile"), QStringLiteral("Old"), {QStringLiteral("old")}},
+            {QStringLiteral("new-profile"), QStringLiteral("New"), {QStringLiteral("new")}}
+        };
+        layout.views = {
+            {QStringLiteral("old-view"), QStringLiteral("old-profile"), QStringLiteral("Old"),
+             {QStringLiteral("old")}},
+            {QStringLiteral("new-view"), QStringLiteral("new-profile"), QStringLiteral("New"),
+             {QStringLiteral("new")}}
+        };
+        layout.activeViewId = QStringLiteral("old-view");
+        AccountManager manager;
+        QVERIFY(manager.load(layout.toJson()));
+        Backend* backend = manager.createLoginBackend();
+        bool ready = false;
+        backend->login(credentials(oldServer, QStringLiteral("old-token")),
+                       [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto* oldAccount = manager.account(QStringLiteral("old"));
+        auto* newAccount = manager.account(QStringLiteral("new"));
+        QVERIFY(oldAccount && newAccount);
+        QCOMPARE(manager.adoptAuthenticated(backend, QStringLiteral("old-login"),
+                                            QStringLiteral("Old"), {}, false), oldAccount);
+        QSignalSpy requests(&manager, &AccountManager::sessionRetirementRequested);
+        QSignalSpy newState(newAccount, &Account::stateChanged);
+        QVERIFY(manager.requestLogout(*backend));
+        QVERIFY(manager.isRetiring(backend));
+        QCOMPARE(requests.count(), 1);
+        QVERIFY(!manager.requestLogout(*backend));
+        QVERIFY(manager.activateView(QStringLiteral("new-view")));
+        QCOMPARE(requests.count(), 1);
+        QVERIFY(!newAccount->pendingBackend());
+        manager.restoreAccount(newAccount->id());
+        QCOMPARE(newState.count(), 0);
+        QCOMPARE(oldServer.logoutRequests, 0);
+        QCOMPARE(oldAccount->backend(), backend);
+        QVERIFY(backend->getStorage().loginUser);
+
+        manager.finishSessionRetirement(oldAccount, backend);
+        manager.finishSessionRetirement(oldAccount, backend);
+        QTRY_VERIFY(!oldAccount->backend());
+        QCOMPARE(oldServer.logoutRequests, 1);
+        QVERIFY(!manager.hasRetiringSessions());
+        QVERIFY(newState.count() > 0);
     }
 
     void activeProfileRestoresHiddenAccountsButNotOtherProfiles()
@@ -1289,8 +1357,8 @@ private slots:
 
         // A new Backend may reuse the exact same persistent account ID.
         QPointer<Backend> firstGuard = first;
-        sessions.prepareStop(persistent, true);
-        sessions.finishStop(persistent, true);
+        QVERIFY(sessions.requestLogout(*first, true));
+        sessions.finishSessionRetirement(persistent, first);
         QTRY_VERIFY(!persistent->backend());
         QTRY_VERIFY(firstGuard.isNull());
         QVERIFY(sessions.activeBackend() == nullptr);
@@ -1312,8 +1380,8 @@ private slots:
         QCOMPARE(sessions.allAccounts().size(), 1);
 
         QPointer<Backend> duplicateGuard = duplicate;
-        sessions.prepareStop(persistent, true);
-        sessions.finishStop(persistent, true);
+        QVERIFY(sessions.requestLogout(*duplicate, true));
+        sessions.finishSessionRetirement(persistent, duplicate);
         QTRY_VERIFY(!persistent->backend());
         QTRY_VERIFY(duplicateGuard.isNull());
         QCOMPARE(sessions.registeredBackends().size(), 0);

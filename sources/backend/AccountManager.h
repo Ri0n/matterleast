@@ -119,14 +119,12 @@ public:
     void restoreActiveProfile();
     void cancelPendingRestore(const QString& id, AccountConnectionState status);
 
-    // UI releases its widget tree between prepareStop() and finishStop().
-    // This ordering avoids dangling references to Backend-owned Storage.
-    void prepareStop(Account* account, bool authenticationExpired);
-    void finishStop(Account* account, bool authenticationExpired);
-    // Called after the presentation has disposed of every widget that
-    // references the old Backend's Storage. Profile suspension is NOT logout:
-    // no /users/logout request and no keychain deletion.
-    void finishProfileSuspension(Account* account, Backend* backend);
+    // Request retirement of a live session. The presentation acknowledges
+    // only after releasing every dependent view of its Storage.
+    bool requestLogout(Backend& backend, bool authenticationExpired = false);
+    bool isRetiring(const Backend* backend) const;
+    bool hasRetiringSessions() const { return !_retirements.isEmpty(); }
+    void finishSessionRetirement(Account* account, Backend* backend);
 
 signals:
     void accountRegistered(Backend* backend);
@@ -136,10 +134,9 @@ signals:
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();
     void layoutChanged();
-    // Presentation must release Backend-dependent widgets first and then
-    // acknowledge with finishProfileSuspension. Other profiles cannot connect
-    // before all outgoing sessions are released.
-    void profileSuspensionRequested(Account* account, Backend* backend);
+    // Transport is stopped, but Storage remains intact until the frontend
+    // acknowledges with finishSessionRetirement. Suspension keeps credentials.
+    void sessionRetirementRequested(Account* account, Backend* backend);
     // Emitted only after a verified account's token is safely stored in
     // platform keychain. The migration layer may then drop old plaintext.
     void credentialsStored(const QString& server, const QString& loginName);
@@ -149,6 +146,11 @@ private:
     Account* ensureAccount(const QString& id);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
+    void prepareStop(Account* account, bool authenticationExpired);
+    void finishStop(Account* account, bool authenticationExpired);
+    void finishProfileSuspension(Account* account, Backend* backend);
+    enum class RetirementPhase { Preparing, Suspension, Logout, Expired, Finishing };
+    void requestSuspensionAcknowledgement(Account* account, Backend* backend);
     enum class RetryKind { SavedSession, WebSocket };
     struct PendingRetry { RetryKind kind; qint64 deadline; };
     void scheduleRetry(const QString& id, RetryKind kind);
@@ -178,6 +180,7 @@ private:
     QHash<QString, ViewNavigationSession*> _viewSessions;
     QString _selectedId;
     QHash<QString, QString> _lastSelectedByView;
+    QHash<QString, RetirementPhase> _retirements;
     QSet<QString> _suspendingProfileAccounts;
     QSet<QString> _manuallyDisconnected;
     bool _invalidCatalog = false;
