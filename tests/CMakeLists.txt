@@ -728,6 +728,10 @@ endif()
 
 
 if(TARGET matterleast-core)
+    add_executable(application-startup-test ApplicationStartupTest.cpp)
+    target_link_libraries(application-startup-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME application-startup-test COMMAND application-startup-test)
+
     add_executable(login-bootstrap-test LoginBootstrapTest.cpp)
     target_link_libraries(login-bootstrap-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME login-bootstrap-test COMMAND login-bootstrap-test)

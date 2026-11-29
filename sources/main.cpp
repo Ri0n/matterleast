@@ -56,7 +56,7 @@
 #include "backend/Backend.h"
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
-#include "migrations/MigrationManager.h"
+#include "application/ApplicationStartup.h"
 #include "backend/Account.h"
 #include "backend/UserActivityMonitor.h"
 #include "backend/CustomEmojiService.h"
@@ -106,7 +106,7 @@ private:
     AccountManager accounts;
     PluginManager plugins;
     UserActivityMonitor _activityMonitor;
-    MigrationManager migrations;
+    ApplicationStartup startup;
     std::unique_ptr<QMenu> trayIconMenu;
     std::unique_ptr<QSystemTrayIcon> trayIcon;
     AccountTrayBadgeMonitor trayBadges;
@@ -122,7 +122,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 ,accounts(this)
 ,plugins(accounts, this)
 ,_activityMonitor(accounts, this)
-,migrations(accounts, this)
+,startup(accounts, this)
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)
@@ -282,50 +282,28 @@ MattermostApplication::~MattermostApplication()
 
 void MattermostApplication::start()
 {
-    qInfo("MatterLeast startup: loading saved account catalog and migration state");
-    QString error;
-    if (!accounts.loadFromOptions(&error)) {
-        qWarning() << "Cannot load saved account catalog:" << error;
+    connect(&startup, &ApplicationStartup::catalogLoaded, this, [this](bool valid) {
         ensureMainWindow();
-        mainWindow->showStartupError(tr("Saved account settings could not be read. "
-                                  "The original configuration has been preserved."));
+        if (!valid)
+            mainWindow->showStartupError(tr("Saved account settings could not be read. "
+                                      "The original configuration has been preserved."));
+        // Show persistent accounts before migration can start network work.
         mainWindow->showServersSidebar();
         trayWindow.setWindow(mainWindow.get());
         mainWindow->show();
-        return;
-    }
-
-    // Show persistent accounts immediately. Migrations are asynchronous and
-    // must never hold the entire interface hostage to an offline server.
-    ensureMainWindow();
-    mainWindow->showServersSidebar();
-    trayWindow.setWindow(mainWindow.get());
-    mainWindow->show();
-
-    migrations.run([this](MigrationManager::Result result) {
-        qInfo() << "MatterLeast startup: migration callback result"
-                << static_cast<int>(result)
-                << "known-accounts" << accounts.allAccounts().size();
-        if (result == MigrationManager::Result::UnsupportedVersion) {
+    });
+    connect(&startup, &ApplicationStartup::migrationFailed, this,
+            [this](ApplicationStartup::MigrationError error) {
+        if (error == ApplicationStartup::MigrationError::UnsupportedVersion)
             mainWindow->showStartupError(tr("Account settings were written by a newer "
                 "version of MatterLeast. No migration was attempted."));
-            return;
-        }
-        if (accounts.empty()) {
-            if (result == MigrationManager::Result::Unavailable)
-                mainWindow->showStartupError(tr("The previous session could not be "
-                    "migrated. Original settings were preserved."));
-            // The Servers tab is usable without saved accounts. The user
-            // opens credentials explicitly via Add server, not at startup.
-            return;
-        }
-        // Restore *every* account admitted by the selected profile, including
-        // those hidden by its current view. Existing authenticated Backends
-        // are left untouched, e.g. after the v1 credential migration.
-        accounts.restoreActiveProfile();
-        if (accounts.activeBackend())
-            mainWindow->showChannelsSidebar();
+        else
+            mainWindow->showStartupError(tr("The previous session could not be "
+                "migrated. Original settings were preserved."));
     });
+    connect(&startup, &ApplicationStartup::activeBackendReady, this,
+            [this] { mainWindow->showChannelsSidebar(); });
+    startup.start();
 }
 
 void MattermostApplication::ensureMainWindow()
@@ -476,8 +454,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
 {
     // User-triggered login wins over any outstanding legacy keyring lookup,
     // HTTP identity check or asynchronous migration attempt.
-    if (migrations.isRunning())
-        migrations.cancel();
+    startup.cancelMigration();
     if (!mainWindow && !closingAccounts.isEmpty())
         return;
     if (loginDialog) {
