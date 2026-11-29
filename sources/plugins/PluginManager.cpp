@@ -256,7 +256,7 @@ PluginManager* PluginManager::instance()
 {
     auto* app = QCoreApplication::instance();
     return app ? app->findChild<PluginManager*>(
-        ManagerObjectName, Qt::FindDirectChildrenOnly) : nullptr;
+        ManagerObjectName) : nullptr;
 }
 
 PluginManager::PluginManager(AccountManager& accounts, QObject* parent)
@@ -298,9 +298,7 @@ void PluginManager::initializePlugins()
 
 void PluginManager::restoreBackendConnections(Backend& backend)
 {
-    auto* app = QCoreApplication::instance();
-    auto* manager = app ? app->findChild<PluginManager*>(
-        ManagerObjectName, Qt::FindDirectChildrenOnly) : nullptr;
+    auto* manager = instance();
     if (manager && !manager->accountId(backend).isEmpty()) {
         manager->connectBackendSignals(backend);
     }

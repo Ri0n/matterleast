@@ -6,7 +6,7 @@
 #include <QtTest>
 #include <QStandardPaths>
 
-#include "application/ApplicationStartup.h"
+#include "application/ApplicationRuntime.h"
 #include "backend/AccountManager.h"
 #include "options/MLOptions.h"
 
@@ -31,6 +31,37 @@ private slots:
         options->setValue<QString>(QStringLiteral("domain"), {});
         options->setValue<QString>(QStringLiteral("username"), {});
         options->setValue<QString>(QStringLiteral("token"), {});
+    }
+
+    void runtimeOwnsServicesAndPreservesPluginLookup()
+    {
+        QVERIFY(!PluginManager::instance());
+        QStringList destructionOrder;
+        {
+            ApplicationRuntime runtime(QCoreApplication::instance());
+            QCOMPARE(runtime.accounts().parent(), static_cast<QObject*>(&runtime));
+            QCOMPARE(runtime.plugins().parent(), static_cast<QObject*>(&runtime));
+            QCOMPARE(runtime.startup().parent(), static_cast<QObject*>(&runtime));
+            QCOMPARE(PluginManager::instance(), &runtime.plugins());
+
+            connect(&runtime.startup(), &QObject::destroyed, this, [&] {
+                destructionOrder.append(QStringLiteral("startup"));
+            });
+            connect(&runtime.plugins(), &QObject::destroyed, this, [&] {
+                destructionOrder.append(QStringLiteral("plugins"));
+            });
+            connect(&runtime.accounts(), &QObject::destroyed, this, [&] {
+                destructionOrder.append(QStringLiteral("accounts"));
+            });
+            QSignalSpy loaded(&runtime.startup(), &ApplicationStartup::catalogLoaded);
+            runtime.startup().start();
+            QCOMPARE(loaded.count(), 1);
+            QVERIFY(loaded.first().first().toBool());
+            QVERIFY(runtime.accounts().empty());
+        }
+        QCOMPARE(destructionOrder, QStringList({QStringLiteral("startup"),
+                 QStringLiteral("plugins"), QStringLiteral("accounts")}));
+        QVERIFY(!PluginManager::instance());
     }
 
     void invalidCatalogPreserved()
