@@ -60,7 +60,7 @@
 #include "SidebarService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
-#include "AvatarImage.h"
+#include "UserProfileService.h"
 #include "PublicChannelPaging.h"
 #include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
@@ -1020,34 +1020,8 @@ void Backend::retrieveAllUsers ()
 
 void Backend::retrieveUserAvatar (const QString & userID)
 {
-	NetworkRequest request (_networkSession, "users/" + userID + "/image", true);
-	request.setPriority(QNetworkRequest::LowPriority);
-
- 	request.setAttribute(QNetworkRequest::BackgroundRequestAttribute, true);
-	request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
-	//LOG_DEBUG ("getUserImage request");
-
-	httpConnector.get (request, HttpResponseCallback ([this, userID] (QVariant, QByteArray data) {
-		
-		//LOG_DEBUG ("getUserImage reply");
-
-		BackendUser* user = storage.getUserById (userID);
-
-		if (!user) {
-			qCritical() << "Get Image: user " << userID << " not found";
-			return;
-		}
-
-		QPixmap pixmap = decodeAvatarImage(data);
-		if (pixmap.isNull()) {
-			return;
-		}
-		user->avatar = std::move(pixmap);
-		user->avatar_picture_update = user->last_picture_update;
-
-		emit user->onAvatarChanged();
-
-	}));
+    if (const auto* user = storage.getUserById(userID))
+        UserProfileService::instance(*this).ensureAvatar(*user);
 }
 
 void Backend::retrieveFile(const QString& fileID,
