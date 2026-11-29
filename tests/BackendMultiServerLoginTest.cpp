@@ -684,6 +684,9 @@ private slots:
         sessions.finishSessionRetirement(accountOne, backendOne);
         QTRY_VERIFY(!accountOne->backend());
         QTRY_VERIFY(firstGuard.isNull());
+        sessions.onNetworkChanged();
+        QCOMPARE(accountOne->state(), AccountConnectionState::AuthenticationRequired);
+        QVERIFY(!accountOne->pendingBackend());
         QVERIFY(backendTwo->loggedIn());
         // Session-ending invalidates only this registration. The second
         // account stays selected and retains all its Storage and transports.
@@ -728,8 +731,11 @@ private slots:
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
         sessions.restoreActiveProfile();
-        // A manual pause survives active-profile reconciliation, so no
-        // implicit background login or WebSocket retry can undo it.
+        const int identityBaseline = server.identityRequests;
+        sessions.onNetworkChanged();
+        // A manual pause survives active-profile reconciliation and network
+        // change hints, so no implicit login or WebSocket retry can undo it.
+        QCOMPARE(server.identityRequests, identityBaseline);
         QCOMPARE(account->state(), AccountConnectionState::Disconnected);
         QVERIFY(!account->pendingBackend());
         QCOMPARE(server.logoutRequests, logoutBaseline);
@@ -1143,6 +1149,7 @@ private slots:
         // Even an explicit Connect button cannot start the new profile
         // before its old session teardown has finished.
         manager.restoreAccount(QStringLiteral("c"));
+        manager.onNetworkChanged();
         QVERIFY(!manager.account(QStringLiteral("c"))->pendingBackend());
         QCOMPARE(firstServer.logoutRequests, 0);
         QCOMPARE(secondServer.logoutRequests, 0);

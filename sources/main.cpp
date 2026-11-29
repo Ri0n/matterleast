@@ -59,6 +59,9 @@
 #include "application/LoginAttempt.h"
 #include "backend/Account.h"
 #include "platform/desktop/activity/DesktopActivitySource.h"
+#ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
+#include "platform/linux/network/LinuxRouteChangeObserver.h"
+#endif
 #include "backend/CustomEmojiService.h"
 #include "options/MLOptions.h"
 #include "diagnostics/LoggingConfiguration.h"
@@ -103,6 +106,9 @@ private:
     // Application services outlive the frontend's dependent presentations.
     ApplicationRuntime runtime;
     DesktopActivitySource _activitySource;
+#ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
+    LinuxRouteChangeObserver _routeChanges;
+#endif
     std::unique_ptr<QMenu> trayIconMenu;
     std::unique_ptr<QSystemTrayIcon> trayIcon;
     AccountTrayBadgeMonitor trayBadges;
@@ -132,6 +138,11 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     QGuiApplication::setWindowIcon(IconUtils::applicationIcon());
 
     OverlayScrollBarManager::install(*this);
+
+#ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
+    connect(&_routeChanges, &LinuxRouteChangeObserver::routesChanged,
+            &runtime.accounts(), &AccountManager::onNetworkChanged);
+#endif
 
     runtime.initialize();
 	trayIcon->setToolTip(applicationDisplayName());
