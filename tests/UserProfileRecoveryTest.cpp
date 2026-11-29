@@ -1,5 +1,7 @@
 #include <QtTest>
 
+#include <QBuffer>
+#include <QImage>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -97,6 +99,73 @@ class UserProfileRecoveryTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void avatarEntryPointsShareVersionedRequestsAndIgnoreStaleReplies()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* user = backend.getStorage().addUser(userJson());
+        QVERIFY(user);
+
+        auto& profiles = UserProfileService::instance(backend);
+        QSignalSpy changed(user, &BackendUser::onAvatarChanged);
+        backend.retrieveUserAvatar(user->id);
+        profiles.ensureAvatar(*user);
+        backend.retrieveUserAvatar(user->id);
+
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* oldSocket = server.nextPendingConnection();
+        QTRY_VERIFY(oldSocket->canReadLine());
+        QVERIFY(oldSocket->readLine().startsWith(
+            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=1 "));
+        QVERIFY(!server.hasPendingConnections());
+
+        // Request the new revision while the old one is outstanding.
+        // Qt's HTTP scheduler may serialize background requests, so do not
+        // require two concurrent TCP connections to the same origin.
+        user->last_picture_update = 2;
+        profiles.ensureAvatar(*user);
+        backend.retrieveUserAvatar(user->id);
+
+        // Reply to the stale request first. The user must not be marked as
+        // having a current avatar just because some image bytes arrived.
+        const auto reply = [](QTcpSocket* socket, const QColor& color) {
+            QImage image(24, 24, QImage::Format_ARGB32);
+            image.fill(color);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG"))
+                return false;
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"
+                          "Connection: close\r\nContent-Length: "
+                          + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
+            socket->disconnectFromHost();
+            return true;
+        };
+        QVERIFY(reply(oldSocket, Qt::red));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* newSocket = server.nextPendingConnection();
+        QTRY_VERIFY(newSocket->canReadLine());
+        QVERIFY(newSocket->readLine().startsWith(
+            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
+        QVERIFY(!server.hasPendingConnections());
+        QVERIFY(reply(newSocket, Qt::blue));
+
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(user->avatar_picture_update, uint64_t(2));
+        QVERIFY(!user->avatar.isNull());
+        QCOMPARE(user->avatar.toImage().pixelColor(0, 0), QColor(Qt::blue));
+
+        // Both entry points should now use the same already-loaded revision.
+        backend.retrieveUserAvatar(user->id);
+        profiles.ensureAvatar(*user);
+        QCoreApplication::processEvents();
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!server.hasPendingConnections());
+    }
+
     void ownEmojiOnlyCustomStatusAppearsOnPostHeader()
     {
         Backend backend;
