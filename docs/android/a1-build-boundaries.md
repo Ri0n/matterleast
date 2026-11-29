@@ -1,5 +1,5 @@
 # A1 — build boundaries and baseline
-Status: A1.1 design recorded; implementation in progress. [Roadmap](../android-architecture-plan.md).
+Status: A1.1 implementation submitted in [PR #428](https://github.com/Ri0n/matterleast/pull/428); CI pending. [Roadmap](../android-architecture-plan.md).
 
 ## Existing and findings
 Root CMake unconditionally finds Widgets, Network, Sql, WebSockets, Svg, adds plugins and QSourceHighlite; matterleast-core OBJECT recursively collects active cpp and links Widgets, spellcheck, Qite optionally. The ANDROID branch references obsolete root sources. Tests mix real production core and Widgets. CI push is master-only, PR trigger unfiltered. See [maintainer workflow](../maintainer-workflow.md), dependency lock and SDK packaging. Existing Qt5/Qt6 support, version/tag, SDK ABI and desktop packaging are constraints.
@@ -12,7 +12,7 @@ Root CMake unconditionally finds Widgets, Network, Sql, WebSockets, Svg, adds pl
 ## Preserve / avoid
 No application behavior or layout change, no new feature/Qt upgrade, no packaging/SDK rename. Do not add Android QML in A. See licensing plan before splitting old files.
 ## PR sequence and exit
-A1.1 baseline/inventory + test architecture; A1.2 split target ownership with current build working; A1.3 gate subset and extend after A2–A8. Final closure proven A9. Baseline and each subsequent change recorded in this document before implementation. A1.1 in progress; remaining work pending.
+A1.1 baseline/inventory + test architecture; A1.2 split target ownership with current build working; A1.3 gate subset and extend after A2–A8. Final closure proven A9. Baseline and each subsequent change recorded in this document before implementation. A1.1 submitted for CI; remaining work pending.
 
 ## A1.1 baseline and first extraction design
 
@@ -22,3 +22,5 @@ A1.1 baseline/inventory + test architecture; A1.2 split target ownership with cu
 - Add explicit `MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY=ON` configure path before Widgets/Network/Sql/Svg/QCA/keychain discovery; this deliberately builds only the existing model subset and tests, not a runnable client or the full planned core. QtCore and optional QtTest are the only Qt components needed. Standard desktop defaults, output and options unchanged. Reject legacy Android configuration with clear error until B1; no QML. Integration push CI plus dedicated Qt5/Qt6 Linux job builds subset, runs same six tests (navigation tabs header-only test included), checks absence of QtGui/Widgets/Qml/Quick in resolved linked ELF dependencies. Model tests use QCoreApplication (QTEST_GUILESS_MAIN), not QApplication or offscreen. No package publication.
 - L1: no source relicensing in this extraction; see [initial provenance checks](licensing.md). Keep license-only work separate.
 - Verification: existing desktop CI, headless subset CI on Qt5 and Qt6, no-display environment and binary dependency checks; no claims until actual jobs pass. Full per-file dependency audit, source-list classification guard, optional dependency closure and real headless runtime remain later A1/A2/A3 work.
+
+Implementation PR: [#428](https://github.com/Ri0n/matterleast/pull/428), head `918fa69c4c786efd9a9b143acb3281679b3ec1a5`; [CI run](https://github.com/Ri0n/matterleast/actions/runs/46280357487) queued at submission. No local Qt SDK available, so compilation/runtime verification is delegated to CI. Not accepted or merged yet.
