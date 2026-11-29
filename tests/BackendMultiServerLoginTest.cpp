@@ -1236,7 +1236,7 @@ private slots:
         QCOMPARE(sessions.account(id)->state(), AccountConnectionState::AuthenticationRequired);
         QPointer<Backend> candidate(edit->candidate);
         QVERIFY(candidate);
-        QCOMPARE(candidate->parent(), &sessions);
+        QCOMPARE(candidate->parent(), static_cast<QObject*>(&sessions));
 
         const auto renamed = sessions.finishAccountEdit(
             id, candidate.data(), false, {}, QStringLiteral("Renamed"));
