@@ -1,5 +1,5 @@
 # A1 — build boundaries and baseline
-Status: A1.1 design recorded; implementation in progress. [Roadmap](../android-architecture-plan.md).
+Status: A1.1 accepted and merged; A1.2 implementation submitted for review. [Roadmap](../android-architecture-plan.md).
 
 ## Existing and findings
 Root CMake unconditionally finds Widgets, Network, Sql, WebSockets, Svg, adds plugins and QSourceHighlite; matterleast-core OBJECT recursively collects active cpp and links Widgets, spellcheck, Qite optionally. The ANDROID branch references obsolete root sources. Tests mix real production core and Widgets. CI push is master-only, PR trigger unfiltered. See [maintainer workflow](../maintainer-workflow.md), dependency lock and SDK packaging. Existing Qt5/Qt6 support, version/tag, SDK ABI and desktop packaging are constraints.
@@ -12,7 +12,7 @@ Root CMake unconditionally finds Widgets, Network, Sql, WebSockets, Svg, adds pl
 ## Preserve / avoid
 No application behavior or layout change, no new feature/Qt upgrade, no packaging/SDK rename. Do not add Android QML in A. See licensing plan before splitting old files.
 ## PR sequence and exit
-A1.1 baseline/inventory + test architecture; A1.2 split target ownership with current build working; A1.3 gate subset and extend after A2–A8. Final closure proven A9. Baseline and each subsequent change recorded in this document before implementation. A1.1 in progress; remaining work pending.
+A1.1 baseline/inventory + test architecture; A1.2 split target ownership with current build working; A1.3 gate subset and extend after A2–A8. Final closure proven A9. Baseline and each subsequent change recorded in this document before implementation. A1.1 complete; A1.2 in progress; remaining work pending.
 
 ## A1.1 baseline and first extraction design
 
@@ -22,3 +22,15 @@ A1.1 baseline/inventory + test architecture; A1.2 split target ownership with cu
 - Add explicit `MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY=ON` configure path before Widgets/Network/Sql/Svg/QCA/keychain discovery; this deliberately builds only the existing model subset and tests, not a runnable client or the full planned core. QtCore and optional QtTest are the only Qt components needed. Standard desktop defaults, output and options unchanged. Reject legacy Android configuration with clear error until B1; no QML. Integration push CI plus dedicated Qt5/Qt6 Linux job builds subset, runs same six tests (navigation tabs header-only test included), checks absence of QtGui/Widgets/Qml/Quick in resolved linked ELF dependencies. Model tests use QCoreApplication (QTEST_GUILESS_MAIN), not QApplication or offscreen. No package publication.
 - L1: no source relicensing in this extraction; see [initial provenance checks](licensing.md). Keep license-only work separate.
 - Verification: existing desktop CI, headless subset CI on Qt5 and Qt6, no-display environment and binary dependency checks; no claims until actual jobs pass. Full per-file dependency audit, source-list classification guard, optional dependency closure and real headless runtime remain later A1/A2/A3 work.
+
+Implementation PR: [#428](https://github.com/Ri0n/matterleast/pull/428), head `918fa69c4c786efd9a9b143acb3281679b3ec1a5`; [CI run](https://github.com/Ri0n/matterleast/actions/runs/46280357487) queued at submission. No local Qt SDK available, so compilation/runtime verification is delegated to CI. Not accepted or merged yet.
+
+## A1.2 — explicit production source ownership (next incremental PR)
+
+A1.1 interim verification: both headless jobs (Qt5/Qt6), Linux desktop, Debian packaging, signed plugin/update jobs, Calls and Packages are green; Windows still running at this observation. Continue preparing A1.2 without merging unverified code or restarting A1.1 CI.
+
+The remaining mixed desktop OBJECT target still recursively compiles every new cpp. Replace the production glob with a checked explicit list in `cmake/MatterLeastDesktopSources.cmake`: ordinary mixed sources, optional AI sources, Windows-update source, and separate entrypoint/spellcheck/helper ownership. This is actual current ownership, not a speculative UI/core classification. Keep source paths and target names intact. Preserve existing feature conditions exactly; remove unreachable stale Android source block (early rejection added in A1.1) and its commented qmake instructions. Do not change runtime behavior, package/SDK identity, or generated resources. A discovery glob may remain solely as a configure-time coverage check for unclassified, stale or multiply assigned translation units, never as the build input. Deprecated subtree is excluded by contract. Test with a CMake script fixture that accepts baseline, rejects missing classification, duplicate ownership and removed files; compare selected mixed target source set with the old glob/filter for AI/update/platform flag combinations. Update inventory with exact list location and next audit targets. Keep A1.2 a separate PR after A1.1; source-list migration is deliberately mechanical. No new license grant on existing cpp files.
+
+A1.1 final verification: [CI](https://github.com/Ri0n/matterleast/actions/runs/46280357487) completed successfully, including Windows and both headless jobs. Calls and Packages succeeded. Squash merged into integration branch at `be913a656b219558d63c8a7e6770e768e8e96735`.
+
+A1.2 implementation: explicit classification of 266 active translation units: 247 ordinary mixed desktop, 3 optional AI, 1 Windows update, 6 models, 4 spellcheck cpp + 1 macOS mm, 4 executable entrypoints. CMake coverage check detects duplicate/stale/unclassified paths and ignores deprecated/ only. Existing source-selection conditions are preserved. Python/CMake fixture compares old and new selected sets for all four AI/update combinations; no Qt required for this test. Pending CI verification.
