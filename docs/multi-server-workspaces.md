@@ -65,6 +65,12 @@ may legitimately have different permissions, tokens and unread state.
   consistent with the other sidebar tabs. The same commands are accessible through
   contextual menus and keyboard interaction. Group expansion is independent of
   activation; clicking a row's label selects its view/profile.
+- The layout editor shows all registered servers in the profile checklist and
+  only profile members in the View checklist, updating the latter immediately
+  as the draft changes. Names are edited inline. Removing a server from a
+  profile removes it from that profile's draft views; empty views must be
+  explicitly repaired before Save rather than silently reassigned to another
+  server. No connection or navigation changes occur before Save.
 - The tree is an editor/projection over independent account/profile/view records,
   not an ownership hierarchy. One account can appear in several views. Drag/drop
   must express moving a shortcut vs changing membership unambiguously; it must

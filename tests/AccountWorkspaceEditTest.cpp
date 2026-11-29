@@ -1,6 +1,12 @@
 #include <QtTest>
 #include <type_traits>
 #include <QAbstractItemModel>
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QTimer>
 #include <QFrame>
 #include <QPushButton>
 #include <QToolButton>
@@ -142,6 +148,73 @@ private slots:
         QVERIFY(!error.isEmpty());
         QCOMPARE(manager.layout().views[0].accountIds.size(), 2);
         QCOMPARE(resets.count(), 0);
+    }
+
+    void layoutEditorShowsAllAccountsAndEditsMembershipInOneDialog()
+    {
+        auto initial = topology();
+        initial.profiles = {
+            {QStringLiteral("first-profile"), QStringLiteral("Alpha"), {QStringLiteral("a")}},
+            {QStringLiteral("second-profile"), QStringLiteral("Beta"), {QStringLiteral("b")}}
+        };
+        initial.views = {
+            {QStringLiteral("first-view"), QStringLiteral("first-profile"),
+             QStringLiteral("Alpha"), {QStringLiteral("a")}},
+            {QStringLiteral("second-view"), QStringLiteral("second-profile"),
+             QStringLiteral("Beta"), {QStringLiteral("b")}}
+        };
+        initial.activeViewId = QStringLiteral("first-view");
+        AccountManager manager;
+        QVERIFY(manager.load(initial.toJson()));
+        ServersSidebarPage page(manager);
+        auto* edit = page.findChild<QToolButton*>(QStringLiteral("serversEditLayout"));
+        QVERIFY(edit);
+        QSignalSpy changed(&manager, &AccountManager::layoutChanged);
+        for (bool save : {false, true}) {
+            QTimer::singleShot(0, &page, [&] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                // Close on an early assertion failure, too.
+                QTimer::singleShot(0, dialog, &QDialog::reject);
+                auto* profiles = dialog->findChild<QComboBox*>(
+                    QStringLiteral("serverLayoutProfiles"));
+                auto* connected = dialog->findChild<QListWidget*>(
+                    QStringLiteral("serverLayoutProfileMembers"));
+                auto* visible = dialog->findChild<QListWidget*>(
+                    QStringLiteral("serverLayoutMembers"));
+                QVERIFY(profiles);
+                QVERIFY(connected);
+                QVERIFY(visible);
+                QCOMPARE(connected->count(), 2);
+                QCOMPARE(visible->count(), 1);
+                profiles->setCurrentIndex(profiles->findData(QStringLiteral("second-profile")));
+                QCOMPARE(connected->count(), 2);
+                QCOMPARE(connected->item(0)->data(Qt::UserRole).toString(), QStringLiteral("a"));
+                QCOMPARE(connected->item(0)->checkState(), Qt::Unchecked);
+                QCOMPARE(visible->count(), 1);
+                connected->item(0)->setCheckState(Qt::Checked);
+                QCOMPARE(visible->count(), 2);
+                QCOMPARE(visible->item(0)->data(Qt::UserRole).toString(), QStringLiteral("b"));
+                QCOMPARE(visible->item(1)->checkState(), Qt::Unchecked);
+                visible->item(1)->setCheckState(Qt::Checked);
+                QCOMPARE(manager.layout().toJson(), initial.toJson());
+                QCOMPARE(changed.count(), 0);
+                if (save) {
+                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                    QVERIFY(buttons);
+                    buttons->button(QDialogButtonBox::Save)->click();
+                }
+            });
+            edit->click();
+            if (!save)
+                QCOMPARE(manager.layout().toJson(), initial.toJson());
+        }
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(manager.layout().profiles[1].accountIds,
+                 (QStringList{QStringLiteral("b"), QStringLiteral("a")}));
+        QCOMPARE(manager.layout().views[1].accountIds,
+                 (QStringList{QStringLiteral("b"), QStringLiteral("a")}));
+        QCOMPARE(manager.layout().activeViewId, initial.activeViewId);
     }
 
     void inlineServerActionsHandleClicksWithoutOpeningServer()
