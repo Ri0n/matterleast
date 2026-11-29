@@ -22,15 +22,20 @@
 #include <QDebug>
 #include <QPointer>
 
+#include "application/ApplicationRuntime.h"
 #include "backend/AccountManager.h"
 
 namespace Mattermost {
 
-ApplicationStartup::ApplicationStartup(AccountManager& accounts, QObject* parent)
-    : QObject(parent)
-    , _accounts(accounts)
-    , _migrations(accounts, this)
+ApplicationStartup::ApplicationStartup(ApplicationRuntime* runtime)
+    : _runtime(runtime)
+    , _migrations(runtime->accounts())
 {
+}
+
+AccountManager& ApplicationStartup::accounts() const
+{
+    return _runtime->accounts();
 }
 
 void ApplicationStartup::start()
@@ -41,7 +46,7 @@ void ApplicationStartup::start()
 
     qInfo("MatterLeast startup: loading saved account catalog and migration state");
     QString error;
-    const bool valid = _accounts.loadFromOptions(&error);
+    const bool valid = accounts().loadFromOptions(&error);
     if (!valid)
         qWarning() << "Cannot load saved account catalog:" << error;
     const QPointer<ApplicationStartup> guard(this);
@@ -54,20 +59,20 @@ void ApplicationStartup::start()
             return;
         qInfo() << "MatterLeast startup: migration callback result"
                 << static_cast<int>(result)
-                << "known-accounts" << _accounts.allAccounts().size();
+                << "known-accounts" << accounts().allAccounts().size();
         if (result == MigrationManager::Result::UnsupportedVersion) {
             emit migrationFailed(MigrationError::UnsupportedVersion);
             return;
         }
-        if (_accounts.empty()) {
+        if (accounts().empty()) {
             if (result == MigrationManager::Result::Unavailable)
                 emit migrationFailed(MigrationError::Unavailable);
             // No implicit login; an empty catalog is a usable application state.
             return;
         }
         // Restore all accounts in the active profile, not only the visible view.
-        _accounts.restoreActiveProfile();
-        if (guard && _accounts.activeBackend())
+        accounts().restoreActiveProfile();
+        if (guard && accounts().activeBackend())
             emit activeBackendReady();
     });
 }

@@ -38,10 +38,11 @@ private slots:
         QVERIFY(!PluginManager::instance());
         QStringList destructionOrder;
         {
-            ApplicationRuntime runtime(QCoreApplication::instance());
-            QCOMPARE(runtime.accounts().parent(), static_cast<QObject*>(&runtime));
-            QCOMPARE(runtime.plugins().parent(), static_cast<QObject*>(&runtime));
-            QCOMPARE(runtime.startup().parent(), static_cast<QObject*>(&runtime));
+            ApplicationRuntime runtime;
+            QVERIFY(!runtime.parent());
+            QVERIFY(!runtime.accounts().parent());
+            QVERIFY(!runtime.plugins().parent());
+            QVERIFY(!runtime.startup().parent());
             QCOMPARE(PluginManager::instance(), &runtime.plugins());
 
             connect(&runtime.startup(), &QObject::destroyed, this, [&] {
@@ -69,8 +70,9 @@ private slots:
         auto* options = MLOptions::instance();
         const QByteArray invalid("invalid json");
         options->setValue<QByteArray>(QStringLiteral("workspaces/layout"), invalid);
-        AccountManager accounts;
-        ApplicationStartup startup(accounts);
+        ApplicationRuntime runtime;
+        auto& accounts = runtime.accounts();
+        auto& startup = runtime.startup();
         QSignalSpy loaded(&startup, &ApplicationStartup::catalogLoaded);
         QSignalSpy failed(&startup, &ApplicationStartup::migrationFailed);
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
@@ -87,8 +89,9 @@ private slots:
     void emptyCatalogPresentedBeforeMigration()
     {
         auto* options = MLOptions::instance();
-        AccountManager accounts;
-        ApplicationStartup startup(accounts);
+        ApplicationRuntime runtime;
+        auto& accounts = runtime.accounts();
+        auto& startup = runtime.startup();
         int calls = 0;
         connect(&startup, &ApplicationStartup::catalogLoaded, this, [&](bool valid) {
             QVERIFY(valid);
@@ -113,8 +116,9 @@ private slots:
         auto* options = MLOptions::instance();
         options->setValue<int>(QStringLiteral("migrations/version"),
                                MigrationManager::LatestVersion + 1);
-        AccountManager accounts;
-        ApplicationStartup startup(accounts);
+        ApplicationRuntime runtime;
+        auto& accounts = runtime.accounts();
+        auto& startup = runtime.startup();
         QStringList events;
         connect(&startup, &ApplicationStartup::catalogLoaded, this, [&](bool valid) {
             QVERIFY(valid);
@@ -137,8 +141,9 @@ private slots:
     {
         auto* options = MLOptions::instance();
         options->setValue<QString>(QStringLiteral("token"), QStringLiteral("test-token"));
-        AccountManager accounts;
-        ApplicationStartup startup(accounts);
+        ApplicationRuntime runtime;
+        auto& accounts = runtime.accounts();
+        auto& startup = runtime.startup();
         QSignalSpy loaded(&startup, &ApplicationStartup::catalogLoaded);
         QSignalSpy failed(&startup, &ApplicationStartup::migrationFailed);
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
@@ -166,8 +171,9 @@ private slots:
         options->setValue<QByteArray>(QStringLiteral("workspaces/layout"), layout.toJson());
         options->setValue<int>(QStringLiteral("migrations/version"), MigrationManager::LatestVersion);
 
-        AccountManager accounts;
-        ApplicationStartup startup(accounts);
+        ApplicationRuntime runtime;
+        auto& accounts = runtime.accounts();
+        auto& startup = runtime.startup();
         connect(&startup, &ApplicationStartup::catalogLoaded, this, [&](bool valid) {
             QVERIFY(valid);
             QCOMPARE(accounts.selectedAccountId(), QStringLiteral("account"));

@@ -37,6 +37,9 @@ namespace Mattermost {
 namespace {
 
 const QString ManagerObjectName = QStringLiteral("matterleastPluginManager");
+// Preserve the optional application-wide lookup without QObject ownership
+// or a recursive child search. Only the composition root owns the manager.
+QPointer<PluginManager> currentManager;
 const char PluginActionProperty[] = "matterleastPluginAction";
 const char PluginIdProperty[] = "matterleastPluginId";
 
@@ -255,14 +258,11 @@ private:
 
 PluginManager* PluginManager::instance()
 {
-    auto* app = QCoreApplication::instance();
-    return app ? app->findChild<PluginManager*>(
-        ManagerObjectName) : nullptr;
+    return currentManager.data();
 }
 
 PluginManager::PluginManager(ApplicationRuntime* runtime)
-    : QObject(runtime)
-    , runtime_(runtime)
+    : runtime_(runtime)
     , conversationHost_(std::make_unique<ConversationHost>(runtime->accounts()))
     , callsHost_(std::make_unique<CallsHost>(*this))
 {
@@ -290,6 +290,8 @@ PluginManager::PluginManager(ApplicationRuntime* runtime)
         connect(app, &QCoreApplication::aboutToQuit,
                 this, [this] { shutdown(); });
     }
+    Q_ASSERT(!currentManager);
+    currentManager = this;
 }
 
 AccountManager& PluginManager::accounts() const
@@ -369,6 +371,8 @@ void PluginManager::connectBackendSignals(Backend& backend)
 
 PluginManager::~PluginManager()
 {
+    if (currentManager.data() == this)
+        currentManager.clear();
     shutdown();
 }
 

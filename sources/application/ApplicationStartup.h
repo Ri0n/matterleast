@@ -25,10 +25,11 @@
 namespace Mattermost {
 
 class AccountManager;
+class ApplicationRuntime;
 
 // Application-scoped startup sequencing. Presentation reacts synchronously to
 // catalogLoaded before migration or session restoration can begin.
-// AccountManager must outlive this object.
+// ApplicationRuntime owns this object and its account domain.
 class ApplicationStartup final : public QObject
 {
     Q_OBJECT
@@ -36,7 +37,7 @@ public:
     enum class MigrationError { UnsupportedVersion, Unavailable };
     Q_ENUM(MigrationError)
 
-    explicit ApplicationStartup(AccountManager& accounts, QObject* parent = nullptr);
+    explicit ApplicationStartup(ApplicationRuntime* runtime);
     void start();
     void cancelMigration();
 
@@ -46,7 +47,8 @@ signals:
     void activeBackendReady();
 
 private:
-    AccountManager& _accounts;
+    AccountManager& accounts() const;
+    ApplicationRuntime* const _runtime;
     MigrationManager _migrations;
     bool _started = false;
 };

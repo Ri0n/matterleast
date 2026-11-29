@@ -114,8 +114,7 @@ private:
 
 inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 :QApplication (argc, argv)
-,runtime(this)
-,_activityMonitor(runtime.accounts(), this)
+,_activityMonitor(runtime.accounts())
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)

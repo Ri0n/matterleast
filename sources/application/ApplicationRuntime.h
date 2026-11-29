@@ -32,7 +32,7 @@ namespace Mattermost {
 class ApplicationRuntime final : public QObject
 {
 public:
-    explicit ApplicationRuntime(QObject* parent = nullptr);
+    ApplicationRuntime();
 
     // Initialize configuration and plugins before starting account restoration.
     void initialize();
@@ -42,6 +42,7 @@ public:
     ApplicationStartup& startup() { return _startup; }
 
 private:
+    // C++ member lifetimes, not QObject parenting, own these services.
     // Startup and plugins must be destroyed before their account domain.
     AccountManager _accounts;
     PluginManager _plugins;

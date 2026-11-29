@@ -23,11 +23,9 @@
 
 namespace Mattermost {
 
-ApplicationRuntime::ApplicationRuntime(QObject* parent)
-    : QObject(parent)
-    , _accounts(this)
-    , _plugins(this)
-    , _startup(_accounts, this)
+ApplicationRuntime::ApplicationRuntime()
+    : _plugins(this)
+    , _startup(this)
 {
 }
 
