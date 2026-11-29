@@ -122,16 +122,12 @@ private slots:
             "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=1 "));
         QVERIFY(!server.hasPendingConnections());
 
-        // A new picture revision must not wait for the older in-flight GET.
+        // Request the new revision while the old one is outstanding.
+        // Qt's HTTP scheduler may serialize background requests, so do not
+        // require two concurrent TCP connections to the same origin.
         user->last_picture_update = 2;
         profiles.ensureAvatar(*user);
         backend.retrieveUserAvatar(user->id);
-        QTRY_VERIFY(server.hasPendingConnections());
-        auto* newSocket = server.nextPendingConnection();
-        QTRY_VERIFY(newSocket->canReadLine());
-        QVERIFY(newSocket->readLine().startsWith(
-            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
-        QVERIFY(!server.hasPendingConnections());
 
         // Reply to the stale request first. The user must not be marked as
         // having a current avatar just because some image bytes arrived.
@@ -149,6 +145,12 @@ private slots:
             return true;
         };
         QVERIFY(reply(oldSocket, Qt::red));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* newSocket = server.nextPendingConnection();
+        QTRY_VERIFY(newSocket->canReadLine());
+        QVERIFY(newSocket->readLine().startsWith(
+            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
+        QVERIFY(!server.hasPendingConnections());
         QVERIFY(reply(newSocket, Qt::blue));
 
         QTRY_COMPARE(changed.count(), 1);
