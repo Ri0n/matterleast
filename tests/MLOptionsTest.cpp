@@ -119,6 +119,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MLOptionsTest)
+QTEST_GUILESS_MAIN(MLOptionsTest)
 
 #include "MLOptionsTest.moc"
