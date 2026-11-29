@@ -1215,6 +1215,47 @@ private slots:
         QCOMPARE(manager.selectedAccountId(), QStringLiteral("other"));
     }
 
+    void accountEditPreservesIdentityAndDiscardsOnlyCandidates()
+    {
+        WorkspaceLayout layout;
+        const QString id = layout.upsertAuthenticatedAccount(
+            QStringLiteral("https://account.example.test/"),
+            QStringLiteral("remote-user"), QStringLiteral("saved-login"),
+            QStringLiteral("Original name"));
+        QVERIFY(!id.isEmpty());
+        AccountManager sessions;
+        QVERIFY(sessions.load(layout.toJson()));
+        QVERIFY(!sessions.beginAccountEdit(QStringLiteral("missing")));
+        const auto edit = sessions.beginAccountEdit(id);
+        QVERIFY(edit);
+        QCOMPARE(edit->server, layout.account(id)->serverBaseUrl);
+        QCOMPARE(edit->login, QStringLiteral("saved-login"));
+        QCOMPARE(edit->displayName, QStringLiteral("Original name"));
+        QCOMPARE(edit->serverUserId, QStringLiteral("remote-user"));
+        QVERIFY(!edit->connected);
+        QCOMPARE(sessions.account(id)->state(), AccountConnectionState::AuthenticationRequired);
+        QPointer<Backend> candidate(edit->candidate);
+        QVERIFY(candidate);
+        QCOMPARE(candidate->parent(), static_cast<QObject*>(&sessions));
+
+        const auto renamed = sessions.finishAccountEdit(
+            id, candidate.data(), false, {}, QStringLiteral("Renamed"));
+        QVERIFY(renamed.status == AccountManager::AccountEditStatus::MetadataOnly);
+        QCOMPARE(renamed.accountId, id);
+        QCOMPARE(sessions.layout().account(id)->name, QStringLiteral("Renamed"));
+        QCOMPARE(sessions.layout().account(id)->serverUserId, QStringLiteral("remote-user"));
+        QCOMPARE(sessions.layout().account(id)->loginName, QStringLiteral("saved-login"));
+        QVERIFY(!sessions.activeBackend());
+
+        const auto rejected = sessions.finishAccountEdit(
+            id, candidate.data(), true, QStringLiteral("other"), QStringLiteral("Wrong"));
+        QVERIFY(rejected.status == AccountManager::AccountEditStatus::Rejected);
+        QCOMPARE(sessions.layout().account(id)->name, QStringLiteral("Renamed"));
+        sessions.discardCandidate(candidate.data());
+        QTRY_VERIFY(candidate.isNull());
+        QCOMPARE(sessions.allAccounts().size(), 1);
+    }
+
     void duplicateSessionRegistrationCannotReplaceAnExistingAccount()
     {
         FakeMattermostServer server(QByteArrayLiteral("same-user"));
@@ -1236,6 +1277,11 @@ private slots:
         const QString id = persistent->id();
         QVERIFY(!sessions.adoptAuthenticated(
             duplicate, QStringLiteral("second"), QStringLiteral("Office")));
+        const auto duplicateEdit = sessions.finishAccountEdit(
+            id, duplicate, true, QStringLiteral("second"), QStringLiteral("Other name"));
+        QVERIFY(duplicateEdit.status == AccountManager::AccountEditStatus::AlreadyConnected);
+        QCOMPARE(duplicateEdit.accountId, id);
+        QCOMPARE(sessions.layout().account(id)->name, QStringLiteral("Office"));
         QCOMPARE(sessions.registeredBackends().size(), 1);
         QCOMPARE(sessions.activeBackend(), first);
         QCOMPARE(sessions.findAccount(server.origin(), QStringLiteral("same-user")),
@@ -1249,9 +1295,15 @@ private slots:
         QTRY_VERIFY(firstGuard.isNull());
         QVERIFY(sessions.activeBackend() == nullptr);
 
-        Account* reconnected = sessions.adoptAuthenticated(
-            duplicate, QStringLiteral("second"), QStringLiteral("Office"));
-        QCOMPARE(reconnected, persistent);
+        const auto recovery = sessions.finishAccountEdit(
+            id, duplicate, true, QStringLiteral("second"), QStringLiteral("Recovered"));
+        QVERIFY(recovery.status == AccountManager::AccountEditStatus::Authenticated);
+        QCOMPARE(recovery.accountId, id);
+        QCOMPARE(sessions.account(id), persistent);
+        QCOMPARE(sessions.layout().account(id)->name, QStringLiteral("Recovered"));
+        // Closing the credential editor must not destroy its adopted Backend.
+        sessions.discardCandidate(duplicate);
+        QCOMPARE(persistent->backend(), duplicate);
         QCOMPARE(persistent->id(), id);
         QCOMPARE(sessions.activeBackend(), duplicate);
         QCOMPARE(sessions.registeredBackends().size(), 1);

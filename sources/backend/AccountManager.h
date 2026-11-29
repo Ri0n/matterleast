@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
@@ -74,6 +76,27 @@ public:
     // Temporary candidates for user-entered credentials belong to this
     // manager until successfully reparented to their durable Account.
     Backend* createLoginBackend();
+
+    // Snapshot of editable account metadata and the manager-owned login
+    // candidate. The frontend releases the candidate with discardCandidate()
+    // when its editor closes; adopted sessions are no longer candidates.
+    struct AccountEdit {
+        QString server;
+        QString login;
+        QString displayName;
+        QString serverUserId;
+        bool connected = false;
+        Backend* candidate = nullptr;
+    };
+    enum class AccountEditStatus { MetadataOnly, Authenticated, AlreadyConnected, Rejected };
+    struct AccountEditResult {
+        AccountEditStatus status = AccountEditStatus::Rejected;
+        QString accountId;
+    };
+    std::optional<AccountEdit> beginAccountEdit(const QString& accountId);
+    AccountEditResult finishAccountEdit(const QString& accountId, Backend* candidate,
+                                        bool newCredentials, const QString& loginName,
+                                        const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
     void beginNewServerLogin(const BackendLoginData& credentials,
                              const QString& displayName = {});
@@ -122,6 +145,7 @@ signals:
     void credentialsStored(const QString& server, const QString& loginName);
 
 private:
+    void saveAccountAlias(const QString& accountId, const QString& displayName);
     Account* ensureAccount(const QString& id);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
