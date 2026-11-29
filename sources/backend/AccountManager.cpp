@@ -6,14 +6,6 @@
 #include <QUuid>
 #include <limits>
 
-#ifdef Q_OS_LINUX
-#include <QSocketNotifier>
-#include <cerrno>
-#include <linux/netlink.h>
-#include <linux/rtnetlink.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
 #include <QNetworkInformation>
 #elif QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && !defined(QT_NO_BEARERMANAGEMENT) && !defined(Q_OS_LINUX)
@@ -65,43 +57,9 @@ AccountManager::AccountManager(QObject* parent)
     connect(network, &QNetworkConfigurationManager::configurationChanged,
             this, [this](const QNetworkConfiguration&) { onNetworkChanged(); });
 #endif
-#ifdef Q_OS_LINUX
-    // VPN changes may not affect global network reachability.
-    const int fd = ::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK,
-                            NETLINK_ROUTE);
-    if (fd >= 0) {
-        sockaddr_nl address {};
-        address.nl_family = AF_NETLINK;
-        address.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR
-            | RTMGRP_IPV6_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_ROUTE;
-        if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
-            _routeChangeSocket = fd;
-            auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-            connect(notifier, &QSocketNotifier::activated, this, [this, fd] {
-                char buffer[8192];
-                bool changed = false;
-                for (;;) {
-                    const auto received = ::recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
-                    if (received > 0) { changed = true; continue; }
-                    if (received < 0 && errno == EINTR) continue;
-                    break;
-                }
-                if (changed) onNetworkChanged();
-            });
-        } else {
-            ::close(fd);
-        }
-    }
-#endif
 }
 
-AccountManager::~AccountManager()
-{
-#ifdef Q_OS_LINUX
-    if (_routeChangeSocket >= 0)
-        ::close(_routeChangeSocket);
-#endif
-}
+AccountManager::~AccountManager() = default;
 
 void AccountManager::scheduleRetry(const QString& id, RetryKind kind)
 {

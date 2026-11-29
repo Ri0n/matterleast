@@ -118,6 +118,9 @@ public:
     // via the shared scheduler; confirmed auth failures require user action.
     void restoreActiveProfile();
     void cancelPendingRestore(const QString& id, AccountConnectionState status);
+    // A platform connectivity/route change is a hint, not proof of reachability.
+    // Call on the account manager's thread; keep all retry policy here.
+    void onNetworkChanged();
 
     // Request retirement of a live session. The presentation acknowledges
     // only after releasing every dependent view of its Storage.
@@ -157,7 +160,6 @@ private:
     void cancelRetry(const QString& id, bool resetFailures = true);
     void armRetryTimer();
     void processRetries(bool force = false);
-    void onNetworkChanged();
     void reloadSessionAfterReplayGap(const QString& id);
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
@@ -168,9 +170,6 @@ private:
     QTimer _retryTimer;
     QHash<QString, PendingRetry> _pendingRetries;
     QHash<QString, int> _retryFailures;
-#ifdef Q_OS_LINUX
-    int _routeChangeSocket = -1;
-#endif
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
     QHash<QString, QPointer<Backend>> _pendingNewServers;
