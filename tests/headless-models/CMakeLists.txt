@@ -20,4 +20,10 @@ matterleast_add_headless_model_test(workspace-layout-test WorkspaceLayoutTest.cp
 matterleast_add_headless_model_test(workspace-account-catalog-test WorkspaceAccountCatalogTest.cpp)
 matterleast_add_headless_model_test(navigation-tabs-model-test NavigationTabsModelTest.cpp)
 
+add_executable(ml-options-test "${_matterleast_headless_test_source_dir}/MLOptionsTest.cpp")
+target_link_libraries(ml-options-test PRIVATE matterleast-settings Qt${QT_VERSION_MAJOR}::Test)
+set_target_properties(ml-options-test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME ml-options-test COMMAND ml-options-test)
+set_tests_properties(ml-options-test PROPERTIES LABELS "headless-models")
+
 unset(_matterleast_headless_test_source_dir)

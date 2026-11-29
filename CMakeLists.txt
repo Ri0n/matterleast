@@ -146,7 +146,7 @@ set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 
 option(QT_6 "Prefer Qt6" ON)
 option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
-    "Build only the extracted QtCore models and their tests (not a client)" OFF)
+    "Build only the extracted QtCore libraries and their tests (not a client)" OFF)
 
 if(ANDROID)
     message(FATAL_ERROR "Android frontend is not implemented yet; see docs/android-architecture-plan.md")
@@ -161,6 +161,7 @@ endif()
 
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core REQUIRED)
 include(cmake/MatterLeastModels.cmake)
+add_subdirectory(sources/options)
 
 if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
     include(CTest)
@@ -513,7 +514,7 @@ else()
     sources/spellcheck/SpellBackendHunspell.cpp
     sources/spellcheck/SpellBackendWindows.cpp)
   target_include_directories(matterleast-spellcheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sources")
-  target_link_libraries(matterleast-spellcheck PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
+  target_link_libraries(matterleast-spellcheck PUBLIC Qt${QT_VERSION_MAJOR}::Widgets matterleast-settings)
   if(APPLE)
     target_sources(matterleast-spellcheck PRIVATE sources/spellcheck/SpellBackendMac.mm)
     target_link_libraries(matterleast-spellcheck PUBLIC "-framework AppKit")
@@ -542,8 +543,9 @@ else()
   # The model library is also built by the headless configuration. Do not
   # compile the same implementation again into the desktop object library.
   list(REMOVE_ITEM SOURCES ${MATTERLEAST_MODEL_SOURCES})
+  list(FILTER SOURCES EXCLUDE REGEX "(^|/)options/")
   add_library(matterleast-core OBJECT ${SOURCES})
-  target_link_libraries(matterleast-core PUBLIC matterleast-models)
+  target_link_libraries(matterleast-core PUBLIC matterleast-models matterleast-settings)
   if(MATTERLEAST_ENABLE_AI)
     # SettingsWindow.h has feature-dependent members: propagate the definition
     # to all consumers of the object library to preserve class layout.

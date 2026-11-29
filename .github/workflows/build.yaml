@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           unset DISPLAY WAYLAND_DISPLAY
           export QT_QPA_PLATFORM=not-a-platform
-          for exe in view-navigation-session workspace-tree-model account-list-model workspace-layout workspace-account-catalog navigation-tabs-model; do
+          for exe in view-navigation-session workspace-tree-model account-list-model workspace-layout workspace-account-catalog navigation-tabs-model ml-options; do
             deps=$(ldd "build-headless/tests/$exe-test")
             echo "$deps"
             grep -q "libQt${{ matrix.qt }}Core" <<< "$deps"

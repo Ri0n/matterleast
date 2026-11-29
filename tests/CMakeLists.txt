@@ -1,11 +1,10 @@
 add_executable(application-font-test
     ApplicationFontTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/ui/FontSettingsWidget.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/ui/ApplicationFont.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp")
+    "${CMAKE_SOURCE_DIR}/sources/ui/ApplicationFont.cpp")
 target_include_directories(application-font-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(application-font-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+    matterleast-settings Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
 add_test(NAME application-font-test COMMAND application-font-test)
 set_tests_properties(application-font-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -492,7 +491,6 @@ set_tests_properties(composer-preview-markdown-test PROPERTIES
 add_executable(message-text-edit-widget-test
     MessageTextEditWidgetTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/chat-area/outgoing-post/MessageTextEditWidget.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp"
     "${CMAKE_SOURCE_DIR}/sources/widgets/InteractiveTextEdit.cpp"
 )
 
@@ -510,24 +508,6 @@ target_link_libraries(message-text-edit-widget-test
 
 add_test(NAME message-text-edit-widget-test COMMAND message-text-edit-widget-test)
 set_tests_properties(message-text-edit-widget-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
-add_executable(ml-options-test
-    MLOptionsTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp"
-)
-
-target_include_directories(ml-options-test
-    PRIVATE
-        "${CMAKE_SOURCE_DIR}/sources"
-)
-
-target_link_libraries(ml-options-test
-    PRIVATE
-        Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Core
-)
-
-add_test(NAME ml-options-test COMMAND ml-options-test)
 
 add_executable(quoted-reply-format-test
     QuotedReplyFormatTest.cpp
@@ -574,7 +554,6 @@ add_executable(post-cache-service-test
     "${CMAKE_SOURCE_DIR}/sources/backend/PostCacheStore.cpp"
     "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp"
     "${CMAKE_SOURCE_DIR}/sources/backend/LocalContentKeyStore.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp"
 )
 
 target_include_directories(post-cache-service-test
@@ -584,6 +563,7 @@ target_include_directories(post-cache-service-test
 
 target_link_libraries(post-cache-service-test
     PRIVATE
+        matterleast-settings
         matterleast-crypto
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
