@@ -32,7 +32,7 @@
 #include "backend/types/BackendPost.h"
 #include "notifications/AccountNotifications.h"
 #include "notifications/NotificationManager.h"
-#include "plugins/PluginManager.h"
+#include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
 #include "backend/PostRepository.h"
@@ -2427,8 +2427,8 @@ private slots:
     // so its process-global presentation state cannot affect scroll tests.
     void accountNotificationsObserveOnlyRegisteredSessions()
     {
-        AccountManager accounts;
-        PluginManager plugins(accounts);
+        ApplicationRuntime runtime;
+        auto& plugins = runtime.plugins();
         Backend first;
         Backend second;
         for (auto* owner : {&first, &second}) {

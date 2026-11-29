@@ -15,6 +15,7 @@
 
 #include "PluginHost.h"
 #include "PluginSignature.h"
+#include "application/ApplicationRuntime.h"
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
@@ -36,6 +37,9 @@ namespace Mattermost {
 namespace {
 
 const QString ManagerObjectName = QStringLiteral("matterleastPluginManager");
+// Preserve the optional application-wide lookup without QObject ownership
+// or a recursive child search. Only the composition root owns the manager.
+QPointer<PluginManager> currentManager;
 const char PluginActionProperty[] = "matterleastPluginAction";
 const char PluginIdProperty[] = "matterleastPluginId";
 
@@ -182,7 +186,7 @@ public:
 
     QString selectedAccountId() const override
     {
-        return manager_.accounts_.selectedAccountId();
+        return manager_.accounts().selectedAccountId();
     }
 
     QString conversationDisplayName(const QString& accountId,
@@ -254,30 +258,27 @@ private:
 
 PluginManager* PluginManager::instance()
 {
-    auto* app = QCoreApplication::instance();
-    return app ? app->findChild<PluginManager*>(
-        ManagerObjectName, Qt::FindDirectChildrenOnly) : nullptr;
+    return currentManager.data();
 }
 
-PluginManager::PluginManager(AccountManager& accounts, QObject* parent)
-    : QObject(parent)
-    , accounts_(accounts)
-    , conversationHost_(std::make_unique<ConversationHost>(accounts))
+PluginManager::PluginManager(ApplicationRuntime* runtime)
+    : runtime_(runtime)
+    , conversationHost_(std::make_unique<ConversationHost>(runtime->accounts()))
     , callsHost_(std::make_unique<CallsHost>(*this))
 {
     setObjectName(ManagerObjectName);
-    connect(&accounts_, &AccountManager::accountRegistered, this,
+    connect(&accounts(), &AccountManager::accountRegistered, this,
             [this](Backend* backend) {
         if (backend) connectBackendSignals(*backend);
     });
-    connect(&accounts_, &AccountManager::accountUnregistered, this,
+    connect(&accounts(), &AccountManager::accountUnregistered, this,
             [this](Backend* backend) {
         const QString id = backend ? accountId(*backend) : QString();
         if (id.isEmpty()) return;
         if (callsSnapshot().accountId == id) leaveCall(id);
         clearIncomingCalls(id);
     });
-    for (Backend* backend : accounts_.registeredBackends()) {
+    for (Backend* backend : accounts().registeredBackends()) {
         connectBackendSignals(*backend);
     }
     connect(this, &PluginManager::callsSnapshotChanged,
@@ -289,6 +290,13 @@ PluginManager::PluginManager(AccountManager& accounts, QObject* parent)
         connect(app, &QCoreApplication::aboutToQuit,
                 this, [this] { shutdown(); });
     }
+    Q_ASSERT(!currentManager);
+    currentManager = this;
+}
+
+AccountManager& PluginManager::accounts() const
+{
+    return runtime_->accounts();
 }
 
 void PluginManager::initializePlugins()
@@ -298,9 +306,7 @@ void PluginManager::initializePlugins()
 
 void PluginManager::restoreBackendConnections(Backend& backend)
 {
-    auto* app = QCoreApplication::instance();
-    auto* manager = app ? app->findChild<PluginManager*>(
-        ManagerObjectName, Qt::FindDirectChildrenOnly) : nullptr;
+    auto* manager = instance();
     if (manager && !manager->accountId(backend).isEmpty()) {
         manager->connectBackendSignals(backend);
     }
@@ -308,13 +314,13 @@ void PluginManager::restoreBackendConnections(Backend& backend)
 
 QString PluginManager::accountId(const Backend& backend) const
 {
-    const Account* account = accounts_.accountForBackend(&backend);
+    const Account* account = accounts().accountForBackend(&backend);
     return account ? account->id() : QString();
 }
 
 Backend* PluginManager::backendForAccount(const QString& id) const
 {
-    const Account* account = accounts_.account(id);
+    const Account* account = accounts().account(id);
     return account ? account->backend() : nullptr;
 }
 
@@ -365,6 +371,8 @@ void PluginManager::connectBackendSignals(Backend& backend)
 
 PluginManager::~PluginManager()
 {
+    if (currentManager.data() == this)
+        currentManager.clear();
     shutdown();
 }
 

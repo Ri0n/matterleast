@@ -55,13 +55,12 @@
 #include "backend/Backend.h"
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
-#include "application/ApplicationStartup.h"
+#include "application/ApplicationRuntime.h"
 #include "application/LoginAttempt.h"
 #include "backend/Account.h"
 #include "backend/UserActivityMonitor.h"
 #include "backend/CustomEmojiService.h"
 #include "options/MLOptions.h"
-#include "config/Config.h"
 #include "diagnostics/LoggingConfiguration.h"
 #include "ui/IconUtils.h"
 #include "ui/ApplicationFont.h"
@@ -101,11 +100,9 @@ private:
     void bindActiveNavigationView();
     void syncViewSidebar();
 
-    // One account domain; the application only owns its Widgets and tray.
-    AccountManager accounts;
-    PluginManager plugins;
+    // Application services outlive the frontend's dependent presentations.
+    ApplicationRuntime runtime;
     UserActivityMonitor _activityMonitor;
-    ApplicationStartup startup;
     std::unique_ptr<QMenu> trayIconMenu;
     std::unique_ptr<QSystemTrayIcon> trayIcon;
     AccountTrayBadgeMonitor trayBadges;
@@ -117,14 +114,11 @@ private:
 
 inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 :QApplication (argc, argv)
-,accounts(this)
-,plugins(accounts, this)
-,_activityMonitor(accounts, this)
-,startup(accounts, this)
+,_activityMonitor(runtime.accounts())
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)
-,accountNotifications(NotificationManager::instance(*trayIcon), plugins,
+,accountNotifications(NotificationManager::instance(*trayIcon), runtime.plugins(),
     [this](Backend& source, const QString& channelId, const QString& rootId) {
         return mainWindow && NavigationUiController::instance(*mainWindow)
             .isConversationVisible(source, channelId, rootId);
@@ -139,9 +133,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 
     OverlayScrollBarManager::install(*this);
 
-    Config::init ();
-    // Plugins are application-scoped, not owned by a Backend or Account.
-    plugins.initializePlugins();
+    runtime.initialize();
 	trayIcon->setToolTip(applicationDisplayName());
 	trayIcon->setContextMenu (trayIconMenu.get());
 	trayIcon->show();
@@ -211,10 +203,10 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             this, [this](const NotificationTarget& target) {
         if (!target.isValid()) return;
         auto* source = qobject_cast<Backend*>(target.accountSession.data());
-        const auto* owner = accounts.accountForBackend(source);
-        if (!owner || accounts.isRetiring(source)) return;
+        const auto* owner = runtime.accounts().accountForBackend(source);
+        if (!owner || runtime.accounts().isRetiring(source)) return;
         selectAccount(owner->id());
-        if (accounts.activeBackend() != source || !mainWindow) return;
+        if (runtime.accounts().activeBackend() != source || !mainWindow) return;
         if (!mainWindow->admitsNavigationBackend(*source)) return;
         if (mainWindow->isMinimized())
             mainWindow->showNormal();
@@ -231,27 +223,27 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 
     // The domain owns all network lifetimes; one permanent Widgets surface
     // admits and retires account presentations.
-    connect(&accounts, &AccountManager::accountConnected, this,
+    connect(&runtime.accounts(), &AccountManager::accountConnected, this,
             [this](Account* account, Backend* backend) {
         trayBadges.watch(*backend);
         accountNotifications.watch(*backend);
         attachAccountPresentation(*backend,
-                            account->id() == accounts.selectedAccountId());
+                            account->id() == runtime.accounts().selectedAccountId());
     });
-    connect(&accounts, &AccountManager::accountUnregistered, this,
+    connect(&runtime.accounts(), &AccountManager::accountUnregistered, this,
             [this](Backend* backend) {
         trayBadges.unwatch(backend);
         accountNotifications.unwatch(backend);
     });
-    connect(&accounts, &AccountManager::sessionRetirementRequested,
+    connect(&runtime.accounts(), &AccountManager::sessionRetirementRequested,
             this, &MattermostApplication::retireAccountPresentation);
-    connect(&accounts, &AccountManager::activeViewChanged, this,
+    connect(&runtime.accounts(), &AccountManager::activeViewChanged, this,
             [this](const QString&) {
         syncViewSidebar();
         bindActiveNavigationView();
-        accounts.persistViewSessions();
+        runtime.accounts().persistViewSessions();
     });
-    connect(&accounts, &AccountManager::layoutChanged, this,
+    connect(&runtime.accounts(), &AccountManager::layoutChanged, this,
             [this] {
         syncViewSidebar();
         bindActiveNavigationView();
@@ -267,8 +259,8 @@ MattermostApplication::~MattermostApplication()
     delete loginDialog.data();
     if (mainWindow) {
         mainWindow->saveState();
-        accounts.persistViewSessions();
-        for (auto* backend : accounts.registeredBackends())
+        runtime.accounts().persistViewSessions();
+        for (auto* backend : runtime.accounts().registeredBackends())
             if (backend && mainWindow->admitsNavigationBackend(*backend))
                 mainWindow->detachNavigationBackend(*backend);
         mainWindow.reset();
@@ -277,7 +269,7 @@ MattermostApplication::~MattermostApplication()
 
 void MattermostApplication::start()
 {
-    connect(&startup, &ApplicationStartup::catalogLoaded, this, [this](bool valid) {
+    connect(&runtime.startup(), &ApplicationStartup::catalogLoaded, this, [this](bool valid) {
         ensureMainWindow();
         if (!valid)
             mainWindow->showStartupError(tr("Saved account settings could not be read. "
@@ -287,7 +279,7 @@ void MattermostApplication::start()
         trayWindow.setWindow(mainWindow.get());
         mainWindow->show();
     });
-    connect(&startup, &ApplicationStartup::migrationFailed, this,
+    connect(&runtime.startup(), &ApplicationStartup::migrationFailed, this,
             [this](ApplicationStartup::MigrationError error) {
         if (error == ApplicationStartup::MigrationError::UnsupportedVersion)
             mainWindow->showStartupError(tr("Account settings were written by a newer "
@@ -296,9 +288,9 @@ void MattermostApplication::start()
             mainWindow->showStartupError(tr("The previous session could not be "
                 "migrated. Original settings were preserved."));
     });
-    connect(&startup, &ApplicationStartup::activeBackendReady, this,
+    connect(&runtime.startup(), &ApplicationStartup::activeBackendReady, this,
             [this] { mainWindow->showChannelsSidebar(); });
-    startup.start();
+    runtime.startup().start();
 }
 
 void MattermostApplication::ensureMainWindow()
@@ -314,18 +306,18 @@ void MattermostApplication::ensureMainWindow()
         mainWindow->restoreGeometry(geometry);
     else
         mainWindow->resize(1200, 800);
-    mainWindow->installServersSidebar(accounts);
-    plugins.attachMainWindow(*mainWindow);
+    mainWindow->installServersSidebar(runtime.accounts());
+    runtime.plugins().attachMainWindow(*mainWindow);
 
     // MainWindow saves the active Widgets bookmark first; AccountManager then
     // serializes all View sessions, including those not currently presented.
     connect(qApp, &QApplication::aboutToQuit, this,
-            [this] { accounts.persistViewSessions(); });
+            [this] { runtime.accounts().persistViewSessions(); });
     connect(mainWindow.get(), &MainWindow::serverOpenRequested, this,
             [this](const QString& id) { selectAccount(id); });
     connect(mainWindow.get(), &MainWindow::viewOpenRequested, this,
             [this](const QString& id) {
-        if (!accounts.activateView(id)) return;
+        if (!runtime.accounts().activateView(id)) return;
         syncViewSidebar();
         bindActiveNavigationView();
         if (mainWindow->backendOrNull()) mainWindow->showChannelsSidebar();
@@ -333,18 +325,18 @@ void MattermostApplication::ensureMainWindow()
     });
     connect(mainWindow.get(), &MainWindow::serverConnectRequested, this,
             [this](const QString& id) {
-        if (accounts.selectAccount(id)) accounts.restoreAccount(id);
+        if (runtime.accounts().selectAccount(id)) runtime.accounts().restoreAccount(id);
     });
     connect(mainWindow.get(), &MainWindow::serverSettingsRequested, this,
             [this](const QString& id) { openLoginWindow(id); });
     connect(mainWindow.get(), &MainWindow::serverDisconnectRequested, this,
-            [this](const QString& id) { accounts.disconnectAccount(id); });
+            [this](const QString& id) { runtime.accounts().disconnectAccount(id); });
     connect(mainWindow.get(), &MainWindow::addServerRequested, this,
             [this] { openLoginWindow(); });
     connect(mainWindow.get(), &MainWindow::logoutRequested, this, [this] {
-        if (auto* source = mainWindow->backendOrNull()) accounts.requestLogout(*source);
+        if (auto* source = mainWindow->backendOrNull()) runtime.accounts().requestLogout(*source);
     });
-    connect(&accounts, &AccountManager::activeBackendChanged, mainWindow.get(),
+    connect(&runtime.accounts(), &AccountManager::activeBackendChanged, mainWindow.get(),
             [this](Backend*) { syncViewSidebar(); });
     syncViewSidebar();
     bindActiveNavigationView();
@@ -354,7 +346,7 @@ void MattermostApplication::ensureMainWindow()
 void MattermostApplication::bindActiveNavigationView()
 {
     if (!mainWindow) return;
-    if (auto* session = accounts.viewSession(accounts.activeViewId()))
+    if (auto* session = runtime.accounts().viewSession(runtime.accounts().activeViewId()))
         mainWindow->bindViewNavigation(session);
     else
         mainWindow->unbindViewNavigation();
@@ -366,19 +358,19 @@ void MattermostApplication::syncViewSidebar()
     QStringList ids;
     QHash<QString, QString> labels;
     QString sorting = QStringLiteral("recent");
-    for (const auto& view : accounts.layout().views) {
-        if (view.id != accounts.activeViewId()) continue;
+    for (const auto& view : runtime.accounts().layout().views) {
+        if (view.id != runtime.accounts().activeViewId()) continue;
         ids = view.accountIds;
         sorting = view.directMessagesSorting;
         break;
     }
     for (const QString& id : ids) {
-        const auto* owner = accounts.account(id);
+        const auto* owner = runtime.accounts().account(id);
         const auto* record = owner ? owner->record() : nullptr;
         labels.insert(id, record ? record->name : id);
     }
-    Backend* selected = accounts.activeBackend();
-    if (selected && (accounts.isRetiring(selected)
+    Backend* selected = runtime.accounts().activeBackend();
+    if (selected && (runtime.accounts().isRetiring(selected)
                     || !mainWindow->admitsNavigationBackend(*selected)))
         selected = nullptr;
     mainWindow->selectPresentationBackend(selected);
@@ -387,7 +379,7 @@ void MattermostApplication::syncViewSidebar()
 
 void MattermostApplication::selectAccount(const QString& id, bool presentWindow)
 {
-    if (!accounts.selectAccount(id)) return;
+    if (!runtime.accounts().selectAccount(id)) return;
     if (mainWindow) {
         syncViewSidebar();
         bindActiveNavigationView();
@@ -403,7 +395,7 @@ void MattermostApplication::selectAccount(const QString& id, bool presentWindow)
 void MattermostApplication::populateAccountMenu(QMenu& menu)
 {
     menu.clear();
-    for (Account* item : accounts.allAccounts()) {
+    for (Account* item : runtime.accounts().allAccounts()) {
         const auto* record = item->record();
         if (!record)
             continue;
@@ -415,11 +407,11 @@ void MattermostApplication::populateAccountMenu(QMenu& menu)
                    ? tr("sign-in required") : tr("offline")) + QLatin1Char(')');
         QAction* action = menu.addAction(record->name + marker);
         action->setCheckable(true);
-        action->setChecked(item->id() == accounts.selectedAccountId());
+        action->setChecked(item->id() == runtime.accounts().selectedAccountId());
         connect(action, &QAction::triggered, this,
                 [this, id = item->id()] { selectAccount(id, true); });
     }
-    if (!accounts.empty())
+    if (!runtime.accounts().empty())
         menu.addSeparator();
     menu.addAction(tr("Add server…"), this,
                    [this] { openLoginWindow(); });
@@ -428,7 +420,7 @@ void MattermostApplication::populateAccountMenu(QMenu& menu)
 void MattermostApplication::attachAccountPresentation(Backend& backend, bool activate)
 {
     ensureMainWindow();
-    if (!accounts.accountForBackend(&backend)
+    if (!runtime.accounts().accountForBackend(&backend)
         || !mainWindow->attachNavigationBackend(backend)) {
         qCritical("Unable to attach account presentation");
         return;
@@ -447,8 +439,8 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
 {
     // User-triggered login wins over any outstanding legacy keyring lookup,
     // HTTP identity check or asynchronous migration attempt.
-    startup.cancelMigration();
-    if (!mainWindow && accounts.hasRetiringSessions())
+    runtime.startup().cancelMigration();
+    if (!mainWindow && runtime.accounts().hasRetiringSessions())
         return;
     if (loginDialog) {
         loginDialog->raise();
@@ -470,13 +462,13 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
             const BackendLoginData credentials = dialog->submittedCredentials();
             if (loginDialog == dialog) loginDialog = nullptr;
-            accounts.beginNewServerLogin(credentials, dialog->displayName());
+            runtime.accounts().beginNewServerLogin(credentials, dialog->displayName());
         });
         dialog->open();
         return;
     }
 
-    const auto edit = accounts.beginAccountEdit(recoveryAccountId);
+    const auto edit = runtime.accounts().beginAccountEdit(recoveryAccountId);
     if (!edit)
         return;
     const QPointer<Backend> candidate(edit->candidate);
@@ -493,7 +485,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
 
     connect(dialog, &QObject::destroyed, this, [this, candidate] {
         // AccountManager ignores candidates already adopted by an Account.
-        accounts.discardCandidate(candidate.data());
+        runtime.accounts().discardCandidate(candidate.data());
     });
     connect(dialog, &QDialog::rejected, this, [this, dialog] {
         if (loginDialog == dialog)
@@ -504,7 +496,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     connect(dialog, &QDialog::accepted, this,
             [this, dialog, candidate, recoveryAccountId] {
         loginDialog = nullptr;
-        const auto result = accounts.finishAccountEdit(
+        const auto result = runtime.accounts().finishAccountEdit(
             recoveryAccountId, candidate.data(), dialog->submittedNewCredentials(),
             dialog->authenticatedLoginName(), dialog->displayName());
         if (result.status == AccountManager::AccountEditStatus::AlreadyConnected) {
@@ -531,7 +523,7 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
     QMetaObject::invokeMethod(this, [this, itemGuard, backendGuard] {
         if (!backendGuard || !itemGuard) return;
         if (mainWindow) mainWindow->detachNavigationBackend(*backendGuard);
-        accounts.finishSessionRetirement(itemGuard.data(), backendGuard.data());
+        runtime.accounts().finishSessionRetirement(itemGuard.data(), backendGuard.data());
         syncViewSidebar();
     }, Qt::QueuedConnection);
 }
@@ -539,7 +531,7 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
 inline void MattermostApplication::showWindow()
 {
     if (!trayWindow.window()) {
-        if (accounts.empty())
+        if (runtime.accounts().empty())
             openLoginWindow();
         else {
             ensureMainWindow();
