@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "graphics/AvatarImage.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -79,7 +80,7 @@ void MainWindow::refreshProfileHeader()
     if (!user) return;
     auto* avatar = ui->usericon_label;
     avatar->setStatus(user->status);
-    avatar->setPixmap(user->avatar);
+    avatar->setPixmap(avatarPixmap(user->avatar));
     ui->usernameLabel->setText(user->username);
     const QString displayName = user->getDisplayName().trimmed();
     const QString accountName = user->username.trimmed();

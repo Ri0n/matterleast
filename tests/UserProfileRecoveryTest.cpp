@@ -14,6 +14,8 @@
 #include <QTcpSocket>
 
 #include "backend/Backend.h"
+#include "graphics/AvatarImage.h"
+#include "AvatarTestData.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendPost.h"
@@ -156,7 +158,7 @@ private slots:
         QTRY_COMPARE(changed.count(), 1);
         QCOMPARE(user->avatar_picture_update, uint64_t(2));
         QVERIFY(!user->avatar.isNull());
-        QCOMPARE(user->avatar.toImage().pixelColor(0, 0), QColor(Qt::blue));
+        QCOMPARE(avatarPixmap(user->avatar).toImage().pixelColor(0, 0), QColor(Qt::blue));
 
         // Both entry points should now use the same already-loaded revision.
         backend.retrieveUserAvatar(user->id);
@@ -182,8 +184,8 @@ private slots:
         BackendUser* user = backend.getStorage().addUser(ownProfile, true);
         QVERIFY(user);
         user->status = QStringLiteral("online");
-        user->avatar = QPixmap(24, 24);
-        user->avatar.fill(Qt::blue);
+        user->avatar = makeAvatarTestData(Qt::blue, 24);
+        QVERIFY(!user->avatar.isNull());
         user->avatar_picture_update = user->last_picture_update;
 
         auto post = makePost(backend.getStorage());
@@ -220,9 +222,8 @@ private slots:
 
         BackendUser* user = backend.getStorage().addUser(userJson());
         QVERIFY(user);
-        QPixmap picture(24, 24);
-        picture.fill(Qt::blue);
-        user->avatar = picture;
+        user->avatar = makeAvatarTestData(Qt::blue, 24);
+        QVERIFY(!user->avatar.isNull());
         user->avatar_picture_update = user->last_picture_update;
         auto& profiles = UserProfileService::instance(backend);
 
@@ -278,8 +279,8 @@ private slots:
 
         auto* peer = storage.addUser(userJson());
         QVERIFY(peer);
-        peer->avatar = QPixmap(32, 32);
-        peer->avatar.fill(Qt::blue);
+        peer->avatar = makeAvatarTestData(Qt::blue, 32);
+        QVERIFY(!peer->avatar.isNull());
         peer->avatar_picture_update = peer->last_picture_update;
         peer->status = QStringLiteral("online");
         emit UserProfileService::instance(backend).profileResolved(kUserId);

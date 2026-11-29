@@ -4,6 +4,7 @@
  */
 
 #include "ChannelQuickList.h"
+#include "graphics/AvatarImage.h"
 #include "SidebarQueueRows.h"
 
 #include <algorithm>
@@ -624,7 +625,7 @@ void ChannelQuickList::refresh()
             if (channel->type == BackendChannel::directChannel) {
                 BackendUser* user = owner->getStorage().getUserById(channel->name);
                 if (user) {
-                    item->setIcon(0, QIcon(user->avatar));
+                    item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
                     item->setData(0, SidebarItem::PresenceRole, user->status);
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
@@ -689,7 +690,7 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                   UserStatusEmoji::pixmap(
                       owner->emojiRegistry(), user, 18, font()));
-    item->setIcon(0, QIcon(user.avatar));
+    item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
     viewport()->update();
 }
 

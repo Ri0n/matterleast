@@ -8,6 +8,7 @@
  */
 
 #include "AttentionList.h"
+#include "graphics/AvatarImage.h"
 #include "SidebarQueueRows.h"
 
 #include <algorithm>
@@ -442,7 +443,7 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
         item->setData(0, SidebarItem::PresenceRole, user.status);
         item->setData(0, SidebarItem::CustomStatusEmojiRole,
                       UserStatusEmoji::pixmap(owner->emojiRegistry(), user, 18, font()));
-        item->setIcon(0, QIcon(user.avatar));
+        item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
     }
 }
 
@@ -607,7 +608,7 @@ void AttentionList::refresh()
                             }
                         });
                 } else {
-                    item->setIcon(0, QIcon(user->avatar));
+                    item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
                     if (user->avatar.isNull())
                         UserProfileService::instance(*owner).ensureAvatar(*user);
                 }

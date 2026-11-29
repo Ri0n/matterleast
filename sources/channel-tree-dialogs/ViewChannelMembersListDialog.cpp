@@ -23,6 +23,7 @@
  */
 
 #include "ViewChannelMembersListDialog.h"
+#include "graphics/AvatarImage.h"
 
 #include "ChannelMemberPagePolicy.h"
 #include "UserSearchDialog.h"
@@ -267,7 +268,7 @@ private:
             return;
         }
         avatar_->setPixmap(AvatarUtils::withStatus(
-            user_->avatar,
+            avatarPixmap(user_->avatar),
             MemberAvatarSize,
             user_->status,
             MemberPresenceBadgeSize,

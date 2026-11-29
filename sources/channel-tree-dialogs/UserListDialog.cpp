@@ -23,6 +23,7 @@
  */
 
 #include "UserListDialog.h"
+#include "graphics/AvatarImage.h"
 
 #include <set>
 
@@ -54,7 +55,7 @@ QIcon userListIcon(const BackendUser* user, const QColor& background)
     if (!user || user->avatar.isNull()) {
         return {};
     }
-    return QIcon(AvatarUtils::withStatus(user->avatar,
+    return QIcon(AvatarUtils::withStatus(avatarPixmap(user->avatar),
                                          UserListAvatarSize,
                                          user->status,
                                          UserListPresenceBadgeSize,
@@ -77,7 +78,6 @@ UserListEntry::UserListEntry (const BackendUser* user, bool disabledItem)
 		fields[userName] += " (" + user->nickname + ")";
 	}
 
-	userAvatar = &user->avatar;
 	fields[userStatus] = user->status;
 	dataPointer = user;
 }

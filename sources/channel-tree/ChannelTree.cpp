@@ -23,6 +23,7 @@
  */
 
 #include "ChannelTree.h"
+#include "graphics/AvatarImage.h"
 
 #include <QAbstractItemModel>
 #include <algorithm>
@@ -1067,7 +1068,7 @@ ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamIte
     const BackendUser& self = backend.getLoginUser();
     item->setStatus(self.status);
     if (!self.avatar.isNull()) {
-        item->setIcon(QIcon(self.avatar));
+        item->setIcon(QIcon(avatarPixmap(self.avatar)));
     }
 
     if (!personalUserConnected) {
@@ -1149,7 +1150,7 @@ void ChannelTree::refreshPersonalItems()
             continue;
         auto* personalItem = static_cast<ChannelItem*>(row);
         personalItem->setStatus(self.status);
-        personalItem->setIcon(self.avatar.isNull() ? QIcon() : QIcon(self.avatar));
+        personalItem->setIcon(self.avatar.isNull() ? QIcon() : QIcon(avatarPixmap(self.avatar)));
         row->setData(0, ItemChannelIdRole, channel ? channel->id : QString());
     }
 }
@@ -1195,7 +1196,7 @@ ChannelItem* ChannelTree::createChannelItem(Backend& backend, TeamItem* teamItem
         if (auto* user = backend.getStorage().getUserById(channel.name)) {
             bindDirectUser(backend, *user);
             item->setStatus(user->status);
-            item->setIcon(QIcon(user->avatar));
+            item->setIcon(QIcon(avatarPixmap(user->avatar)));
             item->setData(0, SidebarItem::CustomStatusEmojiRole,
                           UserStatusEmoji::pixmap(backend.emojiRegistry(), *user, 18, font()));
         }
@@ -1240,7 +1241,7 @@ void ChannelTree::updateDirectUserVisuals(const BackendUser& user)
     const auto* channel = owner->getStorage().getDirectChannelByUserId(user.id);
     if (!channel)
         return;
-    const QIcon avatar(user.avatar);
+    const QIcon avatar(avatarPixmap(user.avatar));
     for (QTreeWidgetItem* row : channelToItemMap.value(
              {accountIdForBackend(owner), channel->id})) {
         if (row && row->data(0, ItemKindRole).toInt() == ChannelItemKind) {

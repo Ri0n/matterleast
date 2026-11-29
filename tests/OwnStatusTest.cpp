@@ -21,6 +21,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "AvatarTestData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/CustomStatusValidation.h"
 #include "backend/NetworkRequest.h"
@@ -144,8 +145,8 @@ private slots:
         QVERIFY(user);
         QCOMPARE(backend.getStorage().loginUser, user);
         // Prevent unrelated avatar HTTP work from the profile dialog.
-        user->avatar = QPixmap(16, 16);
-        user->avatar.fill(Qt::red);
+        user->avatar = makeAvatarTestData(Qt::red, 16);
+        QVERIFY(!user->avatar.isNull());
         user->avatar_picture_update = user->last_picture_update;
         user->status = QStringLiteral("away");
 
