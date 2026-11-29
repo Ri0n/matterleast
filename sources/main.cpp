@@ -36,7 +36,6 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QHash>
-#include <QSet>
 #include <QUrl>
 
 #if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
@@ -92,12 +91,11 @@ public:
                          const QString& suggestedLogin = {});
     void showWindow();
     void toggleShowWindow();
-    void beginLogout(Backend& backend, bool authenticationExpired = false);
 
 private:
     void ensureMainWindow();
     void attachAccountPresentation(Backend& backend, bool activate);
-    void suspendProfileConnection(Account* account, Backend* backend);
+    void retireAccountPresentation(Account* account, Backend* backend);
     void populateAccountMenu(QMenu& menu);
     void selectAccount(const QString& accountId, bool presentWindow = false);
     void bindActiveNavigationView();
@@ -113,7 +111,6 @@ private:
     AccountTrayBadgeMonitor trayBadges;
     AccountNotifications accountNotifications;
     std::unique_ptr<MainWindow> mainWindow;
-    QSet<Backend*> closingAccounts;
     QPointer<LoginDialog> loginDialog;
     TrayWindowController trayWindow;
 };
@@ -215,7 +212,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         if (!target.isValid()) return;
         auto* source = qobject_cast<Backend*>(target.accountSession.data());
         const auto* owner = accounts.accountForBackend(source);
-        if (!owner || closingAccounts.contains(source)) return;
+        if (!owner || accounts.isRetiring(source)) return;
         selectAccount(owner->id());
         if (accounts.activeBackend() != source || !mainWindow) return;
         if (!mainWindow->admitsNavigationBackend(*source)) return;
@@ -245,12 +242,9 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             [this](Backend* backend) {
         trayBadges.unwatch(backend);
         accountNotifications.unwatch(backend);
-        closingAccounts.remove(backend);
     });
-    connect(&accounts, &AccountManager::profileSuspensionRequested, this,
-            [this](Account* account, Backend* backend) {
-        suspendProfileConnection(account, backend);
-    });
+    connect(&accounts, &AccountManager::sessionRetirementRequested,
+            this, &MattermostApplication::retireAccountPresentation);
     connect(&accounts, &AccountManager::activeViewChanged, this,
             [this](const QString&) {
         syncViewSidebar();
@@ -348,7 +342,7 @@ void MattermostApplication::ensureMainWindow()
     connect(mainWindow.get(), &MainWindow::addServerRequested, this,
             [this] { openLoginWindow(); });
     connect(mainWindow.get(), &MainWindow::logoutRequested, this, [this] {
-        if (auto* source = mainWindow->backendOrNull()) beginLogout(*source);
+        if (auto* source = mainWindow->backendOrNull()) accounts.requestLogout(*source);
     });
     connect(&accounts, &AccountManager::activeBackendChanged, mainWindow.get(),
             [this](Backend*) { syncViewSidebar(); });
@@ -384,7 +378,7 @@ void MattermostApplication::syncViewSidebar()
         labels.insert(id, record ? record->name : id);
     }
     Backend* selected = accounts.activeBackend();
-    if (selected && (closingAccounts.contains(selected)
+    if (selected && (accounts.isRetiring(selected)
                     || !mainWindow->admitsNavigationBackend(*selected)))
         selected = nullptr;
     mainWindow->selectPresentationBackend(selected);
@@ -439,8 +433,6 @@ void MattermostApplication::attachAccountPresentation(Backend& backend, bool act
         qCritical("Unable to attach account presentation");
         return;
     }
-    connect(&backend, &Backend::authenticationExpired, this,
-            [this, owner = &backend] { beginLogout(*owner, true); });
     syncViewSidebar();
     bindActiveNavigationView();
     if (activate) {
@@ -456,7 +448,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     // User-triggered login wins over any outstanding legacy keyring lookup,
     // HTTP identity check or asynchronous migration attempt.
     startup.cancelMigration();
-    if (!mainWindow && !closingAccounts.isEmpty())
+    if (!mainWindow && accounts.hasRetiringSessions())
         return;
     if (loginDialog) {
         loginDialog->raise();
@@ -528,44 +520,18 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     dialog->open();
 }
 
-void MattermostApplication::suspendProfileConnection(Account* item, Backend* backend)
+void MattermostApplication::retireAccountPresentation(Account* item, Backend* backend)
 {
-    if (!item || !backend || item->backend() != backend
-        || closingAccounts.contains(backend))
-        return;
-    closingAccounts.insert(backend);
     accountNotifications.unwatch(backend);
     trayBadges.unwatch(backend);
     const QPointer<Account> itemGuard(item);
     const QPointer<Backend> backendGuard(backend);
-    // Retire dependent widgets before the manager resets Storage, after
-    // the triggering menu/signal stack unwinds. The window survives.
+    // Unwind the initiating UI stack, then release every dependent view
+    // before the account domain is permitted to reset Storage.
     QMetaObject::invokeMethod(this, [this, itemGuard, backendGuard] {
-        if (!backendGuard) return;
+        if (!backendGuard || !itemGuard) return;
         if (mainWindow) mainWindow->detachNavigationBackend(*backendGuard);
-        if (itemGuard)
-            accounts.finishProfileSuspension(itemGuard.data(), backendGuard.data());
-        syncViewSidebar();
-    }, Qt::QueuedConnection);
-}
-
-void MattermostApplication::beginLogout(Backend& backend, bool authenticationExpired)
-{
-    if (closingAccounts.contains(&backend)) return;
-    Account* item = accounts.accountForBackend(&backend);
-    if (!item) return;
-    closingAccounts.insert(&backend);
-    accountNotifications.unwatch(&backend);
-    trayBadges.unwatch(&backend);
-    const QPointer<Account> guard(item);
-    const QPointer<Backend> backendGuard(&backend);
-    accounts.prepareStop(item, authenticationExpired);
-
-    QMetaObject::invokeMethod(this, [this, guard, backendGuard, authenticationExpired] {
-        if (!backendGuard) return;
-        if (mainWindow) mainWindow->detachNavigationBackend(*backendGuard);
-        if (guard) accounts.finishStop(guard.data(), authenticationExpired);
-        else closingAccounts.remove(backendGuard.data());
+        accounts.finishSessionRetirement(itemGuard.data(), backendGuard.data());
         syncViewSidebar();
     }, Qt::QueuedConnection);
 }
