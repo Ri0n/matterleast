@@ -1,12 +1,36 @@
 # Android and frontend-independent architecture
 
-Status: proposed implementation plan, 2026-11-29.
+Status: roadmap with maintainer-confirmed constraints, 2026-11-29. Implementation not started.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
 ## Scope and non-goals
 
 Phase A separates application/business logic and reusable presentation from Widgets, without introducing QML at all. Phase B adds an Android-only Qt Quick frontend on top of the same production code. A future CLI/TUI is a design constraint, not a product deliverable. Desktop remains Widgets, including Qt 5 and Qt 6 support, without discovering, compiling, linking, deploying or requiring Qt Qml/Quick (including transitive dependencies introduced by this work). No desktop UI redesign, Qt baseline bump, plugin SDK ABI change, settings migration, cache schema change or dependency upgrade solely for this refactor. Do not rewrite working backend or timeline algorithms. Android UX must be native to the form factor, not a copy of desktop layouts.
+
+## Maintainer decisions and detailed plans (2026-11-29)
+
+- Confirmed Qt5/Qt6 desktop, headless core without QtGui, existing desktop plugin ABI, Android 9/API 28 and arm64-v8a initial baseline (toolchain compatibility still to verify), Calls optional for first usable APK.
+- Desktop visual appearance and behavior must remain unchanged; internal model/view/controller refactoring is explicitly expected. No frontend-specific conditional branches inside ChatArea, ChatLogWidget or OutgoingPostCreator. Keep these as desktop implementations; Android QML and Quick adapters together under a separate mobile frontend, future terminal separate. Platform-level conditionals at adapter/build boundaries only.
+- LongList: reuse the existing algorithm by extracting generic QtCore geometry/anchor/demand/materialization engine from LongListWidget; desktop and future Quick adapter use it. Do not write a second approximation in JavaScript or replace desktop scroll implementation wholesale. Generic component reusable beyond chat and across projects.
+- Sidebar: preserve complex working ordering, incremental reconcile and drag/drop semantics; characterize before migration and require manual review.
+- Document every discovery and design change in this dedicated branch as work proceeds, before implementing high-risk changes. Each high/very-high milestone has its own current/target architecture, preserve/do-not-change list, proposed PR sequence and tests. Existing authoritative subsystem docs are linked, not duplicated. Findings are evidence, proposals marked as such; update status/results in place, not an unbounded changelog.
+- Prefer MIT for independently authored project-owned new files and rights-cleared existing files; audit historical provenance before relicensing. See [licensing](android/licensing.md). No blanket relicensing.
+
+| Work package | Detailed plan |
+| --- | --- |
+| A1 | [a1-build-boundaries](android/a1-build-boundaries.md) |
+| A2 | [a2-application-lifecycle](android/a2-application-lifecycle.md) |
+| A3 | [a3-core-platform-plugins](android/a3-core-platform-plugins.md) |
+| A4 | [a4-sidebar](android/a4-sidebar.md) |
+| A5 | [a5-conversation-navigation](android/a5-conversation-navigation.md) |
+| A6 | [a6-long-list-and-timeline](android/a6-long-list-and-timeline.md) |
+| A7 | [a7-composer-post-actions](android/a7-composer-post-actions.md) |
+| A8 | [a8-remaining-ui-services](android/a8-remaining-ui-services.md) |
+| B3 | [b3-quick-long-list](android/b3-quick-long-list.md) |
+| B5 | [b5-mobile-lifecycle](android/b5-mobile-lifecycle.md) |
+| B6 | [b6-feature-parity](android/b6-feature-parity.md) |
+| L1 | [Cross-project licensing](android/licensing.md) |
 
 ## Dependency and lifetime contract
 
@@ -17,7 +41,7 @@ Proposed build graph (names may be adjusted during A1):
 - Android executable and QML module (phase B only): Qt6 Quick/Qml/QuickControls, Android platform adapters and optional Multimedia. No Widgets frontend or desktop plugin implementation in the APK. Do not use a QML engine as a service locator.
 - Future console can compose the first two layers with QCoreApplication and its own platform adapters.
 Dependencies point down only; no shared service includes a frontend header. QObject properties/signals and model roles are allowed in A and require no QML. Prefer concrete classes with clear ownership and small test seams to interfaces for every class. Platform ports only where capability actually varies (credential access, notification delivery, file/URI access, activity, media, OS integration). Async requests have explicit completion, failure and cancellation; no nested QEventLoop, modal dialog in core, timer-based workaround or unowned callback.
-Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. AccountManager remains sole owner of account connection lifetime; one backend per active account; views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Pixel geometry and concrete widgets/delegates belong only to frontends.
+Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. AccountManager remains sole owner of account connection lifetime; one backend per active account; views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Concrete widget/delegate geometry application belongs to frontends; the generic long-list engine owns reusable numeric geometry, viewport intent and range planning, never a chat controller. See A6.
 
 ## Baseline audit
 
@@ -68,7 +92,7 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 
 ### A6 — timeline, viewport semantics and read tracking (high-risk milestone)
 1. Preserve AbstractPostSource / IndexedPostSource contract and current Channel/Thread -> Filtered -> Outbox chain; do not create second authoritative post list. Introduce a reusable QAbstractListModel adapter/projector exposing identity, availability, pending/error/delivery, semantic row data and exact source transitions. Desktop can consume the same controller/source contract with LongListWidget; do not replace LongListWidget by QListView merely for uniformity. Avoid materializing entire histories or one QObject per unloaded row. Map gaps and synthetic rows explicitly, never invent read evidence or fetch in data().
-2. Move non-geometry semantics from ChatLogWidget/PostListWidget: semantic seek/anchor intent, visibility/read policy, tail/manual tracking, unread separator, first-unread lookup, author/day boundaries, selection/action state where shared. LongListWidget alone owns desktop pixel geometry, materialization, anchor locks; future QML adapter owns its own geometry. Shared semantic bookmark/request vocabulary must not depend on scrollbars. Do not force pixel-based abstractions common.
+2. Move non-geometry semantics from ChatLogWidget/PostListWidget: semantic seek/anchor intent, visibility/read policy, tail/manual tracking, unread separator, first-unread lookup, author/day boundaries, selection/action state where shared. The generic LongListCore extracted from LongListWidget owns shared numeric geometry, materialization planning and anchor locks; Widgets and future Quick adapters measure/apply geometry without duplicating the algorithm. Shared semantic bookmark/request vocabulary must not depend on scrollbars. Do not force pixel-based abstractions common.
 3. View reports actual eligible post visibility (including lower edge), focus/foreground, tail state and passive-restore status; common controller decides read advancement and server ack. Hidden/inactive/placeholder/partially visible/initial restore cannot produce false read state; Following and Attention share state, preserve manual mark-unread and replay reconciliation.
 4. Preserve exact structural signals: layoutChanged only genuine unrepresentable identity remap; optimistic confirmation must keep stable row and anchor, not reset; gap requests coalesce through existing timeline service; bounded residency/cache and leases. No timer hacks.
 5. Headless source/model/visibility simulation tests for sparse history, prepend/append, reconnect, local echo/confirm/retry, delete/edit/reaction, filters, seek to unloaded root, multi-window observations, thread unread and passive restore. Desktop manual test long text/image/video, fast scroll, anchor stability, tail, unread and memory/materialization budget; compare baseline.
@@ -94,7 +118,7 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 ## Phase B — Android-only Qt Quick frontend
 
 ### B1 — build and device foundation
-- Choose Qt6 Android toolchain/NDK/SDK via dependency lock after compatibility audit; provisional arm64-v8a primary ABI, API 28 candidate based on AnyKeep, not a final product decision. Use existing AnyKeep Android build scripts as reference, not copy credentials or assumptions. Decide app/package ID, minimum/target SDK, release distribution/signing with maintainer before publication.
+- Choose Qt6 Android toolchain/NDK/SDK via dependency lock after compatibility audit; maintainer-confirmed initial arm64-v8a primary ABI and API 28 baseline, subject to toolchain validation. Use existing AnyKeep Android build scripts as reference, not copy credentials or assumptions. Decide app/package ID, minimum/target SDK, release distribution/signing with maintainer before publication.
 - Explicit Android/mobile target selected by Android toolchain; Qt Qml/Quick/Controls found only in mobile branch, reject unsupported Qt5 Android. QGuiApplication + shared runtime + qt_add_qml_module; no Widgets frontend, no desktop-only plugin/updater/X11/DBus dependencies. Mobile-only QML registrations in mobile C++; avoid QML types/macros in shared model.
 - Minimal shell, logging, translations, theme, platform adapter, lifecycle and Android Back. CI build/debug APK and inspect dependency payload; no release publishing yet. Use actual device/emulator smoke as a separate gate. Keep desktop jobs unchanged.
 
@@ -103,7 +127,7 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 - Phone-first stack navigation: server/workspace selector, Channels/DM/Unread/Following/Attention, conversation/thread pages; no desktop splitter/tabs mandated. Back, deep link, notification open, search, tablet behavior later. Explicit page visibility and application state feed shared controller. UI design reviewed separately.
 
 ### B3 — virtualized timeline and basic messaging
-- Qt Quick ListView or custom lightweight viewport only after prototype proves sparse history, variable delegate height, prepend/anchor/seek/tail behavior. Reuse model/source adapter; no Flickable+Repeater of all posts, no duplicate history or fetching from delegate construction. Delegate recycling safe by identity. Report true viewport visibility; hidden/suspended app never acknowledges incidental reads.
+- Generic QuickLongList wraps the shared A6 engine; choose ListView-compatible or custom lightweight viewport only after prototype proves single geometry ownership, sparse history, variable delegate height, prepend/anchor/seek/tail behavior. Reuse model/source adapter; no Flickable+Repeater of all posts, no duplicate history or fetching from delegate construction. Delegate recycling safe by identity. Report true viewport visibility; hidden/suspended app never acknowledges incidental reads.
 - Text/markdown/links/mentions/emoji, reply/thread, editing/deletion, reactions, unread separator, outbox/delivery/retry, draft persistence, local/server history. Test scroll/read/seek semantics against desktop and shared fixture, including keyboard resizing and long messages. Optimize after profiling real device.
 
 ### B4 — attachments, media and composer
@@ -127,7 +151,7 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 - Prefer one active dependent PR at a time; independent PRs only where clearly non-overlapping. Name branches android/aN-description or android/bN-description; state phase/acceptance tests, ownership, risks and non-goals in PR. Green required CI before merge; use meaningful squash merge as in AGENTS.md; no gratuitous history rewrite. [skip ci] only for non-build intermediate commits per AGENTS.md. Documentation-only initial commit does not imply tested code.
 - Integrate master periodically using ordinary merge commits to feat/android, never rewrite shared history; record conflicts and rerun required CI. Unrelated fixes/releases continue on master and can be brought in by master merge. Urgent fix needed on both: normal master PR first if independent, avoid duplicating commits.
 - Track status per work package here as pending/in progress/accepted, with PR link and verification only when useful. Update subsystem contracts with actual changes. At A9 review decide if a separate safe refactor merge to master is desirable; default per request is integration branch remains the target through B7, no merge into master without approval. No nightly/release packaging trigger change that publishes this branch.
-- No production code or build changes until plan review. Do not conflate proposed class names, target names, SDK versions and UI design with approved final decisions.
+- No production code or build changes for this documentation update; before each high-risk implementation, review its detailed plan. Do not conflate proposed class names, target names, SDK versions and UI design with approved final decisions.
 
 ## Open decisions before implementation milestones
 - A1: exact CMake target names/source placement, QtGui support split, dependency closure and CI job strategy; preserve existing desktop packaging and ABI.
