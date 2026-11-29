@@ -26,6 +26,7 @@ namespace Mattermost {
 ApplicationRuntime::ApplicationRuntime()
     : _plugins(this)
     , _startup(this)
+    , _activity(this)
 {
 }
 

@@ -23,6 +23,7 @@
 
 #include "application/ApplicationStartup.h"
 #include "backend/AccountManager.h"
+#include "backend/UserActivityMonitor.h"
 #include "plugins/PluginManager.h"
 
 namespace Mattermost {
@@ -40,6 +41,7 @@ public:
     AccountManager& accounts() { return _accounts; }
     PluginManager& plugins() { return _plugins; }
     ApplicationStartup& startup() { return _startup; }
+    UserActivityMonitor& activity() { return _activity; }
 
 private:
     // C++ member lifetimes, not QObject parenting, own these services.
@@ -47,6 +49,7 @@ private:
     AccountManager _accounts;
     PluginManager _plugins;
     ApplicationStartup _startup;
+    UserActivityMonitor _activity;
 };
 
 } // namespace Mattermost

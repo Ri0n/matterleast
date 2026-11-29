@@ -43,8 +43,12 @@ private slots:
             QVERIFY(!runtime.accounts().parent());
             QVERIFY(!runtime.plugins().parent());
             QVERIFY(!runtime.startup().parent());
+            QVERIFY(!runtime.activity().parent());
             QCOMPARE(PluginManager::instance(), &runtime.plugins());
 
+            connect(&runtime.activity(), &QObject::destroyed, this, [&] {
+                destructionOrder.append(QStringLiteral("activity"));
+            });
             connect(&runtime.startup(), &QObject::destroyed, this, [&] {
                 destructionOrder.append(QStringLiteral("startup"));
             });
@@ -60,9 +64,26 @@ private slots:
             QVERIFY(loaded.first().first().toBool());
             QVERIFY(runtime.accounts().empty());
         }
-        QCOMPARE(destructionOrder, QStringList({QStringLiteral("startup"),
+        QCOMPARE(destructionOrder, QStringList({QStringLiteral("activity"), QStringLiteral("startup"),
                  QStringLiteral("plugins"), QStringLiteral("accounts")}));
         QVERIFY(!PluginManager::instance());
+    }
+
+    void activityUsesOnlyObservedInputOrNativeIdle()
+    {
+        ApplicationRuntime runtime;
+        auto& activity = runtime.activity();
+        QCOMPARE(activity.idleTimeMs(), qint64(-1));
+        activity.setIdleTimeProvider([] { return qint64(-1); });
+        QCOMPARE(activity.idleTimeMs(), qint64(-1));
+        activity.setIdleTimeProvider([] { return qint64(123456); });
+        QCOMPARE(activity.idleTimeMs(), qint64(123456));
+        activity.recordInput();
+        QCOMPARE(activity.idleTimeMs(), qint64(123456));
+        activity.setIdleTimeProvider([] { return qint64(-1); });
+        QVERIFY(activity.idleTimeMs() >= 0);
+        activity.setIdleTimeProvider({});
+        QVERIFY(activity.idleTimeMs() >= 0);
     }
 
     void invalidCatalogPreserved()

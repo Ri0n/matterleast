@@ -58,7 +58,7 @@
 #include "application/ApplicationRuntime.h"
 #include "application/LoginAttempt.h"
 #include "backend/Account.h"
-#include "backend/UserActivityMonitor.h"
+#include "platform/desktop/activity/DesktopActivitySource.h"
 #include "backend/CustomEmojiService.h"
 #include "options/MLOptions.h"
 #include "diagnostics/LoggingConfiguration.h"
@@ -102,7 +102,7 @@ private:
 
     // Application services outlive the frontend's dependent presentations.
     ApplicationRuntime runtime;
-    UserActivityMonitor _activityMonitor;
+    DesktopActivitySource _activitySource;
     std::unique_ptr<QMenu> trayIconMenu;
     std::unique_ptr<QSystemTrayIcon> trayIcon;
     AccountTrayBadgeMonitor trayBadges;
@@ -114,7 +114,7 @@ private:
 
 inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 :QApplication (argc, argv)
-,_activityMonitor(runtime.accounts())
+,_activitySource(runtime.activity())
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)
