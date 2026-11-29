@@ -11,6 +11,7 @@
 
 #include "backend/Backend.h"
 #include "login/LoginDialog.h"
+#include "application/LoginAttempt.h"
 #include "backend/AccountManager.h"
 #include "migrations/MigrationManager.h"
 #include "backend/LoginResponsePolicy.h"
@@ -209,7 +210,8 @@ private slots:
 
         Backend second;
         {
-            LoginDialog addDialog(nullptr, second);
+            LoginAttempt attempt(second);
+            LoginDialog addDialog(nullptr, attempt);
             auto* host = addDialog.findChild<QLineEdit*>(
                 QStringLiteral("domain_lineEdit"));
             auto* progress = addDialog.findChild<QLabel*>(
@@ -232,7 +234,8 @@ private slots:
         const QString oldDomain = settings->value<QString>(QStringLiteral("domain"));
         const QString oldUser = settings->value<QString>(QStringLiteral("username"));
         Backend backend;
-        LoginDialog editor(nullptr, backend,
+        LoginAttempt attempt(backend);
+        LoginDialog editor(nullptr, attempt,
                            QStringLiteral("https://work.example.org/"),
                            QStringLiteral("alice@example.org"), true);
         auto* domain = editor.findChild<QLineEdit*>(QStringLiteral("domain_lineEdit"));
@@ -255,6 +258,79 @@ private slots:
         QCOMPARE(settings->value<QString>(QStringLiteral("domain")), oldDomain);
         QCOMPARE(settings->value<QString>(QStringLiteral("username")), oldUser);
         QVERIFY(!backend.loggedIn());
+    }
+
+    void interactiveAttemptValidatesAndRetries()
+    {
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend candidate;
+        LoginAttempt attempt(candidate);
+        QSignalSpy started(&attempt, &LoginAttempt::started);
+        QSignalSpy failed(&attempt, &LoginAttempt::failed);
+        QSignalSpy authenticated(&attempt, &LoginAttempt::authenticated);
+
+        BackendLoginData credentials;
+        QVERIFY(LoginAttempt::validate(credentials) == LoginAttempt::CredentialError::InvalidServer);
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        QVERIFY(LoginAttempt::validate(credentials) == LoginAttempt::CredentialError::MissingCredentials);
+        QVERIFY(!attempt.start(credentials));
+        QCOMPARE(started.count(), 0);
+        credentials.username = QStringLiteral("test-user");
+        credentials.token = QStringLiteral("test-token");
+
+        QVERIFY(attempt.start(credentials));
+        QVERIFY(attempt.inProgress());
+        QVERIFY(!attempt.start(credentials));
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(!attempt.inProgress());
+        QCOMPARE(server.identityRequests, 1);
+        QCOMPARE(authenticated.count(), 0);
+
+        server.offline = false;
+        QVERIFY(attempt.start(credentials));
+        QTRY_COMPARE(authenticated.count(), 1);
+        QCOMPARE(authenticated.first().first().toString(), credentials.username);
+        QCOMPARE(started.count(), 2);
+        QCOMPARE(server.identityRequests, 2);
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!attempt.inProgress());
+        QVERIFY(!attempt.start(credentials));
+        QVERIFY(candidate.loggedIn());
+    }
+
+    void interactiveAttemptCancelsBeforeRetry()
+    {
+        LoginHttpServer stalled;
+        LoginHttpServer replacement;
+        stalled.holdResponses = true;
+        replacement.offline = false;
+        QVERIFY(stalled.listen(QHostAddress::LocalHost));
+        QVERIFY(replacement.listen(QHostAddress::LocalHost));
+        Backend candidate;
+        LoginAttempt attempt(candidate);
+        QSignalSpy failed(&attempt, &LoginAttempt::failed);
+        QSignalSpy authenticated(&attempt, &LoginAttempt::authenticated);
+
+        BackendLoginData credentials;
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(stalled.serverPort());
+        credentials.username = QStringLiteral("old-user");
+        credentials.token = QStringLiteral("old-token");
+        QVERIFY(attempt.start(credentials));
+        QTRY_COMPARE(stalled.identityRequests, 1);
+        attempt.cancel();
+        QVERIFY(!attempt.inProgress());
+        QVERIFY(!candidate.loggedIn());
+
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(replacement.serverPort());
+        credentials.username = QStringLiteral("new-user");
+        credentials.token = QStringLiteral("new-token");
+        QVERIFY(attempt.start(credentials));
+        QTRY_COMPARE(authenticated.count(), 1);
+        QCOMPARE(authenticated.first().first().toString(), credentials.username);
+        QCOMPARE(replacement.identityRequests, 1);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(candidate.loggedIn());
     }
 
     void canCancelInFlightSavedSessionAndConnectToAnotherServer()
