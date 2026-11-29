@@ -506,100 +506,45 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         return;
     }
 
-    QString fixedServer;
-    QString fixedLogin;
-    if (!recoveryAccountId.isEmpty()) {
-        Account* item = accounts.account(recoveryAccountId);
-        const auto* record = item ? item->record() : nullptr;
-        if (!record)
-            return;
-        if (record->hasConnectionIdentity()) {
-            fixedServer = record->serverBaseUrl;
-            fixedLogin = record->loginName;
-        }
-        if (!item->backend()) {
-            // An explicit Sign in action takes priority over any pending
-            // verification *or scheduled VPN reconnect*. Cancel both so the
-            // automatic path cannot race the credential dialog.
-            accounts.cancelPendingRestore(
-                recoveryAccountId, AccountConnectionState::AuthenticationRequired);
-        }
-    }
-
-    Backend* candidate = accounts.createLoginBackend();
-    // Migrations may suggest old non-secret login coordinates. They never
-    // authenticate or access keychain from the Widgets credential editor.
-    const bool lockIdentity = !fixedServer.isEmpty() && !fixedLogin.isEmpty();
+    const auto edit = accounts.beginAccountEdit(recoveryAccountId);
+    if (!edit)
+        return;
+    const QPointer<Backend> candidate(edit->candidate);
+    const bool lockIdentity = !edit->server.isEmpty() && !edit->login.isEmpty();
     auto* dialog = new LoginDialog(mainWindow.get(), *candidate,
-        lockIdentity ? fixedServer : suggestedServer,
-        lockIdentity ? fixedLogin : suggestedLogin, lockIdentity);
+        lockIdentity ? edit->server : suggestedServer,
+        lockIdentity ? edit->login : suggestedLogin, lockIdentity);
     loginDialog = dialog;
-    if (Account* existing = accounts.account(recoveryAccountId)) {
-        if (const auto* record = existing->record())
-            dialog->configureExistingAccount(
-                record->name, record->serverUserId,
-                existing->state() == AccountConnectionState::Connected);
-    }
+    dialog->configureExistingAccount(edit->displayName, edit->serverUserId, edit->connected);
     if (!mainWindow)
         trayWindow.setWindow(dialog);
 
-    auto adopted = std::make_shared<bool>(false);
-    connect(dialog, &QObject::destroyed, this, [this, candidate, adopted] {
-        if (!*adopted)
-            accounts.discardCandidate(candidate);
+    connect(dialog, &QObject::destroyed, this, [this, candidate] {
+        // AccountManager ignores candidates already adopted by an Account.
+        accounts.discardCandidate(candidate.data());
     });
     connect(dialog, &QDialog::rejected, this, [this, dialog, candidate] {
-        candidate->cancelPendingLogin();
+        if (candidate)
+            candidate->cancelPendingLogin();
         if (loginDialog == dialog)
             loginDialog = nullptr;
         if (trayWindow.window() == dialog)
             trayWindow.setWindow(mainWindow.get());
     });
     connect(dialog, &QDialog::accepted, this,
-            [this, dialog, candidate, adopted, recoveryAccountId] {
+            [this, dialog, candidate, recoveryAccountId] {
         loginDialog = nullptr;
-        const QString updatedLabel = dialog->displayName();
-        auto saveAlias = [this, &updatedLabel](const QString& accountId) {
-            if (updatedLabel.isEmpty()) return;
-            WorkspaceLayout updated = accounts.layout();
-            for (auto& record : updated.accounts)
-                if (record.id == accountId)
-                    record.name = updatedLabel;
-            QString error;
-            if (!accounts.applyLayoutEdits(updated, &error))
-                qWarning() << "Server alias update failed:" << error;
-        };
-        if (!dialog->submittedNewCredentials()) {
-            saveAlias(recoveryAccountId);
-            return; // Metadata-only edit: candidate is safely discarded.
-        }
-        const QString host = QUrl(candidate->serverDomain()).host();
-        const QString display = updatedLabel.isEmpty()
-            ? host + QStringLiteral(" — ") + candidate->getLoginUser().username
-            : updatedLabel;
-
-        Account* item = accounts.adoptAuthenticated(
-            candidate, dialog->authenticatedLoginName(), display,
-            recoveryAccountId);
-        if (!item) {
-            // The same remote identity may already be connected. Select its
-            // durable account rather than duplicating Backend/Storage.
-            Backend* existing = accounts.findAccount(
-                candidate->networkSession().host(), candidate->getLoginUser().id);
-            if (existing) {
-                if (Account* existingAccount = accounts.accountForBackend(existing))
-                    selectAccount(existingAccount->id(), true);
-            } else {
-                qWarning("Authenticated account could not be registered");
+        const auto result = accounts.finishAccountEdit(
+            recoveryAccountId, candidate.data(), dialog->submittedNewCredentials(),
+            dialog->authenticatedLoginName(), dialog->displayName());
+        if (result.status == AccountManager::AccountEditStatus::AlreadyConnected) {
+            selectAccount(result.accountId, true);
+        } else if (result.status == AccountManager::AccountEditStatus::Authenticated) {
+            selectAccount(result.accountId);
+            if (mainWindow) {
+                trayWindow.setWindow(mainWindow.get());
+                mainWindow->show();
             }
-            return; // Destroyed dialog discards the unadopted candidate.
-        }
-        *adopted = true;
-        saveAlias(item->id());
-        selectAccount(item->id());
-        if (mainWindow) {
-            trayWindow.setWindow(mainWindow.get());
-            mainWindow->show();
         }
     });
     dialog->open();

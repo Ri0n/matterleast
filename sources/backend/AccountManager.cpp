@@ -633,6 +633,84 @@ Backend* AccountManager::createLoginBackend()
     return new Backend(this);
 }
 
+std::optional<AccountManager::AccountEdit> AccountManager::beginAccountEdit(
+    const QString& accountId)
+{
+    Account* item = account(accountId);
+    const auto* record = item ? item->record() : nullptr;
+    if (!record)
+        return std::nullopt;
+
+    AccountEdit edit;
+    if (record->hasConnectionIdentity()) {
+        edit.server = record->serverBaseUrl;
+        edit.login = record->loginName;
+    }
+    // Explicit sign-in supersedes saved-session verification and scheduled
+    // reconnect. Do not disturb an already connected account for alias edits.
+    if (!item->backend())
+        cancelPendingRestore(accountId, AccountConnectionState::AuthenticationRequired);
+
+    // Cancellation may synchronously notify other consumers of the layout.
+    item = account(accountId);
+    record = item ? item->record() : nullptr;
+    if (!record)
+        return std::nullopt;
+    edit.displayName = record->name;
+    edit.serverUserId = record->serverUserId;
+    edit.connected = item->state() == AccountConnectionState::Connected;
+    edit.candidate = createLoginBackend();
+    return edit;
+}
+
+void AccountManager::saveAccountAlias(const QString& accountId, const QString& displayName)
+{
+    if (displayName.isEmpty())
+        return;
+    WorkspaceLayout updated = layout();
+    for (auto& record : updated.accounts)
+        if (record.id == accountId)
+            record.name = displayName;
+    QString error;
+    if (!applyLayoutEdits(updated, &error))
+        qWarning() << "Server alias update failed:" << error;
+}
+
+AccountManager::AccountEditResult AccountManager::finishAccountEdit(
+    const QString& accountId, Backend* candidate, bool newCredentials,
+    const QString& loginName, const QString& displayName)
+{
+    if (!account(accountId))
+        return {};
+    if (!newCredentials) {
+        saveAccountAlias(accountId, displayName);
+        return {AccountEditStatus::MetadataOnly, accountId};
+    }
+    if (!candidate || candidate->parent() != this || !candidate->loggedIn()
+        || !candidate->getStorage().loginUser)
+        return {};
+
+    const QString display = displayName.isEmpty()
+        ? QUrl(candidate->serverDomain()).host() + QStringLiteral(" — ")
+            + candidate->getLoginUser().username
+        : displayName;
+    Account* item = adoptAuthenticated(candidate, loginName, display, accountId);
+    if (item) {
+        const QString id = item->id();
+        saveAccountAlias(id, displayName);
+        return {AccountEditStatus::Authenticated, id};
+    }
+
+    // A verified identity may already be connected; keep the existing
+    // Backend and let the frontend present its durable account.
+    Backend* existing = findAccount(candidate->networkSession().host(),
+                                    candidate->getLoginUser().id);
+    if (auto* owner = accountForBackend(existing))
+        return {AccountEditStatus::AlreadyConnected, owner->id()};
+    qWarning("Authenticated account could not be registered");
+    return {};
+}
+
 void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
                                          const QString& displayName)
 {
