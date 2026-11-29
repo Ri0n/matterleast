@@ -57,6 +57,7 @@
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
 #include "application/ApplicationStartup.h"
+#include "application/LoginAttempt.h"
 #include "backend/Account.h"
 #include "backend/UserActivityMonitor.h"
 #include "backend/CustomEmojiService.h"
@@ -488,9 +489,11 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         return;
     const QPointer<Backend> candidate(edit->candidate);
     const bool lockIdentity = !edit->server.isEmpty() && !edit->login.isEmpty();
-    auto* dialog = new LoginDialog(mainWindow.get(), *candidate,
+    auto* attempt = new LoginAttempt(*candidate);
+    auto* dialog = new LoginDialog(mainWindow.get(), *attempt,
         lockIdentity ? edit->server : suggestedServer,
         lockIdentity ? edit->login : suggestedLogin, lockIdentity);
+    attempt->setParent(dialog);
     loginDialog = dialog;
     dialog->configureExistingAccount(edit->displayName, edit->serverUserId, edit->connected);
     if (!mainWindow)
@@ -500,9 +503,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         // AccountManager ignores candidates already adopted by an Account.
         accounts.discardCandidate(candidate.data());
     });
-    connect(dialog, &QDialog::rejected, this, [this, dialog, candidate] {
-        if (candidate)
-            candidate->cancelPendingLogin();
+    connect(dialog, &QDialog::rejected, this, [this, dialog] {
         if (loginDialog == dialog)
             loginDialog = nullptr;
         if (trayWindow.window() == dialog)
