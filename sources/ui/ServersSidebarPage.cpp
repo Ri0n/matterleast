@@ -21,9 +21,9 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -239,7 +239,7 @@ public:
         : QDialog(parent), _manager(manager), _draft(manager.layout())
     {
         setWindowTitle(tr("Server layout"));
-        resize(480, 530);
+        resize(520, 680);
         auto* outer = new QVBoxLayout(this);
         auto* description = new QLabel(
             tr("Profiles define which servers stay connected together. "
@@ -247,6 +247,8 @@ public:
         description->setWordWrap(true);
         outer->addWidget(description);
 
+        auto* profileGroup = new QGroupBox(tr("Connection profile"), this);
+        auto* profileLayout = new QVBoxLayout(profileGroup);
         auto* profileRow = new QHBoxLayout;
         _profiles = new QComboBox(this);
         _profiles->setObjectName(QStringLiteral("serverLayoutProfiles"));
@@ -255,9 +257,6 @@ public:
         auto* addProfile = new QToolButton(this);
         addProfile->setText(QStringLiteral("+"));
         addProfile->setToolTip(tr("New profile"));
-        auto* editProfile = new QToolButton(this);
-        editProfile->setText(QStringLiteral("…"));
-        editProfile->setToolTip(tr("Rename profile or choose connected servers"));
         auto* removeProfile = new QToolButton(this);
         removeProfile->setText(QStringLiteral("−"));
         removeProfile->setToolTip(tr("Delete profile"));
@@ -270,10 +269,24 @@ public:
         profileRow->addWidget(upProfile);
         profileRow->addWidget(downProfile);
         profileRow->addWidget(addProfile);
-        profileRow->addWidget(editProfile);
         profileRow->addWidget(removeProfile);
-        outer->addLayout(profileRow);
+        profileLayout->addLayout(profileRow);
+        auto* profileForm = new QFormLayout;
+        _profileName = new QLineEdit(this);
+        _profileName->setObjectName(QStringLiteral("serverLayoutProfileName"));
+        profileForm->addRow(tr("Profile name"), _profileName);
+        profileLayout->addLayout(profileForm);
+        auto* profileMemberLabel = new QLabel(
+            tr("Servers connected together when this profile is active"), this);
+        profileMemberLabel->setWordWrap(true);
+        profileLayout->addWidget(profileMemberLabel);
+        _profileMembers = new QListWidget(this);
+        _profileMembers->setObjectName(QStringLiteral("serverLayoutProfileMembers"));
+        profileLayout->addWidget(_profileMembers, 1);
+        outer->addWidget(profileGroup, 1);
 
+        auto* viewGroup = new QGroupBox(tr("View"), this);
+        auto* viewLayout = new QVBoxLayout(viewGroup);
         auto* viewRow = new QHBoxLayout;
         _views = new QComboBox(this);
         _views->setObjectName(QStringLiteral("serverLayoutViews"));
@@ -295,19 +308,20 @@ public:
         viewRow->addWidget(downView);
         viewRow->addWidget(addView);
         viewRow->addWidget(removeView);
-        outer->addLayout(viewRow);
+        viewLayout->addLayout(viewRow);
 
         auto* form = new QFormLayout;
         _viewName = new QLineEdit(this);
         _viewName->setObjectName(QStringLiteral("serverLayoutViewName"));
         form->addRow(tr("View name"), _viewName);
-        outer->addLayout(form);
-        auto* memberLabel = new QLabel(tr("Servers visible in this view (in sidebar order)"), this);
+        viewLayout->addLayout(form);
+        auto* memberLabel = new QLabel(
+            tr("Servers visible in this view (choose from the profile above, in sidebar order)"), this);
         memberLabel->setWordWrap(true);
-        outer->addWidget(memberLabel);
+        viewLayout->addWidget(memberLabel);
         _members = new QListWidget(this);
         _members->setObjectName(QStringLiteral("serverLayoutMembers"));
-        outer->addWidget(_members, 1);
+        viewLayout->addWidget(_members, 1);
 
         auto* order = new QHBoxLayout;
         auto* up = new QPushButton(tr("Move up"), this);
@@ -315,7 +329,8 @@ public:
         order->addWidget(up);
         order->addWidget(down);
         order->addStretch();
-        outer->addLayout(order);
+        viewLayout->addLayout(order);
+        outer->addWidget(viewGroup, 1);
 
         auto* buttons = new QDialogButtonBox(
             QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
@@ -324,12 +339,40 @@ public:
                 &WorkspaceLayoutDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(_profiles, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [this] { rebuildViews(); });
+                this, [this] { rebuildProfileMembers(); rebuildViews(); });
         connect(_views, QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this, [this] { rebuildMembers(); });
+        connect(_profileName, &QLineEdit::textEdited, this,
+                [this](const QString& name) {
+            if (auto* profile = selectedProfile()) {
+                profile->name = name;
+                _profiles->setItemText(_profiles->currentIndex(), name);
+            }
+        });
+        connect(_profileMembers, &QListWidget::itemChanged, this,
+                [this](QListWidgetItem* item) {
+            auto* profile = selectedProfile();
+            if (!profile) return;
+            const QString id = item->data(Qt::UserRole).toString();
+            if (item->checkState() == Qt::Checked) {
+                if (!profile->accountIds.contains(id))
+                    profile->accountIds.append(id);
+            } else {
+                profile->accountIds.removeAll(id);
+                // Do not silently replace an emptied view with a different
+                // server. The user can repair the draft before saving.
+                for (auto& view : _draft.views)
+                    if (view.profileId == profile->id)
+                        view.accountIds.removeAll(id);
+            }
+            rebuildMembers();
+        });
         connect(_viewName, &QLineEdit::textEdited, this,
                 [this](const QString& name) {
-            if (auto* view = selectedView()) view->name = name;
+            if (auto* view = selectedView()) {
+                view->name = name;
+                _views->setItemText(_views->currentIndex(), name);
+            }
         });
         connect(_members, &QListWidget::itemChanged, this,
                 [this](QListWidgetItem* item) {
@@ -353,7 +396,6 @@ public:
         connect(downProfile, &QToolButton::clicked, this, [this] { moveProfile(1); });
         connect(removeView, &QToolButton::clicked, this, [this] { deleteView(); });
         connect(addProfile, &QToolButton::clicked, this, [this] { addNewProfile(); });
-        connect(editProfile, &QToolButton::clicked, this, [this] { editSelectedProfile(); });
         connect(removeProfile, &QToolButton::clicked, this, [this] { deleteProfile(); });
         connect(up, &QPushButton::clicked, this, [this] { moveMember(-1); });
         connect(down, &QPushButton::clicked, this, [this] { moveMember(1); });
@@ -371,6 +413,23 @@ public:
     void accept() override
     {
         QString error;
+        for (const auto& profile : _draft.profiles) {
+            if (profile.name.trimmed().isEmpty() || profile.accountIds.isEmpty()) {
+                rebuildProfiles(profile.id);
+                QMessageBox::warning(this, tr("Invalid server layout"),
+                    tr("Every profile needs a name and at least one connected server."));
+                return;
+            }
+        }
+        for (const auto& view : _draft.views) {
+            if (view.name.trimmed().isEmpty() || view.accountIds.isEmpty()) {
+                rebuildProfiles(view.profileId);
+                rebuildViews(view.id);
+                QMessageBox::warning(this, tr("Invalid server layout"),
+                    tr("Every view needs a name and at least one visible server."));
+                return;
+            }
+        }
         if (!_draft.validate(&error) || !_manager.applyLayoutEdits(_draft, &error)) {
             QMessageBox::warning(this, tr("Invalid server layout"), error);
             return;
@@ -403,7 +462,26 @@ private:
             _profiles->addItem(profile.name, profile.id);
         const int index = _profiles->findData(id);
         _profiles->setCurrentIndex(index >= 0 ? index : 0);
+        rebuildProfileMembers();
         rebuildViews();
+    }
+    void rebuildProfileMembers()
+    {
+        const QSignalBlocker blocker(_profileMembers);
+        _profileMembers->clear();
+        auto* profile = selectedProfile();
+        _profileName->setEnabled(profile);
+        _profileName->setText(profile ? profile->name : QString());
+        _profileMembers->setEnabled(profile);
+        if (!profile) return;
+        for (const auto& account : _draft.accounts) {
+            auto* item = new QListWidgetItem(account.name, _profileMembers);
+            item->setData(Qt::UserRole, account.id);
+            item->setToolTip(account.serverBaseUrl);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(profile->accountIds.contains(account.id)
+                ? Qt::Checked : Qt::Unchecked);
+        }
     }
     void rebuildViews(const QString& preferred = {})
     {
@@ -438,6 +516,7 @@ private:
             if (!account) continue;
             auto* item = new QListWidgetItem(account->name, _members);
             item->setData(Qt::UserRole, id);
+            item->setToolTip(account->serverBaseUrl);
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(view->accountIds.contains(id)
                 ? Qt::Checked : Qt::Unchecked);
@@ -447,18 +526,16 @@ private:
     {
         auto* profile = selectedProfile();
         if (!profile || profile->accountIds.isEmpty()) return;
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, tr("New view"),
-            tr("View name"), QLineEdit::Normal, tr("My view"), &ok).trimmed();
-        if (!ok || name.isEmpty()) return;
         WorkspaceLayout::View view;
         view.id = generatedId();
         view.profileId = profile->id;
-        view.name = name;
+        view.name = tr("New view");
         view.accountIds.append(profile->accountIds.first());
         const QString id = view.id;
         _draft.views.append(std::move(view));
         rebuildViews(id);
+        _viewName->setFocus();
+        _viewName->selectAll();
     }
     void deleteView()
     {
@@ -490,23 +567,23 @@ private:
     void addNewProfile()
     {
         if (_draft.accounts.isEmpty()) return;
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, tr("New profile"),
-            tr("Profile name"), QLineEdit::Normal, tr("New profile"), &ok).trimmed();
-        if (!ok || name.isEmpty()) return;
         WorkspaceLayout::Profile profile;
         profile.id = generatedId();
-        profile.name = name;
-        profile.accountIds.append(_draft.accounts.first().id);
+        profile.name = tr("New profile");
+        const auto* current = selectedProfile();
+        profile.accountIds.append(current && !current->accountIds.isEmpty()
+            ? current->accountIds.first() : _draft.accounts.first().id);
         WorkspaceLayout::View view;
         view.id = generatedId();
         view.profileId = profile.id;
-        view.name = name;
+        view.name = profile.name;
         view.accountIds = profile.accountIds;
         const QString id = profile.id;
         _draft.profiles.append(std::move(profile));
         _draft.views.append(std::move(view));
         rebuildProfiles(id);
+        _profileName->setFocus();
+        _profileName->selectAll();
     }
     void deleteProfile()
     {
@@ -525,62 +602,6 @@ private:
             foundActive |= view.id == _draft.activeViewId;
         if (!foundActive) _draft.activeViewId = _draft.views.first().id;
         rebuildProfiles();
-    }
-    void editSelectedProfile()
-    {
-        auto* profile = selectedProfile();
-        if (!profile) return;
-        const QString profileId = profile->id;
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, tr("Rename profile"),
-            tr("Profile name"), QLineEdit::Normal, profile->name, &ok).trimmed();
-        if (!ok || name.isEmpty()) return;
-        profile->name = name;
-
-        QDialog dialog(this);
-        dialog.setWindowTitle(tr("Servers connected in %1").arg(name));
-        auto* layout = new QVBoxLayout(&dialog);
-        auto* info = new QLabel(tr("Changing profile membership may connect or "
-            "disconnect servers when that profile is active."), &dialog);
-        info->setWordWrap(true);
-        layout->addWidget(info);
-        auto* list = new QListWidget(&dialog);
-        layout->addWidget(list);
-        for (const auto& account : _draft.accounts) {
-            auto* item = new QListWidgetItem(account.name, list);
-            item->setData(Qt::UserRole, account.id);
-            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-            item->setCheckState(profile->accountIds.contains(account.id)
-                ? Qt::Checked : Qt::Unchecked);
-        }
-        auto* buttons = new QDialogButtonBox(
-            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-        layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        if (dialog.exec() == QDialog::Accepted) {
-            QStringList selected;
-            for (int i = 0; i < list->count(); ++i) {
-                auto* item = list->item(i);
-                if (item->checkState() == Qt::Checked)
-                    selected.append(item->data(Qt::UserRole).toString());
-            }
-            if (selected.isEmpty()) {
-                QMessageBox::warning(this, tr("Empty profile"),
-                                     tr("Select at least one server."));
-                return;
-            }
-            profile->accountIds = selected;
-            for (auto& view : _draft.views) {
-                if (view.profileId != profileId) continue;
-                for (int i = view.accountIds.size() - 1; i >= 0; --i)
-                    if (!selected.contains(view.accountIds[i]))
-                        view.accountIds.removeAt(i);
-                if (view.accountIds.isEmpty())
-                    view.accountIds.append(selected.first());
-            }
-        }
-        rebuildProfiles(profileId);
     }
     void moveProfile(int offset)
     {
@@ -635,6 +656,8 @@ private:
     AccountManager& _manager;
     WorkspaceLayout _draft;
     QComboBox* _profiles = nullptr;
+    QLineEdit* _profileName = nullptr;
+    QListWidget* _profileMembers = nullptr;
     QComboBox* _views = nullptr;
     QLineEdit* _viewName = nullptr;
     QListWidget* _members = nullptr;
