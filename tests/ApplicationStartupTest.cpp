@@ -117,7 +117,6 @@ private slots:
         options->setValue<int>(QStringLiteral("migrations/version"),
                                MigrationManager::LatestVersion + 1);
         ApplicationRuntime runtime;
-        auto& accounts = runtime.accounts();
         auto& startup = runtime.startup();
         QStringList events;
         connect(&startup, &ApplicationStartup::catalogLoaded, this, [&](bool valid) {
