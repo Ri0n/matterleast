@@ -279,5 +279,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(WorkspaceTreeModelTest)
+QTEST_GUILESS_MAIN(WorkspaceTreeModelTest)
 #include "WorkspaceTreeModelTest.moc"

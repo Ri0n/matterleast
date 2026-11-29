@@ -145,12 +145,30 @@ set(PRODUCT_VENDOR "MatterLeast contributors")
 set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 
 option(QT_6 "Prefer Qt6" ON)
+option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
+    "Build only the extracted QtCore models and their tests (not a client)" OFF)
+
+if(ANDROID)
+    message(FATAL_ERROR "Android frontend is not implemented yet; see docs/android-architecture-plan.md")
+endif()
 
 find_package(Qt6 COMPONENTS Core QUIET)
 if(Qt6_FOUND AND QT_6)
     set(QT_VERSION_MAJOR 6)
 else()
     set(QT_VERSION_MAJOR 5)
+endif()
+
+find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core REQUIRED)
+include(cmake/MatterLeastModels.cmake)
+
+if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
+    include(CTest)
+    if(BUILD_TESTING)
+        find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test REQUIRED)
+        add_subdirectory(tests/headless-models "${CMAKE_CURRENT_BINARY_DIR}/tests")
+    endif()
+    return()
 endif()
 
 # QtCreator supports the following variables for Android, which are identical to qmake Android variables.
@@ -521,7 +539,11 @@ else()
   if(NOT MATTERLEAST_ENABLE_AI)
     list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/")
   endif()
+  # The model library is also built by the headless configuration. Do not
+  # compile the same implementation again into the desktop object library.
+  list(REMOVE_ITEM SOURCES ${MATTERLEAST_MODEL_SOURCES})
   add_library(matterleast-core OBJECT ${SOURCES})
+  target_link_libraries(matterleast-core PUBLIC matterleast-models)
   if(MATTERLEAST_ENABLE_AI)
     # SettingsWindow.h has feature-dependent members: propagate the definition
     # to all consumers of the object library to preserve class layout.

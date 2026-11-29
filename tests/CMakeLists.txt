@@ -10,38 +10,7 @@ add_test(NAME application-font-test COMMAND application-font-test)
 set_tests_properties(application-font-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# Closing LoginDialog deletes it (WA_DeleteOnClose). The persistent tray
-# must never access the old QWidget pointer; it can target a new login window.
-add_executable(view-navigation-session-test
-    ViewNavigationSessionTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/navigation/ViewNavigationSession.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/migrations/NavigationSnapshotMigration.cpp")
-target_include_directories(view-navigation-session-test PRIVATE
-    "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(view-navigation-session-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME view-navigation-session-test COMMAND view-navigation-session-test)
-
-add_executable(workspace-tree-model-test
-    WorkspaceTreeModelTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/WorkspaceTreeModel.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/AccountListModel.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/WorkspaceLayout.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/AccountIdentity.cpp")
-target_include_directories(workspace-tree-model-test PRIVATE
-    "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(workspace-tree-model-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME workspace-tree-model-test COMMAND workspace-tree-model-test)
-
-add_executable(account-list-model-test
-    AccountListModelTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/AccountListModel.cpp")
-target_include_directories(account-list-model-test PRIVATE
-    "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(account-list-model-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME account-list-model-test COMMAND account-list-model-test)
+include(headless-models/CMakeLists.txt)
 
 # First run uses the real Servers tab and transient QtCore connection states.
 # All account/Widgets code is shared with the production object library.
@@ -490,16 +459,6 @@ target_include_directories(navigation-request-gate-test PRIVATE "${CMAKE_SOURCE_
 target_link_libraries(navigation-request-gate-test PRIVATE Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
 add_test(NAME navigation-request-gate-test COMMAND navigation-request-gate-test)
 
-# Workspace layout is independent of UI/transport and supports overlapping views.
-add_executable(workspace-layout-test
-    WorkspaceLayoutTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/WorkspaceLayout.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/AccountIdentity.cpp")
-target_include_directories(workspace-layout-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(workspace-layout-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME workspace-layout-test COMMAND workspace-layout-test)
-
 # Canonical root-server URL must map to the same historical QtKeychain key.
 add_executable(session-token-store-key-test
     SessionTokenStoreKeyTest.cpp
@@ -509,21 +468,6 @@ target_link_libraries(session-token-store-key-test PRIVATE
     Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
 add_test(NAME session-token-store-key-test COMMAND session-token-store-key-test)
 
-# Durable accounts are independent of Backend and do not carry credentials.
-add_executable(workspace-account-catalog-test
-    WorkspaceAccountCatalogTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/workspaces/WorkspaceLayout.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/AccountIdentity.cpp")
-target_include_directories(workspace-account-catalog-test PRIVATE
-    "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(workspace-account-catalog-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME workspace-account-catalog-test COMMAND workspace-account-catalog-test)
-
-add_executable(navigation-tabs-model-test NavigationTabsModelTest.cpp)
-target_include_directories(navigation-tabs-model-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(navigation-tabs-model-test PRIVATE Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
-add_test(NAME navigation-tabs-model-test COMMAND navigation-tabs-model-test)
 
 add_executable(formatting-toolbar-overlay-test
     FormattingToolbarOverlayTest.cpp
