@@ -15,3 +15,20 @@ A GitHub account/commit author is an audit hint, not proof of sole copyright: sq
 3. Separate mechanical license-only PRs from behavioral changes, review diff and audit table. Future independently authored new files use MIT from creation under the approved policy; imported/derived files are exceptions documented in PR. Add lint/documentation if useful, not a false automated copyright determination.
 4. Reusable extraction PRs list provenance and destination compatibility. If a module is shared across projects, preserve upstream source reference and tests; avoid inventing shared repository/submodule before demonstrated reuse.
 Open: exact file-by-file ownership audit and actual additional grants not yet done. No root license change.
+
+## L1 preliminary path-history evidence (2026-11-29)
+
+GitHub commits API for the following current cpp paths, up to 100 results per path at integration baseline. All returned mapped commit authors are Ri0n; counts and co-author trailers below. This is NOT rename-following history or a rights determination. Headers, historical imports, employer rights, copied snippets and individual contributions still require review.
+
+| Path | Commits | With co-author trailer | Status |
+| --- | ---: | ---: | --- |
+| backend/AccountIdentity.cpp | 1 | 0 | candidate, not cleared |
+| migrations/NavigationSnapshotMigration.cpp | 1 | 0 | candidate, not cleared |
+| workspaces/AccountListModel.cpp | 2 | 0 | candidate, not cleared |
+| navigation/ViewNavigationSession.cpp | 6 | 1 | inspect co-author and provenance |
+| workspaces/WorkspaceLayout.cpp | 5 | 0 | candidate, not cleared |
+| workspaces/WorkspaceTreeModel.cpp | 5 | 0 | candidate, not cleared |
+| widgets/LongListWidget.cpp | 16 | 1 | existing MIT notice; retain, audit extraction |
+| widgets/LongListWidgetLayout.cpp | 2 | 0 | existing MIT notice; retain |
+
+A1.1 does not modify licenses of these existing files. No grant inferred from the account. New original code should follow MIT policy; actual source relicensing will be a separate audited PR.
