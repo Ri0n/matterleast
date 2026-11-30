@@ -121,9 +121,6 @@ public:
 	//get all users (/users?per_page=200&page=pageIdx);
 	void retrieveAllUsers ();
 
-	//get user's avatar image (/users/userID/image). Emits BackendUser::onAvatarChanged
-	void retrieveUserAvatar (const QString& userID);
-
 	//get file (files/fileID)
 	void retrieveFile (const QString& fileID, std::function<void(const QByteArray&)> callback);
 

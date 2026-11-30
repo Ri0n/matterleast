@@ -19,6 +19,7 @@
 
 #include "PostWidget.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "plugins/PluginManager.h"
 
 #include <QApplication>
@@ -1832,10 +1833,8 @@ void PostWidget::setAuthor(Backend& backendInstance, const BackendUser* user)
     connect(user, &BackendUser::onCustomStatusChanged,
             this, &PostWidget::updateAuthorStatusEmoji, Qt::UniqueConnection);
 
-	if (user->avatar.isNull()
-		|| user->avatar_picture_update != user->last_picture_update) {
-		UserProfileService::instance(backendInstance).ensureAvatar(*user);
-	} else {
+	AvatarService::instance(backendInstance).ensureAvatar(*user);
+	if (!user->avatar.isNull() && user->avatar_picture_update == user->last_picture_update) {
 		updateAuthorAvatar();
 	}
 

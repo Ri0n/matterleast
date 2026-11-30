@@ -24,6 +24,7 @@
 
 #include "ViewChannelMembersListDialog.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include "ChannelMemberPagePolicy.h"
 #include "UserSearchDialog.h"
@@ -191,7 +192,7 @@ public:
                     this, [this] { updateText(); });
             connect(&backend_.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            UserProfileService::instance(backend_).ensureAvatar(*user_);
+            AvatarService::instance(backend_).ensureAvatar(*user_);
         }
 
         updateText();

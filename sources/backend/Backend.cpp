@@ -60,7 +60,6 @@
 #include "SidebarService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
-#include "UserProfileService.h"
 #include "PublicChannelPaging.h"
 #include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
@@ -1010,18 +1009,11 @@ void Backend::retrieveAllUsers ()
 				}
 				storage.knownActiveUsersCount = storage.knownActiveUsers.size();
 				storage.knownUsers = QJsonArray();
-				//other users avatars are loaded only when needed
-				retrieveUserAvatar (getLoginUser().id);
+
 			}
 		}));
 
 	}
-}
-
-void Backend::retrieveUserAvatar (const QString & userID)
-{
-    if (const auto* user = storage.getUserById(userID))
-        UserProfileService::instance(*this).ensureAvatar(*user);
 }
 
 void Backend::retrieveFile(const QString& fileID,

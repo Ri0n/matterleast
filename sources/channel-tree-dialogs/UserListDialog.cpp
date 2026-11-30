@@ -24,6 +24,7 @@
 
 #include "UserListDialog.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include <set>
 
@@ -36,7 +37,6 @@
 #include <QScrollBar>
 #include <QTimer>
 
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendTeamMember.h"
 #include "backend/types/BackendUser.h"
@@ -306,7 +306,7 @@ void UserListDialog::ensureVisibleAvatars()
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
-    auto& profiles = UserProfileService::instance(*profileBackend);
+    auto& avatars = AvatarService::instance(*profileBackend);
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {
             continue;
@@ -319,7 +319,7 @@ void UserListDialog::ensureVisibleAvatars()
 
         BackendUser* user = item->data(Qt::UserRole).value<BackendUser*>();
         if (user) {
-            profiles.ensureAvatar(*user);
+            avatars.ensureAvatar(*user);
         }
     }
 }

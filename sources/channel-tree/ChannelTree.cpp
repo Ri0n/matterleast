@@ -24,6 +24,7 @@
 
 #include "ChannelTree.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include <QAbstractItemModel>
 #include <algorithm>
@@ -1073,11 +1074,9 @@ ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamIte
 
     if (!personalUserConnected) {
         personalUserConnected = true;
-        if (self.avatar.isNull()) {
-            backend.retrieveUserAvatar(self.id);
-        }
         connect(&self, &BackendUser::onAvatarChanged, this,
                 [this] { refreshPersonalItems(); });
+        AvatarService::instance(backend).ensureAvatar(self);
         connect(&self, &BackendUser::onStatusChanged, this,
                 [this] { refreshPersonalItems(); });
     }
@@ -1228,7 +1227,7 @@ void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
         updateDirectUserVisuals(user);
     });
     auto& profiles = UserProfileService::instance(owner);
-    profiles.ensureAvatar(user);
+    AvatarService::instance(owner).ensureAvatar(user);
     if (user.status.isEmpty() && owner.loggedIn())
         profiles.ensureStatuses({user.id});
 }

@@ -19,6 +19,7 @@
 
 #include "ChatArea.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include <memory>
 
@@ -869,7 +870,7 @@ void ChatArea::bindDirectPeer()
     setUserAvatar(*user);
     refreshPeerStatus();
     auto& profiles = UserProfileService::instance(backend);
-    profiles.ensureAvatar(*user);
+    AvatarService::instance(backend).ensureAvatar(*user);
     if (user->status.isEmpty() && backend.loggedIn()) {
         profiles.ensureStatuses({user->id});
     }
