@@ -24,16 +24,51 @@ QString avatarRequestKey(const BackendUser& user, uint64_t pictureVersion)
 }
 } // namespace
 
-AvatarService::AvatarService(Backend& backend)
-    : _backend(&backend)
+AvatarService::AvatarService(Storage& storage)
+    : _storage(storage)
 {
-    connect(&backend, &Backend::sessionEnding, this,
+}
+
+AvatarService::AvatarService(Backend& backend)
+    : AvatarService(backend.getStorage())
+{
+    setBackend(&backend);
+}
+
+void AvatarService::setBackend(Backend* backend)
+{
+    if (backend && &backend->getStorage() != &_storage)
+        return;
+    if (_backend == backend)
+        return;
+    invalidatePendingWork();
+    _backend = backend;
+    if (!backend)
+        return;
+    connect(backend, &Backend::sessionEnding, this,
             &AvatarService::invalidatePendingWork);
+    // Resume only unfinished requests or explicit demand recorded offline,
+    // not every avatar that has ever been shown.
+    const auto pending = _pendingUsers;
+    for (const QString& id : pending) {
+        if (auto* user = _storage.getUserById(id))
+            ensureAvatar(*user);
+        else
+            _pendingUsers.remove(id);
+    }
+}
+
+void AvatarService::clear()
+{
+    invalidatePendingWork();
+    _pendingUsers.clear();
 }
 
 void AvatarService::invalidatePendingWork()
 {
-    _active = false;
+    if (_backend)
+        disconnect(_backend, nullptr, this, nullptr);
+    _backend.clear();
     ++_generation;
     _inFlight.clear();
 }
@@ -46,9 +81,9 @@ void AvatarService::pictureVersionChanged()
 
 void AvatarService::ensureAvatar(const BackendUser& user)
 {
-    if (!_active || !_backend || user.id.isEmpty())
+    if (user.id.isEmpty())
         return;
-    auto* storedUser = _backend->getStorage().getUserById(user.id);
+    auto* storedUser = _storage.getUserById(user.id);
     if (storedUser != &user)
         return;
 
@@ -56,9 +91,14 @@ void AvatarService::ensureAvatar(const BackendUser& user)
     connect(storedUser, &BackendUser::onPictureVersionChanged, this,
             &AvatarService::pictureVersionChanged, Qt::UniqueConnection);
     const auto version = storedUser->last_picture_update;
-    if (!storedUser->avatar.isNull() && storedUser->avatar_picture_update == version)
+    if (!storedUser->avatar.isNull() && storedUser->avatar_picture_update == version) {
+        _pendingUsers.remove(storedUser->id);
         return;
+    }
 
+    _pendingUsers.insert(storedUser->id);
+    if (!_backend)
+        return;
     const auto key = avatarRequestKey(*storedUser, version);
     if (_inFlight.contains(key))
         return;
@@ -68,7 +108,7 @@ void AvatarService::ensureAvatar(const BackendUser& user)
 
 void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, int attempt)
 {
-    if (!_active || !_backend)
+    if (!_backend)
         return;
     const auto key = avatarRequestKey(user, pictureVersion);
     const auto generation = _generation;
@@ -113,11 +153,13 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
                         });
                 } else {
                     guard->_inFlight.remove(key);
+                    guard->_pendingUsers.remove(currentUser->id);
                 }
                 return;
             }
 
             guard->_inFlight.remove(key);
+            guard->_pendingUsers.remove(currentUser->id);
             currentUser->avatar = std::move(avatar);
             currentUser->avatar_picture_update = pictureVersion;
             emit currentUser->onAvatarChanged();

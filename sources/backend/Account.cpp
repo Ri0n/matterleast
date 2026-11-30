@@ -21,6 +21,9 @@ Account::Account(const QString& id, AccountManager* manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    , _avatars(std::make_unique<AvatarService>(*_storage))
+#endif
 {
 }
 
@@ -298,7 +301,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
     // The Backend has belonged to this Account since its construction.
 #ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars = std::make_unique<AvatarService>(*session);
+    _avatars->setBackend(session);
 #endif
     _manager->_manuallyDisconnected.remove(id());
     _manager->cancelRetry(id());
@@ -327,7 +330,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 void Account::clearSessionServices()
 {
 #ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars.reset();
+    _avatars->clear();
 #endif
 }
 
@@ -339,7 +342,9 @@ void Account::suspendBackend()
 
 void Account::releaseBackend()
 {
-    clearSessionServices();
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    _avatars->setBackend(nullptr);
+#endif
     const QPointer<Backend> released = _session;
     _session.clear();
     if (released)

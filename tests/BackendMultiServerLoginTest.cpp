@@ -749,6 +749,8 @@ private slots:
         AccountManager manager;
         auto* account = manager.createAccount();
         auto* storage = account->storage();
+        QPointer<AvatarService> avatars(account->avatars());
+        QVERIFY(avatars);
         const auto login = credentials(server, QStringLiteral("persistent-token"));
         bool ready = false;
         const auto done = [&](bool ok, const QString&) { ready = ok; };
@@ -797,6 +799,7 @@ private slots:
         QTRY_VERIFY(ready);
         QTRY_VERIFY(account->backend()->accountCatalogReady());
         QCOMPARE(account->storage(), storage);
+        QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());
@@ -980,7 +983,9 @@ private slots:
         secondAccount->login(credentials(server, QStringLiteral("token-two")), QStringLiteral("Second"),
                              [&](bool ok, const QString&) { secondReady = ok; },
                              Account::TokenPersistence::AlreadyStored);
-        QVERIFY(!firstAccount->avatars() && !secondAccount->avatars());
+        QVERIFY(firstAccount->avatars() && secondAccount->avatars());
+        QPointer<AvatarService> firstInitialService(firstAccount->avatars());
+        QPointer<AvatarService> secondInitialService(secondAccount->avatars());
         QVERIFY(!firstAccount->backend() && !secondAccount->backend());
         QTRY_VERIFY(firstReady && secondReady);
         auto* first = firstAccount->backend();
@@ -992,6 +997,8 @@ private slots:
         QCOMPARE(second->parent(), static_cast<QObject*>(secondAccount));
         QVERIFY(firstAccount->avatars() && secondAccount->avatars());
         QVERIFY(firstAccount->avatars() != secondAccount->avatars());
+        QCOMPARE(firstAccount->avatars(), firstInitialService.data());
+        QCOMPARE(secondAccount->avatars(), secondInitialService.data());
         QVERIFY(!firstAccount->avatars()->parent());
         QVERIFY(!secondAccount->avatars()->parent());
         const QJsonObject profile {
@@ -1044,8 +1051,8 @@ private slots:
         QVERIFY(sessions.requestLogout(*first, true));
         QVERIFY(firstService); // Still alive until the presentation acknowledges.
         sessions.finishSessionRetirement(firstAccount, first);
-        QVERIFY(firstService.isNull());
-        QVERIFY(!firstAccount->avatars());
+        QVERIFY(firstService);
+        QCOMPARE(firstAccount->avatars(), firstService.data());
         QCOMPARE(secondAccount->avatars(), secondService.data());
         QVERIFY(secondService);
         QTRY_VERIFY(!firstAccount->backend());

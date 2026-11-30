@@ -78,7 +78,7 @@ private:
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
-    std::unique_ptr<AvatarService> _avatars;
+    const std::unique_ptr<AvatarService> _avatars;
 #endif
 };
 
