@@ -307,7 +307,7 @@ Presentation and delivery are related but distinct responsibilities.
 
 `PendingPostService` currently owns unresolved delivery state, ordering, retries, correlation and durable restart handoff.
 
-`OutgoingPostCreator` creates/enqueues an outgoing operation and releases the composer once the outbox has accepted ownership.
+`OutgoingPostCreator` supplies editor text, quote target, attachments and priority metadata to `PendingPostService::enqueueMessage` and releases the composer once the outbox has accepted ownership. The outbox snapshots the wire quote and metadata together with the stable pending ID. Every create attempt uses that snapshot, including explicit retries after a Backend replacement; no session-local metadata staging map or signal hook is needed. Process-restart recovery still transfers text/reply/attachment paths into a draft, not a pending send (priority is not restored to the draft).
 
 The authoritative post source is not responsible for sending local messages.
 

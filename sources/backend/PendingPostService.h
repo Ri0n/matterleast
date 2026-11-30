@@ -68,6 +68,7 @@ struct PendingPost
  * PostRepository. They are client-side presentation data until Mattermost
  * confirms them with a real post carrying the same pending_post_id.
  *
+ * Each accepted operation owns its wire message, props and top-level metadata.
  * Attachment-bearing operations are accepted before their uploads finish.
  * Backend-scoped upload ownership lets the composer release immediately while
  * this service waits for file IDs, preserves FIFO ordering, and then creates
