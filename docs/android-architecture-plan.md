@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #444; #445 implementation pending CI.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #445; conversation timeline extraction pending CI.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -62,10 +62,11 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 | --- | --- |
 | A1 | Partial: QtCore model subset and CI accepted (#428); final target separation and full headless closure remain. |
 | A2 | Implementation accepted (#430–437, revised Account ownership in #442); manual platform checks deferred to A9. |
-| A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback in #445 (CI pending). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
+| A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback accepted (#445). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
 | A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
-| A5 | Started: semantic navigation/presentation boundary in #445 (CI pending); conversation controller and view/session independence remain. |
-| A6–A7 | Planned; retained source chains, drafts and outbox are prerequisites, not completed controllers. |
+| A5 | Started: semantic navigation/presentation boundary accepted (#445); shared timeline acquisition, retention, recovery and read dispatch implemented pending CI; remaining conversation state and view/session independence remain. |
+| A6 | Started: shared semantic read dispatch; viewport read gate, geometry and model adapter remain. |
+| A7 | Planned; retained drafts and outbox are prerequisites, not completed controllers. |
 | A8–A9 | Pending. |
 | B1–B7 | Pending; no Android frontend yet. |
 
@@ -103,7 +104,7 @@ Plugin menu descriptors, invocation and activation are separated from the deskto
 
 ### A5 — navigation and conversation ownership
 
-The semantic navigation/presentation boundary is implemented in #445 (CI pending); the conversation controller and full session-independent presentation remain outstanding.
+The semantic navigation/presentation boundary is implemented in #445; the conversation controller and full session-independent presentation remain outstanding.
 
 1. Retain ViewNavigationSession and semantic destinations (account/channel/thread, saved/drafts/search etc.), split AppNavigationService routing/resolution from MainWindow, NavigationUiController and ChannelPageHost. Shared navigation commands are semantic; desktop tabs, splitters, reparenting, detached windows, pin layouts and platform Back gestures stay in frontend. Persist existing stable tab IDs/history/bookmarks with no format changes unless justified.
 2. Extract conversation session/controller from ChatArea: binds exact account + channel/thread, owns source chain subscriptions, context, permissions, typing state, action availability, per-conversation state and requests. View lifetime != backend lifetime. Decide who owns per-open-conversation controller once and ensure no duplicate network loads on tab/phone page recreation. Keep passive restore vs active navigation distinct.

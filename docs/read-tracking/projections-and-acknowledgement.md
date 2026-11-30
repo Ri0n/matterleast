@@ -314,3 +314,5 @@ Do not add a second read state machine around navigation. In particular:
 
 If future behavior conflicts with this document, either the code is a regression
 or this contract must be deliberately changed in the same PR.
+
+`ConversationTimeline::observeReadThrough` now owns shared semantic channel/thread acknowledgement decisions after the frontend has established the actual lower edge and applied its view-local gate. Partial checkpoint selection and thread/channel mark-unread routing are shared as well. `ConversationsManager::acknowledgeChannelRead` uses its current session, and does not acknowledge while detached. Physical visibility, debounce and request generations are still in the desktop adapter.

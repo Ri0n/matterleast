@@ -12,3 +12,7 @@ A5.1 inventory methods, signals and owner/lifetime graph; characterize navigatio
 ### First presentation boundary
 
 AppNavigationService remains a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Full account-scoped navigation/controller lifetime and target linkage remain pending.
+
+### Shared timeline orchestration
+
+`ConversationTimeline` now owns the existing source-chain construction, account-checked attachment and retirement retention, plus authoritative recovery dispatch. It requires a QObject owner, not a widget or a live Backend for account attachment. Desktop still owns its visibility/activation and positioning; no additional cache or source is introduced. See A6 for semantic read extraction. The remaining controller/state and frontend retirement are not complete.

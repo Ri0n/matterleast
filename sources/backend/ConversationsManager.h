@@ -114,6 +114,7 @@ public:
     QStringList visibleDirectConversationIds() const;
     void setConversationSearchTerm(const QString& term);
     bool conversationSearchActive() const { return !_conversationSearchTerm.isEmpty(); }
+    void acknowledgeChannelRead(BackendChannel& channel);
     void markChannelViewedLocally(const BackendChannel& channel);
     void applyServerChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
     void markPostUnread(const QString& postId, std::function<void(bool)> callback = {});

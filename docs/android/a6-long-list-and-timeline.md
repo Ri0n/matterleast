@@ -1,5 +1,5 @@
 # A6 — shared virtual long list and chat timeline
-Status: planned; two separate design/extraction tracks. [Roadmap](../android-architecture-plan.md).
+Status: started on semantic timeline track; generic long-list extraction pending. [Roadmap](../android-architecture-plan.md).
 
 ## Existing architecture
 Read [LongListWidget](../long-list-architecture.md) and its four detailed contracts, [post sources](../post-source-architecture.md), [read tracking](../following-attention-read-tracking.md), [cache](../post-cache.md). These remain authoritative; this plan changes ownership of geometry implementation, not behavior. LongListWidget.h/cpp and LongListWidgetLayout.cpp are MIT; LICENSE sidecar currently names h/cpp; extend it or provide portable license notices when extracting. LongListWidget.cpp ~2214 lines at baseline, Layout.cpp separate. Private HeightIndex is Fenwick tree (int per-row heights, qint64 prefix/extent); ViewAnchor, ViewportLock, availability, pending demand, desired ranges, materialized budget, seek generation, geometry transaction and identity remaps are already implemented. QAbstractScrollArea, QScrollBar, QWidget creation/measurement, QPainter/hover, wheel and Qt event hints are desktop adapter concerns. ChatLogWidget.cpp ~2278 lines: semantic bookmark and navigation lock, unread edge, lower-edge read progress, author grouping, source reconnection, pending presentation, widget creation and selection. Do not replace existing PostSource/Repository/Cache layering.
@@ -26,4 +26,8 @@ Shared TimelineController + source/model adapter owns semantic post identity, po
 4. Move reusable semantic presentation (day/author separators, unread indicator, pending/reaction/action roles) without changing desktop appearance; bind existing widget renderer, no mobile code in it. Preserve cache residency and exact structural signal contract. Test new controller with fake viewport and real source fixtures.
 ### Track 2 checks
 Existing ChannelPostSourceLiveSyncTest/HiddenHistoryTest, ThreadPostSourceIntegrationTest, PostSourceDecoratorChainTest, OutboxPostSourceTest, ManualUnreadReadStateTest, ManualUnreadVisibilityGateTest, PostAuthorGroupingTest, PostSelectionPolicyTest; add passive restoration, provisional seek/remap, duplicate local echo/confirmation, hidden thread and simultaneous viewport observations, no-op height/no poll, large content and account teardown. Desktop visual/manual check with long text, images, reactions, rapid scrolling, unread/tail, thread reparent. Require maintainer review before high-risk implementation and milestone merge.
-All pending. No QML during A6.
+No QML during A6.
+
+### Semantic read dispatch
+
+`ConversationTimeline` receives an already validated visibility observation and applies channel/thread end-of-history and CRT unread-domain policy through the existing FollowingModel and ConversationsManager. Partial checkpoints and mark-unread endpoint selection are also shared. ChatLogWidget retains physical visibility, manual-unread gating, debounce and completion generation; no read on navigation or local optimistic rows. Full read-controller lifetime and generic LongList extraction remain pending.
