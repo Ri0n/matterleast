@@ -20,6 +20,7 @@ Account::Account(const QString& id, AccountManager* manager)
     : QObject(manager)
     , _accountId(id)
     , _manager(manager)
+    , _storage(std::make_shared<Storage>())
 {
 }
 
@@ -58,7 +59,11 @@ Backend* Account::createPendingBackend()
 {
     if (_session)
         return nullptr;
-    const QPointer<Backend> created(new Backend(this));
+    const auto* configuration = record();
+    const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
+        ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
+        : QString();
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -272,7 +277,7 @@ void Account::cancelPending(AccountConnectionState nextState)
     _session.clear();
     if (discarded) {
         if (discarded->loggedIn())
-            discarded->reset();
+            discarded->suspendSession();
         else
             discarded->cancelPendingLogin();
         // The login callback may still be on the current stack.
@@ -298,7 +303,6 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         return false;
 
     // The Backend has belonged to this Account since its construction.
-    _storage = session->_storage;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars = std::make_unique<AvatarService>(*session);
 #endif

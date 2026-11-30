@@ -23,6 +23,7 @@
  */
 
 #include "Backend.h"
+#include "backend/AccountIdentity.h"
 #include "backend/ChannelUnreadPostSelection.h"
 #include "LoginResponsePolicy.h"
 
@@ -330,8 +331,14 @@ void Backend::publishUserTyping(const QString& channelId, const QString& parentI
 }
 
 Backend::Backend(QObject *parent)
+    : Backend(parent, {}, {})
+{
+}
+
+Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity)
 :QObject (parent)
-,_storage(std::make_shared<Storage>(&_networkSession))
+,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
+,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
@@ -446,7 +453,7 @@ Backend::~Backend()
     for (QObject* child : ownedChildren) {
         delete child;
     }
-    storage.detachSession();
+    storage.detachSession(&_networkSession);
 }
 
 // Full HTTP header diagnostics are a compile-time opt-in. They may contain
@@ -652,6 +659,17 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         return;
     }
 
+    // Never mutate the cached account with another authenticated identity.
+    if (!_expectedIdentity.isEmpty()
+        && accountIdentityKey(_networkSession.host(),
+            doc.object().value(QStringLiteral("id")).toString()) != _expectedIdentity) {
+        _lastLoginFailureTransient = false;
+        _networkSession.clearToken();
+        qWarning("Login identity does not match the configured account");
+        if (callback) callback(QString());
+        return;
+    }
+    storage.attachSession(&_networkSession);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -684,7 +702,7 @@ void Backend::reset ()
 void Backend::suspendSession()
 {
     resetSession(false);
-    storage.detachSession();
+    storage.detachSession(&_networkSession);
 }
 
 void Backend::resetSession(bool clearStorage)
@@ -1061,16 +1079,7 @@ void Backend::retrieveOwnTeams (std::function<void(BackendTeam&)> callback)
             return;
         }
     	LOG_DEBUG ("retrieveOwnTeams reply");
-        // Erase the previous team's channel pointers from Storage's global
-        // index before destroying their owners. Otherwise an account-wide
-        // snapshot would mistake dangling entries for already loaded channels.
-        while (!storage.teams.empty())
-            storage.eraseTeam(storage.teams.begin()->first);
-
-		 auto root = doc.array();
-		for (const auto &itemRef: std::as_const(root)) {
-			storage.addTeam (itemRef.toObject());
-		}
+        storage.reconcileOwnTeams(doc.array());
 
 		for (auto& team: storage.teams) {
 			callback (team.second);
@@ -1263,10 +1272,9 @@ void Backend::retrieveOwnChannelMemberships()
                 if (existing && existing->type == BackendChannel::groupChannel
                     && BackendChannel::getChannelType(data) == BackendChannel::privateChannel) {
                     applyConvertedGroupChannel(data);
-                } else {
-                    storage.addOwnChannel(data);
                 }
             }
+            storage.reconcileOwnChannels(doc.array());
 
             emit onAllTeamChannelsPopulated();
         }));

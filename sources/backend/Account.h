@@ -39,8 +39,7 @@ public:
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
-    // Null before the first successful authentication. A disconnected account
-    // retains its last authenticated snapshot, independent of Backend lifetime.
+    // The same data store is retained across every network session.
     Storage* storage() const { return _storage.get(); }
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
@@ -76,7 +75,7 @@ private:
     const QString _accountId;
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
-    std::shared_ptr<Storage> _storage;
+    const std::shared_ptr<Storage> _storage;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

@@ -169,9 +169,11 @@ public:
                         }}).toJson(QJsonDocument::Compact);
                         if (!secondPage)
                             ++pageZeroResponses;
-                    } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")
-                               || requestLine.startsWith("GET /api/v4/users/me/channels ")
-                               || requestLine.startsWith("GET /api/v4/plugins/webapp ")
+                    } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
+                        body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
+                        body = QJsonDocument(ownChannels).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")
                                || (requestLine.startsWith("GET /api/v4/users/")
                                    && requestLine.contains("/channel_members?"))) {
                         // Account-owned startup also loads its catalog and sidebar.
@@ -270,6 +272,8 @@ public:
     }
 
     QByteArray id;
+    QJsonArray ownTeams;
+    QJsonArray ownChannels;
     bool holdIdentity = false;
     bool rejectIdentity = false;
     int transientIdentityResponses = 0;
@@ -711,6 +715,81 @@ private slots:
         });
         QTRY_COMPARE(profileAfterOtherReset, QStringLiteral("user-two-profile"));
         checkCookies(serverTwo.profileCookies, "token-two", "token-one");
+    }
+
+    void reconnectReusesCanonicalStorageAndRefreshesCatalog()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("persistent-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("persistent-team");
+        const QString channelId = QStringLiteral("persistent-channel");
+        QJsonObject team{{QStringLiteral("id"), teamId},
+                         {QStringLiteral("display_name"), QStringLiteral("Before")}};
+        QJsonObject channel{{QStringLiteral("id"), channelId},
+                            {QStringLiteral("team_id"), teamId},
+                            {QStringLiteral("type"), QStringLiteral("O")},
+                            {QStringLiteral("display_name"), QStringLiteral("Before")}};
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        auto* storage = account->storage();
+        const auto login = credentials(server, QStringLiteral("persistent-token"));
+        bool ready = false;
+        const auto done = [&](bool ok, const QString&) { ready = ok; };
+        account->login(login, QStringLiteral("Persistent"), done, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        auto* oldBackend = account->backend();
+        QVERIFY(oldBackend);
+        QTRY_VERIFY(oldBackend->accountCatalogReady());
+        QPointer<BackendTeam> cachedTeam(storage->getTeamById(teamId));
+        QPointer<BackendChannel> cachedChannel(storage->getChannelById(channelId));
+        QPointer<BackendUser> cachedUser(storage->loginUser);
+        QVERIFY(cachedTeam && cachedChannel && cachedUser);
+        auto* post = cachedChannel->addPost(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("cached-post")},
+            {QStringLiteral("channel_id"), channelId},
+            {QStringLiteral("user_id"), cachedUser->id},
+            {QStringLiteral("message"), QStringLiteral("Cached")}
+        });
+        QVERIFY(post);
+        QVERIFY(manager.disconnectAccount(account->id()));
+        manager.finishSessionRetirement(account, oldBackend);
+        QVERIFY(!account->backend());
+
+        // A successful HTTP login for a different user must not touch the cache.
+        server.id = QByteArrayLiteral("wrong-user");
+        bool rejected = false;
+        account->login(login, {}, [&](bool ok, const QString&) { rejected = !ok; },
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(rejected);
+        QCOMPARE(storage->loginUser, cachedUser.data());
+        QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
+        QCOMPARE(account->storage(), storage);
+        QVERIFY(cachedChannel && cachedTeam);
+
+        server.id = QByteArrayLiteral("persistent-user");
+        team.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        channel.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        QSignalSpy channelUpdated(cachedChannel.data(), &BackendChannel::onUpdated);
+        ready = false;
+        account->login(login, QStringLiteral("Persistent"), done, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        QTRY_VERIFY(account->backend()->accountCatalogReady());
+        QCOMPARE(account->storage(), storage);
+        QCOMPARE(&account->backend()->getStorage(), storage);
+        QCOMPARE(storage->loginUser, cachedUser.data());
+        QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());
+        QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
+        QVERIFY(cachedTeam && cachedChannel);
+        QCOMPARE(cachedTeam->display_name, QStringLiteral("After"));
+        QCOMPARE(cachedChannel->display_name, QStringLiteral("After"));
+        QCOMPARE(cachedChannel->postIdToPost.value(QStringLiteral("cached-post")), post);
+        QCOMPARE(post->author, static_cast<const BackendUser*>(cachedUser.data()));
+        QVERIFY(channelUpdated.count() > 0);
+        QCOMPARE(storage->serverEndpoint(), server.origin());
     }
 
     void explicitDisconnectSuspendsSessionWithoutLogoutOrAutoReconnect()

@@ -118,6 +118,46 @@ BackendChannel::BackendChannel (Storage& storage, const QJsonObject& jsonObject)
 	referenceCount = 1;
 }
 
+void BackendChannel::updateMetadata(const QJsonObject& jsonObject)
+{
+    const auto remoteType = getChannelType(jsonObject);
+    if (jsonObject.value(QStringLiteral("id")).toString() != id
+        || (remoteType != static_cast<uint32_t>(type)
+            && !(team && (remoteType == publicChannel || remoteType == privateChannel))))
+        return;
+    bool changed = false;
+    const auto update = [&changed](auto& field, const auto& value) {
+        if (field != value) {
+            field = value;
+            changed = true;
+        }
+    };
+    // Direct and group names are locally normalized from member identities.
+    if (team) {
+        update(type, static_cast<int>(remoteType));
+        update(name, jsonObject.value("name").toString());
+        update(display_name, jsonObject.value("display_name").toString());
+    }
+    update(update_at, jsonObject.value("update_at").toVariant().toULongLong());
+    update(delete_at, jsonObject.value("delete_at").toVariant().toULongLong());
+    update(header, jsonObject.value("header").toString());
+    update(purpose, jsonObject.value("purpose").toString());
+    update(last_post_at, jsonObject.value("last_post_at").toVariant().toULongLong());
+    update(last_root_post_at, jsonObject.contains("last_root_post_at")
+        ? jsonObject.value("last_root_post_at").toVariant().toULongLong() : last_post_at);
+    update(total_msg_count, jsonObject.value("total_msg_count").toInt());
+    update(has_total_msg_count_root, jsonObject.contains("total_msg_count_root"));
+    update(total_msg_count_root, has_total_msg_count_root
+        ? jsonObject.value("total_msg_count_root").toInt() : total_msg_count);
+    update(extra_update_at, jsonObject.value("extra_update_at").toInt());
+    update(scheme_id, jsonObject.value("scheme_id").toVariant());
+    update(props, jsonObject.value("props").toVariant());
+    update(membershipPolicyEnforced, jsonObject.contains("policy_actions")
+        ? jsonObject.value("policy_actions").toObject().value("membership").toBool()
+        : jsonObject.value("policy_enforced").toBool());
+    if (changed) emit onUpdated();
+}
+
 BackendChannel::~BackendChannel () = default;
 
 BackendPost* BackendChannel::addPost (const QJsonObject& postObject)

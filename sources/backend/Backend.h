@@ -426,6 +426,7 @@ signals:
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
     friend class Account;
+    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity);
     void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -440,10 +441,9 @@ private:
     void dropTypingView(QObject* view);
 private:
     NetworkSessionContext            _networkSession;
-    // A candidate owns its isolated Storage until authentication. The adopted
-    // Account retains it independently of this session; the session keeps a
-    // lease until deferred destruction has completed.
-    std::shared_ptr<Storage>         _storage;
+    // Account owns the persistent store; this lease covers deferred teardown.
+    const std::shared_ptr<Storage>   _storage;
+    const QString                    _expectedIdentity;
     Storage&                         storage;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;

@@ -68,6 +68,7 @@ public:
 	};
 	BackendChannel (Storage& storage, const QJsonObject& jsonObject);
 	virtual ~BackendChannel ();
+    void updateMetadata(const QJsonObject& jsonObject);
 public:
 	static uint32_t getChannelType (const QJsonObject& jsonObject);
 
