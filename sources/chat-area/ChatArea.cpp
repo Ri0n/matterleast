@@ -38,7 +38,6 @@
 #include <QToolButton>
 
 #include "AbstractPostSource.h"
-#include "ConversationTimeline.h"
 #include "ChatLogWidget.h"
 #include "OutboxPostSource.h"
 #ifdef MATTERLEAST_ENABLE_AI
@@ -649,18 +648,17 @@ void ChatArea::updateUsersButton()
 void ChatArea::retainTimelineForReconnect()
 {
     if (_account && postSource)
-        ConversationTimeline::retain(*_account, channel, *postSource, *this, root_id);
+        _account->retainPostSource(channel, root_id, *postSource, *this);
 }
 
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
         if (_account) {
-            const auto attached = ConversationTimeline::attach(*_account, channel, root_id, *this);
-            postSource = attached.source;
-            timelineRecoveryPending = attached.restored;
+            postSource = _account->acquirePostSource(channel, root_id, *this,
+                                                      timelineRecoveryPending);
         } else {
-            postSource = ConversationTimeline::create(PostRepository::instance(backend),
+            postSource = OutboxPostSource::create(PostRepository::instance(backend),
                 PendingPostService::instance(backend), channel, root_id, *this);
         }
         if (!postSource)
@@ -975,7 +973,7 @@ void ChatArea::requestTimelineRecovery()
 
         timelineRecoveryPending = false;
         if (postSource)
-            ConversationTimeline::recover(*postSource);
+            postSource->authoritativeSource()->resyncAfterReconnect();
     });
 }
 

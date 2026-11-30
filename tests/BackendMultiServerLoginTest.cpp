@@ -37,7 +37,6 @@
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
-#include "chat-area/ConversationTimeline.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -889,15 +888,14 @@ private slots:
         // A non-Widget frontend can acquire the same offline source chain.
         {
             QObject offlinePresentation;
-            const auto attached = ConversationTimeline::attach(
-                *account, *cachedChannel, {}, offlinePresentation);
-            QVERIFY(attached.restored);
-            QCOMPARE(attached.source, presentationSource.data());
-            QCOMPARE(attached.source->parent(), &offlinePresentation);
-            QCOMPARE(attached.source->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
-            QCOMPARE(attached.source->postAt(0), post);
-            ConversationTimeline::retain(*account, *cachedChannel,
-                *attached.source, offlinePresentation, {});
+            bool restored = false;
+            auto* attached = account->acquirePostSource(*cachedChannel, {}, offlinePresentation, restored);
+            QVERIFY(restored);
+            QCOMPARE(attached, static_cast<AbstractPostSource*>(presentationSource.data()));
+            QCOMPARE(attached->parent(), &offlinePresentation);
+            QCOMPARE(attached->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
+            QCOMPARE(attached->postAt(0), post);
+            account->retainPostSource(*cachedChannel, {}, *attached, offlinePresentation);
         }
         QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         QCOMPARE(&account->following(), following.data());
