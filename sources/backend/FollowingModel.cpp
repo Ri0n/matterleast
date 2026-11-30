@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QLoggingCategory>
 #include <QPointer>
 
 #include "Backend.h"
@@ -11,9 +12,12 @@
 #include "Storage.h"
 #include "types/BackendChannel.h"
 #include "types/BackendPost.h"
+#include "types/BackendTeam.h"
 
 namespace Mattermost {
 namespace {
+
+Q_LOGGING_CATEGORY(lcReadDecision, "mattermost.timeline.trace", QtWarningMsg)
 
 constexpr int ThreadRefreshDelayMs = 300;
 
@@ -719,6 +723,115 @@ QString FollowingModel::nextCachedPostId(const BackendChannel& channel,
         }
     }
     return next ? next->id : QString();
+}
+
+void FollowingModel::observeVisiblePost(ConversationsManager& conversations,
+                        BackendChannel& channel, const QString& rootId,
+                        const BackendPost& post, bool sourceTailRead,
+                        bool positionAuthoritative)
+{
+    const bool rootUnreadConversation = conversations.usesRootUnreadCounts(channel);
+    const bool direct = channel.type == BackendChannel::directChannel
+        || channel.type == BackendChannel::groupChannel;
+    if (!rootId.isEmpty()) {
+        const bool threadAtEnd = sourceTailRead && positionAuthoritative;
+        const auto* entry = findEntry(channel.id, rootId);
+        const bool shouldAcknowledge = threadAtEnd && entry
+            && (entry->requiresAttention()
+                || entry->resumeState == ResumeState::FirstUnread);
+        const QString teamId = entry ? entry->teamId : QString();
+
+        observeReadThrough(channel.id, rootId, post, threadAtEnd);
+        if (shouldAcknowledge && !teamId.isEmpty()) {
+            const auto* current = findEntry(channel.id, rootId);
+            if (current && current->resumeState == ResumeState::AtEnd)
+                markThreadRead(teamId, rootId);
+        }
+
+        // CRT replies belong to a separate unread domain.
+        if (direct && !rootUnreadConversation) {
+            const bool channelAtEnd = threadAtEnd
+                && (channel.last_post_at == 0 || post.create_at >= channel.last_post_at);
+            observeReadThrough(channel.id, QString(), post, channelAtEnd);
+            if (channelAtEnd)
+                conversations.acknowledgeChannelRead(channel);
+        }
+        return;
+    }
+
+    bool channelAtEnd = sourceTailRead;
+    if (direct) {
+        const auto tail = rootUnreadConversation ? channel.last_root_post_at : channel.last_post_at;
+        channelAtEnd = channelAtEnd && (tail == 0 || post.create_at >= tail);
+    }
+    const bool unreadBefore = conversations.isChannelUnread(channel);
+    const bool mentionedBefore = conversations.hasUnreadMention(channel.id);
+    observeReadThrough(channel.id, QString(), post, channelAtEnd, rootUnreadConversation);
+    if (channelAtEnd)
+        conversations.acknowledgeChannelRead(channel);
+
+    const auto* remaining = findEntry(channel.id);
+    qCDebug(lcReadDecision).nospace()
+        << "READ_CHANNEL_DECISION channel=" << channel.id
+        << " sourceTailRead=" << sourceTailRead
+        << " rootUnreadCounts=" << rootUnreadConversation
+        << " readPostAt=" << post.create_at
+        << " lastRootPostAt=" << channel.last_root_post_at
+        << " lastPostAt=" << channel.last_post_at
+        << " channelAtEnd=" << channelAtEnd
+        << " unreadBefore=" << unreadBefore
+        << " mentionedBefore=" << mentionedBefore
+        << " unreadAfter=" << conversations.isChannelUnread(channel)
+        << " mentionedAfter=" << conversations.hasUnreadMention(channel.id)
+        << " modelAttentionAfter=" << (remaining && remaining->requiresAttention())
+        << " modelResumeState=" << (remaining ? static_cast<int>(remaining->resumeState) : -1)
+        << " modelFirstUnread=" << (remaining ? remaining->firstUnreadPostId : QString());
+}
+
+bool FollowingModel::checkpointReadThrough(ConversationsManager& conversations,
+                                            const QString& channelId, const QString& rootId,
+                                            quint64 timestamp, const QString& nextUnreadPostId,
+                                            const std::function<void(bool)>& completed)
+{
+    if (!backend_)
+        return false;
+    if (!rootId.isEmpty()) {
+        const auto* entry = findEntry(channelId, rootId);
+        if (!entry || entry->teamId.isEmpty() || entry->lastViewedAt >= timestamp)
+            return false;
+        ThreadFollowService::instance(*backend_).markThreadReadThrough(
+            entry->teamId, rootId, timestamp, completed);
+        return true;
+    }
+
+    if (nextUnreadPostId.isEmpty() || conversations.channelLastViewedTime(channelId) >= timestamp)
+        return false;
+    conversations.checkpointChannelRead(channelId, nextUnreadPostId, completed);
+    return true;
+}
+
+void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
+                                       BackendChannel& channel, const QString& rootId,
+                                       const QString& postId, const QString& teamContextId,
+                                       const std::function<void(bool)>& completed)
+{
+    if (!backend_) {
+        if (completed)
+            completed(false);
+        return;
+    }
+    if (rootId.isEmpty()) {
+        conversations.markPostUnread(postId, completed);
+        return;
+    }
+    QString teamId;
+    if (const auto* entry = findEntry(channel.id, rootId))
+        teamId = entry->teamId;
+    if (teamId.isEmpty() && channel.team)
+        teamId = channel.team->id;
+    if (teamId.isEmpty())
+        teamId = teamContextId;
+    ThreadFollowService::instance(*backend_).markThreadUnread(teamId, rootId, postId, completed);
 }
 
 void FollowingModel::observeReadThrough(const QString& channelId,

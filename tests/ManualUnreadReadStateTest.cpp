@@ -4,7 +4,6 @@
 
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
-#include "chat-area/ConversationTimeline.h"
 #include "backend/FollowingModel.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -123,7 +122,7 @@ private slots:
         // newest lower edge actually observed while the marker was away. Once
         // that high-water reaches the channel end, the local manual projection
         // must disappear rather than pinning Attention on the marked post.
-        ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
+        model.observeVisiblePost(ConversationsManager::instance(backend),
             *channel, {}, *last, true, true);
         QVERIFY(!model.findEntry(channel->id));
     }
@@ -147,7 +146,7 @@ private slots:
         model.markPostUnread(channel->id, root->id,
                              firstReply->id, firstReply->create_at);
 
-        ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
+        model.observeVisiblePost(ConversationsManager::instance(backend),
             *channel, root->id, *firstReply, false, true);
         const FollowingModel::Entry* afterMarker = model.findEntry(channel->id, root->id);
         QVERIFY(afterMarker);
@@ -156,12 +155,12 @@ private slots:
         QCOMPARE(afterMarker->firstUnreadPostId, secondReply->id);
 
         // A provisional tail must not acknowledge a thread at end.
-        ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
+        model.observeVisiblePost(ConversationsManager::instance(backend),
             *channel, root->id, *secondReply, true, false);
         const auto* provisional = model.findEntry(channel->id, root->id);
         QVERIFY(provisional);
         QCOMPARE(provisional->resumeState, FollowingModel::ResumeState::Unknown);
-        ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
+        model.observeVisiblePost(ConversationsManager::instance(backend),
             *channel, root->id, *secondReply, true, true);
         const FollowingModel::Entry* atEnd = model.findEntry(channel->id, root->id);
         QVERIFY(atEnd);

@@ -16,6 +16,7 @@
 namespace Mattermost {
 
 class Backend;
+class ConversationsManager;
 class Storage;
 class BackendChannel;
 class BackendPost;
@@ -113,6 +114,22 @@ public:
      * For a parent conversation using CRT root counters, rootOnlyConversation
      * excludes cached thread replies from the parent resume sequence.
      */
+    // The frontend has already established lower-edge visibility and applied
+    // its view-local manual-unread gate.
+    void observeVisiblePost(ConversationsManager& conversations, BackendChannel& channel,
+                            const QString& rootId, const BackendPost& post,
+                            bool sourceTailRead, bool positionAuthoritative);
+    // A partial channel checkpoint requires a concrete next unread post;
+    // threads use their dedicated timestamp API.
+    bool checkpointReadThrough(ConversationsManager& conversations, const QString& channelId,
+                               const QString& rootId, quint64 timestamp,
+                               const QString& nextUnreadPostId,
+                               const std::function<void(bool)>& completed);
+    void requestMarkUnread(ConversationsManager& conversations, BackendChannel& channel,
+                           const QString& rootId, const QString& postId,
+                           const QString& teamContextId,
+                           const std::function<void(bool)>& completed);
+
     void observeReadThrough(const QString& channelId,
                             const QString& threadId,
                             const BackendPost& post,

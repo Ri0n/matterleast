@@ -19,7 +19,6 @@
 #include "ChatArea.h"
 #include "channel-tree/AttentionActivationPolicy.h"
 #include "OutboxPostSource.h"
-#include "ConversationTimeline.h"
 #include "backend/Backend.h"
 #include "backend/ServerUiService.h"
 #include "backend/FollowingModel.h"
@@ -1095,7 +1094,7 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         << " index=" << readIndex
         << " sourceTailRead=" << sourceTailRead;
 
-    ConversationTimeline::observeReadThrough(followingModel, sidebar, channel,
+    followingModel.observeVisiblePost(sidebar, channel,
         chatArea->isThread ? chatArea->root_id : QString(), *readPost, sourceTailRead,
         postSource->isPostPositionAuthoritative(readPost->id));
 }
@@ -1193,8 +1192,14 @@ void ChatLogWidget::flushReadProgress()
         }
     };
 
-    if (!ConversationTimeline::checkpoint(*backend, chatArea->getChannel(),
-            threadId, *postSource, index, timestamp, completed))
+    QString nextUnreadPostId;
+    if (threadId.isEmpty() && postSource->isAuthoritativeRow(index + 1)) {
+        if (const auto* next = postSource->postAt(index + 1))
+            nextUnreadPostId = next->id;
+    }
+    if (!FollowingModel::instance(*backend).checkpointReadThrough(
+            ConversationsManager::instance(*backend), channelId, threadId,
+            timestamp, nextUnreadPostId, completed))
         readProgressInFlight_ = false;
 }
 
@@ -1250,7 +1255,8 @@ void ChatLogWidget::markPostUnread(const QString& postId)
             guard->scheduleReadCursorUpdate();
         };
 
-    ConversationTimeline::markUnread(*backend, chatArea->getChannel(), threadId,
+    FollowingModel::instance(*backend).requestMarkUnread(
+        ConversationsManager::instance(*backend), chatArea->getChannel(), threadId,
         postId, backend->getCurrentTeamContextId(), completed);
 }
 
