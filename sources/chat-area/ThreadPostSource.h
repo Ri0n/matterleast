@@ -16,6 +16,7 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class PostRepository;
 
 /** Thread root + replies mapped onto stable oldest->newest logical indices. */
 class ThreadPostSource : public IndexedPostSource
@@ -23,6 +24,11 @@ class ThreadPostSource : public IndexedPostSource
     Q_OBJECT
 public:
     explicit ThreadPostSource(Backend& backend,
+                              BackendChannel& channel,
+                              QString rootId,
+                              QObject* parent = nullptr);
+
+    explicit ThreadPostSource(PostRepository& repository,
                               BackendChannel& channel,
                               QString rootId,
                               QObject* parent = nullptr);
@@ -100,7 +106,7 @@ private:
     int estimatedIndexForPost(const BackendPost& post) const;
     void appendLiveReply(BackendPost& post);
 
-    Backend& backend;
+    PostRepository& repository_;
     QString rootId;
     PostResidencyLease rootResidencyLease;
     std::vector<PostResidencyLease> tombstoneResidencyLeases;

@@ -138,6 +138,8 @@ protected:
 
 signals:
     void itemCountChanged(int count);
+    // Presentation decides whether a dirty source should refresh now or on activation.
+    void recoveryRequested();
 
     /** Existing logical items shifted right because real items were prepended. */
     void itemsInserted(int first, int count);

@@ -14,6 +14,7 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class PostRepository;
 
 /** Main-channel root posts mapped onto oldest->newest logical indices. */
 class ChannelPostSource : public IndexedPostSource
@@ -21,6 +22,10 @@ class ChannelPostSource : public IndexedPostSource
     Q_OBJECT
 public:
     explicit ChannelPostSource(Backend& backend,
+                               BackendChannel& channel,
+                               QObject* parent = nullptr);
+
+    explicit ChannelPostSource(PostRepository& repository,
                                BackendChannel& channel,
                                QObject* parent = nullptr);
 
@@ -119,7 +124,7 @@ private:
     void appendLivePost(BackendPost& post);
     void appendTransientPost(const BackendPost& post);
 
-    Backend& backend;
+    PostRepository& repository_;
 
     const bool hasRootCountEstimate;
     // total_msg_count_root is a message-count estimate, not /posts row count.

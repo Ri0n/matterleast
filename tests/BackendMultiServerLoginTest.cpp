@@ -781,6 +781,8 @@ private slots:
         };
         auto* post = cachedChannel->addPost(server.cachedPost);
         QVERIFY(post);
+        ChannelPostSource persistentSource(*repository, *cachedChannel);
+        QCOMPARE(persistentSource.postAt(0), post);
         following->markPostUnread(channelId, QStringLiteral("cached-post"), post->id, 1000);
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
         SidebarTeamState localSidebar;
@@ -797,6 +799,7 @@ private slots:
         QVERIFY(sidebar->teamState(teamId));
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
+        QCOMPARE(persistentSource.postAt(0), post);
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
@@ -827,6 +830,7 @@ private slots:
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
+        QCOMPARE(persistentSource.postAt(0), post);
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());

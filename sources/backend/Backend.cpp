@@ -766,9 +766,12 @@ void Backend::resetSession(bool clearStorage)
     clearTypingActivity();
     _typingViews.clear();
     _typingTrackedViews.clear();
-    if (clearStorage)
+    if (clearStorage) {
+        if (_sidebar) _sidebar->clear();
+        if (_following) _following->clear();
+        if (_posts) _posts->clear();
         storage.reset();
-    else
+    } else
         storage.localPostDeleteTracker.clear();
     PluginManager::restoreBackendConnections(*this);
 }
@@ -2335,7 +2338,8 @@ SidebarService& Backend::sidebar()
 {
     if (!_sidebar)
         _sidebar = new SidebarService(storage, this);
-    _sidebar->setBackend(this);
+    if (loggedIn() || _sidebar->parent() == this)
+        _sidebar->setBackend(this);
     return *_sidebar;
 }
 
@@ -2343,7 +2347,8 @@ FollowingModel& Backend::followingModel()
 {
     if (!_following)
         _following = new FollowingModel(storage, this);
-    _following->setBackend(this);
+    if (loggedIn() || _following->parent() == this)
+        _following->setBackend(this);
     return *_following;
 }
 

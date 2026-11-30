@@ -51,6 +51,7 @@
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostRepository.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -655,22 +656,26 @@ void ChatArea::setupPostSource()
         PendingPostService::VisibilityPredicate visibilityPredicate =
             [](const BackendPost&) { return true; };
 
+        auto& repository = _account ? _account->posts() : PostRepository::instance(backend);
         if (isThread) {
             presentedServerSource =
-                new ThreadPostSource(backend, channel, root_id, this);
+                new ThreadPostSource(repository, channel, root_id, this);
+            connect(presentedServerSource, &AbstractPostSource::recoveryRequested,
+                    this, &ChatArea::requestTimelineRecovery);
         } else {
             // ChannelPostSource keeps the unfiltered server coordinate system;
             // only its view-facing model projection applies presentation policy.
-            Backend* backendPtr = &backend;
-            visibilityPredicate = [backendPtr](const BackendPost& post) {
-                const BackendUser* loginUser =
-                    backendPtr->getStorage().loginUser;
+            const Storage* store = &channel.storage;
+            visibilityPredicate = [store](const BackendPost& post) {
+                const BackendUser* loginUser = store->loginUser;
                 return shouldShowMainTimelinePost(
                     post.type,
                     post.props.toObject(),
                     loginUser ? loginUser->username : QString());
             };
-            auto* channelSource = new ChannelPostSource(backend, channel, this);
+            auto* channelSource = new ChannelPostSource(repository, channel, this);
+            connect(channelSource, &AbstractPostSource::recoveryRequested,
+                    this, &ChatArea::requestTimelineRecovery);
             presentedServerSource = new FilteredPostSource(
                 *channelSource, visibilityPredicate, this);
         }
