@@ -34,6 +34,7 @@ Storage::Storage (const NetworkSessionContext* session)
 :loginUser (nullptr)
 ,matterpollUser (nullptr)
 ,totalUsersCount (0)
+,knownActiveUsersCount (0)
 ,session_(session)
 {
 }
@@ -66,9 +67,13 @@ void Storage::reset ()
 
 	channels.clear();
 	users.clear();
+    knownUsers = QJsonArray();
+    knownActiveUsers.clear();
+    knownDeletedUsers.clear();
 	loginUser = nullptr;
 	matterpollUser = nullptr;
 	totalUsersCount = 0;
+    knownActiveUsersCount = 0;
 }
 
 const BackendUser* Storage::getUserById (const QString& userID) const

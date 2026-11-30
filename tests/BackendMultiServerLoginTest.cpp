@@ -745,6 +745,27 @@ private slots:
         const QString userId = storage->loginUser->id;
         const QString endpoint = storage->serverEndpoint();
         QPointer<BackendUser> cachedUser(storage->loginUser);
+        const QString teamId = QStringLiteral("offline-team");
+        const QString channelId = QStringLiteral("offline-channel");
+        const QString postId = QStringLiteral("offline-post");
+        auto* team = storage->addTeam(QJsonObject{
+            {QStringLiteral("id"), teamId},
+        });
+        QVERIFY(team);
+        auto* channel = storage->addOwnChannel(QJsonObject{
+            {QStringLiteral("id"), channelId},
+            {QStringLiteral("team_id"), teamId},
+            {QStringLiteral("type"), QStringLiteral("O")},
+        });
+        QVERIFY(channel);
+        auto* post = channel->addPost(QJsonObject{
+            {QStringLiteral("id"), postId},
+            {QStringLiteral("channel_id"), channelId},
+            {QStringLiteral("user_id"), userId},
+            {QStringLiteral("message"), QStringLiteral("Cached offline")},
+        });
+        QVERIFY(post);
+        QPointer<BackendChannel> cachedChannel(channel);
         QPointer<Backend> retiredBackend(backend);
         QSignalSpy suspended(&sessions, &AccountManager::sessionRetirementRequested);
         const int logoutBaseline = server.logoutRequests;
@@ -761,6 +782,11 @@ private slots:
         QCOMPARE(account->storage(), storage);
         QVERIFY(cachedUser);
         QCOMPARE(storage->getUserById(userId), cachedUser.data());
+        QVERIFY(cachedChannel);
+        QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
+        QCOMPARE(cachedChannel->postIdToPost.value(postId), post);
+        QCOMPARE(post->message, QStringLiteral("Cached offline"));
+        QCOMPARE(post->author, static_cast<const BackendUser*>(cachedUser.data()));
         QCOMPARE(storage->serverEndpoint(), endpoint);
         sessions.restoreActiveProfile();
         const int identityBaseline = server.identityRequests;
@@ -902,6 +928,10 @@ private slots:
 
         QPointer<AvatarService> firstService(firstAccount->avatars());
         QPointer<AvatarService> secondService(secondAccount->avatars());
+        firstAccount->storage()->knownUsers.append(QStringLiteral("known-user"));
+        firstAccount->storage()->knownActiveUsers.insert(QStringLiteral("known-user"));
+        firstAccount->storage()->knownDeletedUsers.insert(QStringLiteral("deleted-user"));
+        firstAccount->storage()->knownActiveUsersCount = 1;
         QVERIFY(sessions.requestLogout(*first, true));
         QVERIFY(firstService); // Still alive until the presentation acknowledges.
         sessions.finishSessionRetirement(firstAccount, first);
@@ -913,6 +943,10 @@ private slots:
         QVERIFY(firstAccount->storage());
         QVERIFY(!firstAccount->storage()->loginUser);
         QVERIFY(firstAccount->storage()->users.empty());
+        QVERIFY(firstAccount->storage()->knownUsers.isEmpty());
+        QVERIFY(firstAccount->storage()->knownActiveUsers.isEmpty());
+        QVERIFY(firstAccount->storage()->knownDeletedUsers.isEmpty());
+        QCOMPARE(firstAccount->storage()->knownActiveUsersCount, uint32_t(0));
     }
 
     void twoUsersOnSameServerHaveSeparateBackendIdentities()
