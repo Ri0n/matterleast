@@ -730,6 +730,7 @@ void Backend::suspendSession()
 
 void Backend::resetSession(bool clearStorage)
 {
+    serverDialogsMap.clear();
     if (isLoggedIn) {
         // Account-scoped capabilities must be revoked before the blanket
         // QObject::disconnect() below removes their lifecycle observers.
@@ -792,6 +793,7 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
+    serverDialogsMap.clear();
     if (isLoggedIn) {
         emit sessionEnding();
     }
@@ -814,6 +816,7 @@ void Backend::prepareForLogout()
 
 void Backend::logout(std::function<void()> callback)
 {
+    serverDialogsMap.clear();
     NetworkRequest request(_networkSession, QStringLiteral("users/logout"));
     if (isLoggedIn) {
         emit sessionEnding();
@@ -1817,9 +1820,14 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
 
 void Backend::sendPostAction (const BackendPost& post, const QString& action)
 {
-	NetworkRequest request  (_networkSession, "posts/" + post.id + "/actions/" + action);
+    // Capture the action's semantic destination before HTTP/WS completion.
+    const QString channelId = post.channel_id;
+    const auto* channel = storage.getChannelById(channelId);
+    const QString teamId = channel && channel->team
+        ? channel->team->id : getCurrentTeamContextId();
+    NetworkRequest request (_networkSession, "posts/" + post.id + "/actions/" + action);
 
-	httpConnector.post (request, QByteArray(), HttpResponseCallback ([this](const QJsonDocument& doc) {
+    httpConnector.post (request, QByteArray(), HttpResponseCallback ([this, channelId, teamId](const QJsonDocument& doc) {
 
 #if 1
 		QString jsonString = doc.toJson(QJsonDocument::Indented);
@@ -1827,7 +1835,7 @@ void Backend::sendPostAction (const BackendPost& post, const QString& action)
 
 		const QJsonObject& obj = doc.object();
 		if (obj.value("status").toString() == "OK") {
-			serverDialogsMap.addEvent (obj.value ("trigger_id").toString());
+			serverDialogsMap.addEvent(obj.value("trigger_id").toString(), channelId, teamId);
 		}
 #endif
 

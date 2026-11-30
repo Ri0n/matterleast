@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: roadmap with maintainer-confirmed constraints, 2026-11-29. Implementation not started.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #443.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -41,7 +41,7 @@ Proposed build graph (names may be adjusted during A1):
 - Android executable and QML module (phase B only): Qt6 Quick/Qml/QuickControls, Android platform adapters and optional Multimedia. No Widgets frontend or desktop plugin implementation in the APK. Do not use a QML engine as a service locator.
 - Future console can compose the first two layers with QCoreApplication and its own platform adapters.
 Dependencies point down only; no shared service includes a frontend header. QObject properties/signals and model roles are allowed in A and require no QML. Prefer concrete classes with clear ownership and small test seams to interfaces for every class. Platform ports only where capability actually varies (credential access, notification delivery, file/URI access, activity, media, OS integration). Async requests have explicit completion, failure and cancellation; no nested QEventLoop, modal dialog in core, timer-based workaround or unowned callback.
-Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. AccountManager remains sole owner of account connection lifetime; one backend per active account; views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Concrete widget/delegate geometry application belongs to frontends; the generic long-list engine owns reusable numeric geometry, viewport intent and range planning, never a chat controller. See A6.
+Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. Account owns its optional Backend and reconnect state; AccountManager coordinates profile admission and retirement barriers. Views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Concrete widget/delegate geometry application belongs to frontends; the generic long-list engine owns reusable numeric geometry, viewport intent and range planning, never a chat controller. See A6.
 
 ## Baseline audit
 
@@ -55,6 +55,18 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 - OutgoingPostCreator inherits MessageTextEditWidget and mixes draft/quote/edit/poll/attachments/clipboard/picker behavior. PendingPostService, PostCreateService, DraftService and AttachmentUploadService already exist; reuse them.
 - NotificationManager owns tray; AccountNotifications accepts a QWidget callback. UserActivityMonitor must separate OS input observation from presence policy. PluginManager provides QAction/menu and window overlay extensions as well as account-scoped Calls operations. Preserve desktop SDK and signing; separate shared plugin runtime from Widgets extensions.
 - Existing AnyKeep examples: src/mobile/AGENTS.md, src/mobile/CMakeLists.txt, androidplatformservices.*, docs/android-build.md, Android build/signing/audit scripts. Reuse patterns for Android-only composition root, platform intents, explicit bundled plugin allowlist, packaging and model tests. Do not import AnyKeep's desktop QML dependency structure.
+
+## Implementation status
+
+| Package | Current state |
+| --- | --- |
+| A1 | Partial: QtCore model subset and CI accepted (#428); final target separation and full headless closure remain. |
+| A2 | Implementation accepted (#430–437, revised Account ownership in #442); manual platform checks deferred to A9. |
+| A3 | Active: avatar extraction and stable account-local storage, services and source chains accepted (#438–443). Server dialog correlation now uses action context rather than ambient current channel. Encoded avatar residency, Widgets session independence, remaining platform/emoji/plugin boundaries and real headless linkage remain. |
+| A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
+| A5–A7 | Planned; retained source chains, drafts and outbox are prerequisites, not completed controllers. |
+| A8–A9 | Pending. |
+| B1–B7 | Pending; no Android frontend yet. |
 
 ## Phase A — frontend separation (no QML)
 

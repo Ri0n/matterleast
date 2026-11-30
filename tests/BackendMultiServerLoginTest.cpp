@@ -21,6 +21,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
+#include "backend/ServerUiService.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "navigation/ViewNavigationSession.h"
@@ -388,6 +389,49 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void serverDialogsRetainActionContextAndRequireBothEvents()
+    {
+        Backend backend;
+        auto& dialogs = backend.getServerDialogsMap();
+        QSignalSpy requests(&ServerUiService::instance(backend),
+                            &ServerUiService::interactiveDialogRequested);
+        QVERIFY(requests.isValid());
+        for (bool httpFirst : {false, true}) {
+            const QString trigger = httpFirst ? QStringLiteral("http-first")
+                                              : QStringLiteral("ws-first");
+            OpenDialogEvent event(trigger);
+            event.url = QStringLiteral("https://example.test/dialog");
+            event.dialog = QJsonObject{{QStringLiteral("title"), trigger}};
+            const int before = requests.size();
+            if (httpFirst)
+                dialogs.addEvent(trigger, QStringLiteral("origin-channel"), QStringLiteral("origin-team"));
+            else
+                dialogs.addEvent(event);
+            QCOMPARE(requests.size(), before);
+            if (httpFirst)
+                dialogs.addEvent(event);
+            else
+                dialogs.addEvent(trigger, QStringLiteral("origin-channel"), QStringLiteral("origin-team"));
+            QCOMPARE(requests.size(), before + 1);
+            QCOMPARE(requests.last().at(0).toJsonObject(), event.dialog);
+            QCOMPARE(requests.last().at(1).toString(), event.url);
+            QCOMPARE(requests.last().at(2).toString(), QStringLiteral("origin-channel"));
+            QCOMPARE(requests.last().at(3).toString(), QStringLiteral("origin-team"));
+            dialogs.addEvent(event);
+            dialogs.addEvent(trigger, QStringLiteral("other-channel"), QStringLiteral("other-team"));
+            QCOMPARE(requests.size(), before + 1);
+        }
+
+        OpenDialogEvent stale(QStringLiteral("stale"));
+        dialogs.addEvent(stale);
+        dialogs.clear();
+        dialogs.addEvent(stale.triggerID, QStringLiteral("channel"), QStringLiteral("team"));
+        QCOMPARE(requests.size(), 2);
+        dialogs.addEvent(OpenDialogEvent(QString()));
+        dialogs.addEvent(QString(), QStringLiteral("channel"), QStringLiteral("team"));
+        QCOMPARE(requests.size(), 2);
     }
 
     void savedTokenVerificationClassifiesGatewayAndServerOutages()
