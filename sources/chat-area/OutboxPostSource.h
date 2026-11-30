@@ -32,6 +32,7 @@ public:
                      QString rootId,
                      QObject* parent = nullptr);
 
+    const QString& rootPostId() const { return rootId; }
     int itemCount() const override;
     bool isAvailable(int index) const override;
     BackendPost* postAt(int index) const override;

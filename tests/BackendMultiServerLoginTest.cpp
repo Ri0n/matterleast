@@ -36,6 +36,7 @@
 #include "backend/PendingPostService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
@@ -795,6 +796,8 @@ private slots:
         destination.channelId = channelId;
         QVERIFY(view->openTab(destination) >= 0);
         auto page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QPointer<OutboxPostSource> presentationSource(page->findChild<OutboxPostSource*>());
+        QVERIFY(presentationSource);
         QPointer<ChannelPostSource> persistentSource(page->findChild<ChannelPostSource*>());
         QVERIFY(persistentSource);
         QCOMPARE(persistentSource->postAt(0), post);
@@ -819,7 +822,9 @@ private slots:
         page->retainTimelineForReconnect();
         page.reset();
         QVERIFY(persistentSource);
-        QCOMPARE(persistentSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QVERIFY(presentationSource);
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
         manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->sidebar(), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
@@ -866,6 +871,7 @@ private slots:
         QCOMPARE(persistentSource->postAt(0), post);
         page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
         QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
+        QCOMPARE(page->findChild<OutboxPostSource*>(), presentationSource.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());
@@ -913,6 +919,7 @@ private slots:
         QVERIFY(persistentSource);
         QVERIFY(view->closeTab(0));
         QTRY_VERIFY(persistentSource.isNull());
+        QVERIFY(presentationSource.isNull());
         QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
         QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
     }

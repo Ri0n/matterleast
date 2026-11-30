@@ -145,7 +145,7 @@ public:
 	void refreshReadState ();
     /** Queue server tail reconciliation; hidden tabs defer it until shown. */
     void requestTimelineRecovery();
-    // Keep only the authoritative model of an open semantic destination.
+    // Preserve the source chain of an open semantic destination.
     void retainTimelineForReconnect();
 
 signals:
