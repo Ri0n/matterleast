@@ -197,3 +197,5 @@ Do not move core implementation logic into `plugins/api/`. That directory is the
 ## Internal runtime / desktop adapter boundary
 
 `PluginManager.cpp` owns native plugin discovery, trust, settings, Calls, semantic menu descriptors and invocation by plugin/action ID. The Widgets-only `PluginManagerDesktop.cpp` creates proxy QActions and attaches enabled overlays to the single desktop window, observing plugin activation for re-enable. The runtime does not include QAction, QWidget or the overlay interface. The desktop method declarations remain a transitional internal API; the final target split must exclude the desktop translation unit from headless builds. Public plugin headers and IIDs are unchanged. Action callbacks still resolve the current enabled plugin instead of retaining a native plugin pointer.
+
+Managed network sessions are retired on reset. The plugin manager subscribes to AccountManager registration and retirement and does not require Backend to recreate plugin connections during its own teardown.

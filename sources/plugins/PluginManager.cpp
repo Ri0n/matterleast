@@ -299,14 +299,6 @@ void PluginManager::initializePlugins()
     loadStandardPlugins();
 }
 
-void PluginManager::restoreBackendConnections(Backend& backend)
-{
-    auto* manager = instance();
-    if (manager && !manager->accountId(backend).isEmpty()) {
-        manager->connectBackendSignals(backend);
-    }
-}
-
 QString PluginManager::accountId(const Backend& backend) const
 {
     const Account* account = accounts().accountForBackend(&backend);

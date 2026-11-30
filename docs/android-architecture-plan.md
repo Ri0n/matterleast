@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: roadmap with maintainer-confirmed constraints, 2026-11-29. Implementation not started.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #444; #445 implementation pending CI.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -41,7 +41,7 @@ Proposed build graph (names may be adjusted during A1):
 - Android executable and QML module (phase B only): Qt6 Quick/Qml/QuickControls, Android platform adapters and optional Multimedia. No Widgets frontend or desktop plugin implementation in the APK. Do not use a QML engine as a service locator.
 - Future console can compose the first two layers with QCoreApplication and its own platform adapters.
 Dependencies point down only; no shared service includes a frontend header. QObject properties/signals and model roles are allowed in A and require no QML. Prefer concrete classes with clear ownership and small test seams to interfaces for every class. Platform ports only where capability actually varies (credential access, notification delivery, file/URI access, activity, media, OS integration). Async requests have explicit completion, failure and cancellation; no nested QEventLoop, modal dialog in core, timer-based workaround or unowned callback.
-Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. AccountManager remains sole owner of account connection lifetime; one backend per active account; views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Concrete widget/delegate geometry application belongs to frontends; the generic long-list engine owns reusable numeric geometry, viewport intent and range planning, never a chat controller. See A6.
+Application-scoped composition root owns AccountManager, PluginManager or its shared runtime, options/config initialization, migrations and application services. Account owns its optional Backend and reconnect state; AccountManager coordinates profile admission and retirement barriers. Views may overlap. On removal, invalidate requests/observers and detach views before Storage reset; no UI object owns Backend. Account + semantic destination + session validity scope asynchronous work and actions. Preserve options formats, keyring scoping, view persistence and profile semantics. Concrete widget/delegate geometry application belongs to frontends; the generic long-list engine owns reusable numeric geometry, viewport intent and range planning, never a chat controller. See A6.
 
 ## Baseline audit
 
@@ -55,6 +55,19 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 - OutgoingPostCreator inherits MessageTextEditWidget and mixes draft/quote/edit/poll/attachments/clipboard/picker behavior. PendingPostService, PostCreateService, DraftService and AttachmentUploadService already exist; reuse them.
 - NotificationManager owns tray; AccountNotifications accepts a QWidget callback. UserActivityMonitor must separate OS input observation from presence policy. PluginManager provides QAction/menu and window overlay extensions as well as account-scoped Calls operations. Preserve desktop SDK and signing; separate shared plugin runtime from Widgets extensions.
 - Existing AnyKeep examples: src/mobile/AGENTS.md, src/mobile/CMakeLists.txt, androidplatformservices.*, docs/android-build.md, Android build/signing/audit scripts. Reuse patterns for Android-only composition root, platform intents, explicit bundled plugin allowlist, packaging and model tests. Do not import AnyKeep's desktop QML dependency structure.
+
+## Implementation status
+
+| Package | Current state |
+| --- | --- |
+| A1 | Partial: QtCore model subset and CI accepted (#428); final target separation and full headless closure remain. |
+| A2 | Implementation accepted (#430–437, revised Account ownership in #442); manual platform checks deferred to A9. |
+| A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback in #445 (CI pending). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
+| A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
+| A5 | Started: semantic navigation/presentation boundary in #445 (CI pending); conversation controller and view/session independence remain. |
+| A6–A7 | Planned; retained source chains, drafts and outbox are prerequisites, not completed controllers. |
+| A8–A9 | Pending. |
+| B1–B7 | Pending; no Android frontend yet. |
 
 ## Phase A — frontend separation (no QML)
 
@@ -74,7 +87,7 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 
 ### A3 — backend and platform dependency cleanup
 
-Status: plugin menu descriptor generation, action dispatch and activation are separated from the desktop QAction/overlay adapter (pending CI). Existing ABI and widget-facing compatibility methods are retained. Final target separation and removal of Backend's legacy plugin reset callback remain pending.
+Plugin menu descriptors, invocation and activation are separated from the desktop QAction/overlay adapter in #445. Backend no longer reaches into PluginManager on retirement. Existing plugin ABI remains; the internal desktop compatibility declarations and final target split still need cleanup.
 
 1. Resolve BackendUser QPixmap and similar avatar/image/emoji data dependencies: store semantic identity/cache data in core; decode/rasterize in graphical support, preserve lazy fetching, cache and notification granularity. Remove direct QWidget/QApplication/QDesktopServices/dialog creation and theme dependencies from services; server OpenDialog events become data + validated action APIs.
 2. Separate generic attachment transfer/cache/save/export orchestration from file picker, clipboard, external viewer, URL launch and desktop-specific path choice. Use explicit cancellation, errors and safe account scope. Keep attachment cache reuse and streaming semantics.
@@ -90,7 +103,7 @@ Status: plugin menu descriptor generation, action dispatch and activation are se
 
 ### A5 — navigation and conversation ownership
 
-Status: semantic routing/presentation boundary implemented (pending CI): `AppNavigationService` no longer includes `MainWindow`, `NavigationUiController` or `QDesktopServices`; desktop binds the existing semantic navigation and external-URL requests. Conversation controller, independent view/session lifetimes and headless link verification remain outstanding.
+The semantic navigation/presentation boundary is implemented in #445 (CI pending); the conversation controller and full session-independent presentation remain outstanding.
 
 1. Retain ViewNavigationSession and semantic destinations (account/channel/thread, saved/drafts/search etc.), split AppNavigationService routing/resolution from MainWindow, NavigationUiController and ChannelPageHost. Shared navigation commands are semantic; desktop tabs, splitters, reparenting, detached windows, pin layouts and platform Back gestures stay in frontend. Persist existing stable tab IDs/history/bookmarks with no format changes unless justified.
 2. Extract conversation session/controller from ChatArea: binds exact account + channel/thread, owns source chain subscriptions, context, permissions, typing state, action availability, per-conversation state and requests. View lifetime != backend lifetime. Decide who owns per-open-conversation controller once and ensure no duplicate network loads on tab/phone page recreation. Keep passive restore vs active navigation distinct.

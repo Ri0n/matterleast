@@ -50,7 +50,6 @@ class PluginManager final : public QObject
 public:
     // Optional: tests may construct widgets without the application plugin service.
     static PluginManager* instance();
-    static void restoreBackendConnections(Backend& backend);
     explicit PluginManager(ApplicationRuntime* runtime);
     ~PluginManager() override;
     // Called after application options/configuration are initialized.

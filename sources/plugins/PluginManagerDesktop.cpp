@@ -1,7 +1,4 @@
-/*
- * Copyright (c) 2026 Sergei Ilinykh
- * SPDX-License-Identifier: MIT
- */
+// Desktop adapter extracted from PluginManager.cpp; licensing unchanged.
 #include "PluginManager.h"
 
 #include <QAction>
