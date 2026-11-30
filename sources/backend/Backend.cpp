@@ -57,9 +57,12 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
+#include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "ServerUiService.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
+#include "PendingPostService.h"
+#include "DraftService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
@@ -337,12 +340,17 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository)
+                 PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
+                 PendingPostService* outbox, DraftService* drafts)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
 ,_posts(repository)
+,_following(following)
+,_conversations(conversations)
+,_outbox(outbox)
+,_drafts(drafts)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -449,6 +457,14 @@ Backend::~Backend()
 {
     if (_posts)
         _posts->detachBackend(*this);
+    if (_following)
+        _following->detachBackend(*this);
+    if (_conversations)
+        _conversations->detachBackend(*this);
+    if (_outbox)
+        _outbox->detachBackend(*this);
+    if (_drafts)
+        _drafts->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -759,9 +775,17 @@ void Backend::resetSession(bool clearStorage)
     clearTypingActivity();
     _typingViews.clear();
     _typingTrackedViews.clear();
-    if (clearStorage)
+    if (clearStorage) {
+        if (_outbox) _outbox->clear();
+        if (_drafts) _drafts->clear();
+        if (_conversations) {
+            _conversations->detachBackend(*this);
+            _conversations->clear();
+        }
+        if (_following) _following->clear();
+        if (_posts) _posts->clear();
         storage.reset();
-    else
+    } else
         storage.localPostDeleteTracker.clear();
     PluginManager::restoreBackendConnections(*this);
 }
@@ -2184,7 +2208,7 @@ BackendChannel* Backend::applyConvertedGroupChannel(const QJsonObject& channelDa
     if (!channel || !wasGroup) return channel.data();
     emit channel->onUpdated();
     if (!channel) return nullptr;
-    if (auto* sidebar = SidebarService::existing(*this))
+    if (auto* sidebar = ConversationsManager::existing(*this))
         sidebar->refreshAccountSnapshot();
     if (channel && channel->team)
         emit channel->team->onNewChannel(*channel);
@@ -2229,7 +2253,7 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
         // channel_updated may have preceded the server's category updates.
         // Refresh once more on REST success if the transition was applied early.
         if (alreadyConverted) {
-            if (auto* sidebar = SidebarService::existing(*this))
+            if (auto* sidebar = ConversationsManager::existing(*this))
                 sidebar->refreshAccountSnapshot();
         }
         if (callback) callback(true, {});
@@ -2317,6 +2341,47 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+DraftService& Backend::drafts()
+{
+    if (!_drafts)
+        _drafts = new DraftService(storage, this);
+    if (loggedIn() || _drafts->parent() == this)
+        _drafts->setBackend(this);
+    return *_drafts;
+}
+
+PendingPostService& Backend::pendingPosts()
+{
+    if (!_outbox)
+        _outbox = new PendingPostService(storage, this);
+    if (loggedIn() || _outbox->parent() == this)
+        _outbox->setBackend(this);
+    return *_outbox;
+}
+
+ConversationsManager* Backend::existingConversations() const
+{
+    return _conversations.data();
+}
+
+ConversationsManager& Backend::conversations()
+{
+    if (!_conversations)
+        _conversations = new ConversationsManager(storage, this);
+    if (loggedIn() || _conversations->parent() == this)
+        _conversations->setBackend(this);
+    return *_conversations;
+}
+
+FollowingModel& Backend::followingModel()
+{
+    if (!_following)
+        _following = new FollowingModel(storage, this);
+    if (loggedIn() || _following->parent() == this)
+        _following->setBackend(this);
+    return *_following;
 }
 
 PostRepository& Backend::postRepository()

@@ -5,7 +5,7 @@
 
 #include "backend/Backend.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/FollowingPresentation.h"
 #include "ui/IconUtils.h"
@@ -29,7 +29,7 @@ void AccountTrayBadgeMonitor::watch(Backend& owner)
     };
     auto& following = FollowingModel::instance(owner);
     connect(&following, &FollowingModel::changed, context, changed);
-    connect(&SidebarService::instance(owner), &SidebarService::categoriesChanged,
+    connect(&ConversationsManager::instance(owner), &ConversationsManager::categoriesChanged,
             context, changed);
     connect(&owner, &QObject::destroyed, context, [this, key = &owner] {
         unwatch(key);
@@ -57,7 +57,7 @@ void AccountTrayBadgeMonitor::refresh(Backend& owner)
 
     bool unreadChannel = false;
     if (count == 0) {
-        auto& sidebar = SidebarService::instance(owner);
+        auto& sidebar = ConversationsManager::instance(owner);
         for (const auto* channel : owner.getStorage().channels) {
             if (!channel || channel->delete_at != 0) continue;
             const bool publicOrPrivate = channel->type == BackendChannel::publicChannel

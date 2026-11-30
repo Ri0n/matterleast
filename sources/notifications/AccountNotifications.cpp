@@ -17,7 +17,7 @@
 #include "Settings.h"
 #include "backend/Backend.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/ServerUiService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -105,7 +105,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     Backend* source = sourceForAccount(call.accountId);
     if (!source || call.id.isEmpty()) return;
     const auto* channel = source->getStorage().getChannelById(call.channelId);
-    if (!channel || SidebarService::instance(*source).isChannelMuted(*channel)) return;
+    if (!channel || ConversationsManager::instance(*source).isChannelMuted(*channel)) return;
     const auto* caller = source->getStorage().getUserById(call.ownerId);
     const QString callerName = caller ? caller->getDisplayName() : channel->display_name;
     // Account + call ID is the key, not a server-wide call ID alone. A late
@@ -186,8 +186,8 @@ void AccountNotifications::notify(Backend& source, BackendChannel& channel,
         return;
     }
 
-    auto& sidebar = SidebarService::instance(source);
-    // SidebarService::recordChannelPost() already tracks reply mentions in
+    auto& sidebar = ConversationsManager::instance(source);
+    // ConversationsManager::recordChannelPost() already tracks reply mentions in
     // the thread domain. Never promote a reply mention to a root-channel
     // mention: with CRT enabled this would pin the parent DM in Attention
     // even after the thread's read acknowledgement succeeds.

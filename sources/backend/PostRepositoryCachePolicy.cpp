@@ -6,7 +6,7 @@
 
 #include "Backend.h"
 #include "Settings.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "options/MLOptions.h"
 #include "types/BackendChannel.h"
 
@@ -111,7 +111,7 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
         // Mattermost persists channel_open_time as a user preference. Use it as
         // a lazy startup seed so we do not need to cache every joined channel
         // merely to reconstruct yesterday's working set.
-        const quint64 serverOpenTime = backend ? SidebarService::instance(*backend).channelOpenTime(channelId) : 0;
+        const quint64 serverOpenTime = backend ? ConversationsManager::instance(*backend).channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }
@@ -145,7 +145,7 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     const QString key = channelInterestKey(account.server, account.userId, channelId);
     auto it = channelOpenedAtByAccount.constFind(key);
     if (it == channelOpenedAtByAccount.cend()) {
-        const quint64 serverOpenTime = backend ? SidebarService::instance(*backend).channelOpenTime(channelId) : 0;
+        const quint64 serverOpenTime = backend ? ConversationsManager::instance(*backend).channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }

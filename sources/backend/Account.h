@@ -16,6 +16,10 @@ class Backend;
 class BackendLoginData;
 class Storage;
 class PostRepository;
+class FollowingModel;
+class ConversationsManager;
+class PendingPostService;
+class DraftService;
 class AccountManager;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
@@ -42,6 +46,11 @@ public:
     // The same data store is retained across every network session.
     Storage* storage() const { return _storage.get(); }
     PostRepository& posts();
+    FollowingModel& following();
+    ConversationsManager& conversations();
+    PendingPostService& outbox();
+    DraftService& drafts();
+    bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -56,6 +65,7 @@ public:
 
 signals:
     void stateChanged();
+    void openTimelinesChanged();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
 
@@ -83,6 +93,10 @@ private:
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
     std::unique_ptr<PostRepository> _posts;
+    std::unique_ptr<FollowingModel> _following;
+    std::unique_ptr<ConversationsManager> _conversations;
+    std::unique_ptr<PendingPostService> _outbox;
+    std::unique_ptr<DraftService> _drafts;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

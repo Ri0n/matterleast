@@ -51,6 +51,7 @@
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostRepository.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -648,49 +649,80 @@ void ChatArea::updateUsersButton()
     ui->usersButton->setAccessibleName(tooltip);
 }
 
+void ChatArea::retainTimelineForReconnect()
+{
+    if (!_account || !postSource
+        || !_account->hasOpenTimeline(channel.id, root_id))
+        return;
+    auto* source = postSource;
+    if (source->parent() != this)
+        return;
+    // The whole source chain is session-independent now, including the
+    // visibility projection and optimistic outbox tail.
+    source->setParent(&channel);
+    const QPointer<Account> accountGuard(_account);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    connect(_account.data(), &Account::openTimelinesChanged, source,
+            [accountGuard, channelGuard, source, root = root_id] {
+        if (accountGuard && channelGuard && source->parent() == channelGuard.data()
+            && !accountGuard->hasOpenTimeline(channelGuard->id, root))
+            delete source;
+    }, Qt::QueuedConnection);
+}
+
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        AbstractPostSource* presentedServerSource = nullptr;
-        PendingPostService::VisibilityPredicate visibilityPredicate =
-            [](const BackendPost&) { return true; };
-
-        if (isThread) {
-            presentedServerSource =
-                new ThreadPostSource(backend, channel, root_id, this);
-        } else {
-            // ChannelPostSource keeps the unfiltered server coordinate system;
-            // only its view-facing model projection applies presentation policy.
-            Backend* backendPtr = &backend;
-            visibilityPredicate = [backendPtr](const BackendPost& post) {
-                const BackendUser* loginUser =
-                    backendPtr->getStorage().loginUser;
-                return shouldShowMainTimelinePost(
-                    post.type,
-                    post.props.toObject(),
-                    loginUser ? loginUser->username : QString());
-            };
-            auto* channelSource = new ChannelPostSource(backend, channel, this);
-            presentedServerSource = new FilteredPostSource(
-                *channelSource, visibilityPredicate, this);
+        OutboxPostSource* retainedSource = nullptr;
+        if (_account) {
+            for (auto* retained : channel.findChildren<OutboxPostSource*>(
+                     QString(), Qt::FindDirectChildrenOnly)) {
+                if (retained->rootPostId() == root_id) {
+                    retainedSource = retained;
+                    break;
+                }
+            }
         }
 
-        auto& outbox = PendingPostService::instance(backend);
-        const QString timelineRoot = isThread ? root_id : QString();
-        // The projection owns "visible conversation" semantics. Delivery uses
-        // the same policy only for its bounded auto-retry cutoff.
-        outbox.setVisibilityPredicate(
-            channel.id, timelineRoot, visibilityPredicate);
+        if (retainedSource) {
+            disconnect(_account.data(), &Account::openTimelinesChanged,
+                       retainedSource, nullptr);
+            retainedSource->setParent(this);
+            postSource = retainedSource;
+            timelineRecoveryPending = true;
+        } else {
+            auto& repository = _account ? _account->posts() : PostRepository::instance(backend);
+            auto& outbox = _account ? _account->outbox() : PendingPostService::instance(backend);
+            AbstractPostSource* presentedServerSource = nullptr;
+            PendingPostService::VisibilityPredicate visibilityPredicate =
+                [](const BackendPost&) { return true; };
 
-        // Optimistic/failed local messages are an additive presentation tail.
-        // They never enter authoritative channel/thread topology, so paging,
-        // reply counts, navigation and read state stay server-backed.
-        postSource = new OutboxPostSource(
-            *presentedServerSource,
-            outbox,
-            channel.id,
-            timelineRoot,
-            this);
+            if (isThread) {
+                presentedServerSource = new ThreadPostSource(repository, channel, root_id, this);
+            } else {
+                const Storage* store = &channel.storage;
+                visibilityPredicate = [store](const BackendPost& post) {
+                    const BackendUser* loginUser = store->loginUser;
+                    return shouldShowMainTimelinePost(
+                        post.type, post.props.toObject(),
+                        loginUser ? loginUser->username : QString());
+                };
+                auto* channelSource = new ChannelPostSource(repository, channel, this);
+                presentedServerSource = new FilteredPostSource(
+                    *channelSource, visibilityPredicate, this);
+                channelSource->setParent(presentedServerSource);
+            }
+
+            // Delivery and the main timeline use the same visibility policy
+            // for the bounded automatic retry cutoff.
+            outbox.setVisibilityPredicate(channel.id, root_id, visibilityPredicate);
+            postSource = new OutboxPostSource(
+                *presentedServerSource, outbox, channel.id, root_id, this);
+            presentedServerSource->setParent(postSource);
+        }
+
+        connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
+                this, &ChatArea::requestTimelineRecovery);
     }
     ui->listWidget->setSource(postSource);
 

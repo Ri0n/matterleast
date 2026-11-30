@@ -1,5 +1,4 @@
 #include "ThreadPostSource.h"
-#include "ChatArea.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,8 +107,19 @@ ThreadPostSource::ThreadPostSource(Backend& backendInstance,
                                    BackendChannel& channelInstance,
                                    QString sourceRootId,
                                    QObject* parent)
+    : ThreadPostSource(PostRepository::instance(backendInstance), channelInstance,
+                       std::move(sourceRootId), parent)
+{
+    connect(this, &AbstractPostSource::recoveryRequested,
+            this, &ThreadPostSource::resyncAfterReconnect);
+}
+
+ThreadPostSource::ThreadPostSource(PostRepository& repository,
+                                   BackendChannel& channelInstance,
+                                   QString sourceRootId,
+                                   QObject* parent)
     : IndexedPostSource(channelInstance, parent)
-    , backend(backendInstance)
+    , repository_(repository)
     , rootId(std::move(sourceRootId))
 {
     postIds.resize(currentLogicalCount());
@@ -126,7 +136,7 @@ ThreadPostSource::ThreadPostSource(Backend& backendInstance,
 
     BackendPost* root = rootPost();
     if (root) {
-        rootResidencyLease = PostTimelineService::instance(backend).leasePost(*root);
+        rootResidencyLease = repository_.leasePost(*root);
     }
     qCDebug(lcThreadTimelineTrace).nospace()
         << "THREAD_INIT source=" << static_cast<const void*>(this)
@@ -163,7 +173,7 @@ ThreadPostSource::ThreadPostSource(Backend& backendInstance,
         // before our first demand runs. Body arrival also resolves its summary;
         // do not mistake the now-available root row for a complete thread.
         if (BackendPost* root = rootPost()) {
-            rootResidencyLease = PostTimelineService::instance(backend).leasePost(*root);
+            rootResidencyLease = repository_.leasePost(*root);
             cursorCreateAtById.insert(rootId, root->create_at);
             syncLogicalCount(*root);
             emit rangeAvailable(0, 0);
@@ -200,13 +210,8 @@ ThreadPostSource::ThreadPostSource(Backend& backendInstance,
 
     QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
 
-    connect(&backend, &Backend::onRealtimeRecovered, this, [this] {
-        if (auto* area = qobject_cast<ChatArea*>(this->parent())) {
-            area->requestTimelineRecovery();
-        } else {
-            resyncAfterReconnect();
-        }
-    });
+    connect(&repository_, &PostRepository::timelineRecoveryRequested,
+            this, &AbstractPostSource::recoveryRequested);
 }
 
 bool ThreadPostSource::isAvailable(int index) const
@@ -512,7 +517,7 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
         return;
     }
     if (BackendPost* target = channel.postIdToPost.value(island.targetId, nullptr)) {
-        demand->leases.push_back(PostTimelineService::instance(backend).leasePost(*target));
+        demand->leases.push_back(repository_.leasePost(*target));
     }
     islandLoad = load;
     QPointer<ThreadPostSource> guard(this);
@@ -577,7 +582,7 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
         }
         finish();
     };
-    auto& repository = PostTimelineService::instance(backend);
+    auto& repository = repository_;
     if (load->bootstrap || load->backward) {
         repository.loadThreadBefore(channel, rootId, load->anchorId, anchorTime, fetchCount,
             [acceptPage](const PostTimelineService::Page& page) { acceptPage(true, page); });
@@ -590,6 +595,10 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
 
 void ThreadPostSource::requestRange(int first, int last, RequestReason reason, quint64 generation)
 {
+    if (!channelGuard || !repository_.online()) {
+        emit rangeRequestFinished(first, last);
+        return;
+    }
     qCDebug(lcThreadTimelineTrace).nospace()
         << "THREAD_REQUEST source=" << static_cast<const void*>(this)
         << " requested=[" << first << ',' << last << ']'
@@ -685,7 +694,7 @@ void ThreadPostSource::seedSeekIsland(const std::shared_ptr<Demand>& demand)
         const QString targetId = next.targetId;
         for (const auto& id : page.postIds) {
             if (auto* body = guard->channel.postIdToPost.value(id, nullptr))
-                demand->leases.push_back(PostTimelineService::instance(guard->backend).leasePost(*body));
+                demand->leases.push_back(guard->repository_.leasePost(*body));
         }
         if (!guard->placeIsland(std::move(next))) {
             guard->failDemand(demand, QStringLiteral("Cannot place timestamp island without false adjacency"));
@@ -696,7 +705,7 @@ void ThreadPostSource::seedSeekIsland(const std::shared_ptr<Demand>& demand)
         emit guard->seekTargetResolved(guard->indexOfPost(targetId), demand->generation);
         guard->finishDemand(demand);
     };
-    PostTimelineService::instance(backend).loadThreadFromTime(
+    repository_.loadThreadFromTime(
         channel, rootId, 30, estimate.createAt, std::move(callback));
 }
 
@@ -738,7 +747,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
         demand->expectedFirst = 0;
         demand->expectedLast = 0;
         QPointer<ThreadPostSource> guard(this);
-        PostTimelineService::instance(backend).loadPost(rootId,
+        repository_.loadPost(rootId,
             [guard, demand](const PostTimelineService::PostResult& result) {
                 if (!guard) return;
                 BackendPost* root = guard->rootPost();
@@ -748,7 +757,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
                 }
                 // Pin before publishing count/availability: the root is a
                 // dependency of this source, not just of a concrete widget.
-                guard->rootResidencyLease = PostTimelineService::instance(guard->backend).leasePost(*root);
+                guard->rootResidencyLease = guard->repository_.leasePost(*root);
                 guard->cursorCreateAtById.insert(guard->rootId, root->create_at);
                 guard->resizeLogicalTail(guard->currentLogicalCount());
                 guard->seedCachedPosts();
@@ -899,7 +908,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
                     && !guard->isPostPositionAuthoritative(demand->navigationTarget)
                     && result.postIds.at(offset) != demand->navigationTarget)) continue;
             if (BackendPost* post = guard->channel.postIdToPost.value(result.postIds.at(offset), nullptr)) {
-                demand->leases.push_back(PostTimelineService::instance(guard->backend).leasePost(*post));
+                demand->leases.push_back(guard->repository_.leasePost(*post));
             }
         }
         if (!guard->placeExactWindow(pageFirst, result.postIds)) {
@@ -913,7 +922,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
             if (guard) guard->continueDemand(demand);
         });
     };
-    auto& repository = PostTimelineService::instance(backend);
+    auto& repository = repository_;
     if (tail) {
         repository.loadThreadTail(channel, rootId, fetchCount, std::move(callback));
     } else if (backward) {
@@ -1130,7 +1139,7 @@ void ThreadPostSource::retainMappedTombstone(const QString& postId)
     }
 
     PostResidencyLease lease =
-        PostTimelineService::instance(backend).leasePost(*post);
+        repository_.leasePost(*post);
     if (!lease) {
         return;
     }
@@ -1214,12 +1223,14 @@ void ThreadPostSource::seedCachedPosts()
 
 void ThreadPostSource::hydrateCachedTail()
 {
+    if (!channelGuard)
+        return;
     BackendPost* root = rootPost();
     if (!root || postIds.size() <= 1 || root->reply_count <= 0) {
         return;
     }
 
-    PostTimelineService& repository = PostTimelineService::instance(backend);
+    PostTimelineService& repository = repository_;
     repository.recordChannelOpened(channel.id);
     QPointer<ThreadPostSource> guard(this);
     repository.loadCachedThreadTail(
@@ -1331,6 +1342,8 @@ void ThreadPostSource::hydrateCachedTail()
 
 void ThreadPostSource::validateCachedTail()
 {
+    if (!channelGuard || !repository_.online())
+        return;
     BackendPost* root = rootPost();
     if (!root) {
         return;
@@ -1338,7 +1351,7 @@ void ThreadPostSource::validateCachedTail()
 
     QPointer<ThreadPostSource> guard(this);
     if (static_cast<int>(postIds.size()) - 1 <= ServerBlockSize) {
-        PostTimelineService::instance(backend).loadThreadPage(
+        repository_.loadThreadPage(
             channel, rootId, ServerBlockSize, QString(), 0,
             [guard](const PostTimelineService::Page& result) {
                 if (!guard || !result.success || result.postIds.isEmpty()) {
@@ -1350,7 +1363,7 @@ void ThreadPostSource::validateCachedTail()
         return;
     }
 
-    PostTimelineService::instance(backend).loadThreadTail(
+    repository_.loadThreadTail(
         channel, rootId, ServerBlockSize,
         [guard](const PostTimelineService::Page& result) {
             if (!guard || !result.success || result.postIds.isEmpty()) {
@@ -1591,6 +1604,8 @@ int ThreadPostSource::estimatedIndexForPost(const BackendPost& post) const
 
 void ThreadPostSource::resyncAfterReconnect()
 {
+    if (!channelGuard || !repository_.online())
+        return;
     if (_recoveryInFlight) {
         _recoveryPending = true;
         return;
@@ -1600,7 +1615,7 @@ void ThreadPostSource::resyncAfterReconnect()
     // The request deliberately targets the authoritative newest boundary.
     // No current-channel pointer or visible widget is required, so detached
     // and tabbed thread sources can catch up independently.
-    PostTimelineService::instance(backend).loadThreadTail(
+    repository_.loadThreadTail(
         channel, rootId, ServerBlockSize, [guard](const PostTimelineService::Page& page) {
         if (!guard) return;
         guard->_recoveryInFlight = false;

@@ -4,7 +4,12 @@
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
+#include "backend/FollowingModel.h"
+#include "backend/ConversationsManager.h"
+#include "backend/PendingPostService.h"
+#include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
+#include "navigation/ViewNavigationSession.h"
 #include <QLoggingCategory>
 #include <QUrl>
 #include <utility>
@@ -34,6 +39,12 @@ Account::Account(const QString& id, AccountManager* manager)
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
+    if (manager) {
+        connect(manager, &AccountManager::viewDestinationsChanged,
+                this, &Account::openTimelinesChanged);
+        connect(manager, &AccountManager::layoutChanged,
+                this, &Account::openTimelinesChanged);
+    }
 }
 
 Account::~Account() = default;
@@ -48,6 +59,45 @@ PostRepository& Account::posts()
     if (!_posts)
         _posts = std::make_unique<PostRepository>(*_storage);
     return *_posts;
+}
+
+FollowingModel& Account::following()
+{
+    if (!_following)
+        _following = std::make_unique<FollowingModel>(*_storage);
+    return *_following;
+}
+
+ConversationsManager& Account::conversations()
+{
+    if (!_conversations)
+        _conversations = std::make_unique<ConversationsManager>(*_storage);
+    return *_conversations;
+}
+
+PendingPostService& Account::outbox()
+{
+    if (!_outbox)
+        _outbox = std::make_unique<PendingPostService>(*_storage);
+    return *_outbox;
+}
+
+DraftService& Account::drafts()
+{
+    if (!_drafts)
+        _drafts = std::make_unique<DraftService>(*_storage);
+    return *_drafts;
+}
+
+bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
+{
+    if (!_manager || channelId.isEmpty())
+        return false;
+    for (auto* view : _manager->_viewSessions) {
+        if (view->hasOpenTimeline(id(), channelId, rootId))
+            return true;
+    }
+    return false;
 }
 
 Backend* Account::backend() const
@@ -76,7 +126,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -410,8 +460,16 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    if (_outbox)
+        _outbox->clear();
+    if (_drafts)
+        _drafts->clear();
     if (_posts)
         _posts->clear();
+    if (_following)
+        _following->clear();
+    if (_conversations)
+        _conversations->clear();
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->clear();
 #endif

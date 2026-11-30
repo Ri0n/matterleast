@@ -206,9 +206,24 @@ void PostRepository::setBackend(Backend* session)
         }
     }
     backend = session;
-    if (session)
+    if (session) {
         connect(session, &Backend::sessionEnding, this,
                 [this, session] { detachBackend(*session); });
+        connect(session, &Backend::onNewPost, this,
+                &PostRepository::channelPostObserved);
+        connect(session, &Backend::onRealtimeRecovered, this,
+                &PostRepository::timelineRecoveryRequested);
+        // Initial startup is driven by viewport demand. Replacement sessions
+        // validate existing sources after the catalog has been reconciled.
+        if (sessionGeneration > 1)
+            connect(session, &Backend::onAllTeamChannelsPopulated, this,
+                    [this] { emit timelineRecoveryRequested(); });
+    }
+}
+
+bool PostRepository::online() const
+{
+    return !backend.isNull();
 }
 
 void PostRepository::detachBackend(Backend& session)

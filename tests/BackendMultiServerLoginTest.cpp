@@ -31,7 +31,13 @@
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
+#include "backend/FollowingModel.h"
+#include "backend/ConversationsManager.h"
+#include "backend/PendingPostService.h"
+#include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
+#include "chat-area/ChatArea.h"
+#include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
@@ -110,6 +116,9 @@ public:
                         }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
                         body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
+                               && requestLine.contains("after=cached-post")) {
+                        body = QByteArrayLiteral("{\"order\":[],\"posts\":{}}");
                     } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")) {
                         body = QJsonDocument(QJsonObject{
                             {QStringLiteral("order"), QJsonArray{cachedPost.value(QStringLiteral("id"))}},
@@ -758,6 +767,14 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<DraftService> drafts(&account->drafts());
+        QCOMPARE(&DraftService::instance(*oldBackend), drafts.data());
+        QPointer<PendingPostService> outbox(&account->outbox());
+        QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
+        QPointer<ConversationsManager> sidebar(&account->conversations());
+        QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
+        QPointer<FollowingModel> following(&account->following());
+        QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
         QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
@@ -775,9 +792,57 @@ private slots:
         };
         auto* post = cachedChannel->addPost(server.cachedPost);
         QVERIFY(post);
+        auto* view = manager.viewSession(manager.activeViewId());
+        QVERIFY(view);
+        ViewNavigationSession::Location destination;
+        destination.accountId = account->id();
+        destination.channelId = channelId;
+        QVERIFY(view->openTab(destination) >= 0);
+        auto page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QPointer<OutboxPostSource> presentationSource(page->findChild<OutboxPostSource*>());
+        QVERIFY(presentationSource);
+        QPointer<ChannelPostSource> persistentSource(page->findChild<ChannelPostSource*>());
+        QVERIFY(persistentSource);
+        QCOMPARE(persistentSource->postAt(0), post);
+        following->markPostUnread(channelId, QStringLiteral("cached-post"), post->id, 1000);
+        QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
+        SidebarTeamState localSidebar;
+        SidebarCategory category;
+        category.id = QStringLiteral("cached-category");
+        category.teamId = teamId;
+        category.channelIds = QStringList{channelId};
+        localSidebar.categories.insert(category.id, category);
+        localSidebar.order.append(category.id);
+        sidebar->applyLocalTeamState(teamId, localSidebar);
+        // Retire before the queued send starts. A replacement session must
+        // not recover the same record as a draft or auto-resend it.
+        const QString pendingId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QCOMPARE(outbox->enqueue(*cachedChannel, QStringLiteral("Unsent"), {}, {}, {}, pendingId),
+                 pendingId);
+        const auto* pendingSnapshot = outbox->snapshot(pendingId);
+        QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
+        page->retainTimelineForReconnect();
+        page.reset();
+        QVERIFY(persistentSource);
+        QVERIFY(presentationSource);
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
         manager.finishSessionRetirement(account, oldBackend);
+        QCOMPARE(&account->conversations(), sidebar.data());
+        QCOMPARE(&account->outbox(), outbox.data());
+        QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
+        QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        DraftEntry offlineDraft;
+        drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {});
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        QVERIFY(sidebar->teamState(teamId));
+        QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
+        QCOMPARE(persistentSource->postAt(0), post);
+        QCOMPARE(&account->following(), following.data());
+        QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
         // A successful HTTP login for a different user must not touch the cache.
         server.id = QByteArrayLiteral("wrong-user");
@@ -803,7 +868,21 @@ private slots:
         QCOMPARE(account->storage(), storage);
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
+        QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
+        QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
+        QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
+        QCOMPARE(&DraftService::instance(*account->backend()), drafts.data());
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        drafts->removeDraft(channelId, {});
+        QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
+        QCOMPARE(outbox->pendingPost(pendingId)->attemptCount, 0);
+        QVERIFY(outbox->cancel(pendingId));
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
+        QCOMPARE(persistentSource->postAt(0), post);
+        page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
+        QCOMPARE(page->findChild<OutboxPostSource*>(), presentationSource.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());
@@ -822,11 +901,11 @@ private slots:
         server.cachedPost.insert(QStringLiteral("update_at"), 2000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
         QSignalSpy edited(cachedChannel.data(), &BackendChannel::onPostEdited);
-        ChannelPostSource source(*account->backend(), *cachedChannel);
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
         QCOMPARE(post->message, QStringLiteral("Cached"));
+        persistentSource->resyncAfterReconnect();
         QTRY_COMPARE(post->message, QStringLiteral("Edited offline"));
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
         QCOMPARE(edited.size(), 1);
 
         // The quiet single-post lookup path also has to notify every live
@@ -839,7 +918,21 @@ private slots:
         QTRY_COMPARE(post->message, QStringLiteral("Edited again"));
         QCOMPARE(edited.size(), 2);
         QCOMPARE(newPosts.size(), 0);
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
+
+        // Closing the last semantic tab offline releases the retained mapping
+        // without deleting the account's canonical channel or cached bodies.
+        auto* replacement = account->backend();
+        QVERIFY(manager.disconnectAccount(account->id()));
+        page->retainTimelineForReconnect();
+        page.reset();
+        manager.finishSessionRetirement(account, replacement);
+        QVERIFY(persistentSource);
+        QVERIFY(view->closeTab(0));
+        QTRY_VERIFY(persistentSource.isNull());
+        QVERIFY(presentationSource.isNull());
+        QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
+        QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
     }
 
     void explicitDisconnectSuspendsSessionWithoutLogoutOrAutoReconnect()

@@ -218,6 +218,24 @@ void ViewNavigationSession::setAllowedAccounts(const QStringList& accountIds)
     restoreSnapshot(state);
 }
 
+bool ViewNavigationSession::hasOpenTimeline(const QString& accountId,
+                                            const QString& channelId,
+                                            const QString& rootId) const
+{
+    if (_tabs.findDestination(channelId, rootId, accountId) >= 0)
+        return true;
+    const auto matches = [&](const Location& location) {
+        return location.isChat() && location.accountId == accountId
+            && location.channelId == channelId && location.rootId == rootId;
+    };
+    if (matches(_current) || (_dockVisible && matches(_dock)))
+        return true;
+    for (const auto& window : _detached)
+        if (matches(window.location))
+            return true;
+    return false;
+}
+
 ViewNavigationSession::Snapshot ViewNavigationSession::snapshot() const
 {
     Snapshot result;

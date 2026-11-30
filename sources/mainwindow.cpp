@@ -70,7 +70,7 @@
 #include "backend/Account.h"
 #include "ui/ServersSidebarPage.h"
 #include "navigation/ConversationReference.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
@@ -148,7 +148,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
             auto* owner = ui->channelList->backendForAccount(accountId);
             if (!owner) return;
             const SidebarTeamState* state =
-                SidebarService::instance(*owner).teamState(teamId);
+                ConversationsManager::instance(*owner).teamState(teamId);
             const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
             if (!category) {
                 return;
@@ -270,12 +270,12 @@ bool MainWindow::attachNavigationBackend(Backend& source)
         connect(&source, &QObject::destroyed, context, [this, key = &source] {
             delete _navigationSubscriptions.take(key);
         });
-        auto& sidebar = SidebarService::instance(source);
-        connect(&sidebar, &SidebarService::channelActivityChanged, context,
+        auto& sidebar = ConversationsManager::instance(source);
+        connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
                 [this] { refreshSidebarViews(); });
-        connect(&sidebar, &SidebarService::channelActivityReset, context,
+        connect(&sidebar, &ConversationsManager::channelActivityReset, context,
                 [this] { refreshSidebarViews(); });
-        connect(&sidebar, &SidebarService::categoriesChanged, context,
+        connect(&sidebar, &ConversationsManager::categoriesChanged, context,
                 [this, &source, accountId] {
             if (ui->channelList->backendForAccount(accountId) != &source) return;
             refreshSidebarViews();
@@ -876,7 +876,7 @@ void MainWindow::refreshChannelUnreadFilter()
         const QString channelId = row->data(0, SidebarItem::IdRole).toString();
         const QString accountId = row->data(0, SidebarItem::AccountIdRole).toString();
         const auto* channel = owner.getStorage().getChannelById(channelId);
-        auto& sidebar = SidebarService::instance(owner);
+        auto& sidebar = ConversationsManager::instance(owner);
         bool matchesText = !textFilterActive
             || row->text(0).contains(filterText, Qt::CaseInsensitive);
         if (channel && channel->type == BackendChannel::directChannel && textFilterActive) {
@@ -906,7 +906,7 @@ void MainWindow::refreshChannelUnreadFilter()
             team->setHidden(true);
             return false;
         }
-        auto& sidebar = SidebarService::instance(*owner);
+        auto& sidebar = ConversationsManager::instance(*owner);
         bool hasVisibleRows = false;
         for (int i = 0; i < team->childCount(); ++i) {
             auto* row = team->child(i);

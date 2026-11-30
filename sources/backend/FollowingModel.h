@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QTimer>
@@ -15,6 +16,7 @@
 namespace Mattermost {
 
 class Backend;
+class Storage;
 class BackendChannel;
 class BackendPost;
 
@@ -82,6 +84,10 @@ public:
     };
 
     static FollowingModel& instance(Backend& backend);
+    explicit FollowingModel(Storage& storage, QObject* parent = nullptr);
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     const QVector<Entry>& entries() const { return entries_; }
     const Entry* findEntry(const QString& channelId,
@@ -130,7 +136,8 @@ signals:
     void changed();
 
 private:
-    explicit FollowingModel(Backend& backend);
+    void reconcileCatalog();
+    void seedCachedMentions();
 
     Entry* findEntryMutable(const QString& channelId, const QString& threadId);
     Entry* findThreadMutable(const QString& threadId);
@@ -161,7 +168,12 @@ private:
         uint64_t createAt = 0;
     };
 
-    Backend& backend_;
+    Storage& storage_;
+    QPointer<Backend> backend_;
+    QPointer<QObject> sessionConnections_;
+    quint64 sessionGeneration_ = 0;
+    bool catalogReady_ = false;
+    bool initialized_ = false;
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;

@@ -72,7 +72,7 @@ private slots:
         QCOMPARE(settings->value<QString>(key), QStringLiteral("team-alpha"));
 
         Backend backend;
-        // SidebarService asynchronously reads current-user preferences.
+        // ConversationsManager asynchronously reads current-user preferences.
         // A bare Backend has no login user, unlike a real MainWindow session.
         backend.getStorage().addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("test-user")},

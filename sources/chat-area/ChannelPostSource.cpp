@@ -1,7 +1,6 @@
 #include "ChannelPostSource.h"
 
 #include "ChannelGapReconciliation.h"
-#include "ChatArea.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,8 +66,17 @@ QStringList uniqueChronological(const QStringList& ids)
 ChannelPostSource::ChannelPostSource(Backend& backendInstance,
                                      BackendChannel& channelInstance,
                                      QObject* parent)
+    : ChannelPostSource(PostRepository::instance(backendInstance), channelInstance, parent)
+{
+    connect(this, &AbstractPostSource::recoveryRequested,
+            this, &ChannelPostSource::resyncAfterReconnect);
+}
+
+ChannelPostSource::ChannelPostSource(PostRepository& repository,
+                                     BackendChannel& channelInstance,
+                                     QObject* parent)
     : IndexedPostSource(channelInstance, parent)
-    , backend(backendInstance)
+    , repository_(repository)
     , hasRootCountEstimate(channelInstance.has_total_msg_count_root)
 {
     if (hasRootCountEstimate) {
@@ -99,7 +107,7 @@ ChannelPostSource::ChannelPostSource(Backend& backendInstance,
     // the semantic timeline. Remember a transient root identity at the newest
     // edge so reactivation cannot mistake an old cache tail for current state.
     // The row remains unavailable until PostRepository rehydrates its body.
-    connect(&backend, &Backend::onNewPost, this,
+    connect(&repository_, &PostRepository::channelPostObserved, this,
             [this](BackendChannel& eventChannel, const BackendPost& post) {
         if (&eventChannel != &channel
             || channel.postIdToPost.contains(post.id)) {
@@ -148,14 +156,8 @@ ChannelPostSource::ChannelPostSource(Backend& backendInstance,
     // The source knows the current logical viewport and already has
     // a safe, bounded page-zero reconciliation path; reuse it without opening
     // inactive channels or shifting the user's scroll position.
-    connect(&backend, &Backend::onRealtimeRecovered, this, [this] {
-        if (auto* area = qobject_cast<ChatArea*>(this->parent())) {
-            area->requestTimelineRecovery();
-        } else {
-            // Standalone sources (including tests) are not presentation-gated.
-            resyncAfterReconnect();
-        }
-    });
+    connect(&repository_, &PostRepository::timelineRecoveryRequested,
+            this, &AbstractPostSource::recoveryRequested);
 }
 
 int ChannelPostSource::ensurePostIndex(const QString& postId)
@@ -258,6 +260,10 @@ void ChannelPostSource::requestRange(int first,
                                      quint64 generation)
 {
     Q_UNUSED(generation)
+    if (!channelGuard || !repository_.online()) {
+        emit rangeRequestFinished(first, last);
+        return;
+    }
 
     qCDebug(lcTimelineChannel).nospace()
         << "RANGE_BEGIN source=" << static_cast<const void*>(this)
@@ -469,7 +475,7 @@ void ChannelPostSource::requestRange(int first,
                 << "] anchorIndex=" << window.first
                 << " anchor=" << anchorId
                 << " perPage=" << fetchCount;
-            PostTimelineService::instance(backend).loadChannelBefore(
+            repository_.loadChannelBefore(
                 channel, anchorId, fetchCount,
                 [guard, anchorId, first, last](
                     const PostTimelineService::Page& result) {
@@ -518,7 +524,7 @@ void ChannelPostSource::requestRange(int first,
                 << "] anchorIndex=" << window.last()
                 << " anchor=" << anchorId
                 << " perPage=" << fetchCount;
-            PostTimelineService::instance(backend).loadChannelAfter(
+            repository_.loadChannelAfter(
                 channel, anchorId, fetchCount,
                 [guard, anchorId, first, last](
                     const PostTimelineService::Page& result) {
@@ -586,7 +592,7 @@ void ChannelPostSource::requestRange(int first,
             << " anchor=" << anchorId << " perPage=" << fetchCount
             << " gated=" << gated
             << " provisional=" << provisionalWindow.isValid();
-        PostTimelineService::instance(backend).loadChannelAfter(
+        repository_.loadChannelAfter(
             channel, anchorId, fetchCount,
             [guard, anchorId, first, last, gated, makeRoomBeforeProvisional](
                 const PostTimelineService::Page& result) {
@@ -698,7 +704,7 @@ void ChannelPostSource::requestRange(int first,
             << " anchor=" << anchorId << " perPage=" << fetchCount
             << " gated=" << gated
             << " provisional=" << provisionalWindow.isValid();
-        PostTimelineService::instance(backend).loadChannelBefore(
+        repository_.loadChannelBefore(
             channel, anchorId, fetchCount,
             [guard, anchorId, first, last, gated, makeRoomAfterProvisional](
                 const PostTimelineService::Page& result) {
@@ -815,7 +821,7 @@ void ChannelPostSource::requestRange(int first,
             << "RANGE_TAIL requested=[" << requestedFirst << ',' << requestedLast
             << "] perPage=" << fetchCount << " expectedFirst=" << expectedFirst
             << " gated=" << gated;
-        PostTimelineService::instance(backend).loadChannelPage(
+        repository_.loadChannelPage(
             channel, 0, fetchCount,
             [guard, first, last, gated](const PostTimelineService::Page& result) {
                 if (!guard) {
@@ -863,7 +869,7 @@ void ChannelPostSource::requestRange(int first,
             << "RANGE_PAGE requested=[" << requestedFirst << ',' << requestedLast
             << "] missing=[" << firstMissing << ',' << lastMissing
             << "] page=" << page << " perPage=" << ServerPageSize;
-        PostTimelineService::instance(backend).loadChannelPage(
+        repository_.loadChannelPage(
             channel, page, ServerPageSize,
             [guard, page, requestedFirst, oldestPage, finishPage](
                 const PostTimelineService::Page& result) {
@@ -930,7 +936,7 @@ void ChannelPostSource::probeEstimatedOldestBoundary(
         << " perPage=1";
 
     QPointer<ChannelPostSource> guard(this);
-    PostTimelineService::instance(backend).loadChannelPage(
+    repository_.loadChannelPage(
         channel, offset, 1,
         [guard, page, offset](const PostTimelineService::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
@@ -1102,7 +1108,7 @@ void ChannelPostSource::probeOldestBoundary()
         << " perPage=1";
 
     QPointer<ChannelPostSource> guard(this);
-    PostTimelineService::instance(backend).loadChannelPage(
+    repository_.loadChannelPage(
         channel, offset, 1,
         [guard, page, offset](const PostTimelineService::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
@@ -1144,7 +1150,7 @@ void ChannelPostSource::loadOldestBoundaryPage(int page)
         << " perPage=" << ServerPageSize;
 
     QPointer<ChannelPostSource> guard(this);
-    PostTimelineService::instance(backend).loadChannelPage(
+    repository_.loadChannelPage(
         channel, page, ServerPageSize,
         [guard, page](const PostTimelineService::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
@@ -1325,7 +1331,7 @@ void ChannelPostSource::requestBeforeFirst(RequestReason reason, quint64 generat
     Q_UNUSED(reason)
     Q_UNUSED(generation)
 
-    if (hasRootCountEstimate || !moreBeforeFirst || beforeRequestInFlight) {
+    if (!channelGuard || !repository_.online() || hasRootCountEstimate || !moreBeforeFirst || beforeRequestInFlight) {
         return;
     }
 
@@ -1359,12 +1365,12 @@ void ChannelPostSource::requestBeforeFirst(RequestReason reason, quint64 generat
     };
 
     if (postIds.isEmpty()) {
-        PostTimelineService::instance(backend).loadChannelPage(
+        repository_.loadChannelPage(
             channel, 0, ServerPageSize, std::move(completed));
         return;
     }
 
-    PostTimelineService::instance(backend).loadChannelBefore(
+    repository_.loadChannelBefore(
         channel, postIds.first(), ServerPageSize, std::move(completed));
 }
 
@@ -1901,11 +1907,13 @@ void ChannelPostSource::seedUnknownNewestPost()
 
 void ChannelPostSource::hydrateCachedTail()
 {
+    if (!channelGuard)
+        return;
     if (!hasRootCountEstimate || postIds.isEmpty()) {
         return;
     }
 
-    PostTimelineService& repository = PostTimelineService::instance(backend);
+    PostTimelineService& repository = repository_;
     repository.recordChannelOpened(channel.id);
     QPointer<ChannelPostSource> guard(this);
     repository.loadCachedChannelTail(
@@ -1983,6 +1991,8 @@ void ChannelPostSource::hydrateCachedTail()
 
 void ChannelPostSource::resyncAfterReconnect()
 {
+    if (!channelGuard || !repository_.online())
+        return;
     if (_recoveryInFlight) {
         _recoveryPending = true;
         return;
@@ -2016,8 +2026,13 @@ void ChannelPostSource::resyncAfterReconnect()
 
 void ChannelPostSource::resyncAfterCursor(const QString& cursor)
 {
+    if (!channelGuard || !repository_.online()) {
+        _recoveryInFlight = false;
+        _recoveryPending = false;
+        return;
+    }
     QPointer<ChannelPostSource> guard(this);
-    PostTimelineService::instance(backend).loadChannelAfter(
+    repository_.loadChannelAfter(
         channel, cursor, ServerPageSize,
         [guard, cursor](const PostTimelineService::Page& result) {
             if (!guard) return;
@@ -2063,8 +2078,10 @@ void ChannelPostSource::resyncAfterCursor(const QString& cursor)
 
 void ChannelPostSource::validateCachedTail()
 {
+    if (!channelGuard || !repository_.online())
+        return;
     QPointer<ChannelPostSource> guard(this);
-    PostTimelineService::instance(backend).loadChannelPage(
+    repository_.loadChannelPage(
         channel, 0, ServerPageSize,
         [guard](const PostTimelineService::Page& result) {
             if (!guard || !result.success) {

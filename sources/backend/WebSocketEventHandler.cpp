@@ -32,7 +32,7 @@
 #include "Backend.h"
 #include "PostRepository.h"
 #include "DraftService.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "FollowingModel.h"
 #include "ThreadFollowService.h"
 #include "Storage.h"
@@ -77,7 +77,7 @@ void WebSocketEventHandler::handleEvent (const ChannelViewedEvent& event)
 
 	if (channel) {
 		PostRepository::instance(backend).recordChannelOpened(channel->id);
-        SidebarService::instance(backend).applyServerChannelViewed(
+        ConversationsManager::instance(backend).applyServerChannelViewed(
             *channel, channel->last_post_at);
 		emit channel->onViewed ();
 		emit backend.onChannelViewed (*channel);
@@ -90,7 +90,7 @@ void WebSocketEventHandler::handleEvent(const MultipleChannelsViewedEvent& event
         return;
     }
 
-    auto& sidebar = SidebarService::instance(backend);
+    auto& sidebar = ConversationsManager::instance(backend);
     for (auto it = event.channelTimes.cbegin(); it != event.channelTimes.cend(); ++it) {
         BackendChannel* channel = storage.getChannelById(it.key());
         if (!channel) {
@@ -123,7 +123,7 @@ void WebSocketEventHandler::handlePostUnreadEvent(
     if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
         return;
     }
-    SidebarService::instance(backend).applyServerPostUnread(channelId, data);
+    ConversationsManager::instance(backend).applyServerPostUnread(channelId, data);
     FollowingModel::instance(backend).refresh();
 }
 
@@ -407,7 +407,7 @@ void WebSocketEventHandler::handleEvent (const PostDeletedEvent& event)
 
 	if (channel) {
 		channel->deletePost(event.postId);
-        SidebarService::instance(backend).reconcileDeletedUnreadPost(
+        ConversationsManager::instance(backend).reconcileDeletedUnreadPost(
             channel->id, event.createAt, event.authorId, !event.rootId.isEmpty());
 	}
 }

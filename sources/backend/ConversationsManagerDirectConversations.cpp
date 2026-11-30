@@ -1,9 +1,9 @@
 /**
- * @file SidebarServiceDirectConversations.cpp
+ * @file ConversationsManagerDirectConversations.cpp
  * @brief Reconcile realtime direct/group messages with sidebar visibility preferences.
  */
 
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 
 #include <algorithm>
 
@@ -37,9 +37,9 @@ QJsonObject preference(const QString& userId,
 
 } // namespace
 
-void SidebarService::admitStoredConversation(BackendChannel& channel)
+void ConversationsManager::admitStoredConversation(BackendChannel& channel)
 {
-    if (&channel.storage != &backend.getStorage()
+    if (&channel.storage != &storage_
         || (channel.type != BackendChannel::directChannel
             && channel.type != BackendChannel::groupChannel))
         return;
@@ -48,7 +48,7 @@ void SidebarService::admitStoredConversation(BackendChannel& channel)
     // currently visible tree. Preserve placement and manual ordering.
     // Reconcile every loaded team containing this global conversation.
     QStringList changedTeams;
-    for (auto team = sidebarByTeam.begin(); team != sidebarByTeam.end(); ++team) {
+    for (auto team = categoriesByTeam.begin(); team != categoriesByTeam.end(); ++team) {
         bool present = false;
         for (const auto& category : team->categories) {
             if (category.channelIds.contains(channel.id)) {
@@ -65,7 +65,7 @@ void SidebarService::admitStoredConversation(BackendChannel& channel)
         emit categoriesChanged(teamId);
 }
 
-void SidebarService::resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt)
+void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt)
 {
     if (channel.type != BackendChannel::directChannel
         && channel.type != BackendChannel::groupChannel) {
@@ -116,12 +116,12 @@ void SidebarService::resurfaceDirectConversation(BackendChannel& channel, uint64
         }
     }
 
-    if (preferences.isEmpty()) {
+    if (preferences.isEmpty() || !backend || !httpConnector) {
         return;
     }
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
-    httpConnector.put(request, QByteArrayCreator(preferences),
+    NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
+    httpConnector->put(request, QByteArrayCreator(preferences),
                       HttpResponseCallback([](const QJsonDocument&) {}));
 }
 

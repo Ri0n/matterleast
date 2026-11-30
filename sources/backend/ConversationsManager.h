@@ -1,6 +1,6 @@
 /**
- * @file SidebarService.h
- * @brief Mattermost sidebar categories and per-channel notification state.
+ * @file ConversationsManager.h
+ * @brief Account conversation membership, categories and read/notification state.
  */
 
 #pragma once
@@ -19,6 +19,7 @@
 namespace Mattermost {
 
 class Backend;
+class Storage;
 class BackendChannel;
 class BackendPost;
 class BackendTeam;
@@ -51,13 +52,17 @@ struct SidebarTeamState {
     const SidebarCategory* categoryByType(const QString& type) const;
 };
 
-class SidebarService : public QObject {
+class ConversationsManager : public QObject {
     Q_OBJECT
 public:
-    static SidebarService& instance(Backend& backend);
+    static ConversationsManager& instance(Backend& backend);
     // Looking up an existing service must never trigger HTTP startup work.
-    static SidebarService* existing(Backend& backend);
+    static ConversationsManager* existing(Backend& backend);
 
+    explicit ConversationsManager(Storage& storage, QObject* parent = nullptr);
+    ~ConversationsManager() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
     void clear();
 
     bool isChannelMuted(const BackendChannel& channel) const;
@@ -173,7 +178,6 @@ signals:
     void conversationSearchChanged();
 
 private:
-    explicit SidebarService(Backend& backend);
 
     QString currentUserId() const;
     QString categoriesPath(const QString& teamId) const;
@@ -189,12 +193,14 @@ private:
                          bool storeResponse);
     void rebuildMutedCategoryIndex();
 
-    Backend& backend;
-    HTTPConnector httpConnector;
+    Storage& storage_;
+    QPointer<Backend> backend;
+    QPointer<QObject> sessionConnections;
+    QPointer<HTTPConnector> httpConnector;
     QSet<QString> mutedChannelIds;
     QSet<QString> mutedCategoryChannelIds;
     QString _conversationSearchTerm;
-    QMap<QString, SidebarTeamState> sidebarByTeam;
+    QMap<QString, SidebarTeamState> categoriesByTeam;
     ChannelActivityTracker activityTracker;
     // Only the latest server verification may issue a read receipt. Incoming
     // posts, explicit read/unread actions, and session resets invalidate it.

@@ -63,7 +63,7 @@ class ChannelPageHost;
 class TeamItem;
 class ChannelItem;
 class Storage;
-class SidebarService;
+class ConversationsManager;
 struct SidebarTeamState;
 
 class ChannelTree: public QTreeWidget {
@@ -230,7 +230,7 @@ protected:
 private:
     static void tagAccount(QTreeWidgetItem* item, const QString& accountId);
     void attachTeamToAccountRoot(QTreeWidgetItem* team);
-    void observeSidebarSignals(Backend& backend, SidebarService& sidebar);
+    void observeSidebarSignals(Backend& backend, ConversationsManager& sidebar);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.

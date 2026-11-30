@@ -12,7 +12,7 @@
 #include "backend/HttpResponseCallback.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
@@ -86,7 +86,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         }
     }
 
-    auto& sidebar = SidebarService::instance(*owner);
+    auto& sidebar = ConversationsManager::instance(*owner);
 
     // Prefer the Direct Messages category when a channel occurs in more than
     // one server category. A materialized current DM is retained by the sidebar
@@ -225,7 +225,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                             return;
                         }
 
-                        SidebarService::instance(*ownerGuard.data()).retrieveCategories(
+                        ConversationsManager::instance(*ownerGuard.data()).retrieveCategories(
                             *team,
                             [guard, ownerGuard, channelID, key](
                                 const SidebarTeamState& joinedState) {

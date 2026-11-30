@@ -6,7 +6,7 @@
 
 #include "AvatarTestData.h"
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
@@ -75,7 +75,7 @@ private slots:
         SidebarTeamState state;
         state.order.append(dm.id);
         state.categories.insert(dm.id, dm);
-        SidebarService& sidebar = SidebarService::instance(backend);
+        ConversationsManager& sidebar = ConversationsManager::instance(backend);
         sidebar.applyLocalTeamState(teamId, state);
 
         ChannelTree tree;
@@ -199,7 +199,7 @@ private slots:
         SidebarTeamState state;
         state.order = QStringList {directs.id};
         state.categories.insert(directs.id, directs);
-        SidebarService& sidebar = SidebarService::instance(backend);
+        ConversationsManager& sidebar = ConversationsManager::instance(backend);
         sidebar.applyLocalTeamState(team->id, state);
 
         QStackedWidget stack;
@@ -207,7 +207,7 @@ private slots:
         tree.setChatAreaStackedWidget(&stack);
         tree.addTeam(backend, *team);
         // In the real window this is part of startup: it subscribes to
-        // SidebarService::categoriesChanged. Without it the test's local
+        // ConversationsManager::categoriesChanged. Without it the test's local
         // category updates never reach the tree.
         tree.populateSidebars(backend);
         sidebar.applyLocalTeamState(team->id, state);

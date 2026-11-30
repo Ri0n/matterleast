@@ -145,6 +145,8 @@ public:
 	void refreshReadState ();
     /** Queue server tail reconciliation; hidden tabs defer it until shown. */
     void requestTimelineRecovery();
+    // Preserve the source chain of an open semantic destination.
+    void retainTimelineForReconnect();
 
 signals:
     /** Emitted before an active channel timeline is detached. */

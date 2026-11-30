@@ -15,7 +15,7 @@
 
 #include "VirtualDestinationBlock.h"
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
 #include "channel-tree/ChannelItem.h"
@@ -99,14 +99,14 @@ void ChannelTree::verifySidebarTeam(const ScopedId& teamKey, quint64 mutation)
 
     QPointer<ChannelTree> guard(this);
     QPointer<Backend> ownerGuard(owner);
-    SidebarService::instance(*owner).retrieveCategories(
+    ConversationsManager::instance(*owner).retrieveCategories(
         *team,
         [guard, ownerGuard, teamKey, mutation](const SidebarTeamState& serverState) {
             if (!guard || !ownerGuard
                 || guard->backendForAccount(teamKey.first) != ownerGuard.data()
                 || guard->sidebarMutationGeneration.value(teamKey) != mutation)
                 return;
-            auto& sidebar = SidebarService::instance(*ownerGuard.data());
+            auto& sidebar = ConversationsManager::instance(*ownerGuard.data());
             sidebar.applyLocalTeamState(teamKey.second, serverState);
             if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
                 guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, serverState);
@@ -139,7 +139,7 @@ void ChannelTree::flushDeferredSidebarReconciles()
         if (!owner || !teamItem)
             continue;
         const SidebarTeamState* state =
-            SidebarService::instance(*owner).teamState(teamKey.second);
+            ConversationsManager::instance(*owner).teamState(teamKey.second);
         if (state)
             reconcileTeamSidebar(*owner, *teamItem, *state);
     }
@@ -175,7 +175,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
     // A live QDrag owns the tree structure until it finishes. Reconciliation
     // during a drag would unhide/reparent the real source item underneath the
     // drag pixmap, producing a visible duplicate and invalidating gap anchors.
-    // SidebarService still receives network state normally; coalesce structural
+    // ConversationsManager still receives network state normally; coalesce structural
     // updates per team and apply only the newest state once the drag finishes.
     if (sidebarDragActive) {
         pendingSidebarReconcileTeams.insert({accountIdForBackend(&backend), teamItem.teamId});
@@ -205,7 +205,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
     const QSignalBlocker suppressTransientSelection(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
 
-    auto& sidebar = SidebarService::instance(backend);
+    auto& sidebar = ConversationsManager::instance(backend);
     BackendChannel* personalChannel = backend.getStorage().getDirectChannelByUserId(
         backend.getLoginUser().id);
 

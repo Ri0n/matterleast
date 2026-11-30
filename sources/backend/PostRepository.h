@@ -26,6 +26,10 @@
 #include "HTTPConnector.h"
 #include "PostCacheService.h"
 #include "PostResidencyLease.h"
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+Q_MOC_INCLUDE("backend/types/BackendChannel.h")
+Q_MOC_INCLUDE("backend/types/BackendPost.h")
+#endif
 
 namespace Mattermost {
 
@@ -92,6 +96,7 @@ public:
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
     void clear();
+    bool online() const;
 
     /** Fetch one post by id and quietly merge it into its known channel cache. */
     void loadPost(const QString& postId, PostCallback callback);
@@ -228,6 +233,10 @@ public:
      * return its per-backend observation sequence.
      */
     quint64 invalidateCachedPost(const QString& postId);
+
+signals:
+    void channelPostObserved(BackendChannel& channel, const BackendPost& post);
+    void timelineRecoveryRequested();
 
 private:
     struct CacheAccount {

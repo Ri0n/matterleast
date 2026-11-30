@@ -23,7 +23,7 @@
 #include "backend/ServerUiService.h"
 #include "backend/FollowingModel.h"
 #include "backend/PendingPostService.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -72,7 +72,7 @@ bool isAfter(const BackendPost& lhs, const BackendPost& rhs)
 
 void acknowledgeChannelRead(Backend& backend, BackendChannel& channel)
 {
-    auto& sidebar = SidebarService::instance(backend);
+    auto& sidebar = ConversationsManager::instance(backend);
     if (!sidebar.isChannelUnread(channel) && !sidebar.hasUnreadMention(channel.id)) {
         return;
     }
@@ -228,19 +228,19 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 
     // Both the badge and semantic bottom-action are generic overlay hooks.
     // ChatLogWidget supplies the meaning, not OverlayScrollBarManager.
-    auto& sidebar = SidebarService::instance(backendInstance);
+    auto& sidebar = ConversationsManager::instance(backendInstance);
     lastServerBoundarySeen_ = sidebar.channelLastViewedTime(
         chatAreaInstance.getChannel().id);
-    connect(&sidebar, &SidebarService::channelActivityChanged, this,
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, this,
             [this](const QString& id) {
         if (!chatArea || chatArea->getChannel().id != id) {
             return;
         }
         lastServerBoundarySeen_ =
-            SidebarService::instance(*backend).channelLastViewedTime(id);
+            ConversationsManager::instance(*backend).channelLastViewedTime(id);
         refreshUnreadEdgeBadge();
     });
-    connect(&sidebar, &SidebarService::channelUnreadRewound, this,
+    connect(&sidebar, &ConversationsManager::channelUnreadRewound, this,
             [this](const QString& channelId, const QString& postId) {
         if (!chatArea || chatArea->isThread
             || chatArea->getChannel().id != channelId) {
@@ -488,7 +488,7 @@ void ChatLogWidget::flashVisibleAttention()
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const auto& entries = FollowingModel::instance(*backend).entries();
     const std::uint64_t channelLastViewed =
-        SidebarService::instance(*backend).channelLastViewedTime(channelId);
+        ConversationsManager::instance(*backend).channelLastViewedTime(channelId);
 
     // The virtual list owns the actual visible geometry. Neither Attention nor
     // this method requests missing posts, changes scroll position or creates a
@@ -680,7 +680,7 @@ uint64_t ChatLogWidget::unreadEdgeCount() const
             channelId, chatArea->isThread ? chatArea->root_id : QString());
     uint64_t count = chatArea->isThread
         ? (entry ? static_cast<uint64_t>(std::max(0, entry->unreadReplies)) : 0)
-        : SidebarService::instance(*backend).channelUnreadMessageCount(
+        : ConversationsManager::instance(*backend).channelUnreadMessageCount(
               chatArea->getChannel(), true);
 
     // Local viewport progress wins over a server count that has not yet been
@@ -1093,7 +1093,7 @@ void ChatLogWidget::updateReadCursorFromVisibility()
 
     BackendChannel& channel = chatArea->getChannel();
     auto& followingModel = FollowingModel::instance(*backend);
-    auto& sidebar = SidebarService::instance(*backend);
+    auto& sidebar = ConversationsManager::instance(*backend);
     const int authoritativeCount = postSource->authoritativeItemCount();
     const bool sourceTailRead = readIndex == authoritativeCount - 1;
     const bool rootUnreadConversation = sidebar.usesRootUnreadCounts(channel);
@@ -1298,7 +1298,7 @@ void ChatLogWidget::flushReadProgress()
         return;
     }
 
-    auto& sidebar = SidebarService::instance(*backend);
+    auto& sidebar = ConversationsManager::instance(*backend);
     if (sidebar.channelLastViewedTime(channelId) >= timestamp) {
         readProgressInFlight_ = false;
         return;
@@ -1370,7 +1370,7 @@ void ChatLogWidget::markPostUnread(const QString& postId)
         };
 
     if (threadId.isEmpty()) {
-        SidebarService::instance(*backend).markPostUnread(postId, completed);
+        ConversationsManager::instance(*backend).markPostUnread(postId, completed);
         return;
     }
 

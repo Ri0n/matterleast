@@ -521,7 +521,7 @@ targets. No notification subscriptions belong to MainWindow.
 ## Account-owned startup data
 
 The AccountManager starts the authenticated Backend's catalog, membership,
-webapp-plugin and pending-send projections once. `SidebarService` owns the
+webapp-plugin and pending-send projections once. `ConversationsManager` owns the
 category snapshot and realtime DM/GM admission, including when no tree exists.
 Verified replay refreshes membership/preferences/categories on the account,
 not on any View. ChannelTree subscribes to the cached snapshots. When a team

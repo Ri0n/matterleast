@@ -33,7 +33,7 @@
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
@@ -509,7 +509,7 @@ void NavigationUiController::detachBackend(Backend& source)
     attachedBackends.remove(&source);
     AppNavigationService::instance(source).unbindMainWindow(window);
     disconnect(&source, nullptr, this, nullptr);
-    disconnect(&SidebarService::instance(source), nullptr, this, nullptr);
+    disconnect(&ConversationsManager::instance(source), nullptr, this, nullptr);
     disconnect(&FollowingModel::instance(source), nullptr, this, nullptr);
     disconnect(&AppNavigationService::instance(source), nullptr, this, nullptr);
     if (pendingHistoryThread && pendingHistoryThread->accountId == accountId)
@@ -542,6 +542,7 @@ void NavigationUiController::detachBackend(Backend& source)
     for (const auto& thread : threads) {
         if (!thread) continue;
         thread->onDeactivate();
+        thread->retainTimelineForReconnect();
         if (navigationSurfaceStack) navigationSurfaceStack->removeWidget(thread);
         if (threadStack) threadStack->removeWidget(thread);
         delete thread.data();
@@ -556,7 +557,10 @@ void NavigationUiController::detachBackend(Backend& source)
             if ((!area || &area->getBackend() != &source)
                 && (!collection || &collection->backendInstance() != &source))
                 continue;
-            if (area) area->onDeactivate();
+            if (area) {
+                area->onDeactivate();
+                area->retainTimelineForReconnect();
+            }
             mainStack->removeWidget(page);
             delete page;
         }
@@ -584,19 +588,19 @@ void NavigationUiController::attachBackend(Backend& source)
                 pendingHistoryThread.reset();
                 pendingContextualThread.reset();
             });
-    auto& sidebar = SidebarService::instance(*sourceBackend);
+    auto& sidebar = ConversationsManager::instance(*sourceBackend);
     const QString accountId = accountIdForBackend(*sourceBackend);
     QPointer<Backend> sourceGuard(sourceBackend);
     const auto refreshAll = [this, sourceGuard, accountId] {
         if (sourceGuard && backendForAccount(accountId) == sourceGuard.data())
             refreshAllTabUnreadVisuals(accountId);
     };
-    connect(&sidebar, &SidebarService::channelActivityChanged, this,
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, this,
             [this, sourceGuard, accountId](const QString& channelId) {
         if (sourceGuard && backendForAccount(accountId) == sourceGuard.data())
             refreshTabUnreadVisual(accountId, channelId);
     });
-    connect(&sidebar, &SidebarService::channelActivityReset, this, refreshAll);
+    connect(&sidebar, &ConversationsManager::channelActivityReset, this, refreshAll);
     connect(&FollowingModel::instance(*sourceBackend), &FollowingModel::changed,
             this, refreshAll);
 }
@@ -837,7 +841,7 @@ void NavigationUiController::refreshTabUnreadVisual(const QString& accountId,
         return;
     }
 
-    auto& sidebar = SidebarService::instance(*sourceBackend);
+    auto& sidebar = ConversationsManager::instance(*sourceBackend);
     auto& following = FollowingModel::instance(*sourceBackend);
     const bool channelMarked =
         sidebar.isChannelUnread(*channel)
