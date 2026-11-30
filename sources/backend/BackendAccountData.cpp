@@ -18,7 +18,8 @@ void Backend::startAccountData()
     _accountDataStarted = true;
     // Attach durable account services before presentation subscribes. Only
     // process-restart recovery hands old outbox records to the draft store.
-    DraftService::instance(*this);
+    if (_drafts && _drafts->initialized())
+        _drafts->setBackend(this);
     PendingPostService::instance(*this);
     auto& sidebar = SidebarService::instance(*this);
     sidebar.invalidateCachedReads();

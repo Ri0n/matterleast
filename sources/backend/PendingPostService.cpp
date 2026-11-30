@@ -71,7 +71,15 @@ PendingPostService::PendingPostService(Storage& accountStorage, QObject* parent)
 
 void PendingPostService::setBackend(Backend* session)
 {
-    if (backend == session || (session && &session->getStorage() != &storage))
+    if (backend == session) {
+        if (session && !storeLoaded && storage.loginUser) {
+            ensureStorePath();
+            loadStore();
+            storeLoaded = !storePath.isEmpty();
+        }
+        return;
+    }
+    if (session && &session->getStorage() != &storage)
         return;
     if (backend)
         detachBackend(*backend);
@@ -81,7 +89,7 @@ void PendingPostService::setBackend(Backend* session)
     if (!storeLoaded && storage.loginUser) {
         ensureStorePath();
         loadStore();
-        storeLoaded = true;
+        storeLoaded = !storePath.isEmpty();
     }
 
     sessionConnections = new QObject(this);
@@ -112,7 +120,7 @@ void PendingPostService::detachBackend(Backend& session)
         auto* post = mutablePost(id);
         if (!post || post->state == PendingPostState::Failed)
             continue;
-        fail(*post, post->state == PendingPostState::Sending
+        fail(*post, post->attemptCount > 0
             ? tr("Connection closed; delivery not confirmed")
             : tr("Connection closed; retry to send"));
     }
