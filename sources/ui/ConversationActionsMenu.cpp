@@ -21,7 +21,7 @@
 #include <QPointer>
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
@@ -341,7 +341,7 @@ void ConversationActionsMenu::populate(
             return;
         }
         const QString currentTeam = resolveTeam();
-        auto& sidebar = SidebarService::instance(*backendPtr);
+        auto& sidebar = ConversationsManager::instance(*backendPtr);
         const bool next = !sidebar.isChannelFavorite(*channel, currentTeam);
         sidebar.setChannelFavorite(currentTeam, channelId, next,
             [parentGuard](bool ok) {
@@ -355,7 +355,7 @@ void ConversationActionsMenu::populate(
         QObject::tr("Mute conversation"), QStringLiteral(":/icons/bell"),
         [backendPtr, activeChannel] {
         if (BackendChannel* channel = activeChannel()) {
-            auto& service = SidebarService::instance(*backendPtr);
+            auto& service = ConversationsManager::instance(*backendPtr);
             service.setChannelMuted(*channel, !service.isChannelMuted(*channel));
         }
     });
@@ -367,7 +367,7 @@ void ConversationActionsMenu::populate(
             muted->setEnabled(false);
             return;
         }
-        auto& service = SidebarService::instance(*backendPtr);
+        auto& service = ConversationsManager::instance(*backendPtr);
         const QString currentTeam = resolveTeam();
         const SidebarTeamState* state = service.teamState(currentTeam);
         const bool available = state
@@ -394,7 +394,7 @@ void ConversationActionsMenu::populate(
     QObject::connect(categories, &QMenu::aboutToShow, categories,
                      [categories, backendPtr, channelId, resolveTeam, parentGuard] {
         categories->clear();
-        auto& sidebar = SidebarService::instance(*backendPtr);
+        auto& sidebar = ConversationsManager::instance(*backendPtr);
         const QString currentTeam = resolveTeam();
         const SidebarTeamState* state = sidebar.teamState(currentTeam);
         if (state) {
@@ -417,7 +417,7 @@ void ConversationActionsMenu::populate(
                 QObject::connect(action, &QAction::triggered, categories,
                                  [backendPtr, currentTeam, channelId,
                                   destinationId = id, parentGuard] {
-                    auto& service = SidebarService::instance(*backendPtr);
+                    auto& service = ConversationsManager::instance(*backendPtr);
                     if (const SidebarTeamState* snapshot =
                             service.teamState(currentTeam)) {
                         if (const SidebarCategory* destination =
@@ -458,7 +458,7 @@ void ConversationActionsMenu::populate(
             if (!accepted || name.isEmpty()) {
                 return;
             }
-            auto& service = SidebarService::instance(*backendPtr);
+            auto& service = ConversationsManager::instance(*backendPtr);
             const SidebarTeamState* currentState = service.teamState(currentTeam);
             const QString sourceId = currentState
                 ? sourceCategoryId(*currentState, channelId) : QString();
@@ -466,7 +466,7 @@ void ConversationActionsMenu::populate(
                 currentTeam, name,
                 [backendPtr, channelId, currentTeam, parentGuard](
                     const SidebarCategory& newCategory) {
-                SidebarService::instance(*backendPtr).moveChannelToCategory(
+                ConversationsManager::instance(*backendPtr).moveChannelToCategory(
                     currentTeam, channelId, newCategory.id,
                     [parentGuard](bool ok) {
                     warnIfFailed(parentGuard, QObject::tr("Move to category"),
@@ -483,7 +483,7 @@ void ConversationActionsMenu::populate(
         menu, QStringLiteral("removeConversationFromCategoryAction"),
         QObject::tr("Remove from category"), QStringLiteral(":/icons/menu-folder"),
         [backendPtr, channelId, resolveTeam, parentGuard] {
-        SidebarService::instance(*backendPtr).removeChannelFromCustomCategory(
+        ConversationsManager::instance(*backendPtr).removeChannelFromCustomCategory(
             resolveTeam(), channelId, [parentGuard](bool ok) {
             warnIfFailed(parentGuard, QObject::tr("Remove from category"),
                          QObject::tr("Could not remove this conversation."), ok);
@@ -492,7 +492,7 @@ void ConversationActionsMenu::populate(
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
                      [removeCategory, categories, backendPtr, channelId, resolveTeam] {
         const SidebarTeamState* state =
-            SidebarService::instance(*backendPtr).teamState(resolveTeam());
+            ConversationsManager::instance(*backendPtr).teamState(resolveTeam());
         categories->menuAction()->setEnabled(state != nullptr);
         const SidebarCategory* source = state
             ? state->category(sourceCategoryId(*state, channelId)) : nullptr;

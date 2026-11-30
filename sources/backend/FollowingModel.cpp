@@ -7,7 +7,7 @@
 #include <QPointer>
 
 #include "Backend.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 #include "types/BackendPost.h"
@@ -78,7 +78,7 @@ void FollowingModel::setBackend(Backend* backend)
         syncConversations();
         emit changed();
 
-        // Channel read/view state is already represented by SidebarService and
+        // Channel read/view state is already represented by ConversationsManager and
         // synthetic root mentions are reconciled locally above. A channel view
         // does not change followed-thread membership, so refreshing the CRT
         // snapshot here would turn every channel acknowledgement into two
@@ -90,10 +90,10 @@ void FollowingModel::setBackend(Backend* backend)
     connect(backend, &Backend::onAllTeamChannelsPopulated, context,
             [this] { reconcileCatalog(); });
 
-    auto& sidebar = SidebarService::instance(*backend_);
-    connect(&sidebar, &SidebarService::channelActivityChanged, context,
+    auto& sidebar = ConversationsManager::instance(*backend_);
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
             [this](const QString&) { refresh(); });
-    connect(&sidebar, &SidebarService::channelActivityReset,
+    connect(&sidebar, &ConversationsManager::channelActivityReset,
             context, [this] { refresh(); });
 
     auto& followService = ThreadFollowService::instance(*backend_);
@@ -166,7 +166,7 @@ void FollowingModel::reconcileCatalog()
     if (parent() == backend_.data())
         apply();
     else
-        SidebarService::instance(*backend_).retrieveChannelMemberships(apply);
+        ConversationsManager::instance(*backend_).retrieveChannelMemberships(apply);
 }
 
 void FollowingModel::seedCachedMentions()
@@ -248,7 +248,7 @@ void FollowingModel::syncConversations()
         }
     }
 
-    auto& sidebar = SidebarService::instance(*backend_);
+    auto& sidebar = ConversationsManager::instance(*backend_);
     for (auto it = storage_.channels.cbegin();
          it != storage_.channels.cend(); ++it) {
         BackendChannel* channel = it.value();
@@ -336,7 +336,7 @@ void FollowingModel::noteIncomingPost(BackendChannel& channel,
 
     if (!post.isOwnPost()) {
         const bool rootUnreadConversation =
-            SidebarService::instance(*backend_).usesRootUnreadCounts(channel);
+            ConversationsManager::instance(*backend_).usesRootUnreadCounts(channel);
         if ((!rootUnreadConversation || post.root_id.isEmpty())) {
             if (Entry* conversation = findEntryMutable(channel.id, QString())) {
                 noteIncomingForResume(*conversation, post);
@@ -382,7 +382,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     // A cached/late posted event for a post already behind the server read
     // cursor must not resurrect an Attention entry after reconnect.
     const uint64_t viewedAt =
-        SidebarService::instance(*backend_).channelLastViewedTime(channel.id);
+        ConversationsManager::instance(*backend_).channelLastViewedTime(channel.id);
     if (viewedAt != 0 && post.create_at <= viewedAt) {
         return;
     }
@@ -409,7 +409,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     existing->lastReplyAt = post.create_at;
     existing->unreadMentions = 1;
     existing->mentioned = true;
-    existing->muted = SidebarService::instance(*backend_).isChannelMuted(channel);
+    existing->muted = ConversationsManager::instance(*backend_).isChannelMuted(channel);
     noteAttentionTransition(*existing, wasAttention);
 }
 
@@ -595,7 +595,7 @@ void FollowingModel::applyThreadSnapshot(
 
         BackendChannel* channel = storage_.getChannelById(thread.channelId);
         entry.muted = channel
-            ? SidebarService::instance(*backend_).isChannelMuted(*channel)
+            ? ConversationsManager::instance(*backend_).isChannelMuted(*channel)
             : false;
 
         const QString manualKey = manualUnreadKey(entry.channelId, entry.threadId);

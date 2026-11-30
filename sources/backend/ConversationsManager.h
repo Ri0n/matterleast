@@ -1,6 +1,6 @@
 /**
- * @file SidebarService.h
- * @brief Mattermost sidebar categories and per-channel notification state.
+ * @file ConversationsManager.h
+ * @brief Account conversation membership, categories and read/notification state.
  */
 
 #pragma once
@@ -52,15 +52,15 @@ struct SidebarTeamState {
     const SidebarCategory* categoryByType(const QString& type) const;
 };
 
-class SidebarService : public QObject {
+class ConversationsManager : public QObject {
     Q_OBJECT
 public:
-    static SidebarService& instance(Backend& backend);
+    static ConversationsManager& instance(Backend& backend);
     // Looking up an existing service must never trigger HTTP startup work.
-    static SidebarService* existing(Backend& backend);
+    static ConversationsManager* existing(Backend& backend);
 
-    explicit SidebarService(Storage& storage, QObject* parent = nullptr);
-    ~SidebarService() override;
+    explicit ConversationsManager(Storage& storage, QObject* parent = nullptr);
+    ~ConversationsManager() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
     void clear();
@@ -200,7 +200,7 @@ private:
     QSet<QString> mutedChannelIds;
     QSet<QString> mutedCategoryChannelIds;
     QString _conversationSearchTerm;
-    QMap<QString, SidebarTeamState> sidebarByTeam;
+    QMap<QString, SidebarTeamState> categoriesByTeam;
     ChannelActivityTracker activityTracker;
     // Only the latest server verification may issue a read receipt. Incoming
     // posts, explicit read/unread actions, and session resets invalidate it.

@@ -21,7 +21,7 @@ ordinary new root messages in public/private channels:
 | 2 | All unmuted channels | Notify |
 
 Explicit mentions notify in every mode. Favorites membership is read through
-`SidebarService::isChannelFavorite()` from the full server category membership,
+`ConversationsManager::isChannelFavorite()` from the full server category membership,
 not from currently materialized tree rows.
 
 The global suppressions in `MainWindow::messageNotify()` apply **before**
@@ -152,7 +152,7 @@ A **single bottom-right badge** is shown, by priority:
    personal attention. The existing count and its `99+` cap remain intact.
 2. **Blue dot** — there is no personal attention, but at least one tracked,
    non-muted public/private channel has unread messages, according to
-   `SidebarService::isChannelUnread()`. DMs/GMs, untracked and muted
+   `ConversationsManager::isChannelUnread()`. DMs/GMs, untracked and muted
    channels do not independently trigger the blue dot.
 3. **No badge** — neither condition applies.
 
@@ -162,7 +162,7 @@ rounded shape. The cutout uses `QPainter::CompositionMode_Clear` to remove
 alpha from the underlying icon; no tray/panel background color is guessed.
 The badge painter supports multiple icon resolutions and device pixel ratios.
 
-`MainWindow` updates the badge when Attention changes or `SidebarService`
+`MainWindow` updates the badge when Attention changes or `ConversationsManager`
 reports channel activity/membership, read acknowledgement, or category
 changes, including after realtime recovery. Only a change in the badge
 state/count causes `QSystemTrayIcon::setIcon()`. Clearing the red badge

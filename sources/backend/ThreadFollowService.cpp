@@ -28,7 +28,7 @@
 #include "NetworkRequest.h"
 #include "PostUnreadRequest.h"
 #include "QByteArrayCreator.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 
@@ -49,7 +49,7 @@ void logFollowingState(Backend& backend,
                        bool unreadOnly)
 {
     auto& storage = backend.getStorage();
-    auto& sidebar = SidebarService::instance(backend);
+    auto& sidebar = ConversationsManager::instance(backend);
 
     int directChannels = 0;
     int groupChannels = 0;

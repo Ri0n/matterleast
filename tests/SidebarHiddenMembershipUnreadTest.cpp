@@ -11,7 +11,7 @@
 
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -135,7 +135,7 @@ private slots:
         Backend backend;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
 
         // Even if the websocket mentions flag were set accidentally, an event
         // not visible in the timeline cannot create unread or mention state.
@@ -153,7 +153,7 @@ private slots:
         Backend backend;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         publish(backend, *channel, QStringLiteral("system_join_channel"),
                 QStringLiteral("self"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));
@@ -170,9 +170,9 @@ private slots:
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         channel->last_post_at = 2000;
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         QSignalSpy rewinds(&sidebar,
-                           &SidebarService::channelUnreadRewound);
+                           &ConversationsManager::channelUnreadRewound);
 
         bool checkpointFinished = false;
         bool checkpointSucceeded = false;
@@ -274,7 +274,7 @@ private slots:
 
         // A real mention in a post already behind the read watermark is
         // still recipient-specific, but does not create fresh Attention.
-        SidebarService::instance(backend).applyServerChannelViewed(*channel, 2000);
+        ConversationsManager::instance(backend).applyServerChannelViewed(*channel, 2000);
         const auto sendAlreadyRead = [&](const QString& postId,
                                          const QString& authorId,
                                          double createAt) {
@@ -307,7 +307,7 @@ private slots:
         Backend backend;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
 
         SidebarCategory category;
         category.id = QStringLiteral("joined");
@@ -374,7 +374,7 @@ private slots:
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         SidebarCategory category;
         category.id = QStringLiteral("joined");
         category.teamId = QStringLiteral("team");
@@ -402,7 +402,7 @@ private slots:
 
         QCOMPARE(countRows(false), 0);
         // A normal unread message makes the Channels row bold and adds the
-        // corresponding Unread row via the same SidebarService authority.
+        // corresponding Unread row via the same ConversationsManager authority.
         publish(backend, *channel, QString(), QStringLiteral("other"), 1000);
         QVERIFY(sidebar.isChannelTracked(channel->id));
         QVERIFY(sidebar.isChannelUnread(*channel));
@@ -451,7 +451,7 @@ private slots:
         Backend backend;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         publish(backend, *channel, QStringLiteral("system_header_change"),
                 QStringLiteral("other"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));

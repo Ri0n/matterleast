@@ -29,7 +29,7 @@
 
 #include "backend/Backend.h"
 #include "backend/ChannelUnreadPostSelection.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -284,7 +284,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         return;
     }
 
-    const bool rootsOnly = SidebarService::instance(*owner).usesRootUnreadCounts(*channel);
+    const bool rootsOnly = ConversationsManager::instance(*owner).usesRootUnreadCounts(*channel);
     // A conversation entry is not a thread entry. A cached FirstUnread cursor
     // can survive a read-mode change and must never send a root-only DM/GM into
     // an old reply's thread (openPost automatically follows root_id).
@@ -306,7 +306,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     // realtime root is already cached: use that concrete post identity so
     // opening Attention also produces the standard background highlight.
     if (rootsOnly) {
-        auto& sidebar = SidebarService::instance(*owner);
+        auto& sidebar = ConversationsManager::instance(*owner);
         const QString cachedRoot = firstCachedUnreadRootPostId(
             *channel, sidebar.channelLastViewedTime(channelId),
             entry->readThroughCreateAt, entry->readThroughPostId);
@@ -342,7 +342,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
             BackendChannel* currentChannel =
                 sourceGuard->getStorage().getChannelById(channelId);
             const bool currentRootsOnly = currentChannel
-                && SidebarService::instance(*sourceGuard)
+                && ConversationsManager::instance(*sourceGuard)
                        .usesRootUnreadCounts(*currentChannel);
             if (current->resumeState == FollowingModel::ResumeState::FirstUnread
                 && !current->firstUnreadPostId.isEmpty()) {
@@ -376,7 +376,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
                 // activation, but never resurrect an older read boundary.
                 QString cachedRoot;
                 if (currentChannel && currentRootsOnly) {
-                    auto& sidebar = SidebarService::instance(*sourceGuard);
+                    auto& sidebar = ConversationsManager::instance(*sourceGuard);
                     cachedRoot = firstCachedUnreadRootPostId(
                         *currentChannel, sidebar.channelLastViewedTime(channelId),
                         current->readThroughCreateAt, current->readThroughPostId);
@@ -519,7 +519,7 @@ void AttentionList::refresh()
                 BackendChannel* channel = retainedOwner->getStorage().getChannelById(
                     retainedEntry_->channelId);
                 const bool muted = channel
-                    ? SidebarService::instance(*retainedOwner).isChannelMuted(*channel)
+                    ? ConversationsManager::instance(*retainedOwner).isChannelMuted(*channel)
                     : true;
                 if (channel && !muted) {
                     FollowingModel::Entry retained = *retainedEntry_;

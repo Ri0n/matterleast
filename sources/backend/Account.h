@@ -17,7 +17,7 @@ class BackendLoginData;
 class Storage;
 class PostRepository;
 class FollowingModel;
-class SidebarService;
+class ConversationsManager;
 class PendingPostService;
 class DraftService;
 class AccountManager;
@@ -47,7 +47,7 @@ public:
     Storage* storage() const { return _storage.get(); }
     PostRepository& posts();
     FollowingModel& following();
-    SidebarService& sidebar();
+    ConversationsManager& conversations();
     PendingPostService& outbox();
     DraftService& drafts();
     bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
@@ -94,7 +94,7 @@ private:
     const std::shared_ptr<Storage> _storage;
     std::unique_ptr<PostRepository> _posts;
     std::unique_ptr<FollowingModel> _following;
-    std::unique_ptr<SidebarService> _sidebar;
+    std::unique_ptr<ConversationsManager> _conversations;
     std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<DraftService> _drafts;
     // Connecting hides the unverified session; retirement keeps a published

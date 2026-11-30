@@ -5,7 +5,7 @@
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
@@ -68,11 +68,11 @@ FollowingModel& Account::following()
     return *_following;
 }
 
-SidebarService& Account::sidebar()
+ConversationsManager& Account::conversations()
 {
-    if (!_sidebar)
-        _sidebar = std::make_unique<SidebarService>(*_storage);
-    return *_sidebar;
+    if (!_conversations)
+        _conversations = std::make_unique<ConversationsManager>(*_storage);
+    return *_conversations;
 }
 
 PendingPostService& Account::outbox()
@@ -126,7 +126,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &sidebar(), &outbox(), &drafts()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -468,8 +468,8 @@ void Account::clearSessionServices()
         _posts->clear();
     if (_following)
         _following->clear();
-    if (_sidebar)
-        _sidebar->clear();
+    if (_conversations)
+        _conversations->clear();
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->clear();
 #endif

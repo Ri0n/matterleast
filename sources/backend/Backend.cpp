@@ -60,7 +60,7 @@
 #include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "ServerUiService.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "PendingPostService.h"
 #include "DraftService.h"
 #include "CustomEmojiService.h"
@@ -340,7 +340,7 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository, FollowingModel* following, SidebarService* sidebar,
+                 PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
                  PendingPostService* outbox, DraftService* drafts)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
@@ -348,7 +348,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,storage(*_storage)
 ,_posts(repository)
 ,_following(following)
-,_sidebar(sidebar)
+,_conversations(conversations)
 ,_outbox(outbox)
 ,_drafts(drafts)
 ,_emojiRegistry()
@@ -459,8 +459,8 @@ Backend::~Backend()
         _posts->detachBackend(*this);
     if (_following)
         _following->detachBackend(*this);
-    if (_sidebar)
-        _sidebar->detachBackend(*this);
+    if (_conversations)
+        _conversations->detachBackend(*this);
     if (_outbox)
         _outbox->detachBackend(*this);
     if (_drafts)
@@ -778,9 +778,9 @@ void Backend::resetSession(bool clearStorage)
     if (clearStorage) {
         if (_outbox) _outbox->clear();
         if (_drafts) _drafts->clear();
-        if (_sidebar) {
-            _sidebar->detachBackend(*this);
-            _sidebar->clear();
+        if (_conversations) {
+            _conversations->detachBackend(*this);
+            _conversations->clear();
         }
         if (_following) _following->clear();
         if (_posts) _posts->clear();
@@ -2208,7 +2208,7 @@ BackendChannel* Backend::applyConvertedGroupChannel(const QJsonObject& channelDa
     if (!channel || !wasGroup) return channel.data();
     emit channel->onUpdated();
     if (!channel) return nullptr;
-    if (auto* sidebar = SidebarService::existing(*this))
+    if (auto* sidebar = ConversationsManager::existing(*this))
         sidebar->refreshAccountSnapshot();
     if (channel && channel->team)
         emit channel->team->onNewChannel(*channel);
@@ -2253,7 +2253,7 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
         // channel_updated may have preceded the server's category updates.
         // Refresh once more on REST success if the transition was applied early.
         if (alreadyConverted) {
-            if (auto* sidebar = SidebarService::existing(*this))
+            if (auto* sidebar = ConversationsManager::existing(*this))
                 sidebar->refreshAccountSnapshot();
         }
         if (callback) callback(true, {});
@@ -2361,18 +2361,18 @@ PendingPostService& Backend::pendingPosts()
     return *_outbox;
 }
 
-SidebarService* Backend::existingSidebar() const
+ConversationsManager* Backend::existingConversations() const
 {
-    return _sidebar.data();
+    return _conversations.data();
 }
 
-SidebarService& Backend::sidebar()
+ConversationsManager& Backend::conversations()
 {
-    if (!_sidebar)
-        _sidebar = new SidebarService(storage, this);
-    if (loggedIn() || _sidebar->parent() == this)
-        _sidebar->setBackend(this);
-    return *_sidebar;
+    if (!_conversations)
+        _conversations = new ConversationsManager(storage, this);
+    if (loggedIn() || _conversations->parent() == this)
+        _conversations->setBackend(this);
+    return *_conversations;
 }
 
 FollowingModel& Backend::followingModel()

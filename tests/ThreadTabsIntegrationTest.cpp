@@ -34,7 +34,7 @@
 #include "notifications/NotificationManager.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
@@ -324,7 +324,7 @@ bool attachSnapshotFixture(MainWindow& window, Backend& backend)
     window.setVisibleAccounts({account->id()}, {}, QStringLiteral("recent"));
     if (!window.attachNavigationBackend(backend)) return false;
     window.selectPresentationBackend(&backend);
-    SidebarService::instance(backend).retrieveChannelMemberships([state, restore] {
+    ConversationsManager::instance(backend).retrieveChannelMemberships([state, restore] {
         state->membershipsReady = true;
         restore();
     });
@@ -380,8 +380,8 @@ private slots:
         backend.startAccountData();
         backend.startAccountData();
         QTRY_VERIFY(backend.accountCatalogReady());
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-            && SidebarService::instance(backend).teamState("team")->category("dm"));
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
+            && ConversationsManager::instance(backend).teamState("team")->category("dm"));
         QCOMPARE(server.accountChannelLookups.size(), 1);
         QCOMPARE(server.sidebarCategoryRequests, 1);
 
@@ -389,7 +389,7 @@ private slots:
             QJsonObject {{"id", "new-dm"}, {"type", "G"}, {"display_name", "New DM"}});
         QVERIFY(group);
         emit backend.getStorage().groupChannels.onNewChannel(*group);
-        QVERIFY(SidebarService::instance(backend).teamState("team")->category("dm")
+        QVERIFY(ConversationsManager::instance(backend).teamState("team")->category("dm")
                     ->channelIds.contains("new-dm"));
 
         QSystemTrayIcon tray;
@@ -443,8 +443,8 @@ private slots:
         QCOMPARE(window.findChildren<QSplitter*>(), splitters);
         QCOMPARE(&NavigationUiController::instance(window), &navigation);
         QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                    && SidebarService::instance(backend).teamState("team")->category("dm"));
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
+                    && ConversationsManager::instance(backend).teamState("team")->category("dm"));
         AppNavigationService::instance(backend).openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
@@ -670,8 +670,8 @@ private slots:
             window.show();
             QTRY_VERIFY(window.findChild<QTabBar*>(QStringLiteral("navigationTabs")));
             QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
-            QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                        && SidebarService::instance(backend).teamState("team")->category("dm"));
+            QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
+                        && ConversationsManager::instance(backend).teamState("team")->category("dm"));
             auto& ui = NavigationUiController::instance(window);
             auto& navigation = AppNavigationService::instance(backend);
             navigation.openChannelInTab("channel");
@@ -1192,8 +1192,8 @@ private slots:
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, backend));
         window.show();
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                    && SidebarService::instance(backend).teamState("team")->category("dm"));
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
+                    && ConversationsManager::instance(backend).teamState("team")->category("dm"));
         auto& ui = NavigationUiController::instance(window);
         QVERIFY(!ui.findThread("channel", rootId(299)));
         ui.saveSession();
@@ -1257,7 +1257,7 @@ private slots:
         });
         QVERIFY(channel);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, backend));
@@ -1310,7 +1310,7 @@ private slots:
         QVERIFY(!model.findEntry(channel->id, root->id)->requiresAttention());
         model.markPostUnread(channel->id, sibling->id, sibling->id, sibling->create_at);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, backend));
@@ -1375,7 +1375,7 @@ private slots:
 
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getTeamById(QStringLiteral("team")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team")));
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState(QStringLiteral("team")));
         BackendChannel* channel = storage.getChannelById(QStringLiteral("channel"));
         QVERIFY(channel);
         channel->addPost(post(110));
@@ -1682,8 +1682,8 @@ private slots:
         QVERIFY(dock);
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
+            && ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         auto* foreign = storage.getChannelById(QStringLiteral("channel_other"));
@@ -1832,8 +1832,8 @@ private slots:
         QVERIFY(dock);
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
+            && ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         auto* foreign = storage.getChannelById(QStringLiteral("channel_other"));
@@ -1964,8 +1964,8 @@ private slots:
 
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
+            && ConversationsManager::instance(backend).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         navigation.openChannel(QStringLiteral("channel"));
@@ -2614,7 +2614,7 @@ private slots:
         QVERIFY(window.attachNavigationBackend(backend));
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team"));
+        QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team"));
         auto findRow = [tree](const QString& channelId) -> QTreeWidgetItem* {
             for (QTreeWidgetItemIterator it(tree); *it; ++it) {
                 auto* row = *it;
@@ -2671,7 +2671,7 @@ private slots:
         auto* group = storage.addOwnChannel({
             {"id", "channel"}, {"type", "G"}, {"display_name", "Test chat"}});
         QVERIFY(group);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         SidebarCategory direct;
         direct.id = QStringLiteral("dm");
         direct.teamId = QStringLiteral("team");
@@ -2728,8 +2728,8 @@ private slots:
         window.selectPresentationBackend(&first);
         window.resize(1100, 700);
         window.show();
-        QTRY_VERIFY(SidebarService::instance(first).teamState("team"));
-        QTRY_VERIFY(SidebarService::instance(second).teamState("team"));
+        QTRY_VERIFY(ConversationsManager::instance(first).teamState("team"));
+        QTRY_VERIFY(ConversationsManager::instance(second).teamState("team"));
         AppNavigationService::instance(first).openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && &tree->getCurrentPage()->getBackend() == &first);
@@ -2794,8 +2794,8 @@ private slots:
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
         QTRY_VERIFY(backendA.getStorage().getChannelById("channel"));
-        QTRY_VERIFY(SidebarService::instance(backendA).teamState("team")
-            && SidebarService::instance(backendA).teamState("team")->category("dm"));
+        QTRY_VERIFY(ConversationsManager::instance(backendA).teamState("team")
+            && ConversationsManager::instance(backendA).teamState("team")->category("dm"));
 
         // Simulate the account-owned startup snapshot without creating a
         // second MainWindow. The two storage objects intentionally share IDs.
@@ -2806,9 +2806,9 @@ private slots:
             QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Chat B"}}));
         QVERIFY(window.attachNavigationBackend(backendB));
         tree->addTeam(backendB, *teamB);
-        SidebarService::instance(backendB).retrieveCategories(*teamB);
-        QTRY_VERIFY(SidebarService::instance(backendB).teamState("team")
-            && SidebarService::instance(backendB).teamState("team")->category("dm"));
+        ConversationsManager::instance(backendB).retrieveCategories(*teamB);
+        QTRY_VERIFY(ConversationsManager::instance(backendB).teamState("team")
+            && ConversationsManager::instance(backendB).teamState("team")->category("dm"));
         tree->synchronizeAccountSidebar("b");
 
         auto& navA = AppNavigationService::instance(backendA);
@@ -2891,11 +2891,11 @@ private slots:
         window.show();
         QTRY_VERIFY(backendA.getStorage().getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(backendB.getStorage().getChannelById(QStringLiteral("channel")));
-        QTRY_VERIFY(SidebarService::instance(backendA).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backendA).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(ConversationsManager::instance(backendA).teamState(QStringLiteral("team"))
+            && ConversationsManager::instance(backendA).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
-        QTRY_VERIFY(SidebarService::instance(backendB).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backendB).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(ConversationsManager::instance(backendB).teamState(QStringLiteral("team"))
+            && ConversationsManager::instance(backendB).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         auto& navA = AppNavigationService::instance(backendA);

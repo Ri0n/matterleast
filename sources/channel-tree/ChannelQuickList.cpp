@@ -23,7 +23,7 @@
 #include <QVector>
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/UserProfileService.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -245,13 +245,13 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         && retainedEntry_->threadId == threadId) {
         entry = &*retainedEntry_;
     }
-    // Public/private unread channels are projections of SidebarService,
+    // Public/private unread channels are projections of ConversationsManager,
     // not synthetic FollowingModel entries. Keep an ephemeral selection
     // snapshot for click stability, without creating a second read cursor.
     if (!entry && threadId.isEmpty()
         && (unreadFilters_.channels || unreadFilters_.muted)) {
         BackendChannel* channel = owner->getStorage().getChannelById(channelId);
-        auto& sidebar = SidebarService::instance(*owner);
+        auto& sidebar = ConversationsManager::instance(*owner);
         if (channel && includeChannelInUnread(
                 channel->type == BackendChannel::publicChannel
                     || channel->type == BackendChannel::privateChannel,
@@ -301,7 +301,7 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         // the server's unread boundary without inventing model membership.
         QPointer<ChannelQuickList> guard(this);
         const QString requestedKey = key;
-        const bool rootsOnly = SidebarService::instance(*owner)
+        const bool rootsOnly = ConversationsManager::instance(*owner)
                                    .usesRootUnreadCounts(*channel);
         const auto request = AppNavigationService::instance(*owner).beginNavigation();
         owner->retrieveChannelUnreadPost(
@@ -479,9 +479,9 @@ void ChannelQuickList::refresh()
         // Add all unread public/private channels, including channels with
         // outstanding mentions: Following represents mentions as post/thread
         // rows, not necessarily as the channel conversation itself. Joined/
-        // tracked membership and unread authority remain in SidebarService.
+        // tracked membership and unread authority remain in ConversationsManager.
         // The c:<channelId> key avoids duplicate Following conversation rows.
-        auto& sidebar = SidebarService::instance(*owner);
+        auto& sidebar = ConversationsManager::instance(*owner);
         if (unreadFilters_.channels || unreadFilters_.muted) {
             for (auto it = owner->getStorage().channels.cbegin();
                  it != owner->getStorage().channels.cend(); ++it) {
@@ -546,7 +546,7 @@ void ChannelQuickList::refresh()
         BackendChannel* channel = retainedOwner->getStorage().getChannelById(
             retainedEntry_->channelId);
         const bool muted = channel
-            ? SidebarService::instance(*retainedOwner).isChannelMuted(*channel)
+            ? ConversationsManager::instance(*retainedOwner).isChannelMuted(*channel)
             : true;
         if (!present && channel && (!muted || unreadFilters_.muted)) {
             Candidate candidate;

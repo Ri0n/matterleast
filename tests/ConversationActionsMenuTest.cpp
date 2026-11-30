@@ -10,7 +10,7 @@
 #include <QMenu>
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "ui/ConversationActionsMenu.h"
@@ -122,7 +122,7 @@ private slots:
         Backend backend;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
-        SidebarService::instance(backend).applyLocalTeamState(
+        ConversationsManager::instance(backend).applyLocalTeamState(
             QStringLiteral("team"), teamStateFor(channelId));
 
         QWidget host;
@@ -185,7 +185,7 @@ private slots:
         directs.channelIds = QStringList{QStringLiteral("direct-id"), QStringLiteral("group-id")};
         state.categories.insert(directs.id, directs);
         state.order.append(directs.id);
-        SidebarService::instance(backend).applyLocalTeamState(
+        ConversationsManager::instance(backend).applyLocalTeamState(
             QStringLiteral("team"), state);
 
         QWidget host;
@@ -383,7 +383,7 @@ private slots:
         Backend backend;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
-        auto& sidebarState = SidebarService::instance(backend);
+        auto& sidebarState = ConversationsManager::instance(backend);
         SidebarTeamState state = teamStateFor(channelId);
         sidebarState.applyLocalTeamState(QStringLiteral("team"), state);
 

@@ -6,7 +6,7 @@
 #include "channel-tree/ChannelTreeItem.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "channel-tree/team-item/GroupTeamItem.h"
 #include <QJsonObject>
 #include "channel-tree/channel-item/DirectChannelItem.h"
@@ -95,11 +95,11 @@ private slots:
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
 
         tree.setConversationSearchTerm(QStringLiteral("engineering"));
-        QVERIFY(SidebarService::instance(first).conversationSearchActive());
-        QVERIFY(SidebarService::instance(second).conversationSearchActive());
+        QVERIFY(ConversationsManager::instance(first).conversationSearchActive());
+        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
         tree.setConversationSearchTerm(QString());
-        QVERIFY(!SidebarService::instance(first).conversationSearchActive());
-        QVERIFY(!SidebarService::instance(second).conversationSearchActive());
+        QVERIFY(!ConversationsManager::instance(first).conversationSearchActive());
+        QVERIFY(!ConversationsManager::instance(second).conversationSearchActive());
         QCOMPARE(resets.count(), 0);
     }
 
@@ -238,7 +238,7 @@ private slots:
         auto* group = storage.addOwnChannel({
             {"id", "group"}, {"type", "G"}, {"display_name", "Group"}});
         QVERIFY(group);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = ConversationsManager::instance(backend);
         for (const QString& teamId : {QStringLiteral("team-a"), QStringLiteral("team-b")}) {
             SidebarCategory direct;
             direct.id = QStringLiteral("direct");
@@ -260,7 +260,7 @@ private slots:
             sidebar.applyLocalTeamState(teamId, state);
         }
 
-        QSignalSpy changed(&sidebar, &SidebarService::categoriesChanged);
+        QSignalSpy changed(&sidebar, &ConversationsManager::categoriesChanged);
         sidebar.admitStoredConversation(*group);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(changed.first().at(0).toString(), QStringLiteral("team-b"));
@@ -289,7 +289,7 @@ private slots:
                  QStringLiteral("self, user-%1").arg(i)},
                 {QStringLiteral("last_post_at"), 1000 + i}}));
         }
-        const auto& sidebar = SidebarService::instance(backend);
+        const auto& sidebar = ConversationsManager::instance(backend);
         const QStringList visible = sidebar.visibleDirectConversationIds();
         QCOMPARE(visible.size(), 40);
         QCOMPARE(visible.first(), QStringLiteral("group-44"));
@@ -305,7 +305,7 @@ private slots:
 
         // A matching directory search must not be constrained to the 40
         // most recent conversations or to any team's sidebar categories.
-        SidebarService::instance(backend).setConversationSearchTerm(
+        ConversationsManager::instance(backend).setConversationSearchTerm(
             QStringLiteral("user-0"));
         const QStringList matches = sidebar.visibleDirectConversationIds();
         QCOMPARE(matches.size(), 1);
@@ -347,12 +347,12 @@ private slots:
         QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         tree.setConversationSearchTerm(QStringLiteral("foo"));
-        QVERIFY(SidebarService::instance(first).conversationSearchActive());
-        QVERIFY(SidebarService::instance(second).conversationSearchActive());
+        QVERIFY(ConversationsManager::instance(first).conversationSearchActive());
+        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         tree.setConversationSearchTerm(QString());
-        QVERIFY(!SidebarService::instance(first).conversationSearchActive());
-        QVERIFY(SidebarService::instance(second).conversationSearchActive());
+        QVERIFY(!ConversationsManager::instance(first).conversationSearchActive());
+        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
     }
 
     void accountRootTransitionsPreserveTeamOrder()
@@ -524,8 +524,8 @@ private slots:
 
         tree.populateSidebars(first);
         tree.populateSidebars(second);
-        auto& firstSidebar = SidebarService::instance(first);
-        auto& secondSidebar = SidebarService::instance(second);
+        auto& firstSidebar = ConversationsManager::instance(first);
+        auto& secondSidebar = ConversationsManager::instance(second);
         emit secondSidebar.channelMutedChanged(QStringLiteral("shared-remote-id"), true);
         QVERIFY(!a->data(0, SidebarItem::MutedRole).toBool());
         QVERIFY(b->data(0, SidebarItem::MutedRole).toBool());
@@ -855,7 +855,7 @@ private slots:
                 {QStringLiteral("type"), QStringLiteral("G")},
                 {QStringLiteral("display_name"), title},
                 {QStringLiteral("last_post_at"), at}}));
-            SidebarService::instance(backend);
+            ConversationsManager::instance(backend);
         };
         prepare(first, QStringLiteral("Zebra"), 300);
         prepare(second, QStringLiteral("Alpha"), 100);
@@ -889,13 +889,13 @@ private slots:
         QCOMPARE(opened.takeFirst().at(0).toString(), QStringLiteral("b"));
         // Cached account-wide search affects the same rows, without a second
         // QAbstractItemModel or a modelReset. Restore the other account later.
-        SidebarService::instance(first).setConversationSearchTerm(
+        ConversationsManager::instance(first).setConversationSearchTerm(
             QStringLiteral("Zebra"));
-        SidebarService::instance(second).setConversationSearchTerm(
+        ConversationsManager::instance(second).setConversationSearchTerm(
             QStringLiteral("Zebra"));
         QCOMPARE(root->childCount(), 1);
         QCOMPARE(root->child(0), zebra);
-        SidebarService::instance(second).setConversationSearchTerm({});
+        ConversationsManager::instance(second).setConversationSearchTerm({});
         QCOMPARE(root->childCount(), 2);
         QCOMPARE(root->child(1), zebra);
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));

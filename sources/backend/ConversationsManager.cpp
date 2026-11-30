@@ -1,9 +1,9 @@
 /**
- * @file SidebarService.cpp
+ * @file ConversationsManager.cpp
  * @brief Mattermost sidebar categories and per-channel notification state.
  */
 
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "SidebarConversationSearchPolicy.h"
 
 #include <algorithm>
@@ -120,28 +120,28 @@ const SidebarCategory* SidebarTeamState::categoryByType(const QString& type) con
     return nullptr;
 }
 
-SidebarService* SidebarService::existing(Backend& backend)
+ConversationsManager* ConversationsManager::existing(Backend& backend)
 {
-    return backend.existingSidebar();
+    return backend.existingConversations();
 }
 
-SidebarService& SidebarService::instance(Backend& backend)
+ConversationsManager& ConversationsManager::instance(Backend& backend)
 {
-    return backend.sidebar();
+    return backend.conversations();
 }
 
-SidebarService::SidebarService(Storage& storage, QObject* parent)
+ConversationsManager::ConversationsManager(Storage& storage, QObject* parent)
     : QObject(parent), storage_(storage)
 {
 }
 
-SidebarService::~SidebarService()
+ConversationsManager::~ConversationsManager()
 {
     if (backend)
         detachBackend(*backend);
 }
 
-void SidebarService::setBackend(Backend* session)
+void ConversationsManager::setBackend(Backend* session)
 {
     if (backend == session || (session && &session->getStorage() != &storage_))
         return;
@@ -165,9 +165,9 @@ void SidebarService::setBackend(Backend* session)
     });
     connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
             [this] {
-        for (auto it = sidebarByTeam.begin(); it != sidebarByTeam.end();) {
+        for (auto it = categoriesByTeam.begin(); it != categoriesByTeam.end();) {
             if (!storage_.getTeamById(it.key()))
-                it = sidebarByTeam.erase(it);
+                it = categoriesByTeam.erase(it);
             else
                 ++it;
         }
@@ -182,7 +182,7 @@ void SidebarService::setBackend(Backend* session)
     });
 }
 
-void SidebarService::detachBackend(Backend& session)
+void ConversationsManager::detachBackend(Backend& session)
 {
     if (backend != &session)
         return;
@@ -203,7 +203,7 @@ void SidebarService::detachBackend(Backend& session)
     recentReadCheckpointIds_.clear();
 }
 
-void SidebarService::invalidateCachedReads()
+void ConversationsManager::invalidateCachedReads()
 {
     // Keep the current snapshot visible until the replacement arrives.
     // Existing retrieval APIs coalesce concurrent loads.
@@ -211,7 +211,7 @@ void SidebarService::invalidateCachedReads()
     preferencesLoaded = false;
 }
 
-void SidebarService::refreshAccountSnapshot()
+void ConversationsManager::refreshAccountSnapshot()
 {
     invalidateCachedReads();
     retrieveChannelMemberships([this] {
@@ -224,13 +224,13 @@ void SidebarService::refreshAccountSnapshot()
     });
 }
 
-void SidebarService::clear()
+void ConversationsManager::clear()
 {
     if (httpConnector) httpConnector->reset();
     mutedChannelIds.clear();
     mutedCategoryChannelIds.clear();
     _conversationSearchTerm.clear();
-    sidebarByTeam.clear();
+    categoriesByTeam.clear();
     activityTracker.clear();
     _pendingDeletedUnreadChecks.clear();
     pendingReadCheckpoints_.clear();
@@ -251,19 +251,19 @@ void SidebarService::clear()
     emit channelActivityReset();
 }
 
-QString SidebarService::currentUserId() const
+QString ConversationsManager::currentUserId() const
 {
     const auto* user = storage_.loginUser;
     return user ? user->id : QString();
 }
 
-QString SidebarService::categoriesPath(const QString& teamId) const
+QString ConversationsManager::categoriesPath(const QString& teamId) const
 {
     return QStringLiteral("users/") + currentUserId() + QStringLiteral("/teams/") + teamId
         + QStringLiteral("/channels/categories");
 }
 
-bool SidebarService::isChannelFavorite(const BackendChannel& channel,
+bool ConversationsManager::isChannelFavorite(const BackendChannel& channel,
                                        const QString& teamId) const
 {
     // DM and GM BackendChannel objects do not necessarily have a team, but
@@ -279,7 +279,7 @@ bool SidebarService::isChannelFavorite(const BackendChannel& channel,
         return favorites && favorites->channelIds.contains(channel.id);
     }
 
-    for (auto it = sidebarByTeam.cbegin(); it != sidebarByTeam.cend(); ++it) {
+    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
         const SidebarCategory* favorites =
             it.value().categoryByType(QStringLiteral("favorites"));
         if (favorites && favorites->channelIds.contains(channel.id)) {
@@ -289,7 +289,7 @@ bool SidebarService::isChannelFavorite(const BackendChannel& channel,
     return false;
 }
 
-void SidebarService::setChannelFavorite(
+void ConversationsManager::setChannelFavorite(
     const QString& teamId, const QString& channelId, bool favorite,
     std::function<void(bool)> callback)
 {
@@ -327,7 +327,7 @@ void SidebarService::setChannelFavorite(
                           std::move(callback));
 }
 
-void SidebarService::moveChannelToCategory(
+void ConversationsManager::moveChannelToCategory(
     const QString& teamId, const QString& channelId,
     const QString& targetCategoryId, std::function<void(bool)> callback)
 {
@@ -375,7 +375,7 @@ void SidebarService::moveChannelToCategory(
         });
 }
 
-void SidebarService::removeChannelFromCustomCategory(
+void ConversationsManager::removeChannelFromCustomCategory(
     const QString& teamId, const QString& channelId,
     std::function<void(bool)> callback)
 {
@@ -409,7 +409,7 @@ void SidebarService::removeChannelFromCustomCategory(
     moveChannelToCategory(teamId, channelId, fallback->id, std::move(callback));
 }
 
-void SidebarService::markCategoryRead(
+void ConversationsManager::markCategoryRead(
     const QString& teamId, const QString& categoryId,
     std::function<void(bool)> callback)
 {
@@ -457,21 +457,21 @@ void SidebarService::markCategoryRead(
     }));
 }
 
-bool SidebarService::isChannelMuted(const BackendChannel& channel) const
+bool ConversationsManager::isChannelMuted(const BackendChannel& channel) const
 {
     return isChannelMuted(channel.id);
 }
 
-bool SidebarService::isChannelMuted(const QString& channelId) const
+bool ConversationsManager::isChannelMuted(const QString& channelId) const
 {
     return mutedChannelIds.contains(channelId)
         || mutedCategoryChannelIds.contains(channelId);
 }
 
-void SidebarService::rebuildMutedCategoryIndex()
+void ConversationsManager::rebuildMutedCategoryIndex()
 {
     QSet<QString> next;
-    for (auto teamIt = sidebarByTeam.cbegin(); teamIt != sidebarByTeam.cend(); ++teamIt) {
+    for (auto teamIt = categoriesByTeam.cbegin(); teamIt != categoriesByTeam.cend(); ++teamIt) {
         for (auto it = teamIt->categories.cbegin();
              it != teamIt->categories.cend(); ++it) {
             if (!it->muted) {
@@ -497,12 +497,12 @@ void SidebarService::rebuildMutedCategoryIndex()
     }
 }
 
-bool SidebarService::hasUnreadMention(const QString& channelId) const
+bool ConversationsManager::hasUnreadMention(const QString& channelId) const
 {
     return activityTracker.hasMention(channelId);
 }
 
-void SidebarService::setChannelMentioned(const QString& channelId, bool mentioned)
+void ConversationsManager::setChannelMentioned(const QString& channelId, bool mentioned)
 {
     if (channelId.isEmpty()) {
         return;
@@ -519,13 +519,13 @@ void SidebarService::setChannelMentioned(const QString& channelId, bool mentione
     emit channelActivityChanged(channelId);
 }
 
-bool SidebarService::isChannelTracked(const QString& channelId) const
+bool ConversationsManager::isChannelTracked(const QString& channelId) const
 {
     if (!activityTracker.isTracked(channelId)) {
         return false;
     }
 
-    for (auto teamIt = sidebarByTeam.cbegin(); teamIt != sidebarByTeam.cend(); ++teamIt) {
+    for (auto teamIt = categoriesByTeam.cbegin(); teamIt != categoriesByTeam.cend(); ++teamIt) {
         const SidebarTeamState& state = teamIt.value();
         for (auto categoryIt = state.categories.cbegin(); categoryIt != state.categories.cend(); ++categoryIt) {
             if (visibleChannelIds(*categoryIt).contains(channelId)) {
@@ -536,27 +536,27 @@ bool SidebarService::isChannelTracked(const QString& channelId) const
     return false;
 }
 
-bool SidebarService::isChannelUnread(const BackendChannel& channel) const
+bool ConversationsManager::isChannelUnread(const BackendChannel& channel) const
 {
     return activityTracker.isUnread(channel.id);
 }
 
-bool SidebarService::usesRootUnreadCounts(const BackendChannel& channel) const
+bool ConversationsManager::usesRootUnreadCounts(const BackendChannel& channel) const
 {
     return activityTracker.usesRootUnreadCounts(channel.id);
 }
 
-uint64_t SidebarService::channelActivityTime(const BackendChannel& channel) const
+uint64_t ConversationsManager::channelActivityTime(const BackendChannel& channel) const
 {
     return std::max(activityTracker.activityTime(channel.id), channel.last_post_at);
 }
 
-uint64_t SidebarService::channelRecentTime(const BackendChannel& channel) const
+uint64_t ConversationsManager::channelRecentTime(const BackendChannel& channel) const
 {
     return activityTracker.recentTime(channel.id);
 }
 
-bool SidebarService::isDirectChannelManuallyHidden(const BackendChannel& channel) const
+bool ConversationsManager::isDirectChannelManuallyHidden(const BackendChannel& channel) const
 {
     if (channel.type == BackendChannel::directChannel) {
         const auto it = directChannelVisibility.constFind(channel.name);
@@ -569,7 +569,7 @@ bool SidebarService::isDirectChannelManuallyHidden(const BackendChannel& channel
     return false;
 }
 
-void SidebarService::setConversationSearchTerm(const QString& term)
+void ConversationsManager::setConversationSearchTerm(const QString& term)
 {
     const QString normalized = term.trimmed();
     if (_conversationSearchTerm == normalized)
@@ -578,7 +578,7 @@ void SidebarService::setConversationSearchTerm(const QString& term)
     emit conversationSearchChanged();
 }
 
-QStringList SidebarService::visibleDirectConversationIds() const
+QStringList ConversationsManager::visibleDirectConversationIds() const
 {
     struct Candidate {
         const BackendChannel* channel;
@@ -592,7 +592,7 @@ QStringList SidebarService::visibleDirectConversationIds() const
     // Favorites can belong to any team but must survive a DM history limit.
     // Build the set once, rather than searching every team for every DM.
     QSet<QString> favorites;
-    for (auto it = sidebarByTeam.cbegin(); it != sidebarByTeam.cend(); ++it) {
+    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
         for (auto category = it->categories.cbegin();
              category != it->categories.cend(); ++category) {
             if (category->type != QLatin1String("favorites"))
@@ -668,7 +668,7 @@ QStringList SidebarService::visibleDirectConversationIds() const
     return result;
 }
 
-QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, bool applySearch) const
+QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& category, bool applySearch) const
 {
     struct Candidate {
         QString id;
@@ -868,12 +868,12 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
     return result;
 }
 
-void SidebarService::invalidateDeletedUnreadCheck(const QString& channelId)
+void ConversationsManager::invalidateDeletedUnreadCheck(const QString& channelId)
 {
     _pendingDeletedUnreadChecks.remove(channelId);
 }
 
-void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
+void ConversationsManager::reconcileDeletedUnreadPost(const QString& channelId,
                                                   uint64_t createdAt,
                                                   const QString& authorId,
                                                   bool threadReply)
@@ -988,7 +988,7 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
     });
 }
 
-void SidebarService::markChannelViewedLocally(const BackendChannel& channel)
+void ConversationsManager::markChannelViewedLocally(const BackendChannel& channel)
 {
     invalidateDeletedUnreadCheck(channel.id);
     if (auto it = pendingReadCheckpoints_.find(channel.id);
@@ -1000,7 +1000,7 @@ void SidebarService::markChannelViewedLocally(const BackendChannel& channel)
     recordChannelViewed(channel);
 }
 
-void SidebarService::applyServerChannelViewed(const BackendChannel& channel,
+void ConversationsManager::applyServerChannelViewed(const BackendChannel& channel,
                                               uint64_t viewedAt)
 {
     invalidateDeletedUnreadCheck(channel.id);
@@ -1019,7 +1019,7 @@ void SidebarService::applyServerChannelViewed(const BackendChannel& channel,
     emit channelActivityChanged(channel.id);
 }
 
-uint64_t SidebarService::channelUnreadMessageCount(
+uint64_t ConversationsManager::channelUnreadMessageCount(
     const BackendChannel& channel, bool rootsOnly) const
 {
     return activityTracker.unreadCount(
@@ -1029,7 +1029,7 @@ uint64_t SidebarService::channelUnreadMessageCount(
         rootsOnly && channel.has_total_msg_count_root);
 }
 
-void SidebarService::applyServerPostUnread(const QString& channelId,
+void ConversationsManager::applyServerPostUnread(const QString& channelId,
                                           const QJsonObject& data)
 {
     invalidateDeletedUnreadCheck(channelId);
@@ -1067,7 +1067,7 @@ void SidebarService::applyServerPostUnread(const QString& channelId,
     }
 }
 
-void SidebarService::checkpointChannelRead(
+void ConversationsManager::checkpointChannelRead(
     const QString& channelId, const QString& nextUnreadPostId,
     std::function<void(bool)> callback)
 {
@@ -1112,7 +1112,7 @@ void SidebarService::checkpointChannelRead(
     });
 }
 
-void SidebarService::markPostUnread(const QString& postId,
+void ConversationsManager::markPostUnread(const QString& postId,
                                            std::function<void(bool)> callback)
 {
     if (!backend || !httpConnector) {
@@ -1156,7 +1156,7 @@ void SidebarService::markPostUnread(const QString& postId,
         }));
 }
 
-void SidebarService::synchronizeChannelActivity()
+void ConversationsManager::synchronizeChannelActivity()
 {
     const auto& channels = storage_.channels;
     for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
@@ -1175,7 +1175,7 @@ void SidebarService::synchronizeChannelActivity()
     emit channelActivityReset();
 }
 
-void SidebarService::recordChannelPost(BackendChannel& channel, const BackendPost& post)
+void ConversationsManager::recordChannelPost(BackendChannel& channel, const BackendPost& post)
 {
     invalidateDeletedUnreadCheck(channel.id);
     const BackendUser* currentUser = storage_.loginUser;
@@ -1196,7 +1196,7 @@ void SidebarService::recordChannelPost(BackendChannel& channel, const BackendPos
     emit channelActivityChanged(channel.id);
 }
 
-void SidebarService::recordChannelViewed(const BackendChannel& channel)
+void ConversationsManager::recordChannelViewed(const BackendChannel& channel)
 {
     const bool wasMentioned = activityTracker.hasMention(channel.id);
 
@@ -1213,7 +1213,7 @@ void SidebarService::recordChannelViewed(const BackendChannel& channel)
     emit channelActivityChanged(channel.id);
 }
 
-void SidebarService::finishMembershipLoad()
+void ConversationsManager::finishMembershipLoad()
 {
     membershipsLoading = false;
     membershipsLoaded = true;
@@ -1226,7 +1226,7 @@ void SidebarService::finishMembershipLoad()
     }
 }
 
-void SidebarService::retrieveChannelMemberships(std::function<void()> callback)
+void ConversationsManager::retrieveChannelMemberships(std::function<void()> callback)
 {
     if (!backend || !httpConnector) {
         return;
@@ -1323,7 +1323,7 @@ void SidebarService::retrieveChannelMemberships(std::function<void()> callback)
     (*fetchPage)(0);
 }
 
-void SidebarService::finishPreferenceLoad()
+void ConversationsManager::finishPreferenceLoad()
 {
     preferencesLoading = false;
     preferencesLoaded = true;
@@ -1336,7 +1336,7 @@ void SidebarService::finishPreferenceLoad()
     }
 }
 
-void SidebarService::retrieveChannelPreferences(std::function<void()> callback)
+void ConversationsManager::retrieveChannelPreferences(std::function<void()> callback)
 {
     if (!backend || !httpConnector) {
         return;
@@ -1423,7 +1423,7 @@ void SidebarService::retrieveChannelPreferences(std::function<void()> callback)
     }));
 }
 
-void SidebarService::retrieveClientConfig(std::function<void()> callback)
+void ConversationsManager::retrieveClientConfig(std::function<void()> callback)
 {
     if (!backend || !httpConnector) {
         return;
@@ -1438,7 +1438,7 @@ void SidebarService::retrieveClientConfig(std::function<void()> callback)
     }));
 }
 
-void SidebarService::updateCollapsedThreadsMode()
+void ConversationsManager::updateCollapsedThreadsMode()
 {
     bool enabled = false;
     if (collapsedThreadsConfig == QStringLiteral("always_on")) {
@@ -1459,7 +1459,7 @@ void SidebarService::updateCollapsedThreadsMode()
     synchronizeChannelActivity();
 }
 
-void SidebarService::setChannelMuted(BackendChannel& channel, bool muted,
+void ConversationsManager::setChannelMuted(BackendChannel& channel, bool muted,
                                      std::function<void(bool)> callback)
 {
     if (!backend || !httpConnector) {
@@ -1495,7 +1495,7 @@ void SidebarService::setChannelMuted(BackendChannel& channel, bool muted,
     }));
 }
 
-void SidebarService::storeCategories(QString teamId, SidebarTeamState state,
+void ConversationsManager::storeCategories(QString teamId, SidebarTeamState state,
                                      std::function<void(const SidebarTeamState&)> callback,
                                      bool storeResponse)
 {
@@ -1522,11 +1522,11 @@ void SidebarService::storeCategories(QString teamId, SidebarTeamState state,
                     if (!sessionGuard)
                         return;
                     if (storeResponse) {
-                        sidebarByTeam.insert(teamId, *statePtr);
+                        categoriesByTeam.insert(teamId, *statePtr);
                         rebuildMutedCategoryIndex();
                         emit categoriesChanged(teamId);
                         if (callback) {
-                            callback(sidebarByTeam[teamId]);
+                            callback(categoriesByTeam[teamId]);
                         }
                     } else if (callback) {
                         callback(*statePtr);
@@ -1535,7 +1535,7 @@ void SidebarService::storeCategories(QString teamId, SidebarTeamState state,
         });
 }
 
-void SidebarService::retrieveCategories(BackendTeam& team,
+void ConversationsManager::retrieveCategories(BackendTeam& team,
                                         std::function<void(const SidebarTeamState&)> callback,
                                         std::function<void()> errorCallback,
                                         bool storeResponse)
@@ -1581,29 +1581,29 @@ void SidebarService::retrieveCategories(BackendTeam& team,
     });
 }
 
-const SidebarTeamState* SidebarService::teamState(const QString& teamId) const
+const SidebarTeamState* ConversationsManager::teamState(const QString& teamId) const
 {
-    auto it = sidebarByTeam.constFind(teamId);
-    return it == sidebarByTeam.cend() ? nullptr : &it.value();
+    auto it = categoriesByTeam.constFind(teamId);
+    return it == categoriesByTeam.cend() ? nullptr : &it.value();
 }
 
-SidebarTeamState* SidebarService::teamState(const QString& teamId)
+SidebarTeamState* ConversationsManager::teamState(const QString& teamId)
 {
-    auto it = sidebarByTeam.find(teamId);
-    return it == sidebarByTeam.end() ? nullptr : &it.value();
+    auto it = categoriesByTeam.find(teamId);
+    return it == categoriesByTeam.end() ? nullptr : &it.value();
 }
 
-void SidebarService::applyLocalTeamState(const QString& teamId, SidebarTeamState state)
+void ConversationsManager::applyLocalTeamState(const QString& teamId, SidebarTeamState state)
 {
     if (teamId.isEmpty()) {
         return;
     }
-    sidebarByTeam.insert(teamId, std::move(state));
+    categoriesByTeam.insert(teamId, std::move(state));
     rebuildMutedCategoryIndex();
     emit categoriesChanged(teamId);
 }
 
-void SidebarService::createCategory(
+void ConversationsManager::createCategory(
     const QString& teamId,
     const QString& displayName,
     std::function<void(const SidebarCategory&)> callback,
@@ -1646,7 +1646,7 @@ void SidebarService::createCategory(
             return;
         }
 
-        SidebarTeamState& state = sidebarByTeam[teamId];
+        SidebarTeamState& state = categoriesByTeam[teamId];
         const bool insertBefore = !insertBeforeCategoryId.isEmpty()
             && state.order.contains(insertBeforeCategoryId);
         const QStringList order = sidebarCategoryOrderBefore(
@@ -1675,7 +1675,7 @@ void SidebarService::createCategory(
     }));
 }
 
-void SidebarService::deleteCategory(const QString& teamId,
+void ConversationsManager::deleteCategory(const QString& teamId,
                                     const QString& categoryId,
                                     std::function<void(bool)> callback)
 {
@@ -1714,7 +1714,7 @@ void SidebarService::deleteCategory(const QString& teamId,
     }));
 }
 
-void SidebarService::updateCategory(const SidebarCategory& category,
+void ConversationsManager::updateCategory(const SidebarCategory& category,
                                     std::function<void(const SidebarCategory&)> callback,
                                     std::function<void()> errorCallback,
                                     bool storeResponse)
@@ -1742,11 +1742,11 @@ void SidebarService::updateCategory(const SidebarCategory& category,
             return;
         }
         if (storeResponse) {
-            sidebarByTeam[teamId].categories.insert(updated.id, updated);
+            categoriesByTeam[teamId].categories.insert(updated.id, updated);
             rebuildMutedCategoryIndex();
             emit categoriesChanged(teamId);
             if (callback) {
-                callback(sidebarByTeam[teamId].categories[updated.id]);
+                callback(categoriesByTeam[teamId].categories[updated.id]);
             }
         } else if (callback) {
             callback(updated);
@@ -1754,7 +1754,7 @@ void SidebarService::updateCategory(const SidebarCategory& category,
     }));
 }
 
-void SidebarService::updateCategories(const QString& teamId, const QVector<SidebarCategory>& categories,
+void ConversationsManager::updateCategories(const QString& teamId, const QVector<SidebarCategory>& categories,
                                       std::function<void(const SidebarTeamState&)> callback,
                                       std::function<void()> errorCallback,
                                       bool storeResponse)
@@ -1780,7 +1780,7 @@ void SidebarService::updateCategories(const QString& teamId, const QVector<Sideb
             return;
         }
 
-        SidebarTeamState responseState = sidebarByTeam.value(teamId);
+        SidebarTeamState responseState = categoriesByTeam.value(teamId);
         for (const auto& value : doc.array()) {
             SidebarCategory updated = SidebarCategory::fromJson(value.toObject());
             if (!updated.id.isEmpty()) {
@@ -1789,11 +1789,11 @@ void SidebarService::updateCategories(const QString& teamId, const QVector<Sideb
         }
 
         if (storeResponse) {
-            sidebarByTeam.insert(teamId, std::move(responseState));
+            categoriesByTeam.insert(teamId, std::move(responseState));
             rebuildMutedCategoryIndex();
             emit categoriesChanged(teamId);
             if (callback) {
-                callback(sidebarByTeam[teamId]);
+                callback(categoriesByTeam[teamId]);
             }
         } else if (callback) {
             callback(responseState);
@@ -1801,7 +1801,7 @@ void SidebarService::updateCategories(const QString& teamId, const QVector<Sideb
     }));
 }
 
-void SidebarService::updateCategoryOrder(const QString& teamId, const QStringList& order,
+void ConversationsManager::updateCategoryOrder(const QString& teamId, const QStringList& order,
                                          std::function<void()> callback,
                                          std::function<void()> errorCallback,
                                          bool storeResponse)
@@ -1831,7 +1831,7 @@ void SidebarService::updateCategoryOrder(const QString& teamId, const QStringLis
             updatedOrder.push_back(value.toString());
         }
         if (storeResponse) {
-            sidebarByTeam[teamId].order = updatedOrder;
+            categoriesByTeam[teamId].order = updatedOrder;
             emit categoriesChanged(teamId);
         }
         if (callback) {

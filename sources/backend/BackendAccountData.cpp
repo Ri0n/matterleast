@@ -3,7 +3,7 @@
 #include "FollowingModel.h"
 #include "DraftService.h"
 #include "PendingPostService.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "UserProfileService.h"
 #include "WebappPluginService.h"
 #include "types/BackendChannel.h"
@@ -21,7 +21,7 @@ void Backend::startAccountData()
     if (_drafts && _drafts->initialized())
         _drafts->setBackend(this);
     PendingPostService::instance(*this);
-    auto& sidebar = SidebarService::instance(*this);
+    auto& sidebar = ConversationsManager::instance(*this);
     sidebar.invalidateCachedReads();
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);
@@ -29,31 +29,31 @@ void Backend::startAccountData()
     webappPlugins.refresh();
 
     connect(&storage.directChannels, &BackendDirectChannelsTeam::onNewChannel,
-            &sidebar, &SidebarService::admitStoredConversation, Qt::UniqueConnection);
+            &sidebar, &ConversationsManager::admitStoredConversation, Qt::UniqueConnection);
     connect(&storage.groupChannels, &BackendDirectChannelsTeam::onNewChannel,
-            &sidebar, &SidebarService::admitStoredConversation, Qt::UniqueConnection);
+            &sidebar, &ConversationsManager::admitStoredConversation, Qt::UniqueConnection);
     connect(this, &Backend::onNewPost, this,
             [this](BackendChannel& channel, const BackendPost& post) {
         if (channel.type != BackendChannel::directChannel
             && channel.type != BackendChannel::groupChannel)
             return;
-        auto& currentSidebar = SidebarService::instance(*this);
+        auto& currentSidebar = ConversationsManager::instance(*this);
         currentSidebar.resurfaceDirectConversation(channel, post.create_at);
         currentSidebar.admitStoredConversation(channel);
     });
     connect(this, &Backend::onChannelViewed, this, [this](const BackendChannel& channel) {
-        SidebarService::instance(*this).setChannelMentioned(channel.id, false);
+        ConversationsManager::instance(*this).setChannelMentioned(channel.id, false);
     });
     connect(this, &Backend::onAllTeamChannelsPopulated, this, [this] {
         _accountCatalogReady = true;
-        auto& currentSidebar = SidebarService::instance(*this);
+        auto& currentSidebar = ConversationsManager::instance(*this);
         for (auto& team : storage.teams)
             currentSidebar.retrieveCategories(team.second);
         FollowingModel::instance(*this).ensureThreadsFresh();
     });
     connect(this, &Backend::onRealtimeRecovered, this, [this] {
         if (!loggedIn()) return;
-        SidebarService::instance(*this).refreshAccountSnapshot();
+        ConversationsManager::instance(*this).refreshAccountSnapshot();
         FollowingModel::instance(*this).noteThreadUpdated();
     });
     FollowingModel::instance(*this);

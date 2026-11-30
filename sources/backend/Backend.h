@@ -60,7 +60,7 @@ struct BackendNewPollData;
 class Account;
 class PostRepository;
 class FollowingModel;
-class SidebarService;
+class ConversationsManager;
 class PendingPostService;
 class DraftService;
 
@@ -338,10 +338,10 @@ public:
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
     FollowingModel& followingModel();
-    SidebarService& sidebar();
+    ConversationsManager& conversations();
     PendingPostService& pendingPosts();
     DraftService& drafts();
-    SidebarService* existingSidebar() const;
+    ConversationsManager* existingConversations() const;
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
@@ -438,7 +438,7 @@ signals:
 private:
     friend class Account;
     Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, FollowingModel* following = nullptr, SidebarService* sidebar = nullptr,
+            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
             PendingPostService* outbox = nullptr, DraftService* drafts = nullptr);
     void suspendSession();
     void resetSession(bool clearStorage);
@@ -460,7 +460,7 @@ private:
     Storage&                         storage;
     QPointer<PostRepository>        _posts;
     QPointer<FollowingModel>         _following;
-    QPointer<SidebarService>          _sidebar;
+    QPointer<ConversationsManager>          _conversations;
     QPointer<PendingPostService>      _outbox;
     QPointer<DraftService>            _drafts;
     EmojiRegistry                   _emojiRegistry;

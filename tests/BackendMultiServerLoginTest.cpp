@@ -32,7 +32,7 @@
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
@@ -771,8 +771,8 @@ private slots:
         QCOMPARE(&DraftService::instance(*oldBackend), drafts.data());
         QPointer<PendingPostService> outbox(&account->outbox());
         QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
-        QPointer<SidebarService> sidebar(&account->sidebar());
-        QCOMPARE(&SidebarService::instance(*oldBackend), sidebar.data());
+        QPointer<ConversationsManager> sidebar(&account->conversations());
+        QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
         QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
@@ -829,7 +829,7 @@ private slots:
         QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
         manager.finishSessionRetirement(account, oldBackend);
-        QCOMPARE(&account->sidebar(), sidebar.data());
+        QCOMPARE(&account->conversations(), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
@@ -869,7 +869,7 @@ private slots:
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
-        QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
+        QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
         QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
         QCOMPARE(&DraftService::instance(*account->backend()), drafts.data());
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
