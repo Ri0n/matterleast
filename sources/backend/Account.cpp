@@ -26,12 +26,6 @@ Account::Account(const QString& id, AccountManager* manager)
 
 Account::~Account() = default;
 
-Account* Account::fromBackend(const Backend& backend)
-{
-    auto* account = qobject_cast<Account*>(backend.parent());
-    return account && account->backend() == &backend ? account : nullptr;
-}
-
 const WorkspaceLayout::Account* Account::record() const
 {
     return _manager->layout().account(_accountId);

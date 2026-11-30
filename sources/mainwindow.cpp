@@ -154,7 +154,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this);
+                UserSearchDialog::showConversationPicker(*owner, this, navigationAccount(accountId));
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
                     TeamChannelsListDialog::showForTeam(
@@ -407,6 +407,7 @@ void MainWindow::refreshQueueAccounts()
 void MainWindow::installServersSidebar(AccountManager& manager)
 {
     ui->channelList->setAccountManager(manager);
+    attentionList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager
@@ -1085,7 +1086,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
 void MainWindow::openDirectMessageSearch()
 {
     if (!backendOrNull()) return;
-	UserSearchDialog::showConversationPicker(backendInstance(), this);
+	UserSearchDialog::showConversationPicker(backendInstance(), this,
+        navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
 }
 
 void MainWindow::createMenu()

@@ -160,9 +160,10 @@ const BackendUser* UserListDialog::getSelectedUser ()
 	return selection.first()->data(Qt::UserRole).value<BackendUser*>();
 }
 
-void UserListDialog::setProfileBackend(Backend* backend)
+void UserListDialog::setProfileBackend(Backend* backend, Account* account)
 {
     profileBackend = backend;
+    profileAccount = account;
     if (!profileBackend || avatarViewportTrackingInstalled) {
         return;
     }
@@ -307,8 +308,7 @@ void UserListDialog::ensureVisibleAvatars()
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
-    auto* account = Account::fromBackend(*profileBackend);
-    auto* avatars = account ? account->avatars() : nullptr;
+    auto* avatars = profileAccount ? profileAccount->avatars() : nullptr;
     if (!avatars) return;
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {
@@ -343,7 +343,7 @@ void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selecte
 
 	menu.addAction ("View Profile", [this, user] {
         if (profileBackend) {
-            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget);
+            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget, profileAccount.data());
         } else {
             UserProfileDialog::showTransient(*user, ui->tableWidget);
         }

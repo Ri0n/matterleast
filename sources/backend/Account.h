@@ -30,8 +30,6 @@ public:
     Account(const QString& id, AccountManager* manager);
     ~Account() override;
 
-    // Resolve only an adopted live session, never a pending login candidate.
-    static Account* fromBackend(const Backend& backend);
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     AvatarService* avatars() const { return _avatars.get(); }
 #endif

@@ -814,7 +814,7 @@ void ChatArea::init()
                                             this, [this] {
             if (!channelMembersDialog) {
                 channelMembersDialog =
-                    new ViewChannelMembersListDialog(backend, channel, this);
+                    new ViewChannelMembersListDialog(backend, channel, this, _account.data());
                 channelMembersDialog->setObjectName(
                     QStringLiteral("channelMembersDialog"));
                 // FilterListDialog uses WA_DeleteOnClose; the QPointer becomes

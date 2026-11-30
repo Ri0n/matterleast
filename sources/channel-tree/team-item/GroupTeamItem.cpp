@@ -44,23 +44,25 @@ ChannelItem* GroupTeamItem::createChannelItem (Backend& backendRef, ChannelItemW
 void GroupTeamItem::showContextMenu (const QPoint& pos)
 {
 	QMenu myMenu;
+    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* account = tree ? tree->accountForId(data(0, ChannelTree::ItemAccountIdRole).toString()) : nullptr;
 
-	myMenu.addAction ("View Team Members", [this] {
+	myMenu.addAction ("View Team Members", [this, account] {
 		BackendTeam* team = backend.getStorage().getTeamById(teamId);
 		if (!team) {
 			return;
 		}
 
-		ViewTeamMembersDialog* dialog = new ViewTeamMembersListDialog (backend, *team, treeWidget());
+		ViewTeamMembersDialog* dialog = new ViewTeamMembersListDialog (backend, *team, treeWidget(), account);
 		dialog->show ();
 	});
 
-	myMenu.addAction ("Start conversation", [this] {
-		UserSearchDialog::showConversationPicker(backend, treeWidget());
+	myMenu.addAction ("Start conversation", [this, account] {
+		UserSearchDialog::showConversationPicker(backend, treeWidget(), account);
 
 	});
 
-	myMenu.addAction ("Add user to the team", [this] {
+	myMenu.addAction ("Add user to the team", [this, account] {
 		BackendTeam* team = backend.getStorage().getTeamById(teamId);
 		if (!team) {
 			return;
@@ -76,7 +78,7 @@ void GroupTeamItem::showContextMenu (const QPoint& pos)
 
 		UserSearchOptions options;
 		options.notInTeamId = team->id;
-		auto* dialog = new UserSearchDialog(backend, dialogCfg, options, {}, treeWidget());
+		auto* dialog = new UserSearchDialog(backend, dialogCfg, options, {}, treeWidget(), UserSearchDialog::Mode::UserSelection, account);
 		dialog->show();
 
 		QObject::connect(dialog, &UserSearchDialog::accepted, [this, team, dialog] {

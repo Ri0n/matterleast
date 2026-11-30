@@ -988,8 +988,8 @@ private slots:
         QVERIFY(first && second);
         QVERIFY(activateSimultaneousProfile(
             sessions, QStringList({firstAccount->id(), secondAccount->id()})));
-        QCOMPARE(Account::fromBackend(*first), firstAccount);
-        QCOMPARE(Account::fromBackend(*second), secondAccount);
+        QCOMPARE(first->parent(), static_cast<QObject*>(firstAccount));
+        QCOMPARE(second->parent(), static_cast<QObject*>(secondAccount));
         QVERIFY(firstAccount->avatars() && secondAccount->avatars());
         QVERIFY(firstAccount->avatars() != secondAccount->avatars());
         QVERIFY(!firstAccount->avatars()->parent());
@@ -1193,8 +1193,8 @@ private slots:
             auto* first = ownerOne->findChild<Backend*>();
             auto* second = ownerTwo->findChild<Backend*>();
             QVERIFY(first && second);
-            QVERIFY(!Account::fromBackend(*first));
-            QVERIFY(!Account::fromBackend(*second));
+            QVERIFY(!ownerOne->backend());
+            QVERIFY(!ownerTwo->backend());
             firstGuard = first;
             secondGuard = second;
             QPointer<Account> firstOwner(qobject_cast<Account*>(first->parent()));

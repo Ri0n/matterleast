@@ -11,6 +11,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
 #include "SidebarQueueRows.h"
 
 #include <algorithm>
@@ -97,6 +98,11 @@ AttentionList::AttentionList(QWidget* parent)
 void AttentionList::initialize(Backend& backend)
 {
     setAccounts({{SidebarQueueSources::accountId(backend), &backend}});
+}
+
+void AttentionList::setAccountManager(AccountManager& manager)
+{
+    _accountManager = &manager;
 }
 
 void AttentionList::setAccounts(const SidebarQueueSources::Accounts& accounts)
@@ -611,7 +617,8 @@ void AttentionList::refresh()
                         });
                 } else {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
-                    if (auto* account = Account::fromBackend(*owner); account && account->avatars())
+                    if (auto* account = _accountManager ? _accountManager->account(display.accountId) : nullptr;
+                         account && account->avatars())
                         account->avatars()->ensureAvatar(*user);
                 }
             } else {

@@ -13,6 +13,7 @@
 #include <optional>
 
 #include <QTreeWidget>
+#include <QPointer>
 
 #include "SidebarItem.h"
 #include "backend/FollowingModel.h"
@@ -23,6 +24,7 @@ class QTimer;
 
 namespace Mattermost {
 
+class AccountManager;
 class Backend;
 class BackendUser;
 
@@ -33,6 +35,7 @@ public:
     explicit AttentionList(QWidget* parent = nullptr);
 
     void initialize(Backend& backend);
+    void setAccountManager(AccountManager& manager);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void refresh();
     void refreshThreads();
@@ -68,6 +71,7 @@ private:
     QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
 
     SidebarQueueSources sources_;
+    QPointer<AccountManager> _accountManager;
 
     // Presentation-only snapshot for keeping the selected row visible.
     // Navigation always resolves the current cursor from FollowingModel.
