@@ -330,8 +330,9 @@ void Backend::publishUserTyping(const QString& channelId, const QString& parentI
     }
 }
 
-Backend::Backend(QObject *parent)
+Backend::Backend(QObject *parent, AvatarValidator avatarValidator)
 :QObject (parent)
+,_avatarValidator(std::move(avatarValidator))
 ,storage(&_networkSession)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
@@ -1016,6 +1017,11 @@ void Backend::retrieveAllUsers ()
 		}));
 
 	}
+}
+
+bool Backend::acceptsAvatar(const AvatarData& avatar) const
+{
+    return !avatar.isNull() && (!_avatarValidator || _avatarValidator(avatar));
 }
 
 void Backend::retrieveUserAvatar (const QString & userID)

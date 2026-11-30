@@ -60,8 +60,12 @@ class Backend: public QObject
 {
     Q_OBJECT
 public:
-	explicit Backend (QObject *parent = nullptr);
+	explicit Backend (QObject *parent = nullptr, AvatarValidator avatarValidator = {});
     ~Backend() override;
+
+    // A non-graphical frontend accepts nonempty opaque avatar data. A graphical
+    // frontend can additionally require a successful decode before publication.
+    bool acceptsAvatar(const AvatarData& avatar) const;
 
 	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
@@ -436,6 +440,7 @@ private:
                               const QString& parentId) const;
     void dropTypingView(QObject* view);
 private:
+    const AvatarValidator            _avatarValidator;
     NetworkSessionContext            _networkSession;
     Storage							storage;
     EmojiRegistry                   _emojiRegistry;

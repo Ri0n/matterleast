@@ -20,7 +20,6 @@
 #include <QUrl>
 
 #include "backend/Backend.h"
-#include "graphics/AvatarImage.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
 #include "backend/Storage.h"
@@ -292,10 +291,8 @@ void UserProfileService::requestAvatar(const QString& userId,
             }
 
             AvatarData avatar(std::move(data));
-            // Temporary graphical validation bridge: keep the existing
-            // invalid-image retry contract and prime the shared GUI cache.
             if (status.toInt() != QNetworkReply::NoError
-                || avatarPixmap(avatar).isNull()) {
+                || !backend.acceptsAvatar(avatar)) {
                 // One transient image request used to leave a blank avatar
                 // indefinitely. Keep a single in-flight key across bounded
                 // backoff so multiple visible posts cannot start retry storms.

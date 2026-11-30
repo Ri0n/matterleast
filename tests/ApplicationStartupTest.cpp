@@ -8,6 +8,7 @@
 
 #include "application/ApplicationRuntime.h"
 #include "backend/AccountManager.h"
+#include "backend/Backend.h"
 #include "options/MLOptions.h"
 
 using namespace Mattermost;
@@ -84,6 +85,31 @@ private slots:
         QVERIFY(activity.idleTimeMs() >= 0);
         activity.setIdleTimeProvider({});
         QVERIFY(activity.idleTimeMs() >= 0);
+    }
+
+    void avatarValidationIsOptionalAndPropagatedToLoginCandidates()
+    {
+        const AvatarData opaque(QByteArrayLiteral("encoded-data"));
+        Backend withoutValidator;
+        QVERIFY(withoutValidator.acceptsAvatar(opaque));
+        QVERIFY(!withoutValidator.acceptsAvatar(AvatarData()));
+
+        int calls = 0;
+        ApplicationRuntime runtime([&](const AvatarData& avatar) {
+            ++calls;
+            return avatar.bytes() == QByteArrayLiteral("accepted-data");
+        });
+        auto* candidate = runtime.accounts().createLoginBackend();
+        QVERIFY(candidate);
+        QVERIFY(!candidate->acceptsAvatar(AvatarData()));
+        QCOMPARE(calls, 0);
+        QVERIFY(!candidate->acceptsAvatar(opaque));
+        QVERIFY(candidate->acceptsAvatar(AvatarData(QByteArrayLiteral("accepted-data"))));
+        QCOMPARE(calls, 2);
+        runtime.accounts().discardCandidate(candidate);
+        // The validator is local to the session, not a process-wide switch.
+        QVERIFY(withoutValidator.acceptsAvatar(opaque));
+        QCOMPARE(calls, 2);
     }
 
     void invalidCatalogPreserved()

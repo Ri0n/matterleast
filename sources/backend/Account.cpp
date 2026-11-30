@@ -39,7 +39,7 @@ Backend* Account::createPendingBackend()
 {
     if (_pending || _backend)
         return nullptr;
-    _pending = new Backend(this);
+    _pending = _manager->createBackend(this);
     setState(AccountConnectionState::Connecting);
     return _pending.data();
 }

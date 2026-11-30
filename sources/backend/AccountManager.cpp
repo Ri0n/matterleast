@@ -33,8 +33,9 @@ int retryDelayMs(int failures)
 }
 }
 
-AccountManager::AccountManager(QObject* parent)
+AccountManager::AccountManager(QObject* parent, AvatarValidator avatarValidator)
     : QObject(parent)
+    , _avatarValidator(std::move(avatarValidator))
     , _treeModel(_layout, _listModel, this)
 {
     _retryClock.start();
@@ -635,9 +636,14 @@ Backend* AccountManager::findAccount(const QString& server,
     return nullptr;
 }
 
+Backend* AccountManager::createBackend(QObject* owner)
+{
+    return new Backend(owner, _avatarValidator);
+}
+
 Backend* AccountManager::createLoginBackend()
 {
-    return new Backend(this);
+    return createBackend(this);
 }
 
 std::optional<AccountManager::AccountEdit> AccountManager::beginAccountEdit(

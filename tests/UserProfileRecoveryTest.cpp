@@ -105,7 +105,9 @@ private slots:
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        Backend backend(nullptr, [](const AvatarData& avatar) {
+            return !avatarPixmap(avatar).isNull();
+        });
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         auto* user = backend.getStorage().addUser(userJson());
@@ -166,6 +168,59 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(changed.count(), 1);
         QVERIFY(!server.hasPendingConnections());
+    }
+
+    void rejectedAvatarKeepsOldRevisionAndRetries()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int validations = 0;
+        Backend backend(nullptr, [&](const AvatarData& avatar) {
+            ++validations;
+            return !avatarPixmap(avatar).isNull();
+        });
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* user = backend.getStorage().addUser(userJson());
+        QVERIFY(user);
+        user->avatar = makeAvatarTestData(Qt::red, 24);
+        QVERIFY(!user->avatar.isNull());
+        user->avatar_picture_update = 1;
+        user->last_picture_update = 2;
+        const auto oldDigest = user->avatar.contentDigest();
+        QSignalSpy changed(user, &BackendUser::onAvatarChanged);
+
+        const auto reply = [](QTcpSocket* socket, const QByteArray& bytes) {
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"
+                          "Connection: close\r\nContent-Length: "
+                          + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
+            socket->disconnectFromHost();
+        };
+
+        backend.retrieveUserAvatar(user->id);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* rejected = server.nextPendingConnection();
+        QTRY_VERIFY(rejected->canReadLine());
+        QVERIFY(rejected->readLine().startsWith(
+            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
+        reply(rejected, QByteArrayLiteral("not an image"));
+        QTRY_COMPARE(validations, 1);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(user->avatar_picture_update, uint64_t(1));
+        QCOMPARE(user->avatar.contentDigest(), oldDigest);
+
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* retry = server.nextPendingConnection();
+        QTRY_VERIFY(retry->canReadLine());
+        QVERIFY(retry->readLine().startsWith(
+            "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
+        const auto newAvatar = makeAvatarTestData(Qt::blue, 24);
+        QVERIFY(!newAvatar.isNull());
+        reply(retry, newAvatar.bytes());
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(validations, 2);
+        QCOMPARE(user->avatar_picture_update, uint64_t(2));
+        QCOMPARE(user->avatar.contentDigest(), newAvatar.contentDigest());
     }
 
     void ownEmojiOnlyCustomStatusAppearsOnPostHeader()
