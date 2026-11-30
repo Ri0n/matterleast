@@ -1,5 +1,4 @@
 #include <QtTest>
-#include <type_traits>
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QComboBox>
@@ -54,14 +53,6 @@ class AccountWorkspaceEditTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void loginCompletionTakesOwnershipOfCatalogStrings()
-    {
-        // Login completion replaces the layout, so the strings must be
-        // copied before confirming identity (crash regression).
-        using SafeCompletion = bool (Account::*)(QString, QString, bool);
-        static_assert(std::is_same<decltype(&Account::finishLogin), SafeCompletion>::value,
-                      "finishLogin must own strings before replacing the layout");
-    }
     void accountAliasesAndViewOrderUpdateIncrementally()
     {
         AccountManager manager;

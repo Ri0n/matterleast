@@ -38,12 +38,12 @@ const WorkspaceLayout::Account* Account::record() const
 
 Backend* Account::backend() const
 {
-    return _backend.data();
+    return loginInProgress() ? nullptr : _session.data();
 }
 
 Backend* Account::pendingBackend() const
 {
-    return _pending.data();
+    return loginInProgress() ? _session.data() : nullptr;
 }
 
 void Account::setState(AccountConnectionState state)
@@ -56,16 +56,12 @@ void Account::setState(AccountConnectionState state)
 
 Backend* Account::createPendingBackend()
 {
-    if (_pending || _backend)
+    if (_session)
         return nullptr;
-    _pending = new Backend(this);
+    const QPointer<Backend> created(new Backend(this));
+    _session = created;
     setState(AccountConnectionState::Connecting);
-    return _pending.data();
-}
-
-Backend* Account::beginLogin()
-{
-    return createPendingBackend();
+    return pendingBackend() == created.data() ? created.data() : nullptr;
 }
 
 Account::CredentialError Account::validateCredentials(const BackendLoginData& credentials)
@@ -83,11 +79,11 @@ Account::CredentialError Account::validateCredentials(const BackendLoginData& cr
 
 void Account::cancelLogin()
 {
-    if (_pending)
+    if (loginInProgress())
         cancelPending(AccountConnectionState::AuthenticationRequired);
 }
 
-void Account::login(const BackendLoginData& credentials, const QString& displayName,
+void Account::login(BackendLoginData credentials, QString displayName,
                     std::function<void(bool, QString)> done, TokenPersistence persistence)
 {
     if (validateCredentials(credentials) != CredentialError::None) {
@@ -230,11 +226,8 @@ void Account::restoreFailed(bool retryable)
     _manager->accountRestoreFailed(this, retryable);
 }
 
-void Account::observeBackend()
+void Account::observeBackend(Backend* session)
 {
-    auto* session = backend();
-    if (!session)
-        return;
     connect(session, &Backend::authenticationExpired, this, [this, session] {
         if (backend() == session)
             _manager->requestLogout(*session, true);
@@ -273,8 +266,10 @@ void Account::observeBackend()
 
 void Account::cancelPending(AccountConnectionState nextState)
 {
-    QPointer<Backend> discarded = _pending;
-    _pending.clear();
+    if (backend())
+        return;
+    const QPointer<Backend> discarded = _session;
+    _session.clear();
     if (discarded) {
         if (discarded->loggedIn())
             discarded->reset();
@@ -288,8 +283,6 @@ void Account::cancelPending(AccountConnectionState nextState)
 
 bool Account::finishLogin(QString loginName, QString displayName, bool persistToken)
 {
-    if (_backend)
-        return _backend->loggedIn();
     auto* session = pendingBackend();
     if (!session || !session->loggedIn() || !session->getStorage().loginUser)
         return false;
@@ -305,15 +298,13 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         return false;
 
     // The Backend has belonged to this Account since its construction.
-    _pending.clear();
     _storage = session->_storage;
-    _backend = session;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars = std::make_unique<AvatarService>(*session);
 #endif
     _manager->_manuallyDisconnected.remove(id());
     _manager->cancelRetry(id());
-    observeBackend();
+    observeBackend(session);
     setState(AccountConnectionState::Connected);
     if (persistToken) {
         const QString token = session->networkSession().token();
@@ -344,15 +335,15 @@ void Account::clearSessionServices()
 
 void Account::suspendBackend()
 {
-    if (_backend)
-        _backend->suspendSession();
+    if (auto* session = backend())
+        session->suspendSession();
 }
 
 void Account::releaseBackend()
 {
     clearSessionServices();
-    QPointer<Backend> released = _backend;
-    _backend.clear();
+    const QPointer<Backend> released = _session;
+    _session.clear();
     if (released)
         released->deleteLater();
 }

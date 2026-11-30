@@ -257,7 +257,7 @@ private slots:
         QCOMPARE(settings->value<QString>(QStringLiteral("domain")), oldDomain);
         QCOMPARE(settings->value<QString>(QStringLiteral("username")), oldUser);
         QVERIFY(!account->backend());
-        QVERIFY(!account->pendingBackend());
+        QVERIFY(!account->loginInProgress());
     }
 
     void accountLoginValidatesAndRetries()
@@ -274,7 +274,7 @@ private slots:
         QVERIFY(Account::validateCredentials(credentials) == Account::CredentialError::MissingCredentials);
         account->login(credentials, {}, done);
         QCOMPARE(failed, 1);
-        QVERIFY(!account->pendingBackend());
+        QVERIFY(!account->loginInProgress());
         credentials.username = QStringLiteral("test-user");
         credentials.token = QStringLiteral("test-token");
         account->login(credentials, {}, done);
@@ -283,7 +283,7 @@ private slots:
         QCOMPARE(failed, 2);
         QTRY_COMPARE(failed, 3);
         QCOMPARE(server.identityRequests, 1);
-        QVERIFY(!account->pendingBackend());
+        QVERIFY(!account->loginInProgress());
 
         server.offline = false;
         account->login(credentials, {}, done, Account::TokenPersistence::AlreadyStored);
@@ -315,7 +315,7 @@ private slots:
         account->login(credentials, {}, done);
         QTRY_COMPARE(stalled.identityRequests, 1);
         account->cancelLogin();
-        QVERIFY(!account->pendingBackend());
+        QVERIFY(!account->loginInProgress());
         QVERIFY(!account->backend());
 
         credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(replacement.serverPort());

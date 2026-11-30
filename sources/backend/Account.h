@@ -42,18 +42,15 @@ public:
     // Null before the first successful authentication. A disconnected account
     // retains its last authenticated snapshot, independent of Backend lifetime.
     Storage* storage() const { return _storage.get(); }
-    Backend* pendingBackend() const;
+    bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
     static CredentialError validateCredentials(const BackendLoginData& credentials);
     void cancelLogin();
     enum class TokenPersistence { BestEffort, AlreadyStored, Required };
-    void login(const BackendLoginData& credentials, const QString& displayName,
+    void login(BackendLoginData credentials, QString displayName,
                std::function<void(bool, QString)> done = {},
                TokenPersistence persistence = TokenPersistence::BestEffort);
-    // Transitional split login for the synchronous credential editor/tests.
-    Backend* beginLogin();
-    bool finishLogin(QString loginName, QString displayName, bool persistToken = true);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
 
@@ -65,10 +62,12 @@ signals:
 private:
     friend class AccountManager;
     void setState(AccountConnectionState state);
+    Backend* pendingBackend() const;
     Backend* createPendingBackend();
+    bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
-    void observeBackend();
+    void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
     void releaseBackend();
@@ -78,8 +77,9 @@ private:
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     std::shared_ptr<Storage> _storage;
-    QPointer<Backend> _pending;
-    QPointer<Backend> _backend;
+    // Connecting hides the unverified session; retirement keeps a published
+    // session accessible until all consumers acknowledge teardown.
+    QPointer<Backend> _session;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     std::unique_ptr<AvatarService> _avatars;
 #endif
