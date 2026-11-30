@@ -44,8 +44,10 @@ public:
     Storage* storage() const { return _storage.get(); }
     Backend* pendingBackend() const;
     // Login is a transition of an existing Account, not a registration.
+    enum class TokenPersistence { BestEffort, AlreadyStored, Required };
     void login(const BackendLoginData& credentials, const QString& displayName,
-               std::function<void(bool, QString)> done = {});
+               std::function<void(bool, QString)> done = {},
+               TokenPersistence persistence = TokenPersistence::BestEffort);
     // Transitional split login for the synchronous credential editor/tests.
     Backend* beginLogin();
     bool finishLogin(QString loginName, QString displayName, bool persistToken = true);

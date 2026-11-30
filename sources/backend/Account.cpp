@@ -69,7 +69,7 @@ Backend* Account::beginLogin()
 }
 
 void Account::login(const BackendLoginData& credentials, const QString& displayName,
-                    std::function<void(bool, QString)> done)
+                    std::function<void(bool, QString)> done, TokenPersistence persistence)
 {
     auto* session = beginLogin();
     if (!session) {
@@ -79,23 +79,45 @@ void Account::login(const BackendLoginData& credentials, const QString& displayN
     const QPointer<Account> guard(this);
     const QPointer<Backend> pending(session);
     session->login(credentials, [guard, pending, loginName = credentials.username,
-                                 displayName, done = std::move(done)](const QString& token) {
+                                 displayName, persistence, done = std::move(done)](const QString& token) {
         if (!guard || !pending || guard->pendingBackend() != pending.data())
             return;
-        QString duplicateId;
-        bool accepted = false;
-        if (!token.isEmpty()) {
-            const auto* duplicate = guard->_manager->findIdentity(
-                pending->networkSession().host(), pending->getLoginUser().id);
-            if (duplicate && duplicate != guard.data())
-                duplicateId = duplicate->id();
-            else
-                accepted = guard->finishLogin(loginName, displayName);
+        if (token.isEmpty()) {
+            guard->cancelPending(pending->lastLoginFailureTransient()
+                ? AccountConnectionState::Unavailable : AccountConnectionState::AuthenticationRequired);
+            if (done) done(false, {});
+            return;
         }
-        if (!accepted)
+        const QString server = pending->networkSession().host();
+        const auto* duplicate = guard->_manager->findIdentity(server, pending->getLoginUser().id);
+        if (duplicate && duplicate != guard.data()) {
+            const QString duplicateId = duplicate->id();
             guard->cancelPending(AccountConnectionState::AuthenticationRequired);
-        if (done)
-            done(accepted, duplicateId);
+            if (done) done(false, duplicateId);
+            return;
+        }
+
+        const auto complete = [guard, pending, loginName, displayName, persistence, done](bool stored) {
+            if (!guard || !pending || guard->pendingBackend() != pending.data())
+                return;
+            if (!stored) {
+                guard->cancelPending(AccountConnectionState::Unavailable);
+                if (done) done(false, {});
+                return;
+            }
+            const bool accepted = guard->finishLogin(loginName, displayName,
+                persistence == TokenPersistence::BestEffort);
+            if (!accepted)
+                guard->cancelPending(AccountConnectionState::AuthenticationRequired);
+            if (done) done(accepted, {});
+        };
+        if (persistence == TokenPersistence::Required) {
+            // Import must not commit a catalog until the verified token is
+            // durable. Keep the pending session fenced during the keyring write.
+            SessionTokenStore::write(guard.data(), server, loginName, token, complete);
+        } else {
+            complete(true);
+        }
     });
 }
 

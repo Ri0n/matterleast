@@ -1055,6 +1055,30 @@ private slots:
         QVERIFY(sawOne && sawTwo);
     }
 
+    void accountFacadeClassifiesTemporaryLoginFailure()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("migration-user"));
+        server.transientIdentityResponses = 1;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* item = manager.createAccount();
+        const QPointer<Account> guard(item);
+        const QString id = item->id();
+        bool completed = false;
+        bool accepted = true;
+        item->login(credentials(server, QStringLiteral("legacy-token")), {},
+                    [&](bool ok, const QString&) { accepted = ok; completed = true; },
+                    Account::TokenPersistence::Required);
+        QTRY_VERIFY(completed);
+        QVERIFY(!accepted);
+        QCOMPARE(item->state(), AccountConnectionState::Unavailable);
+        QVERIFY(!item->record());
+        QVERIFY(manager.empty());
+        manager.discardUnconfiguredAccount(item);
+        QVERIFY(!manager.account(id));
+        QTRY_VERIFY(guard.isNull());
+    }
+
     void accountFacadeRegistersBeforeLogin()
     {
         FakeMattermostServer server(QByteArrayLiteral("facade-user"));

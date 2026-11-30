@@ -14,6 +14,7 @@
 #include <QTreeView>
 
 #include "backend/AccountManager.h"
+#include "backend/Account.h"
 #include "navigation/ViewNavigationSession.h"
 #include "ui/ServersSidebarPage.h"
 #include "workspaces/WorkspaceTreeModel.h"
@@ -53,16 +54,13 @@ class AccountWorkspaceEditTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void adoptionTakesOwnershipOfCatalogStrings()
+    void loginCompletionTakesOwnershipOfCatalogStrings()
     {
-        // restoreAccount() forwards strings from _layout. adoptAuthenticated
-        // replaces that layout, so const QString& parameters can become
-        // dangling when the verified session is adopted (crash regression).
-        using SafeAdoption = Account* (AccountManager::*)(
-            Backend*, QString, QString, QString, bool);
-        static_assert(std::is_same<decltype(&AccountManager::adoptAuthenticated),
-                                   SafeAdoption>::value,
-                      "adoptAuthenticated must own strings before replacing _layout");
+        // Login completion replaces the layout, so the strings must be
+        // copied before confirming identity (crash regression).
+        using SafeCompletion = bool (Account::*)(QString, QString, bool);
+        static_assert(std::is_same<decltype(&Account::finishLogin), SafeCompletion>::value,
+                      "finishLogin must own strings before replacing the layout");
     }
     void accountAliasesAndViewOrderUpdateIncrementally()
     {
