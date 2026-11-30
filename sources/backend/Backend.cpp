@@ -56,6 +56,7 @@
 #include <QList>
 
 #include "NetworkRequest.h"
+#include "PostRepository.h"
 #include "AttachmentService.h"
 #include "ServerUiService.h"
 #include "SidebarService.h"
@@ -335,11 +336,13 @@ Backend::Backend(QObject *parent)
 {
 }
 
-Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity)
+Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
+                 PostRepository* repository)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
+,_posts(repository)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -444,6 +447,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 
 Backend::~Backend()
 {
+    if (_posts)
+        _posts->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -670,6 +675,8 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         return;
     }
     storage.attachSession(&_networkSession);
+    if (_posts)
+        _posts->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -2310,6 +2317,15 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+PostRepository& Backend::postRepository()
+{
+    if (!_posts) {
+        _posts = new PostRepository(storage, this);
+        _posts->setBackend(this);
+    }
+    return *_posts;
 }
 
 Storage& Backend::getStorage ()

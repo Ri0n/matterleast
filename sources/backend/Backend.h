@@ -58,6 +58,7 @@ namespace Mattermost {
 struct BackendNewPollData;
 
 class Account;
+class PostRepository;
 
 class Backend: public QObject
 {
@@ -331,6 +332,7 @@ public:
     // Account-scoped transport. Ordinary services reuse this manager/queue;
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
+    PostRepository& postRepository();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
@@ -426,7 +428,8 @@ signals:
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
     friend class Account;
-    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity);
+    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
+            PostRepository* repository = nullptr);
     void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -445,6 +448,7 @@ private:
     const std::shared_ptr<Storage>   _storage;
     const QString                    _expectedIdentity;
     Storage&                         storage;
+    QPointer<PostRepository>        _posts;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 

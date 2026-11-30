@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/PostRepository.h"
 #include "backend/SessionTokenStore.h"
 #include <QLoggingCategory>
 #include <QUrl>
@@ -42,6 +43,13 @@ const WorkspaceLayout::Account* Account::record() const
     return _manager->layout().account(_accountId);
 }
 
+PostRepository& Account::posts()
+{
+    if (!_posts)
+        _posts = std::make_unique<PostRepository>(*_storage);
+    return *_posts;
+}
+
 Backend* Account::backend() const
 {
     return loginInProgress() ? nullptr : _session.data();
@@ -68,7 +76,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -402,6 +410,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    if (_posts)
+        _posts->clear();
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->clear();
 #endif

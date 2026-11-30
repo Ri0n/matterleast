@@ -758,6 +758,8 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<PostRepository> repository(&account->posts());
+        QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
         QPointer<BackendTeam> cachedTeam(storage->getTeamById(teamId));
         QPointer<BackendChannel> cachedChannel(storage->getChannelById(channelId));
@@ -800,6 +802,8 @@ private slots:
         QTRY_VERIFY(account->backend()->accountCatalogReady());
         QCOMPARE(account->storage(), storage);
         QCOMPARE(account->avatars(), avatars.data());
+        QCOMPARE(&account->posts(), repository.data());
+        QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());
