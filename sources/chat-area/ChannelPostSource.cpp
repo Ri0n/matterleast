@@ -260,6 +260,10 @@ void ChannelPostSource::requestRange(int first,
                                      quint64 generation)
 {
     Q_UNUSED(generation)
+    if (!channelGuard || !repository_.online()) {
+        emit rangeRequestFinished(first, last);
+        return;
+    }
 
     qCDebug(lcTimelineChannel).nospace()
         << "RANGE_BEGIN source=" << static_cast<const void*>(this)
@@ -269,7 +273,7 @@ void ChannelPostSource::requestRange(int first,
         << " hasRootCount=" << hasRootCountEstimate
         << " provisional=" << provisionalWindow.isValid();
 
-    if (!channelGuard || !repository_.online() || !hasRootCountEstimate || postIds.isEmpty()) {
+    if (!hasRootCountEstimate || postIds.isEmpty()) {
         emit rangeRequestFinished(first, last);
         return;
     }
@@ -2022,8 +2026,11 @@ void ChannelPostSource::resyncAfterReconnect()
 
 void ChannelPostSource::resyncAfterCursor(const QString& cursor)
 {
-    if (!channelGuard || !repository_.online())
+    if (!channelGuard || !repository_.online()) {
+        _recoveryInFlight = false;
+        _recoveryPending = false;
         return;
+    }
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelAfter(
         channel, cursor, ServerPageSize,

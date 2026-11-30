@@ -113,6 +113,9 @@ public:
                         }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
                         body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
+                               && requestLine.contains("after=cached-post")) {
+                        body = QByteArrayLiteral("{\"order\":[],\"posts\":{}}");
                     } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")) {
                         body = QJsonDocument(QJsonObject{
                             {QStringLiteral("order"), QJsonArray{cachedPost.value(QStringLiteral("id"))}},
@@ -806,7 +809,7 @@ private slots:
         page->retainTimelineForReconnect();
         page.reset();
         QVERIFY(persistentSource);
-        QCOMPARE(persistentSource->parent(), cachedChannel.data());
+        QCOMPARE(persistentSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->sidebar(), sidebar.data());
         QVERIFY(sidebar->teamState(teamId));
@@ -864,11 +867,11 @@ private slots:
         server.cachedPost.insert(QStringLiteral("update_at"), 2000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
         QSignalSpy edited(cachedChannel.data(), &BackendChannel::onPostEdited);
-        ChannelPostSource source(*account->backend(), *cachedChannel);
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
         QCOMPARE(post->message, QStringLiteral("Cached"));
+        persistentSource->resyncAfterReconnect();
         QTRY_COMPARE(post->message, QStringLiteral("Edited offline"));
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
         QCOMPARE(edited.size(), 1);
 
         // The quiet single-post lookup path also has to notify every live
@@ -881,7 +884,20 @@ private slots:
         QTRY_COMPARE(post->message, QStringLiteral("Edited again"));
         QCOMPARE(edited.size(), 2);
         QCOMPARE(newPosts.size(), 0);
-        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
+
+        // Closing the last semantic tab offline releases the retained mapping
+        // without deleting the account's canonical channel or cached bodies.
+        auto* replacement = account->backend();
+        QVERIFY(manager.disconnectAccount(account->id()));
+        page->retainTimelineForReconnect();
+        page.reset();
+        manager.finishSessionRetirement(account, replacement);
+        QVERIFY(persistentSource);
+        QVERIFY(view->closeTab(0));
+        QTRY_VERIFY(persistentSource.isNull());
+        QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
+        QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
     }
 
     void explicitDisconnectSuspendsSessionWithoutLogoutOrAutoReconnect()
