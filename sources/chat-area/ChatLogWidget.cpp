@@ -25,7 +25,6 @@
 #include "backend/FollowingModel.h"
 #include "backend/PendingPostService.h"
 #include "backend/ConversationsManager.h"
-#include "backend/ThreadFollowService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendTeam.h"

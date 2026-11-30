@@ -104,7 +104,7 @@ Plugin menu descriptors, invocation and activation are separated from the deskto
 
 ### A5 — navigation and conversation ownership
 
-The semantic navigation/presentation boundary is implemented in #445; the conversation controller and full session-independent presentation remain outstanding.
+The semantic navigation/presentation boundary was accepted in #445; the conversation controller and full session-independent presentation remain outstanding.
 
 1. Retain ViewNavigationSession and semantic destinations (account/channel/thread, saved/drafts/search etc.), split AppNavigationService routing/resolution from MainWindow, NavigationUiController and ChannelPageHost. Shared navigation commands are semantic; desktop tabs, splitters, reparenting, detached windows, pin layouts and platform Back gestures stay in frontend. Persist existing stable tab IDs/history/bookmarks with no format changes unless justified.
 2. Extract conversation session/controller from ChatArea: binds exact account + channel/thread, owns source chain subscriptions, context, permissions, typing state, action availability, per-conversation state and requests. View lifetime != backend lifetime. Decide who owns per-open-conversation controller once and ensure no duplicate network loads on tab/phone page recreation. Keep passive restore vs active navigation distinct.

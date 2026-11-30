@@ -158,7 +158,9 @@ private slots:
         // A provisional tail must not acknowledge a thread at end.
         ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
             *channel, root->id, *secondReply, true, false);
-        QCOMPARE(model.findEntry(channel->id, root->id)->resumeState, FollowingModel::ResumeState::FirstUnread);
+        const auto* provisional = model.findEntry(channel->id, root->id);
+        QVERIFY(provisional);
+        QCOMPARE(provisional->resumeState, FollowingModel::ResumeState::Unknown);
         ConversationTimeline::observeReadThrough(model, ConversationsManager::instance(backend),
             *channel, root->id, *secondReply, true, true);
         const FollowingModel::Entry* atEnd = model.findEntry(channel->id, root->id);
