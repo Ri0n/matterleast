@@ -1,12 +1,10 @@
 #pragma once
 
-#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QString>
-#include <QTimer>
 #include <QVector>
 
 #include "workspaces/AccountListModel.h"
@@ -91,11 +89,11 @@ public:
     bool disconnectAccount(const QString& id);
     // Starts only accounts admitted by the active profile, including hidden
     // accounts in its other views. Unavailable sessions retry automatically
-    // via the shared scheduler; confirmed auth failures require user action.
+    // by their own Account; confirmed auth failures require user action.
     void restoreActiveProfile();
     void cancelPendingRestore(const QString& id, AccountConnectionState status);
     // A platform connectivity/route change is a hint, not proof of reachability.
-    // Call on the account manager's thread; keep all retry policy here.
+    // Broadcast on the account manager's thread; each Account handles it.
     void onNetworkChanged();
 
     // Request retirement of a live session. The presentation acknowledges
@@ -122,7 +120,6 @@ signals:
 
 private:
     friend class Account;
-    void accountRestoreFailed(Account* item, bool retryable);
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
@@ -135,22 +132,12 @@ private:
     void finishProfileSuspension(Account* account, Backend* backend);
     enum class RetirementPhase { Preparing, Suspension, Logout, Expired, Finishing };
     void requestSuspensionAcknowledgement(Account* account, Backend* backend);
-    enum class RetryKind { SavedSession, WebSocket };
-    struct PendingRetry { RetryKind kind; qint64 deadline; };
-    void scheduleRetry(const QString& id, RetryKind kind);
-    void cancelRetry(const QString& id, bool resetFailures = true);
-    void armRetryTimer();
-    void processRetries(bool force = false);
     void reloadSessionAfterReplayGap(const QString& id);
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
     void ensureViewSessions();
     QStringList activeProfileAccountIds() const;
 
-    QElapsedTimer _retryClock;
-    QTimer _retryTimer;
-    QHash<QString, PendingRetry> _pendingRetries;
-    QHash<QString, int> _retryFailures;
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
     QHash<QString, QPointer<Account>> _pendingNewServers;
@@ -162,7 +149,6 @@ private:
     QHash<QString, QString> _lastSelectedByView;
     QHash<QString, RetirementPhase> _retirements;
     QSet<QString> _suspendingProfileAccounts;
-    QSet<QString> _manuallyDisconnected;
     bool _invalidCatalog = false;
 };
 

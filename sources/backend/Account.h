@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
@@ -64,6 +65,11 @@ private:
     bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
+    enum class RetryKind { SavedSession, WebSocket };
+    void scheduleRetry(RetryKind kind);
+    void cancelRetry(bool resetFailures = true);
+    void retryNow();
+    void onNetworkChanged();
     void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
@@ -77,6 +83,10 @@ private:
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;
+    QTimer _retryTimer;
+    RetryKind _retryKind = RetryKind::SavedSession;
+    int _retryFailures = 0;
+    bool _manuallyDisconnected = false;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     const std::unique_ptr<AvatarService> _avatars;
 #endif

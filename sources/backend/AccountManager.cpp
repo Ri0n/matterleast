@@ -4,7 +4,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
-#include <limits>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
 #include <QNetworkInformation>
@@ -25,22 +24,12 @@
 namespace Mattermost {
 namespace {
 Q_LOGGING_CATEGORY(accountRestoreLog, "mattermost.account.restore")
-int retryDelayMs(int failures)
-{
-    if (failures == 1) return 1500;
-    if (failures == 2) return 4000;
-    return qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
-}
 }
 
 AccountManager::AccountManager(QObject* parent)
     : QObject(parent)
     , _treeModel(_layout, _listModel, this)
 {
-    _retryClock.start();
-    _retryTimer.setSingleShot(true);
-    connect(&_retryTimer, &QTimer::timeout, this, [this] { processRetries(); });
-
 #if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
     if (QNetworkInformation::instance() || QNetworkInformation::loadDefaultBackend()) {
         if (auto* info = QNetworkInformation::instance()) {
@@ -61,94 +50,10 @@ AccountManager::AccountManager(QObject* parent)
 
 AccountManager::~AccountManager() = default;
 
-void AccountManager::scheduleRetry(const QString& id, RetryKind kind)
-{
-    if (id.isEmpty() || _manuallyDisconnected.contains(id)
-        || _pendingRetries.contains(id))
-        return;
-    const int delay = retryDelayMs(++_retryFailures[id]);
-    _pendingRetries.insert(id, {kind, _retryClock.elapsed() + delay});
-    qCInfo(accountRestoreLog) << "Account retry" << id
-                              << "kind" << int(kind) << "in" << delay << "ms";
-    armRetryTimer();
-}
-
-void AccountManager::cancelRetry(const QString& id, bool resetFailures)
-{
-    _pendingRetries.remove(id);
-    if (resetFailures)
-        _retryFailures.remove(id);
-    armRetryTimer();
-}
-
-void AccountManager::armRetryTimer()
-{
-    _retryTimer.stop();
-    if (_pendingRetries.isEmpty())
-        return;
-    qint64 earliest = std::numeric_limits<qint64>::max();
-    for (auto it = _pendingRetries.cbegin(); it != _pendingRetries.cend(); ++it)
-        earliest = qMin(earliest, it.value().deadline);
-    _retryTimer.start(int(qMin(qMax(qint64(0), earliest - _retryClock.elapsed()),
-                               qint64(std::numeric_limits<int>::max()))));
-}
-
-void AccountManager::processRetries(bool force)
-{
-    const qint64 now = _retryClock.elapsed();
-    QVector<QPair<QString, RetryKind>> due;
-    for (auto it = _pendingRetries.begin(); it != _pendingRetries.end();) {
-        if (force || it.value().deadline <= now) {
-            due.append({it.key(), it.value().kind});
-            it = _pendingRetries.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    armRetryTimer();
-    if (_invalidCatalog)
-        return;
-    const QStringList admitted = activeProfileAccountIds();
-    for (const auto& entry : due) {
-        Account* item = account(entry.first);
-        if (!item || !admitted.contains(entry.first)
-            || _manuallyDisconnected.contains(entry.first))
-            continue;
-        if (entry.second == RetryKind::SavedSession) {
-            if (item->backend() || item->pendingBackend()
-                || (item->state() != AccountConnectionState::Unavailable
-                    && item->state() != AccountConnectionState::Disconnected))
-                continue;
-            if (!_suspendingProfileAccounts.isEmpty())
-                scheduleRetry(entry.first, entry.second);
-            else
-                restoreAccount(entry.first);
-        } else {
-            Backend* backend = item->backend();
-            if (!backend || item->state() != AccountConnectionState::Connected
-                || backend->webSocketConnectionState()
-                    != WebSocketConnector::ConnectionState::WaitingForReconnect)
-                continue;
-            if (!_suspendingProfileAccounts.isEmpty())
-                scheduleRetry(entry.first, entry.second);
-            else
-                backend->retryWebSocketConnectionNow();
-        }
-    }
-}
-
 void AccountManager::onNetworkChanged()
 {
-    // Keep healthy uploads alive; only probe live sockets and refresh stale
-    // transports belonging to accounts already trying to reconnect.
-    for (Backend* backend : registeredBackends()) {
-        const auto state = backend->webSocketConnectionState();
-        if (state == WebSocketConnector::ConnectionState::Connected)
-            backend->probeWebSocketConnection();
-        else if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            HTTPConnector::restartSessionTransports(&backend->networkSession());
-    }
-    processRetries(true);
+    for (Account* item : allAccounts())
+        item->onNetworkChanged();
 }
 
 void AccountManager::reloadSessionAfterReplayGap(const QString& id)
@@ -158,7 +63,7 @@ void AccountManager::reloadSessionAfterReplayGap(const QString& id)
         return;
     Backend* backend = item->backend();
     qCWarning(accountRestoreLog) << "Unverified WebSocket replay; rebuilding session" << id;
-    cancelRetry(id);
+    item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
     _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
@@ -485,7 +390,7 @@ void AccountManager::reconcileActiveProfile()
     // Reset its state so a later profile activation can restore it afresh.
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
-        cancelRetry(item->id());
+        item->cancelRetry();
         if (!item->backend() && !item->pendingBackend()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);
@@ -535,10 +440,8 @@ void AccountManager::reconcileActiveProfile()
         return;
 
     for (const QString& id : admittedIds) {
-        if (_manuallyDisconnected.contains(id))
-            continue;
         Account* item = account(id);
-        if (item && item->state() == AccountConnectionState::Disconnected
+        if (item && !item->_manuallyDisconnected && item->state() == AccountConnectionState::Disconnected
             && !item->backend() && !item->pendingBackend())
             restoreAccount(id);
     }
@@ -598,7 +501,7 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
 
     // The application has already destroyed the dependent Widgets. Retire
     // only the network session; Account keeps the last authenticated data.
-    cancelRetry(item->id());
+    item->cancelRetry();
     item->suspendBackend();
     emit accountUnregistered(backend);
     item->releaseBackend();
@@ -789,9 +692,10 @@ void AccountManager::rebuildModel()
 void AccountManager::cancelPendingRestore(
     const QString& id, AccountConnectionState status)
 {
-    cancelRetry(id);
-    if (Account* item = account(id))
+    if (Account* item = account(id)) {
+        item->cancelRetry();
         item->cancelPending(status);
+    }
 }
 
 bool AccountManager::disconnectAccount(const QString& id)
@@ -805,8 +709,8 @@ bool AccountManager::disconnectAccount(const QString& id)
 
     // Mark the account before stopping the transport: WebSocket callbacks
     // cannot schedule another retry while the Widgets are being retired.
-    _manuallyDisconnected.insert(id);
-    cancelRetry(id);
+    item->_manuallyDisconnected = true;
+    item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
     _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
@@ -829,27 +733,16 @@ void AccountManager::restoreAccount(const QString& id)
         || item->backend() || item->pendingBackend())
         return;
 
-    _manuallyDisconnected.remove(id); // An explicit Connect overrides the pause.
-    cancelRetry(id, false);
+    item->_manuallyDisconnected = false; // Explicit Connect overrides pause.
+    item->cancelRetry(false);
     item->restoreSavedSession();
-}
-
-void AccountManager::accountRestoreFailed(Account* item, bool retryable)
-{
-    const QString id = item->id();
-    // State observers may synchronously change the admitted profile.
-    if (retryable && activeProfileAccountIds().contains(id)
-        && _suspendingProfileAccounts.isEmpty())
-        scheduleRetry(id, RetryKind::SavedSession);
-    else
-        cancelRetry(id);
 }
 
 void AccountManager::prepareStop(Account* item, bool authenticationExpired)
 {
     if (!item || !item->backend())
         return;
-    cancelRetry(item->id());
+    item->cancelRetry();
     item->setState(authenticationExpired
         ? AccountConnectionState::AuthenticationRequired
         : AccountConnectionState::Disconnected);

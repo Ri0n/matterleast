@@ -14,6 +14,12 @@
 namespace Mattermost {
 namespace {
 Q_LOGGING_CATEGORY(accountRestoreLog, "mattermost.account.restore")
+int retryDelayMs(int failures)
+{
+    if (failures == 1) return 1500;
+    if (failures == 2) return 4000;
+    return qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+}
 }
 
 Account::Account(const QString& id, AccountManager* manager)
@@ -25,6 +31,8 @@ Account::Account(const QString& id, AccountManager* manager)
     , _avatars(std::make_unique<AvatarService>(*_storage))
 #endif
 {
+    _retryTimer.setSingleShot(true);
+    connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
 }
 
 Account::~Account() = default;
@@ -225,7 +233,72 @@ void Account::restoreFailed(bool retryable)
 {
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
-    _manager->accountRestoreFailed(this, retryable);
+    // State observers may have changed the profile synchronously.
+    if (retryable && _manager->activeProfileAccountIds().contains(id())
+        && _manager->_suspendingProfileAccounts.isEmpty())
+        scheduleRetry(RetryKind::SavedSession);
+    else
+        cancelRetry();
+}
+
+void Account::scheduleRetry(RetryKind kind)
+{
+    if (_manuallyDisconnected || _retryTimer.isActive())
+        return;
+    _retryKind = kind;
+    const int delay = retryDelayMs(++_retryFailures);
+    qCInfo(accountRestoreLog) << "Account retry" << id()
+                              << "kind" << int(kind) << "in" << delay << "ms";
+    _retryTimer.start(delay);
+}
+
+void Account::cancelRetry(bool resetFailures)
+{
+    _retryTimer.stop();
+    if (resetFailures)
+        _retryFailures = 0;
+}
+
+void Account::retryNow()
+{
+    _retryTimer.stop();
+    if (_manager->_invalidCatalog || _manuallyDisconnected
+        || !_manager->activeProfileAccountIds().contains(id()))
+        return;
+    if (_retryKind == RetryKind::SavedSession) {
+        if (_session || (state() != AccountConnectionState::Unavailable
+                         && state() != AccountConnectionState::Disconnected))
+            return;
+        if (!_manager->_suspendingProfileAccounts.isEmpty())
+            scheduleRetry(_retryKind);
+        else
+            _manager->restoreAccount(id());
+    } else {
+        auto* session = backend();
+        if (!session || state() != AccountConnectionState::Connected
+            || session->webSocketConnectionState()
+                != WebSocketConnector::ConnectionState::WaitingForReconnect)
+            return;
+        if (!_manager->_suspendingProfileAccounts.isEmpty())
+            scheduleRetry(_retryKind);
+        else
+            session->retryWebSocketConnectionNow();
+    }
+}
+
+void Account::onNetworkChanged()
+{
+    // Probe healthy sockets without interrupting active HTTP uploads.
+    if (auto* session = backend(); session && session->loggedIn()
+        && state() == AccountConnectionState::Connected) {
+        const auto socketState = session->webSocketConnectionState();
+        if (socketState == WebSocketConnector::ConnectionState::Connected)
+            session->probeWebSocketConnection();
+        else if (socketState == WebSocketConnector::ConnectionState::WaitingForReconnect)
+            HTTPConnector::restartSessionTransports(&session->networkSession());
+    }
+    if (_retryTimer.isActive())
+        retryNow();
 }
 
 void Account::observeBackend(Backend* session)
@@ -243,17 +316,17 @@ void Account::observeBackend(Backend* session)
         if (backend() != session)
             return;
         if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            _manager->scheduleRetry(id(), AccountManager::RetryKind::WebSocket);
+            scheduleRetry(RetryKind::WebSocket);
         else if (state == WebSocketConnector::ConnectionState::Connecting)
-            _manager->cancelRetry(id(), false);
+            cancelRetry(false);
         else if (state == WebSocketConnector::ConnectionState::Disconnected)
-            _manager->cancelRetry(id());
+            cancelRetry();
     });
     connect(session, &Backend::realtimeStreamConfirmed, this,
         [this, session](bool isReconnect, bool continuityVerified) {
         if (backend() != session)
             return;
-        _manager->cancelRetry(id());
+        cancelRetry();
         if (!isReconnect || !_manager->activeProfileAccountIds().contains(id()))
             return;
         if (continuityVerified)
@@ -263,7 +336,7 @@ void Account::observeBackend(Backend* session)
     });
     if (session->webSocketConnectionState()
         == WebSocketConnector::ConnectionState::WaitingForReconnect)
-        _manager->scheduleRetry(id(), AccountManager::RetryKind::WebSocket);
+        scheduleRetry(RetryKind::WebSocket);
 }
 
 void Account::cancelPending(AccountConnectionState nextState)
@@ -303,8 +376,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(session);
 #endif
-    _manager->_manuallyDisconnected.remove(id());
-    _manager->cancelRetry(id());
+    _manuallyDisconnected = false;
+    cancelRetry();
     observeBackend(session);
     setState(AccountConnectionState::Connected);
     if (persistToken) {
