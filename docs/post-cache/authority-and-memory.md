@@ -62,8 +62,8 @@ REST fetch can repopulate that row only if the channel is still eligible.
 The persistent cache makes a large resident history unnecessary. The target resident policy is:
 
 - only channels opened within **1 hour** are generally eligible for resident post bodies;
-- **500 MiB hard accounted maximum** across all materialized post models;
-- trim back to roughly **400 MiB** after crossing the hard limit to avoid immediate churn;
+- **160 MiB hard accounted maximum** across all materialized post models;
+- trim back to roughly **128 MiB** after crossing the hard limit to avoid immediate churn;
 - cold-post idle TTL: **5 minutes** by default inside still-eligible channels;
 - active sweep every **30 seconds**, independent of cache lookups;
 - LRU is a secondary pressure rule after channel eligibility and TTL;
@@ -77,7 +77,7 @@ is a reply to the root leased by an actually open thread: that reply is admitted
 receives its live body, without making the parent channel hot or admitting unrelated roots/replies.
 Reconnect recovery must likewise avoid fetching/materializing post pages for every joined channel.
 
-The 500 MiB value is cache-accounted memory, not process RSS: portable C++ cannot reliably attribute
+The 160 MiB value is cache-accounted memory, not process RSS: portable C++ cannot reliably attribute
 allocator arenas and Qt internals to one cache. Each resident post will carry an estimated retained
 cost based on its compact JSON size plus materialized dynamic data. The estimate should be biased
 upward so the cache trims before real heap usage becomes problematic.
@@ -102,7 +102,7 @@ particular:
 - sources keep post IDs, not permanent raw pointers;
 - an evicted ID must be rematerializable from SQLite or HTTP without changing its logical identity.
 
-This pointer/lease step is required before enforcing the 500 MiB resident cap. Adding an unsafe
+This pointer/lease step is required before enforcing the 160 MiB resident cap. Adding an unsafe
 `erase()` to the current `BackendChannel::posts` list would introduce use-after-free bugs.
 
 ## Settings surface
@@ -125,8 +125,8 @@ attachment/download form. The user-facing knobs are:
 ### Post cache in memory
 
 - channel-open horizon, default 60 minutes;
-- hard accounted limit, default 500 MiB;
-- trim target after pressure, default 400 MiB;
+- hard accounted limit, default 160 MiB;
+- trim target after pressure, default 128 MiB;
 - cold-post TTL, default 5 minutes;
 - sweep interval, default 30 seconds.
 

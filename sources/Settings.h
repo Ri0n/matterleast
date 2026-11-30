@@ -134,10 +134,10 @@ static constexpr const char* POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES =
 static constexpr int POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT = 60;
 
 static constexpr const char* POST_CACHE_MEMORY_HARD_MB = "cache/posts/memory/hardMB";
-static constexpr int POST_CACHE_MEMORY_HARD_MB_DEFAULT = 500;
+static constexpr int POST_CACHE_MEMORY_HARD_MB_DEFAULT = 160;
 
 static constexpr const char* POST_CACHE_MEMORY_TARGET_MB = "cache/posts/memory/targetMB";
-static constexpr int POST_CACHE_MEMORY_TARGET_MB_DEFAULT = 400;
+static constexpr int POST_CACHE_MEMORY_TARGET_MB_DEFAULT = 128;
 
 static constexpr const char* POST_CACHE_MEMORY_POST_TTL_MINUTES =
     "cache/posts/memory/postTtlMinutes";
