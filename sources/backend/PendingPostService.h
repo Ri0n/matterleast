@@ -45,6 +45,7 @@ struct PendingPost
     QString rootId;
     QString wireMessage;
     QJsonObject props;
+    QJsonObject metadata;
     QList<PendingAttachment> attachments;
 
     qint64 createdAt = 0;
@@ -99,7 +100,16 @@ public:
                     const QList<PendingAttachment>& attachments,
                     const QString& rootId,
                     const QJsonObject& props,
-                    const QString& pendingPostId);
+                    const QString& pendingPostId,
+                    const QJsonObject& metadata = {});
+
+    // Submit editor text, preparing the interoperable quote once before
+    // ownership passes to the durable outbox.
+    QString enqueueMessage(BackendChannel& channel, const QString& message,
+                           const QList<PendingAttachment>& attachments,
+                           const QString& rootId, const QString& replyToPostId,
+                           const QString& pendingPostId,
+                           const QJsonObject& metadata = {});
 
     QVector<QString> pendingIds(const QString& channelId,
                                 const QString& rootId) const;

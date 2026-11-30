@@ -861,8 +861,14 @@ private slots:
         // Retire before the queued send starts. A replacement session must
         // not recover the same record as a draft or auto-resend it.
         const QString pendingId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QCOMPARE(outbox->enqueue(*cachedChannel, QStringLiteral("Unsent"), {}, {}, {}, pendingId),
-                 pendingId);
+        const QJsonObject priorityMetadata{
+            {QStringLiteral("priority"), QJsonObject{
+                {QStringLiteral("priority"), QStringLiteral("urgent")}}}};
+        QCOMPARE(outbox->enqueueMessage(*cachedChannel, QStringLiteral("Unsent"), {}, {},
+                                       post->id, pendingId, priorityMetadata), pendingId);
+        QCOMPARE(outbox->pendingPost(pendingId)->metadata, priorityMetadata);
+        QVERIFY(outbox->pendingPost(pendingId)->wireMessage.endsWith(QStringLiteral("Unsent")));
+        QVERIFY(outbox->pendingPost(pendingId)->wireMessage != QStringLiteral("Unsent"));
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
@@ -877,6 +883,7 @@ private slots:
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        QCOMPARE(outbox->pendingPost(pendingId)->metadata, priorityMetadata);
         DraftEntry offlineDraft;
         drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {});
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
