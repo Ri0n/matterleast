@@ -60,6 +60,7 @@ struct BackendNewPollData;
 class Account;
 class PostRepository;
 class FollowingModel;
+class SidebarService;
 
 class Backend: public QObject
 {
@@ -335,6 +336,8 @@ public:
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
     FollowingModel& followingModel();
+    SidebarService& sidebar();
+    SidebarService* existingSidebar() const;
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
@@ -431,7 +434,7 @@ signals:
 private:
     friend class Account;
     Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, FollowingModel* following = nullptr);
+            PostRepository* repository = nullptr, FollowingModel* following = nullptr, SidebarService* sidebar = nullptr);
     void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -452,6 +455,7 @@ private:
     Storage&                         storage;
     QPointer<PostRepository>        _posts;
     QPointer<FollowingModel>         _following;
+    QPointer<SidebarService>          _sidebar;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 

@@ -19,6 +19,7 @@
 namespace Mattermost {
 
 class Backend;
+class Storage;
 class BackendChannel;
 class BackendPost;
 class BackendTeam;
@@ -58,6 +59,10 @@ public:
     // Looking up an existing service must never trigger HTTP startup work.
     static SidebarService* existing(Backend& backend);
 
+    explicit SidebarService(Storage& storage, QObject* parent = nullptr);
+    ~SidebarService() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
     void clear();
 
     bool isChannelMuted(const BackendChannel& channel) const;
@@ -173,7 +178,6 @@ signals:
     void conversationSearchChanged();
 
 private:
-    explicit SidebarService(Backend& backend);
 
     QString currentUserId() const;
     QString categoriesPath(const QString& teamId) const;
@@ -189,8 +193,10 @@ private:
                          bool storeResponse);
     void rebuildMutedCategoryIndex();
 
-    Backend& backend;
-    HTTPConnector httpConnector;
+    Storage& storage_;
+    QPointer<Backend> backend;
+    QPointer<QObject> sessionConnections;
+    QPointer<HTTPConnector> httpConnector;
     QSet<QString> mutedChannelIds;
     QSet<QString> mutedCategoryChannelIds;
     QString _conversationSearchTerm;

@@ -32,6 +32,7 @@
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
+#include "backend/SidebarService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
@@ -759,6 +760,8 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<SidebarService> sidebar(&account->sidebar());
+        QCOMPARE(&SidebarService::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
         QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
@@ -780,8 +783,19 @@ private slots:
         QVERIFY(post);
         following->markPostUnread(channelId, QStringLiteral("cached-post"), post->id, 1000);
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
+        SidebarTeamState localSidebar;
+        SidebarCategory category;
+        category.id = QStringLiteral("cached-category");
+        category.teamId = teamId;
+        category.channelIds = QStringList{channelId};
+        localSidebar.categories.insert(category.id, category);
+        localSidebar.order.append(category.id);
+        sidebar->applyLocalTeamState(teamId, localSidebar);
         QVERIFY(manager.disconnectAccount(account->id()));
         manager.finishSessionRetirement(account, oldBackend);
+        QCOMPARE(&account->sidebar(), sidebar.data());
+        QVERIFY(sidebar->teamState(teamId));
+        QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
@@ -811,6 +825,7 @@ private slots:
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
+        QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());

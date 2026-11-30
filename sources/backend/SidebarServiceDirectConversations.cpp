@@ -39,7 +39,7 @@ QJsonObject preference(const QString& userId,
 
 void SidebarService::admitStoredConversation(BackendChannel& channel)
 {
-    if (&channel.storage != &backend.getStorage()
+    if (&channel.storage != &storage_
         || (channel.type != BackendChannel::directChannel
             && channel.type != BackendChannel::groupChannel))
         return;
@@ -116,12 +116,12 @@ void SidebarService::resurfaceDirectConversation(BackendChannel& channel, uint64
         }
     }
 
-    if (preferences.isEmpty()) {
+    if (preferences.isEmpty() || !backend || !httpConnector) {
         return;
     }
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
-    httpConnector.put(request, QByteArrayCreator(preferences),
+    NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
+    httpConnector->put(request, QByteArrayCreator(preferences),
                       HttpResponseCallback([](const QJsonDocument&) {}));
 }
 

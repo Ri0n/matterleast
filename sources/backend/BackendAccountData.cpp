@@ -19,7 +19,7 @@ void Backend::startAccountData()
     // Unresolved sends become local drafts, never automatic retransmissions.
     PendingPostService::instance(*this);
     auto& sidebar = SidebarService::instance(*this);
-    sidebar.clear();
+    sidebar.invalidateCachedReads();
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);
     webappPlugins.clear();

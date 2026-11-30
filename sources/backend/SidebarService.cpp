@@ -120,51 +120,87 @@ const SidebarCategory* SidebarTeamState::categoryByType(const QString& type) con
     return nullptr;
 }
 
-namespace {
-QMap<Backend*, QPointer<SidebarService>>& sidebarInstances()
-{
-    static QMap<Backend*, QPointer<SidebarService>> instances;
-    return instances;
-}
-}
-
 SidebarService* SidebarService::existing(Backend& backend)
 {
-    return sidebarInstances().value(&backend).data();
+    return backend.existingSidebar();
 }
 
 SidebarService& SidebarService::instance(Backend& backend)
 {
-    auto& service = sidebarInstances()[&backend];
-    if (!service)
-        service = new SidebarService(backend);
-    return *service;
+    return backend.sidebar();
 }
 
-SidebarService::SidebarService(Backend& backend)
-    : QObject(&backend)
-    , backend(backend)
-    , httpConnector(&backend.networkSession())
+SidebarService::SidebarService(Storage& storage, QObject* parent)
+    : QObject(parent), storage_(storage)
 {
-    connect(&httpConnector, &HTTPConnector::onNetworkError,
-            &backend, &Backend::onNetworkError);
-    connect(&httpConnector, &HTTPConnector::onHttpError,
-            &backend, &Backend::onHttpError);
+}
 
-    connect(&backend, &Backend::onNewPost, this,
+SidebarService::~SidebarService()
+{
+    if (backend)
+        detachBackend(*backend);
+}
+
+void SidebarService::setBackend(Backend* session)
+{
+    if (backend == session || (session && &session->getStorage() != &storage_))
+        return;
+    if (backend)
+        detachBackend(*backend);
+    if (!session)
+        return;
+    backend = session;
+    sessionConnections = new QObject(this);
+    httpConnector = new HTTPConnector(&session->networkSession());
+    httpConnector->setParent(session);
+    connect(httpConnector.data(), &HTTPConnector::onNetworkError,
+            session, &Backend::onNetworkError);
+    connect(httpConnector.data(), &HTTPConnector::onHttpError,
+            session, &Backend::onHttpError);
+    connect(session, &Backend::sessionEnding, sessionConnections.data(),
+            [this, session] { detachBackend(*session); });
+    connect(session, &Backend::onNewPost, sessionConnections.data(),
             [this](BackendChannel& channel, const BackendPost& post) {
         recordChannelPost(channel, post);
     });
-    connect(&backend, &Backend::onAllTeamChannelsPopulated,
-            this, &SidebarService::synchronizeChannelActivity);
-
-    QTimer::singleShot(0, this, [this] {
-        // A session may have been stopped before deferred startup runs.
+    connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
+            [this] {
+        for (auto it = sidebarByTeam.begin(); it != sidebarByTeam.end();) {
+            if (!storage_.getTeamById(it.key()))
+                it = sidebarByTeam.erase(it);
+            else
+                ++it;
+        }
+        rebuildMutedCategoryIndex();
+        synchronizeChannelActivity();
+    });
+    QTimer::singleShot(0, sessionConnections.data(), [this] {
         if (currentUserId().isEmpty())
             return;
         retrieveClientConfig();
         retrieveChannelPreferences();
     });
+}
+
+void SidebarService::detachBackend(Backend& session)
+{
+    if (backend != &session)
+        return;
+    backend.clear();
+    delete sessionConnections.data();
+    if (httpConnector) {
+        httpConnector->reset();
+        httpConnector->deleteLater();
+        httpConnector.clear();
+    }
+    invalidateCachedReads();
+    membershipWaiters.clear();
+    preferenceWaiters.clear();
+    membershipsLoading = false;
+    preferencesLoading = false;
+    _pendingDeletedUnreadChecks.clear();
+    pendingReadCheckpoints_.clear();
+    recentReadCheckpointIds_.clear();
 }
 
 void SidebarService::invalidateCachedReads()
@@ -182,7 +218,7 @@ void SidebarService::refreshAccountSnapshot()
         retrieveChannelPreferences([this] {
             // Replay continuity preserves the catalog. Refresh only the
             // independent server-owned sidebar snapshots, never teams/channels.
-            for (auto& team : backend.getStorage().teams)
+            for (auto& team : storage_.teams)
                 retrieveCategories(team.second);
         });
     });
@@ -190,13 +226,15 @@ void SidebarService::refreshAccountSnapshot()
 
 void SidebarService::clear()
 {
-    httpConnector.reset();
+    if (httpConnector) httpConnector->reset();
     mutedChannelIds.clear();
     mutedCategoryChannelIds.clear();
     _conversationSearchTerm.clear();
     sidebarByTeam.clear();
     activityTracker.clear();
     _pendingDeletedUnreadChecks.clear();
+    pendingReadCheckpoints_.clear();
+    recentReadCheckpointIds_.clear();
     directChannelVisibility.clear();
     groupChannelVisibility.clear();
     visibleDirectMessagesLimit = defaultVisibleDirectMessages;
@@ -215,7 +253,7 @@ void SidebarService::clear()
 
 QString SidebarService::currentUserId() const
 {
-    const auto* user = backend.getStorage().loginUser;
+    const auto* user = storage_.loginUser;
     return user ? user->id : QString();
 }
 
@@ -231,8 +269,8 @@ bool SidebarService::isChannelFavorite(const BackendChannel& channel,
     // DM and GM BackendChannel objects do not necessarily have a team, but
     // they can be favorites in each team's server-owned sidebar.
     const QString preferred = !teamId.isEmpty() ? teamId
-        : !backend.getCurrentTeamContextId().isEmpty()
-            ? backend.getCurrentTeamContextId()
+        : backend && !backend->getCurrentTeamContextId().isEmpty()
+            ? backend->getCurrentTeamContextId()
             : channel.team ? channel.team->id : QString();
     const SidebarTeamState* preferredState = teamState(preferred);
     if (preferredState) {
@@ -256,7 +294,7 @@ void SidebarService::setChannelFavorite(
     std::function<void(bool)> callback)
 {
     SidebarTeamState* state = teamState(teamId);
-    BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+    BackendChannel* channel = storage_.getChannelById(channelId);
     if (!state || !channel || channelId.isEmpty()) {
         if (callback) callback(false);
         return;
@@ -297,7 +335,7 @@ void SidebarService::moveChannelToCategory(
     const SidebarCategory* destination =
         state ? state->category(targetCategoryId) : nullptr;
     if (!destination || channelId.isEmpty()
-        || !backend.getStorage().getChannelById(channelId)) {
+        || !storage_.getChannelById(channelId)) {
         if (callback) callback(false);
         return;
     }
@@ -342,7 +380,7 @@ void SidebarService::removeChannelFromCustomCategory(
     std::function<void(bool)> callback)
 {
     const SidebarTeamState* state = teamState(teamId);
-    BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+    BackendChannel* channel = storage_.getChannelById(channelId);
     if (!state || !channel) {
         if (callback) callback(false);
         return;
@@ -375,6 +413,10 @@ void SidebarService::markCategoryRead(
     const QString& teamId, const QString& categoryId,
     std::function<void(bool)> callback)
 {
+    if (!backend || !httpConnector) {
+        if (callback) callback(false);
+        return;
+    }
     const SidebarTeamState* state = teamState(teamId);
     const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category) {
@@ -392,9 +434,9 @@ void SidebarService::markCategoryRead(
     for (const QString& id : category->channelIds) {
         payload.append(id);
     }
-    NetworkRequest request(backend.networkSession(), QStringLiteral("channels/members/")
+    NetworkRequest request(backend->networkSession(), QStringLiteral("channels/members/")
                            + currentUserId() + QStringLiteral("/mark_read"));
-    httpConnector.post(request, QByteArrayCreator(payload),
+    httpConnector->post(request, QByteArrayCreator(payload),
         HttpResponseCallback([this, callback](QVariant status,
                                              const QJsonDocument& doc) {
         const bool success = status.toInt() == QNetworkReply::NoError
@@ -404,7 +446,7 @@ void SidebarService::markCategoryRead(
                 QStringLiteral("last_viewed_at_times")).toObject();
             for (auto it = viewedTimes.constBegin(); it != viewedTimes.constEnd(); ++it) {
                 BackendChannel* channel =
-                    backend.getStorage().getChannelById(it.key());
+                    storage_.getChannelById(it.key());
                 if (channel) {
                     applyServerChannelViewed(*channel,
                         it.value().toVariant().toULongLong());
@@ -543,8 +585,8 @@ QStringList SidebarService::visibleDirectConversationIds() const
         bool unread;
         bool pinned;
     };
-    const auto& storage = backend.getStorage();
-    const BackendChannel* current = backend.getCurrentChannel();
+    const auto& storage = storage_;
+    const BackendChannel* current = (backend ? backend->getCurrentChannel() : nullptr);
     const bool searching = conversationSearchActive();
 
     // Favorites can belong to any team but must survive a DM history limit.
@@ -636,7 +678,7 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
 
     QVector<Candidate> candidates;
     candidates.reserve(category.channelIds.size());
-    BackendChannel* currentChannel = backend.getCurrentChannel();
+    BackendChannel* currentChannel = (backend ? backend->getCurrentChannel() : nullptr);
     const bool directs = category.type == QLatin1String("direct_messages");
     const bool searchingDirects = directs && applySearch && conversationSearchActive();
 
@@ -647,7 +689,7 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
             return false;
         }
         const BackendUser* user = channel->type == BackendChannel::directChannel
-            ? backend.getStorage().getUserById(channel->name) : nullptr;
+            ? storage_.getUserById(channel->name) : nullptr;
         return matchesConversationSearch(
             _conversationSearchTerm, channel->display_name,
             user ? user->getDisplayName() : QString(),
@@ -656,7 +698,7 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
     };
 
     for (const QString& channelId : category.channelIds) {
-        BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+        BackendChannel* channel = storage_.getChannelById(channelId);
         if (!channel) {
             continue;
         }
@@ -772,17 +814,17 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
         QSet<QString> seen;
         for (const QString& id : result) seen.insert(id);
         QVector<BackendChannel*> matchesOutsideSidebar;
-        for (auto it = backend.getStorage().directChannelsByUser.cbegin();
-             it != backend.getStorage().directChannelsByUser.cend(); ++it) {
+        for (auto it = storage_.directChannelsByUser.cbegin();
+             it != storage_.directChannelsByUser.cend(); ++it) {
             BackendChannel* channel = it.value();
-            if (channel && channel->name != backend.getLoginUser().id
+            if (channel && channel->name != currentUserId()
                 && channel->delete_at == 0
                 && !seen.contains(channel->id) && matchesSearch(channel)) {
                 matchesOutsideSidebar.push_back(channel);
                 seen.insert(channel->id);
             }
         }
-        for (const auto& owned : backend.getStorage().groupChannels.channels) {
+        for (const auto& owned : storage_.groupChannels.channels) {
             BackendChannel* channel = owned.get();
             if (channel && channel->delete_at == 0
                 && !seen.contains(channel->id) && matchesSearch(channel)) {
@@ -801,7 +843,7 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
         const auto displayName = [this](const BackendChannel* channel) -> QString {
             if (channel->type == BackendChannel::directChannel) {
                 const BackendUser* peer =
-                    backend.getStorage().getUserById(channel->name);
+                    storage_.getUserById(channel->name);
                 if (peer) {
                     return peer->getDisplayName();
                 }
@@ -812,9 +854,9 @@ QStringList SidebarService::visibleChannelIds(const SidebarCategory& category, b
         std::sort(result.begin(), result.end(),
                   [this, &displayName](const QString& leftId, const QString& rightId) {
             const BackendChannel* left =
-                backend.getStorage().getChannelById(leftId);
+                storage_.getChannelById(leftId);
             const BackendChannel* right =
-                backend.getStorage().getChannelById(rightId);
+                storage_.getChannelById(rightId);
             if (!left || !right) {
                 return left != nullptr;
             }
@@ -836,15 +878,15 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
                                                   const QString& authorId,
                                                   bool threadReply)
 {
-    if (channelId.isEmpty() || !backend.loggedIn()
-        || !backend.getStorage().loginUser
+    if (channelId.isEmpty() || !(backend && backend->loggedIn())
+        || !storage_.loginUser
         || !activityTracker.isUnread(channelId)
-        || !backend.getStorage().getChannelById(channelId)) {
+        || !storage_.getChannelById(channelId)) {
         return;
     }
     if (!deletionMayAffectChannelUnread(
             createdAt, activityTracker.lastViewedTime(channelId), authorId,
-            backend.getStorage().loginUser->id, threadReply,
+            storage_.loginUser->id, threadReply,
             activityTracker.usesRootUnreadCounts(channelId))) {
         return;
     }
@@ -853,31 +895,31 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
     // post can cascade into deleted replies.
     const quint64 checkId = ++_nextDeletedUnreadCheckId;
     _pendingDeletedUnreadChecks.insert(channelId, checkId);
-    QTimer::singleShot(200, this, [this, channelId, checkId] {
+    QTimer::singleShot(200, sessionConnections.data(), [this, channelId, checkId] {
         if (_pendingDeletedUnreadChecks.value(channelId) != checkId
-            || !backend.loggedIn() || !backend.getStorage().loginUser
+            || !(backend && backend->loggedIn()) || !storage_.loginUser
             || !activityTracker.isUnread(channelId)) {
             return;
         }
 
-        BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+        BackendChannel* channel = storage_.getChannelById(channelId);
         if (!channel) return;
         const uint64_t lastViewedAt = activityTracker.lastViewedTime(channelId);
         const uint64_t lastPostAt = channel->last_post_at;
-        const QString ownUserId = backend.getStorage().loginUser->id;
+        const QString ownUserId = storage_.loginUser->id;
 
         // /posts/unread is unsafe here: when nothing is unread the Mattermost
         // server returns a normal history page. /posts?since=... instead
         // provides a complete post-since window, including edited/deleted
         // records, which we inspect without trusting stale total_msg_count.
-        NetworkRequest request(backend.networkSession(), QStringLiteral("channels/") + channelId
+        NetworkRequest request(backend->networkSession(), QStringLiteral("channels/") + channelId
             + QStringLiteral("/posts?since=")
             + QString::number(static_cast<qulonglong>(
                 std::max<uint64_t>(1, lastViewedAt))));
         request.setTransferTimeout(10000);
         request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                              QNetworkRequest::AlwaysNetwork);
-        httpConnector.get(request, HttpResponseCallback(
+        httpConnector->get(request, HttpResponseCallback(
             [this, channelId, checkId, lastViewedAt, lastPostAt, ownUserId](
                 const QJsonDocument& doc, const QNetworkReply& reply) {
                 if (_pendingDeletedUnreadChecks.value(channelId) != checkId) {
@@ -885,13 +927,13 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
                 }
                 _pendingDeletedUnreadChecks.remove(channelId);
                 if (reply.error() != QNetworkReply::NoError
-                    || !doc.isObject() || !backend.loggedIn()
-                    || !backend.getStorage().loginUser
-                    || backend.getStorage().loginUser->id != ownUserId) {
+                    || !doc.isObject() || !(backend && backend->loggedIn())
+                    || !storage_.loginUser
+                    || storage_.loginUser->id != ownUserId) {
                     return;
                 }
 
-                BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+                BackendChannel* channel = storage_.getChannelById(channelId);
                 if (!channel || channel->last_post_at != lastPostAt
                     || activityTracker.lastViewedTime(channelId) != lastViewedAt
                     || !activityTracker.isUnread(channelId)) {
@@ -909,10 +951,10 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
                 // actual conversation. The server retains CRT thread reads.
                 const quint64 readCheckId = ++_nextDeletedUnreadCheckId;
                 _pendingDeletedUnreadChecks.insert(channelId, readCheckId);
-                NetworkRequest readRequest(backend.networkSession(), 
+                NetworkRequest readRequest(backend->networkSession(), 
                     QStringLiteral("channels/members/me/mark_read"));
                 readRequest.setTransferTimeout(10000);
-                httpConnector.post(readRequest,
+                httpConnector->post(readRequest,
                     QByteArrayCreator(QJsonArray {channelId}),
                     HttpResponseCallback(
                         [this, channelId, readCheckId, lastViewedAt, lastPostAt,
@@ -928,14 +970,14 @@ void SidebarService::reconcileDeletedUnreadPost(const QString& channelId,
                         || code < 200 || code >= 300
                         || readDoc.object().value(QStringLiteral("status"))
                              .toString() != QLatin1String("OK")
-                        || !backend.loggedIn()
-                        || !backend.getStorage().loginUser
-                        || backend.getStorage().loginUser->id != ownUserId) {
+                        || !(backend && backend->loggedIn())
+                        || !storage_.loginUser
+                        || storage_.loginUser->id != ownUserId) {
                         return;
                     }
 
                     BackendChannel* updated =
-                        backend.getStorage().getChannelById(channelId);
+                        storage_.getChannelById(channelId);
                     if (updated && updated->last_post_at == lastPostAt
                         && activityTracker.lastViewedTime(channelId) == lastViewedAt) {
                         markChannelViewedLocally(*updated);
@@ -1029,6 +1071,10 @@ void SidebarService::checkpointChannelRead(
     const QString& channelId, const QString& nextUnreadPostId,
     std::function<void(bool)> callback)
 {
+    if (!backend || !httpConnector) {
+        if (callback) callback(false);
+        return;
+    }
     if (channelId.isEmpty() || nextUnreadPostId.isEmpty()
         || pendingReadCheckpoints_.contains(channelId)) {
         if (callback) {
@@ -1043,7 +1089,7 @@ void SidebarService::checkpointChannelRead(
     // WebSocket echo and REST response may arrive in either order. Keep the
     // origin tag briefly after completion to distinguish a read checkpoint
     // from a user's explicit mark-as-unread on another device.
-    QTimer::singleShot(60000, this, [this, nextUnreadPostId] {
+    QTimer::singleShot(60000, sessionConnections.data(), [this, nextUnreadPostId] {
         recentReadCheckpointIds_.remove(nextUnreadPostId);
     });
 
@@ -1055,9 +1101,9 @@ void SidebarService::checkpointChannelRead(
         // full-read transition that overtook the older partial checkpoint.
         if (pending.fullReadRequested) {
             if (BackendChannel* channel =
-                    backend.getStorage().getChannelById(channelId)) {
+                    storage_.getChannelById(channelId)) {
                 markChannelViewedLocally(*channel);
-                backend.markChannelAsViewed(*channel);
+                if (backend) backend->markChannelAsViewed(*channel);
             }
         }
         if (callback) {
@@ -1069,6 +1115,10 @@ void SidebarService::checkpointChannelRead(
 void SidebarService::markPostUnread(const QString& postId,
                                            std::function<void(bool)> callback)
 {
+    if (!backend || !httpConnector) {
+        if (callback) callback(false);
+        return;
+    }
     const QString userId = currentUserId();
     if (userId.isEmpty() || postId.isEmpty()) {
         if (callback) {
@@ -1077,8 +1127,8 @@ void SidebarService::markPostUnread(const QString& postId,
         return;
     }
 
-    NetworkRequest request(backend.networkSession(), postUnreadPath(userId, postId));
-    httpConnector.post(
+    NetworkRequest request(backend->networkSession(), postUnreadPath(userId, postId));
+    httpConnector->post(
         request,
         QByteArrayCreator(postUnreadPayload(collapsedThreadsEnabled)),
         HttpResponseCallback([this, callback = std::move(callback)](
@@ -1108,7 +1158,7 @@ void SidebarService::markPostUnread(const QString& postId,
 
 void SidebarService::synchronizeChannelActivity()
 {
-    const auto& channels = backend.getStorage().channels;
+    const auto& channels = storage_.channels;
     for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
         const BackendChannel* channel = it.value();
         if (!channel) {
@@ -1128,7 +1178,7 @@ void SidebarService::synchronizeChannelActivity()
 void SidebarService::recordChannelPost(BackendChannel& channel, const BackendPost& post)
 {
     invalidateDeletedUnreadCheck(channel.id);
-    const BackendUser* currentUser = backend.getStorage().loginUser;
+    const BackendUser* currentUser = storage_.loginUser;
     const bool visible = shouldShowMainTimelinePost(
         post.type, post.props.toObject(),
         currentUser ? currentUser->username : QString());
@@ -1178,6 +1228,9 @@ void SidebarService::finishMembershipLoad()
 
 void SidebarService::retrieveChannelMemberships(std::function<void()> callback)
 {
+    if (!backend || !httpConnector) {
+        return;
+    }
     if (membershipsLoaded) {
         if (callback) {
             callback();
@@ -1201,17 +1254,17 @@ void SidebarService::retrieveChannelMemberships(std::function<void()> callback)
     const auto fetchPage = std::make_shared<std::function<void(int)>>();
 
     *fetchPage = [this, memberships, fetchPage](int page) {
-        NetworkRequest request(backend.networkSession(), 
+        NetworkRequest request(backend->networkSession(), 
             QStringLiteral("users/") + currentUserId()
             + QStringLiteral("/channel_members?page=") + QString::number(page)
             + QStringLiteral("&per_page=") + QString::number(channelMembershipsPerPage));
 
-        httpConnector.get(request, HttpResponseCallback(
+        httpConnector->get(request, HttpResponseCallback(
             [this, memberships, fetchPage, page](QVariant status,
                                                   const QJsonDocument& doc) {
                 if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
                     membershipsLoading = false;
-                    QTimer::singleShot(5000, this, [this] {
+                    QTimer::singleShot(5000, sessionConnections.data(), [this] {
                         retrieveChannelMemberships();
                     });
                     return;
@@ -1285,6 +1338,9 @@ void SidebarService::finishPreferenceLoad()
 
 void SidebarService::retrieveChannelPreferences(std::function<void()> callback)
 {
+    if (!backend || !httpConnector) {
+        return;
+    }
     if (preferencesLoaded) {
         if (callback) {
             callback();
@@ -1304,12 +1360,12 @@ void SidebarService::retrieveChannelPreferences(std::function<void()> callback)
         return;
     }
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("users/") + currentUserId() + QStringLiteral("/preferences"));
-    httpConnector.get(request, HttpResponseCallback(
+    NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + currentUserId() + QStringLiteral("/preferences"));
+    httpConnector->get(request, HttpResponseCallback(
         [this](QVariant status, const QJsonDocument& doc) {
         if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
             preferencesLoading = false;
-            QTimer::singleShot(5000, this, [this] {
+            QTimer::singleShot(5000, sessionConnections.data(), [this] {
                 retrieveChannelPreferences();
             });
             return;
@@ -1369,8 +1425,11 @@ void SidebarService::retrieveChannelPreferences(std::function<void()> callback)
 
 void SidebarService::retrieveClientConfig(std::function<void()> callback)
 {
-    NetworkRequest request(backend.networkSession(), QStringLiteral("config/client?format=old"));
-    httpConnector.get(request, HttpResponseCallback([this, callback](const QJsonDocument& doc) {
+    if (!backend || !httpConnector) {
+        return;
+    }
+    NetworkRequest request(backend->networkSession(), QStringLiteral("config/client?format=old"));
+    httpConnector->get(request, HttpResponseCallback([this, callback](const QJsonDocument& doc) {
         collapsedThreadsConfig = doc.object().value(QStringLiteral("CollapsedThreads")).toString();
         updateCollapsedThreadsMode();
         if (callback) {
@@ -1403,6 +1462,10 @@ void SidebarService::updateCollapsedThreadsMode()
 void SidebarService::setChannelMuted(BackendChannel& channel, bool muted,
                                      std::function<void(bool)> callback)
 {
+    if (!backend || !httpConnector) {
+        if (callback) callback(false);
+        return;
+    }
     if (currentUserId().isEmpty()) {
         if (callback) {
             callback(false);
@@ -1410,13 +1473,13 @@ void SidebarService::setChannelMuted(BackendChannel& channel, bool muted,
         return;
     }
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("channels/") + channel.id + QStringLiteral("/members/")
+    NetworkRequest request(backend->networkSession(), QStringLiteral("channels/") + channel.id + QStringLiteral("/members/")
                            + currentUserId() + QStringLiteral("/notify_props"));
     const QJsonObject props {
         {QStringLiteral("mark_unread"), muted ? QStringLiteral("mention") : QStringLiteral("all")},
     };
 
-    httpConnector.put(request, QByteArrayCreator(props),
+    httpConnector->put(request, QByteArrayCreator(props),
                       HttpResponseCallback([this, channelId = channel.id, muted, callback](const QJsonDocument&) {
         if (muted) {
             mutedChannelIds.insert(channelId);
@@ -1439,7 +1502,7 @@ void SidebarService::storeCategories(QString teamId, SidebarTeamState state,
     QStringList directUserIds;
     for (auto it = state.categories.cbegin(); it != state.categories.cend(); ++it) {
         for (const QString& channelId : visibleChannelIds(*it)) {
-            BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+            BackendChannel* channel = storage_.getChannelById(channelId);
             if (channel && channel->type == BackendChannel::directChannel && !channel->name.isEmpty()) {
                 directUserIds.push_back(channel->name);
             }
@@ -1470,11 +1533,16 @@ void SidebarService::retrieveCategories(BackendTeam& team,
                                         std::function<void()> errorCallback,
                                         bool storeResponse)
 {
+    if (!backend || !httpConnector) {
+        if (errorCallback) errorCallback();
+        return;
+    }
     const QString teamId = team.id;
     retrieveChannelMemberships([this, teamId, callback, errorCallback, storeResponse] {
         retrieveChannelPreferences([this, teamId, callback, errorCallback, storeResponse] {
-            NetworkRequest request(backend.networkSession(), categoriesPath(teamId));
-            httpConnector.get(request, HttpResponseCallback(
+            if (!backend || !httpConnector) return;
+            NetworkRequest request(backend->networkSession(), categoriesPath(teamId));
+            httpConnector->get(request, HttpResponseCallback(
                 [this, teamId, callback, errorCallback, storeResponse](
                     QVariant status, const QJsonDocument& doc) {
                     if (status.toInt() != QNetworkReply::NoError || !doc.isObject()) {
@@ -1535,6 +1603,10 @@ void SidebarService::createCategory(
     const QString& insertBeforeCategoryId,
     std::function<void()> errorCallback)
 {
+    if (!backend || !httpConnector) {
+        if (errorCallback) errorCallback();
+        return;
+    }
     const QString name = displayName.trimmed();
     if (teamId.isEmpty() || name.isEmpty() || currentUserId().isEmpty()) {
         if (errorCallback) errorCallback();
@@ -1552,8 +1624,8 @@ void SidebarService::createCategory(
     payload.remove(QStringLiteral("id"));
     payload.remove(QStringLiteral("sort_order"));
 
-    NetworkRequest request(backend.networkSession(), categoriesPath(teamId));
-    httpConnector.post(request, QByteArrayCreator(payload),
+    NetworkRequest request(backend->networkSession(), categoriesPath(teamId));
+    httpConnector->post(request, QByteArrayCreator(payload),
         HttpResponseCallback(
             [this, teamId, callback, insertBeforeCategoryId, errorCallback](
                 QVariant status, const QJsonDocument& doc) {
@@ -1587,7 +1659,7 @@ void SidebarService::createCategory(
             // Persist the exact order for other clients and reconnections.
             // The existing order endpoint is also used by category DnD.
             updateCategoryOrder(teamId, order, {}, [this, teamId, errorCallback] {
-                if (BackendTeam* team = backend.getStorage().getTeamById(teamId)) {
+                if (BackendTeam* team = storage_.getTeamById(teamId)) {
                     retrieveCategories(*team); // Restore authoritative order on failure.
                 }
                 if (errorCallback) errorCallback();
@@ -1600,21 +1672,25 @@ void SidebarService::deleteCategory(const QString& teamId,
                                     const QString& categoryId,
                                     std::function<void(bool)> callback)
 {
+    if (!backend || !httpConnector) {
+        if (callback) callback(false);
+        return;
+    }
     SidebarTeamState* state = teamState(teamId);
     const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category || !category->isCustom()) {
         if (callback) callback(false);
         return;
     }
-    NetworkRequest request(backend.networkSession(), categoriesPath(teamId) + QLatin1Char('/') + categoryId);
-    httpConnector.del(request, QByteArrayCreator(QJsonObject()),
+    NetworkRequest request(backend->networkSession(), categoriesPath(teamId) + QLatin1Char('/') + categoryId);
+    httpConnector->del(request, QByteArrayCreator(QJsonObject()),
         HttpResponseCallback([this, teamId, callback](QVariant status,
                                                      const QJsonDocument&) {
         if (status.toInt() != QNetworkReply::NoError) {
             if (callback) callback(false);
             return;
         }
-        BackendTeam* team = backend.getStorage().getTeamById(teamId);
+        BackendTeam* team = storage_.getTeamById(teamId);
         if (!team) {
             if (callback) callback(false);
             return;
@@ -1636,8 +1712,12 @@ void SidebarService::updateCategory(const SidebarCategory& category,
                                     std::function<void()> errorCallback,
                                     bool storeResponse)
 {
-    NetworkRequest request(backend.networkSession(), categoriesPath(category.teamId) + QLatin1Char('/') + category.id);
-    httpConnector.put(request, QByteArrayCreator(category.toJson()),
+    if (!backend || !httpConnector) {
+        if (errorCallback) errorCallback();
+        return;
+    }
+    NetworkRequest request(backend->networkSession(), categoriesPath(category.teamId) + QLatin1Char('/') + category.id);
+    httpConnector->put(request, QByteArrayCreator(category.toJson()),
                       HttpResponseCallback([this, teamId = category.teamId, callback,
                                             errorCallback, storeResponse](
                                                QVariant status, const QJsonDocument& doc) {
@@ -1672,13 +1752,17 @@ void SidebarService::updateCategories(const QString& teamId, const QVector<Sideb
                                       std::function<void()> errorCallback,
                                       bool storeResponse)
 {
+    if (!backend || !httpConnector) {
+        if (errorCallback) errorCallback();
+        return;
+    }
     QJsonArray payload;
     for (const auto& category : categories) {
         payload.push_back(category.toJson());
     }
 
-    NetworkRequest request(backend.networkSession(), categoriesPath(teamId));
-    httpConnector.put(request, QByteArrayCreator(payload),
+    NetworkRequest request(backend->networkSession(), categoriesPath(teamId));
+    httpConnector->put(request, QByteArrayCreator(payload),
                       HttpResponseCallback([this, teamId, callback, errorCallback,
                                             storeResponse](QVariant status,
                                                            const QJsonDocument& doc) {
@@ -1715,13 +1799,17 @@ void SidebarService::updateCategoryOrder(const QString& teamId, const QStringLis
                                          std::function<void()> errorCallback,
                                          bool storeResponse)
 {
+    if (!backend || !httpConnector) {
+        if (errorCallback) errorCallback();
+        return;
+    }
     QJsonArray payload;
     for (const auto& categoryId : order) {
         payload.push_back(categoryId);
     }
 
-    NetworkRequest request(backend.networkSession(), categoriesPath(teamId) + QStringLiteral("/order"));
-    httpConnector.put(request, QByteArrayCreator(payload),
+    NetworkRequest request(backend->networkSession(), categoriesPath(teamId) + QStringLiteral("/order"));
+    httpConnector->put(request, QByteArrayCreator(payload),
                       HttpResponseCallback([this, teamId, callback, errorCallback,
                                             storeResponse](QVariant status,
                                                            const QJsonDocument& doc) {
