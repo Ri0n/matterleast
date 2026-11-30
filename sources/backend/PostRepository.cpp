@@ -1050,13 +1050,6 @@ void PostRepository::ingest(BackendChannel& channel,
         return;
     }
 
-    QStringList newlyResident;
-    for (auto it = acceptedPosts.constBegin(); it != acceptedPosts.constEnd(); ++it) {
-        if (!channel.postIdToPost.contains(it.key())) {
-            newlyResident.push_back(it.key());
-        }
-    }
-
     // Mark before mutation. Other callbacks from the same coalesced physical
     // request carry the same sequence and remain admissible; older requests do
     // not. Reply snapshots fence their roots because mergePostContext may update
@@ -1071,17 +1064,10 @@ void PostRepository::ingest(BackendChannel& channel,
         newestFirst.push_back(chronological.at(i));
     }
 
-    if (quiet) {
-        {
-            const QSignalBlocker blocker(&channel);
-            channel.mergePostContext(newestFirst, acceptedPosts);
-        }
-        for (const QString& postId : newlyResident) {
-            channel.notifyPostBodyAvailable(postId);
-        }
-    } else {
-        channel.mergePostContext(newestFirst, acceptedPosts);
-    }
+    // Navigation and single-post loads do not announce historical inserts as
+    // timeline additions. Authoritative edits to already resident objects
+    // must nevertheless reach every presentation of that object.
+    channel.mergePostContext(newestFirst, acceptedPosts, !quiet);
     for (auto it = acceptedPosts.constBegin(); it != acceptedPosts.constEnd(); ++it) {
         noteResidentSnapshot(it->toObject(), true);
     }

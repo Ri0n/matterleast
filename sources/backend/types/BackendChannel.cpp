@@ -291,7 +291,8 @@ void BackendChannel::addPosts (const QJsonArray& orderArray, const QJsonObject& 
 	mergePostContext(orderArray, postsObject);
 }
 
-void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonObject& postsObject)
+void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonObject& postsObject,
+                                     bool announceNewPosts)
 {
 	ChannelNewPosts allNewPosts;
 	QSet<QString> changedThreadRoots;
@@ -358,7 +359,7 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 		}
 	}
 
-	if (!allNewPosts.postsToAdd.empty()) {
+	if (announceNewPosts && !allNewPosts.postsToAdd.empty()) {
 		emit onNewPosts(allNewPosts);
 	}
 

@@ -30,6 +30,8 @@
 #include "backend/AttachmentService.h"
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
+#include "backend/PostRepository.h"
+#include "chat-area/ChannelPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
@@ -105,6 +107,14 @@ public:
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
                             {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
+                        body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")) {
+                        body = QJsonDocument(QJsonObject{
+                            {QStringLiteral("order"), QJsonArray{cachedPost.value(QStringLiteral("id"))}},
+                            {QStringLiteral("posts"), QJsonObject{
+                                {cachedPost.value(QStringLiteral("id")).toString(), cachedPost}}}
                         }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/posts/abcdefghijklmnopqrstuvwxyz ")) {
                         ++postLookupRequests;
@@ -274,6 +284,7 @@ public:
     QByteArray id;
     QJsonArray ownTeams;
     QJsonArray ownChannels;
+    QJsonObject cachedPost;
     bool holdIdentity = false;
     bool rejectIdentity = false;
     int transientIdentityResponses = 0;
@@ -728,7 +739,11 @@ private slots:
         QJsonObject channel{{QStringLiteral("id"), channelId},
                             {QStringLiteral("team_id"), teamId},
                             {QStringLiteral("type"), QStringLiteral("O")},
-                            {QStringLiteral("display_name"), QStringLiteral("Before")}};
+                            {QStringLiteral("display_name"), QStringLiteral("Before")},
+                            {QStringLiteral("total_msg_count_root"), 1},
+                            {QStringLiteral("total_msg_count"), 1},
+                            {QStringLiteral("last_root_post_at"), 1000},
+                            {QStringLiteral("last_post_at"), 1000}};
         server.ownTeams = QJsonArray{team};
         server.ownChannels = QJsonArray{channel};
         AccountManager manager;
@@ -746,12 +761,15 @@ private slots:
         QPointer<BackendChannel> cachedChannel(storage->getChannelById(channelId));
         QPointer<BackendUser> cachedUser(storage->loginUser);
         QVERIFY(cachedTeam && cachedChannel && cachedUser);
-        auto* post = cachedChannel->addPost(QJsonObject{
+        server.cachedPost = QJsonObject{
             {QStringLiteral("id"), QStringLiteral("cached-post")},
             {QStringLiteral("channel_id"), channelId},
             {QStringLiteral("user_id"), cachedUser->id},
-            {QStringLiteral("message"), QStringLiteral("Cached")}
-        });
+            {QStringLiteral("message"), QStringLiteral("Cached")},
+            {QStringLiteral("create_at"), 1000},
+            {QStringLiteral("update_at"), 1000}
+        };
+        auto* post = cachedChannel->addPost(server.cachedPost);
         QVERIFY(post);
         QVERIFY(manager.disconnectAccount(account->id()));
         manager.finishSessionRetirement(account, oldBackend);
@@ -790,6 +808,31 @@ private slots:
         QCOMPARE(post->author, static_cast<const BackendUser*>(cachedUser.data()));
         QVERIFY(channelUpdated.count() > 0);
         QCOMPARE(storage->serverEndpoint(), server.origin());
+
+        // Reopening a timeline should display the cached body immediately,
+        // then validate the normal server tail and edit that same body.
+        server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited offline"));
+        server.cachedPost.insert(QStringLiteral("update_at"), 2000);
+        server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
+        QSignalSpy edited(cachedChannel.data(), &BackendChannel::onPostEdited);
+        ChannelPostSource source(*account->backend(), *cachedChannel);
+        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(post->message, QStringLiteral("Cached"));
+        QTRY_COMPARE(post->message, QStringLiteral("Edited offline"));
+        QCOMPARE(source.postAt(0), post);
+        QCOMPARE(edited.size(), 1);
+
+        // The quiet single-post lookup path also has to notify every live
+        // consumer of an existing body, without announcing a new row.
+        server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited again"));
+        server.cachedPost.insert(QStringLiteral("update_at"), 3000);
+        server.cachedPost.insert(QStringLiteral("edit_at"), 3000);
+        QSignalSpy newPosts(cachedChannel.data(), &BackendChannel::onNewPosts);
+        PostRepository::instance(*account->backend()).loadPost(post->id, {});
+        QTRY_COMPARE(post->message, QStringLiteral("Edited again"));
+        QCOMPARE(edited.size(), 2);
+        QCOMPARE(newPosts.size(), 0);
+        QCOMPARE(source.postAt(0), post);
     }
 
     void explicitDisconnectSuspendsSessionWithoutLogoutOrAutoReconnect()

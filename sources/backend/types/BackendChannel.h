@@ -95,7 +95,10 @@ public:
 	// addPosts(), this does not assume that the response is the newest channel
 	// edge and therefore does not infer deletions from gaps. It is used by
 	// pinned/Attention navigation around a specific post.
-	void mergePostContext (const QJsonArray& orderArray, const QJsonObject& postsObject);
+	// Historical hydration may suppress new-row announcements, but must
+	// still notify existing observers about edits and newly available bodies.
+	void mergePostContext (const QJsonArray& orderArray, const QJsonObject& postsObject,
+	                       bool announceNewPosts = true);
 	void addPinnedPosts (const QJsonArray& orderArray, const QJsonObject& postsObject);
 	void editPost (BackendPost& newPost);
 	void setPostPinned(const QString& postId, bool pinned);
