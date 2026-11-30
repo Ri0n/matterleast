@@ -1,7 +1,5 @@
 #pragma once
 
-#include <optional>
-
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
@@ -78,29 +76,13 @@ public:
     Account* createAccount();
     void discardUnconfiguredAccount(Account* account);
 
-    // Transitional synchronous credential editor. The pending session belongs
-    // to the edited Account; connected alias-only edits return no candidate.
-    struct AccountEdit {
-        QString server;
-        QString login;
-        QString displayName;
-        QString serverUserId;
-        bool connected = false;
-        Backend* candidate = nullptr;
-    };
-    enum class AccountEditStatus { MetadataOnly, Authenticated, AlreadyConnected, Rejected };
-    struct AccountEditResult {
-        AccountEditStatus status = AccountEditStatus::Rejected;
-        QString accountId;
-    };
-    std::optional<AccountEdit> beginAccountEdit(const QString& accountId);
-    AccountEditResult finishAccountEdit(const QString& accountId, Backend* candidate,
-                                        bool newCredentials, const QString& loginName,
-                                        const QString& displayName);
+    // Explicit editing supersedes a saved-session restore, without creating
+    // a network session until the user actually submits credentials.
+    Account* beginAccountEdit(const QString& accountId);
+    void saveAccountAlias(const QString& accountId, const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
     void beginNewServerLogin(const BackendLoginData& credentials,
                              const QString& displayName = {});
-    void discardCandidate(Backend* candidate);
     Backend* findAccount(const QString& server, const QString& userId) const;
 
     void restoreAccount(const QString& id);
@@ -141,13 +123,11 @@ signals:
 private:
     friend class Account;
     void accountRestoreFailed(Account* item, bool retryable);
-    void saveAccountAlias(const QString& accountId, const QString& displayName);
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
                          const QString& loginName, const QString& displayName);
     void sessionStarted(Account* account, const QString& previousViewId);
-    Account* loginCandidateOwner(const Backend* backend) const;
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
     void prepareStop(Account* account, bool authenticationExpired);

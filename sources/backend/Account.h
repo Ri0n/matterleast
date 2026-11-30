@@ -44,6 +44,9 @@ public:
     Storage* storage() const { return _storage.get(); }
     Backend* pendingBackend() const;
     // Login is a transition of an existing Account, not a registration.
+    enum class CredentialError { None, InvalidServer, MissingCredentials };
+    static CredentialError validateCredentials(const BackendLoginData& credentials);
+    void cancelLogin();
     enum class TokenPersistence { BestEffort, AlreadyStored, Required };
     void login(const BackendLoginData& credentials, const QString& displayName,
                std::function<void(bool, QString)> done = {},
@@ -56,6 +59,8 @@ public:
 
 signals:
     void stateChanged();
+    void loginNetworkError(uint32_t number, const QString& text);
+    void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;

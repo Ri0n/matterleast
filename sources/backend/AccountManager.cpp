@@ -653,41 +653,14 @@ void AccountManager::discardUnconfiguredAccount(Account* item)
     item->deleteLater();
 }
 
-Account* AccountManager::loginCandidateOwner(const Backend* backend) const
+Account* AccountManager::beginAccountEdit(const QString& accountId)
 {
-    auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
-    return owner && owner->parent() == this && account(owner->id()) == owner
-        && owner->pendingBackend() == backend ? owner : nullptr;
-}
-
-std::optional<AccountManager::AccountEdit> AccountManager::beginAccountEdit(
-    const QString& accountId)
-{
-    Account* item = account(accountId);
-    const auto* record = item ? item->record() : nullptr;
-    if (!record)
-        return std::nullopt;
-
-    AccountEdit edit;
-    if (record->hasConnectionIdentity()) {
-        edit.server = record->serverBaseUrl;
-        edit.login = record->loginName;
-    }
-    // Explicit sign-in supersedes saved-session verification and scheduled
-    // reconnect. Do not disturb an already connected account for alias edits.
+    auto* item = account(accountId);
+    if (!item || !item->record() || _retirements.contains(accountId))
+        return nullptr;
     if (!item->backend())
         cancelPendingRestore(accountId, AccountConnectionState::AuthenticationRequired);
-
-    // Cancellation may synchronously notify other consumers of the layout.
-    item = account(accountId);
-    record = item ? item->record() : nullptr;
-    if (!record)
-        return std::nullopt;
-    edit.displayName = record->name;
-    edit.serverUserId = record->serverUserId;
-    edit.connected = item->state() == AccountConnectionState::Connected;
-    edit.candidate = edit.connected ? nullptr : item->beginLogin();
-    return edit;
+    return account(accountId);
 }
 
 void AccountManager::saveAccountAlias(const QString& accountId, const QString& displayName)
@@ -701,40 +674,6 @@ void AccountManager::saveAccountAlias(const QString& accountId, const QString& d
     QString error;
     if (!applyLayoutEdits(updated, &error))
         qWarning() << "Server alias update failed:" << error;
-}
-
-AccountManager::AccountEditResult AccountManager::finishAccountEdit(
-    const QString& accountId, Backend* candidate, bool newCredentials,
-    const QString& loginName, const QString& displayName)
-{
-    if (!account(accountId))
-        return {};
-    if (!newCredentials) {
-        saveAccountAlias(accountId, displayName);
-        return {AccountEditStatus::MetadataOnly, accountId};
-    }
-    auto* item = loginCandidateOwner(candidate);
-    if (!item || !candidate->loggedIn() || !candidate->getStorage().loginUser)
-        return {};
-
-    const QString display = displayName.isEmpty()
-        ? QUrl(candidate->serverDomain()).host() + QStringLiteral(" — ")
-            + candidate->getLoginUser().username
-        : displayName;
-    if (item->id() == accountId && item->finishLogin(loginName, display)) {
-        const QString id = item->id();
-        saveAccountAlias(id, displayName);
-        return {AccountEditStatus::Authenticated, id};
-    }
-
-    // A verified identity may already be connected; keep the existing
-    // Backend and let the frontend present its durable account.
-    Backend* existing = findAccount(candidate->networkSession().host(),
-                                    candidate->getLoginUser().id);
-    if (auto* owner = accountForBackend(existing))
-        return {AccountEditStatus::AlreadyConnected, owner->id()};
-    qWarning("Authenticated identity does not match the edited account");
-    return {};
 }
 
 void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
@@ -778,16 +717,6 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
     });
 }
 
-void AccountManager::discardCandidate(Backend* backend)
-{
-    if (auto* owner = loginCandidateOwner(backend)) {
-        if (owner->record())
-            owner->cancelPending(AccountConnectionState::AuthenticationRequired);
-        else
-            discardUnconfiguredAccount(owner);
-    }
-}
-
 bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                       const QString& userId, const QString& loginName,
                                       const QString& displayName)
@@ -812,6 +741,9 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                                 item->id()) != item->id())
             return false;
     }
+    for (auto& record : updated.accounts)
+        if (record.id == item->id() && !displayName.isEmpty())
+            record.name = displayName;
     _layout = std::move(updated);
     return true;
 }

@@ -56,7 +56,6 @@
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
 #include "application/ApplicationRuntime.h"
-#include "application/LoginAttempt.h"
 #include "backend/Account.h"
 #include "platform/desktop/activity/DesktopActivitySource.h"
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
@@ -479,52 +478,35 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         return;
     }
 
-    const auto edit = runtime.accounts().beginAccountEdit(recoveryAccountId);
-    if (!edit)
+    auto* item = runtime.accounts().beginAccountEdit(recoveryAccountId);
+    if (!item || !item->record())
         return;
-    const QPointer<Backend> candidate(edit->candidate);
-    const bool lockIdentity = !edit->server.isEmpty() && !edit->login.isEmpty();
-    if (!candidate && !edit->connected)
-        return;
-    LoginDialog* dialog = nullptr;
-    if (candidate) {
-        auto* attempt = new LoginAttempt(*candidate);
-        dialog = new LoginDialog(mainWindow.get(), *attempt,
-            lockIdentity ? edit->server : suggestedServer,
-            lockIdentity ? edit->login : suggestedLogin, lockIdentity);
-        attempt->setParent(dialog);
-    } else {
-        dialog = new LoginDialog(mainWindow.get(), edit->server, edit->login);
-    }
+    const auto record = *item->record();
+    auto* dialog = new LoginDialog(mainWindow.get(),
+        record.serverBaseUrl.isEmpty() ? suggestedServer : record.serverBaseUrl,
+        record.loginName.isEmpty() ? suggestedLogin : record.loginName, item);
     loginDialog = dialog;
-    dialog->configureExistingAccount(edit->displayName, edit->serverUserId, edit->connected);
+    dialog->configureExistingAccount(record.name, record.serverUserId,
+                                     item->backend() != nullptr);
     if (!mainWindow)
         trayWindow.setWindow(dialog);
 
-    connect(dialog, &QObject::destroyed, this, [this, candidate] {
-        // AccountManager ignores candidates already adopted by an Account.
-        runtime.accounts().discardCandidate(candidate.data());
-    });
     connect(dialog, &QDialog::rejected, this, [this, dialog] {
         if (loginDialog == dialog)
             loginDialog = nullptr;
         if (trayWindow.window() == dialog)
             trayWindow.setWindow(mainWindow.get());
     });
-    connect(dialog, &QDialog::accepted, this,
-            [this, dialog, candidate, recoveryAccountId] {
+    connect(dialog, &QDialog::accepted, this, [this, dialog, recoveryAccountId] {
         loginDialog = nullptr;
-        const auto result = runtime.accounts().finishAccountEdit(
-            recoveryAccountId, candidate.data(), dialog->submittedNewCredentials(),
-            dialog->authenticatedLoginName(), dialog->displayName());
-        if (result.status == AccountManager::AccountEditStatus::AlreadyConnected) {
-            selectAccount(result.accountId, true);
-        } else if (result.status == AccountManager::AccountEditStatus::Authenticated) {
-            selectAccount(result.accountId);
-            if (mainWindow) {
-                trayWindow.setWindow(mainWindow.get());
-                mainWindow->show();
-            }
+        if (!dialog->submittedNewCredentials()) {
+            runtime.accounts().saveAccountAlias(recoveryAccountId, dialog->displayName());
+            return;
+        }
+        selectAccount(recoveryAccountId);
+        if (mainWindow) {
+            trayWindow.setWindow(mainWindow.get());
+            mainWindow->show();
         }
     });
     dialog->open();

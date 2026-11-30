@@ -68,16 +68,49 @@ Backend* Account::beginLogin()
     return createPendingBackend();
 }
 
+Account::CredentialError Account::validateCredentials(const BackendLoginData& credentials)
+{
+    const QUrl endpoint(credentials.domain);
+    if (!endpoint.isValid() || endpoint.host().isEmpty()
+        || (endpoint.scheme() != QLatin1String("https")
+            && endpoint.scheme() != QLatin1String("http")))
+        return CredentialError::InvalidServer;
+    if (credentials.username.isEmpty()
+        || (credentials.password.isEmpty() && credentials.token.isEmpty()))
+        return CredentialError::MissingCredentials;
+    return CredentialError::None;
+}
+
+void Account::cancelLogin()
+{
+    if (_pending)
+        cancelPending(AccountConnectionState::AuthenticationRequired);
+}
+
 void Account::login(const BackendLoginData& credentials, const QString& displayName,
                     std::function<void(bool, QString)> done, TokenPersistence persistence)
 {
-    auto* session = beginLogin();
+    if (validateCredentials(credentials) != CredentialError::None) {
+        if (done) done(false, {});
+        return;
+    }
+    auto* session = createPendingBackend();
     if (!session) {
         if (done) done(false, {});
         return;
     }
     const QPointer<Account> guard(this);
     const QPointer<Backend> pending(session);
+    connect(session, &Backend::onNetworkError, this,
+            [this, session](uint32_t number, const QString& text) {
+        if (pendingBackend() == session)
+            emit loginNetworkError(number, text);
+    });
+    connect(session, &Backend::onHttpError, this,
+            [this, session](uint32_t number, const QString& text) {
+        if (pendingBackend() == session)
+            emit loginHttpError(number, text);
+    });
     session->login(credentials, [guard, pending, loginName = credentials.username,
                                  displayName, persistence, done = std::move(done)](const QString& token) {
         if (!guard || !pending || guard->pendingBackend() != pending.data())
