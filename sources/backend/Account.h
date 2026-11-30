@@ -51,6 +51,9 @@ private:
     friend class AccountManager;
     void setState(AccountConnectionState state);
     Backend* createPendingBackend();
+    void restoreSavedSession();
+    void restoreFailed(bool retryable);
+    void observeBackend();
     void cancelPending(AccountConnectionState nextState);
     bool adoptBackend(Backend* backend);
     void suspendBackend();

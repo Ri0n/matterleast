@@ -75,3 +75,7 @@ After maintainer review, separate account data lifetime from the network session
 ### Initial authentication ownership
 
 Every login Backend is now created by Account, including user-entered credentials. An unregistered Account has a stable provisional UUID but no layout record or published model row; successful first authentication inserts that same UUID and promotes the same QObject. If verification resolves an existing identity, transfer its candidate to the existing durable Account only after identity and admission checks. Closing or rejecting the credential form retires only its unregistered Account. Saved-token restoration still uses the durable Account's pending Backend directly. No extra session wrapper or speculative persisted account is introduced.
+
+### Saved session workflow
+
+Account performs keyring read, single identity verification, candidate cancellation and authenticated identity validation. Account also observes its current Backend's authentication expiry, server version and realtime continuity. AccountManager still admits accounts to active profiles and provides the existing shared retry scheduler, so timing and exclusive-profile barriers do not change. Saved login captures configuration before state notifications; callbacks are fenced by both Account and pending Backend identity.

@@ -870,42 +870,7 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
     // BEFORE observing the WebSocket state: a socket may already be offline,
     // and clearing later would silently erase its newly scheduled retry.
     cancelRetry(item->id());
-    const QString registeredId = item->id();
-    connect(backend, &Backend::authenticationExpired, this,
-            [this, backend] { requestLogout(*backend, true); });
-    connect(backend, &Backend::serverVersionChanged, this, [this, registeredId, backend] {
-        const Account* current = account(registeredId);
-        if (current && current->backend() == backend)
-            rebuildModel();
-    });
-    connect(backend, &Backend::onWebSocketConnectionStateChanged, this,
-            [this, registeredId, backend](WebSocketConnector::ConnectionState state) {
-        Account* item = account(registeredId);
-        if (!item || item->backend() != backend)
-            return;
-        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            scheduleRetry(registeredId, RetryKind::WebSocket);
-        else if (state == WebSocketConnector::ConnectionState::Connecting)
-            cancelRetry(registeredId, false);
-        else if (state == WebSocketConnector::ConnectionState::Disconnected)
-            cancelRetry(registeredId);
-    });
-    connect(backend, &Backend::realtimeStreamConfirmed, this,
-            [this, registeredId, backend](bool isReconnect, bool continuityVerified) {
-        Account* item = account(registeredId);
-        if (!item || item->backend() != backend)
-            return;
-        cancelRetry(registeredId);
-        if (!isReconnect || !activeProfileAccountIds().contains(registeredId))
-            return;
-        if (continuityVerified)
-            backend->reconcileAfterReliableReplay();
-        else
-            reloadSessionAfterReplayGap(registeredId);
-    });
-    if (backend->webSocketConnectionState()
-        == WebSocketConnector::ConnectionState::WaitingForReconnect)
-        scheduleRetry(registeredId, RetryKind::WebSocket);
+    item->observeBackend();
     const bool firstAccount = _selectedId.isEmpty();
     if (firstAccount)
         _selectedId = id;
@@ -1010,102 +975,18 @@ void AccountManager::restoreAccount(const QString& id)
 
     _manuallyDisconnected.remove(id); // An explicit Connect overrides the pause.
     cancelRetry(id, false);
-    qCInfo(accountRestoreLog) << "Starting session restoration for account" << id;
-    Backend* backend = item->createPendingBackend();
-    if (!backend) {
-        qCWarning(accountRestoreLog) << "Could not create pending backend for account" << id;
-        return;
-    }
-    QPointer<Account> accountGuard(item);
-    QPointer<Backend> backendGuard(backend);
-    const QString server = record->serverBaseUrl;
-    const QString login = record->loginName;
-    SessionTokenStore::read(item, server, login,
-                            [this, accountGuard, backendGuard, server, login](
-                                SessionTokenStore::ReadStatus status,
-                                const QString& token) {
-        Account* account = accountGuard.data();
-        Backend* backend = backendGuard.data();
-        if (!account || !backend || account->pendingBackend() != backend)
-            return;
-        qCInfo(accountRestoreLog) << "Saved session keyring lookup for account"
-                                  << account->id()
-                                  << (status == SessionTokenStore::ReadStatus::Found ? "found"
-                                      : status == SessionTokenStore::ReadStatus::NotFound
-                                          ? "not-found" : "unavailable");
-        if (status != SessionTokenStore::ReadStatus::Found) {
-            const QString accountId = account->id();
-            const bool unavailable = status != SessionTokenStore::ReadStatus::NotFound;
-            account->cancelPending(unavailable
-                ? AccountConnectionState::Unavailable
-                : AccountConnectionState::AuthenticationRequired);
-            // A temporarily locked/unavailable secure store is not a missing
-            // credential; retry it through the shared connection policy.
-            if (unavailable && activeProfileAccountIds().contains(accountId)
-                && _suspendingProfileAccounts.isEmpty())
-                scheduleRetry(accountId, RetryKind::SavedSession);
-            else
-                cancelRetry(accountId);
-            return;
-        }
+    item->restoreSavedSession();
+}
 
-        BackendLoginData credentials;
-        credentials.domain = server;
-        credentials.username = login;
-        credentials.token = token;
-        qCInfo(accountRestoreLog) << "Verifying saved session for account" << account->id();
-        // Backend performs a single /users/me verification. AccountManager
-        // handles the outcome; the shared reconnect scheduler owns *all*
-        // future retry timing, including initial short delays and VPN changes.
-        backend->login(credentials,
-            [this, accountGuard, backendGuard](const QString& authenticatedToken) {
-                Account* account = accountGuard.data();
-                Backend* backend = backendGuard.data();
-                if (!account || !backend || account->pendingBackend() != backend)
-                    return;
-                if (authenticatedToken.isEmpty()) {
-                    const bool transient = backend->lastLoginFailureTransient();
-                    qCWarning(accountRestoreLog)
-                        << "Saved session verification did not succeed for account"
-                        << account->id() << "transient" << transient;
-                    const QString accountId = account->id();
-                    account->cancelPending(
-                        transient ? AccountConnectionState::Unavailable
-                                  : AccountConnectionState::AuthenticationRequired);
-                    // State observers may synchronously change the profile.
-                    if (transient && activeProfileAccountIds().contains(accountId)
-                        && _suspendingProfileAccounts.isEmpty())
-                        scheduleRetry(accountId, RetryKind::SavedSession);
-                    else
-                        cancelRetry(accountId);
-                    return;
-                }
-                const WorkspaceLayout::Account* record = account->record();
-                if (!record || accountIdentityKey(
-                        record->serverBaseUrl, record->serverUserId)
-                        != accountIdentityKey(backend->networkSession().host(),
-                                               backend->getLoginUser().id)) {
-                    qCWarning(accountRestoreLog)
-                        << "Saved credentials resolved to a different remote identity for account"
-                        << account->id();
-                    cancelRetry(account->id());
-                    account->cancelPending(AccountConnectionState::AuthenticationRequired);
-                    return;
-                }
-                if (!adoptAuthenticated(backend, record->loginName,
-                                        record->name, account->id(), false)) {
-                    qCWarning(accountRestoreLog)
-                        << "Verified session could not be adopted for account"
-                        << account->id();
-                    cancelRetry(account->id());
-                    account->cancelPending(AccountConnectionState::AuthenticationRequired);
-                } else {
-                    // adoptAuthenticated already completed the HTTP phase and
-                    // scheduled WebSocket recovery if it was disconnected.
-                    qCInfo(accountRestoreLog) << "Session restored for account" << account->id();
-                }
-        });
-    });
+void AccountManager::accountRestoreFailed(Account* item, bool retryable)
+{
+    const QString id = item->id();
+    // State observers may synchronously change the admitted profile.
+    if (retryable && activeProfileAccountIds().contains(id)
+        && _suspendingProfileAccounts.isEmpty())
+        scheduleRetry(id, RetryKind::SavedSession);
+    else
+        cancelRetry(id);
 }
 
 void AccountManager::prepareStop(Account* item, bool authenticationExpired)

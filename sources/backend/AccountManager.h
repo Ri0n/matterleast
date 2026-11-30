@@ -145,6 +145,8 @@ signals:
     void credentialsStored(const QString& server, const QString& loginName);
 
 private:
+    friend class Account;
+    void accountRestoreFailed(Account* item, bool retryable);
     void saveAccountAlias(const QString& accountId, const QString& displayName);
     Account* ensureAccount(const QString& id, Account* candidate = nullptr);
     Account* loginCandidateOwner(const Backend* backend) const;
