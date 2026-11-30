@@ -45,7 +45,7 @@ model merely to change its presentation.
   and corrupts both tab revisit and Back history positions. Defer visibility
   only for the new-tab navigation path, then reveal it after activation.
 - Tab titles use a leading star for their own unread domain. Channel/DM/GM
-  tabs use `SidebarService::isChannelUnread()` or a channel mention. Thread
+  tabs use `ConversationsManager::isChannelUnread()` or a channel mention. Thread
   tabs use their `FollowingModel::Entry::requiresAttention()`, including CRT
   counters and manual unread; they never inherit parent-channel unreadness.
   No known thread entry means no evidence for a star. Channel activity signals
@@ -301,3 +301,5 @@ The old unbound restart fixture path is temporarily retained until its tests
 are rewritten to use the same View-owned persisted format. It is not used by
 production windows. The QtCore snapshot test also links the dated migration
 implementation to exercise the actual import path.
+
+Semantic route resolution in `AppNavigationService` uses an optional frontend binding: the existing-destination activator is scoped to a weak QObject owner, and external links are emitted as data. Desktop `MainWindow` binds those signals to its existing presentation controller and browser adapter. The resolver does not include Widgets or launch a browser itself.

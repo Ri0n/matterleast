@@ -14,7 +14,6 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
-class MainWindow;
 
 /** Semantic application navigation. Post retrieval belongs to PostRepository. */
 class AppNavigationService final : public QObject
@@ -24,9 +23,11 @@ public:
     using NavigationCallback = std::function<void(bool)>;
 
     static AppNavigationService& instance(Backend& backend);
-    // Bind this account's navigation service to the permanent application window.
-    void bindMainWindow(MainWindow& window);
-    void unbindMainWindow(MainWindow& window);
+    using ExistingDestinationActivator =
+        std::function<bool(const QString&, const QString&, bool)>;
+    // One optional frontend binding per session; the owner is weakly held.
+    bool bindPresentation(QObject& owner, ExistingDestinationActivator activate);
+    void unbindPresentation(QObject& owner);
     void cancelPendingNavigation() { navigationRequests.begin(); }
     quint64 beginNavigation();
     bool isNavigationCurrent(quint64 generation) const { return navigationRequests.isCurrent(generation); }
@@ -49,6 +50,7 @@ public:
 signals:
     /** Emitted synchronously whenever a newer semantic navigation supersedes pending work. */
     void navigationStarted();
+    void externalUrlRequested(const QUrl& url);
 
     void channelRequested(const QString& channelId,
                           const QString& postId,
@@ -86,7 +88,9 @@ private:
                      bool inTab);
 
     Backend& backend;
-    QPointer<MainWindow> presentationWindow;
+    QPointer<QObject> presentationOwner;
+    ExistingDestinationActivator existingDestinationActivator;
+    QMetaObject::Connection presentationDestroyed;
     NavigationRequestGate navigationRequests;
 };
 

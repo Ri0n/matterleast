@@ -1,5 +1,5 @@
 # A5 — conversation ownership and navigation
-Status: planned. [Roadmap](../android-architecture-plan.md).
+Status: started; semantic routing no longer directly depends on Widgets; full conversation ownership pending. [Roadmap](../android-architecture-plan.md).
 
 ## Existing and findings
 [Navigation tabs](../navigation-tabs.md), [multi-server workspaces](../multi-server-workspaces.md), [session restoration](../session-restoration-lazy-threads.md), [post source architecture](../post-source-architecture.md). ViewNavigationSession is QAbstractListModel, AppNavigationService references MainWindow, NavigationUiController and ChannelPageHost own desktop placement. ChatArea.cpp contains setupPostSource, init/deinit, activate/deactivate, restore draft, peer/member/header state, timeline recovery; split ChatAreaNavigation/Composer/ReadState/Typing/PostActions/Profile etc. Existing docs define one desktop ChatArea per live channel object, thread reparenting without cloning and tab semantic identity.
@@ -8,3 +8,7 @@ ConversationController (working name) owns reusable exact account/session + chan
 AppNavigationService split semantic route/resolve/cancel vs desktop activation/window placement. Preserve ViewNavigationSession, pinned tabs and persisted bookmarks, per-view histories, docked/detached reparenting and actual visual layout. No UI conditional compilation for frontend choice, no common desktop widget superclass.
 ## PR sequence / verification
 A5.1 inventory methods, signals and owner/lifetime graph; characterize navigation tests. A5.2 semantic route and account scoping; A5.3 conversation source/context controller; A5.4 action/state bindings and desktop cleanup. Verify same-source lifetimes across page recreation, explicit vs passive restore, thread pin/detach, canonical unique tab, late result cancel, multi-account notification/permalink, logout during navigation. Existing NavigationTabsModelTest, ViewNavigationSessionTest, ThreadTabsIntegrationTest, NavigationRequestGateTest, ThreadSidebarContextPolicyTest and workspace tests. Manual desktop layout unchanged. Pending.
+
+### First presentation boundary
+
+AppNavigationService remains a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Full account-scoped navigation/controller lifetime and target linkage remain pending.

@@ -336,6 +336,36 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void navigationServiceUsesOptionalPresentationBinding()
+    {
+        Backend backend;
+        backend.networkSession().setHost(QStringLiteral("https://example.test/"));
+        auto& service = AppNavigationService::instance(backend);
+        QSignalSpy external(&service, &AppNavigationService::externalUrlRequested);
+        const QUrl url(QStringLiteral("https://external.example.test/page"));
+        service.openUrl(url);
+        QCOMPARE(external.size(), 1);
+        QCOMPARE(external.takeFirst().at(0).toUrl(), url);
+
+        auto owner = std::make_unique<QObject>();
+        int activated = 0;
+        QVERIFY(service.bindPresentation(*owner, [&](const QString&, const QString&, bool) {
+            ++activated;
+            return true;
+        }));
+        QVERIFY(!service.bindPresentation(*owner, {}));
+        const auto generation = service.beginNavigation();
+        owner.reset();
+        QVERIFY(!service.isNavigationCurrent(generation));
+        QCOMPARE(activated, 0);
+
+        QObject replacement;
+        QVERIFY(service.bindPresentation(replacement, {}));
+        const auto second = service.beginNavigation();
+        service.unbindPresentation(replacement);
+        QVERIFY(!service.isNavigationCurrent(second));
+    }
+
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()
     {
         Backend first;

@@ -3,7 +3,6 @@
 #include <functional>
 #include <utility>
 
-#include <QDesktopServices>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -21,9 +20,7 @@
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
-#include "mainwindow.h"
 #include "navigation/MattermostUrlRouter.h"
-#include "navigation/NavigationUiController.h"
 
 namespace Mattermost {
 namespace {
@@ -286,50 +283,32 @@ AppNavigationService::AppNavigationService(Backend& sourceBackend)
     setObjectName(QStringLiteral("appNavigationService"));
 }
 
-void AppNavigationService::bindMainWindow(MainWindow& window)
+bool AppNavigationService::bindPresentation(QObject& owner, ExistingDestinationActivator activate)
 {
-    // A shared MainWindow admits each live account explicitly. Never bind
-    // an unregistered session or resolve it from the selected profile.
-    if (!window.admitsNavigationBackend(backend)) {
-        qWarning("Cannot bind navigation to a MainWindow from another account");
-        return;
-    }
-    if (presentationWindow == &window)
-        return;
+    if (presentationOwner == &owner)
+        return false;
 
-    if (presentationWindow)
-        QObject::disconnect(this, nullptr, presentationWindow, nullptr);
-    presentationWindow = &window;
-    connect(this, &AppNavigationService::navigationStarted, &window,
-            [this, &window] { window.beginSemanticNavigationFrom(&backend); });
-    connect(this, &AppNavigationService::channelRequested, &window,
-            [this, &window](const QString& channelId, const QString& postId,
-                            const QString& rootId, const QStringList& contextPostIds,
-                            bool reachedOldest, bool reachedNewest, bool preserveIfOpen) {
-        window.openChannelPostForBackend(backend, channelId, postId, rootId,
-                                         contextPostIds, reachedOldest, reachedNewest,
-                                         preserveIfOpen);
+    if (presentationOwner)
+        unbindPresentation(*presentationOwner);
+    presentationOwner = &owner;
+    existingDestinationActivator = std::move(activate);
+    presentationDestroyed = connect(&owner, &QObject::destroyed, this, [this] {
+        cancelPendingNavigation();
+        presentationOwner.clear();
+        existingDestinationActivator = {};
     });
-    // Binding must not instantiate the navigation controller while MainWindow
-    // is still being constructed. It reparents the central content splitter;
-    // doing so prematurely changes widget geometry and scroll anchoring.
-    // The tab slot is resolved lazily only when a tab is actually requested.
-    connect(this, &AppNavigationService::tabRequested, &window,
-            [this, &window](const QString& channelId, const QString& rootId,
-                      const QString& postId, const QStringList& contextPostIds,
-                      bool reachedOldest, bool reachedNewest) {
-        NavigationUiController::instance(window).openInTab(
-            backend, channelId, rootId, postId, contextPostIds,
-            reachedOldest, reachedNewest);
-    });
+    return true;
 }
 
-void AppNavigationService::unbindMainWindow(MainWindow& window)
+void AppNavigationService::unbindPresentation(QObject& owner)
 {
-    if (presentationWindow != &window) return;
+    if (presentationOwner != &owner)
+        return;
     cancelPendingNavigation();
-    disconnect(this, nullptr, &window, nullptr);
-    presentationWindow.clear();
+    disconnect(this, nullptr, &owner, nullptr);
+    disconnect(presentationDestroyed);
+    presentationOwner.clear();
+    existingDestinationActivator = {};
 }
 
 quint64 AppNavigationService::beginNavigation()
@@ -344,10 +323,10 @@ bool AppNavigationService::activateExistingDestination(
     const QString& rootId,
     bool restoreBookmark)
 {
-    if (channelId.isEmpty() || !presentationWindow)
+    if (channelId.isEmpty() || !presentationOwner || !existingDestinationActivator)
         return false;
-    return NavigationUiController::instance(*presentationWindow).activateExistingTab(
-        backend, channelId, rootId, restoreBookmark);
+    const auto activate = existingDestinationActivator;
+    return activate(channelId, rootId, restoreBookmark);
 }
 
 BackendChannel* AppNavigationService::findChannel(const QString& teamName,
@@ -578,7 +557,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         ? route.resolvedUrl
         : (url.isRelative() ? serverUrl.resolved(url) : url);
     beginNavigation();
-    QDesktopServices::openUrl(browserUrl);
+    emit externalUrlRequested(browserUrl);
 }
 
 void AppNavigationService::openPost(const QString& postId)
