@@ -8,10 +8,8 @@
 
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
-#include "backend/Backend.h"
 #include "backend/SessionTokenStore.h"
 #include "backend/types/BackendLoginData.h"
-#include "backend/types/BackendUser.h"
 #include "options/MLOptions.h"
 #include "NavigationSnapshotMigration.h"
 #include "navigation/ViewNavigationSession.h"
@@ -92,10 +90,10 @@ void MigrationManager::cancel()
     qCInfo(migrationLog) << "Migration cancelled by an explicit login; step" << _currentStep;
     _running = false;
     _completion = {};
-    QPointer<Backend> candidate = _candidate;
+    const QPointer<Account> candidate = _candidate;
     _candidate.clear();
-    if (candidate && candidate->parent() == &_accounts)
-        _accounts.discardCandidate(candidate.data());
+    if (candidate)
+        _accounts.discardUnconfiguredAccount(candidate.data());
 }
 
 void MigrationManager::finish(Result result)
@@ -297,69 +295,32 @@ void MigrationManager::authenticateLegacy(
 {
     qCInfo(migrationLog) << "Verifying legacy credentials;"
                          << "source" << (alreadyInKeychain ? "keyring" : "legacy-settings");
-    Backend* candidate = _accounts.createLoginBackend();
-    _candidate = candidate;
-    QPointer<Backend> guardedCandidate(candidate);
-    QPointer<MigrationManager> guard(this);
+    auto* item = _accounts.createAccount();
+    _candidate = item;
+    const QPointer<Account> candidate(item);
+    const QPointer<MigrationManager> guard(this);
 
     BackendLoginData credentials;
     credentials.domain = server;
     credentials.username = login;
     credentials.token = token;
-    candidate->login(credentials,
-        [this, guard, guardedCandidate, server, login, token, alreadyInKeychain](
-            const QString& verifiedToken) {
-        if (!guard || !_running || !guardedCandidate)
+    const auto persistence = alreadyInKeychain ? Account::TokenPersistence::AlreadyStored
+                                               : Account::TokenPersistence::Required;
+    item->login(credentials, {}, [guard, candidate](bool accepted, const QString&) {
+        if (!guard || !guard->_running || !candidate || guard->_candidate != candidate)
             return;
-        Backend* backend = guardedCandidate.data();
-        if (verifiedToken.isEmpty()) {
-            const bool transient = backend->lastLoginFailureTransient();
-            qCWarning(migrationLog) << "Legacy credential verification failed;"
-                                    << "transient" << transient;
-            _accounts.discardCandidate(backend);
-            finish(transient ? Result::Unavailable
-                             : Result::ManualSignInRequired);
+        if (!accepted) {
+            const bool unavailable = candidate->state() == AccountConnectionState::Unavailable;
+            qCWarning(migrationLog) << "Legacy account authentication failed;"
+                                    << "unavailable" << unavailable;
+            guard->_accounts.discardUnconfiguredAccount(candidate.data());
+            guard->finish(unavailable ? Result::Unavailable : Result::ManualSignInRequired);
             return;
         }
-        const QString display = QUrl(backend->serverDomain()).host()
-            + QStringLiteral(" — ") + backend->getLoginUser().username;
-
-        const auto accept = [this, guard, guardedCandidate, login, display] {
-            if (!guard || !_running || !guardedCandidate)
-                return;
-            if (!_accounts.adoptAuthenticated(
-                    guardedCandidate.data(), login, display, {}, false)) {
-                qCWarning(migrationLog) << "Verified legacy session could not be registered";
-                _accounts.discardCandidate(guardedCandidate.data());
-                finish(Result::ManualSignInRequired);
-                return;
-            }
-            qCInfo(migrationLog) << "Legacy account authenticated and adopted";
-            finish(completeLegacyMigration()
-                ? Result::Complete : Result::Unavailable);
-        };
-
-        if (alreadyInKeychain) {
-            accept();
-        } else {
-            // A plaintext token is written only after /users/me verified it.
-            // Until keychain confirms success, the old settings remain intact
-            // and no durable account record is committed.
-            SessionTokenStore::write(this, server, login, verifiedToken,
-                [this, guard, guardedCandidate, accept](bool written) {
-                if (!guard || !_running)
-                    return;
-                if (!written) {
-                    qCWarning(migrationLog) << "Could not store verified legacy token in keyring";
-                    if (guardedCandidate)
-                        _accounts.discardCandidate(guardedCandidate.data());
-                    finish(Result::Unavailable);
-                    return;
-                }
-                accept();
-            });
-        }
-    });
+        qCInfo(migrationLog) << "Legacy account authenticated";
+        guard->finish(guard->completeLegacyMigration()
+            ? Result::Complete : Result::Unavailable);
+    }, persistence);
 }
 
 } // namespace Mattermost

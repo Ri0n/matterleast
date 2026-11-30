@@ -154,7 +154,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this);
+                UserSearchDialog::showConversationPicker(*owner, this, navigationAccount(accountId));
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
                     TeamChannelsListDialog::showForTeam(
@@ -237,6 +237,11 @@ Backend& MainWindow::backendInstance() const
 {
     Q_ASSERT(_backend);
     return *_backend.data();
+}
+
+Account* MainWindow::navigationAccount(const QString& accountId) const
+{
+    return ui->channelList->accountForId(accountId);
 }
 
 Backend* MainWindow::navigationBackend(const QString& accountId) const
@@ -401,6 +406,8 @@ void MainWindow::refreshQueueAccounts()
 
 void MainWindow::installServersSidebar(AccountManager& manager)
 {
+    ui->channelList->setAccountManager(manager);
+    attentionList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager
@@ -985,7 +992,8 @@ void MainWindow::openSavedMessages(const QString& teamId)
     }
     if (!savedMessagesPage) {
         savedMessagesPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
+            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget,
+            navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
     }
     showCollectionPage(savedMessagesPage);
     savedMessagesPage->activateSaved();
@@ -1009,7 +1017,7 @@ void MainWindow::openDrafts(const QString& teamId)
     if (!draftsPage) {
         draftsPage = new PostCollectionView(
             backendInstance(), PostCollectionView::Mode::Drafts,
-            ui->chatAreaStackedWidget);
+            ui->chatAreaStackedWidget, navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
         auto* page = draftsPage.data();
         connect(page, &PostCollectionView::draftActivated, this,
                 [this, page](const QString& channelId, const QString& rootId,
@@ -1048,7 +1056,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
+            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget,
+            navigationAccount(ui->channelList->accountIdForBackend(&source)));
     }
 
     const bool scopedSearch = !channelId.isEmpty();
@@ -1077,7 +1086,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
 void MainWindow::openDirectMessageSearch()
 {
     if (!backendOrNull()) return;
-	UserSearchDialog::showConversationPicker(backendInstance(), this);
+	UserSearchDialog::showConversationPicker(backendInstance(), this,
+        navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
 }
 
 void MainWindow::createMenu()

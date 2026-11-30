@@ -8,6 +8,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
@@ -279,7 +280,10 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 parentArea = nullptr;
             }
 
-            threadArea = new ChatArea(source, *channel, rootId, parentArea);
+            if (auto* account = navigationAccount(accountId))
+                threadArea = new ChatArea(account, *channel, rootId, parentArea);
+            else
+                threadArea = new ChatArea(source, *channel, rootId, parentArea);
             if (parentArea) {
                 parentArea->threadsAreas.insert(threadArea);
             }

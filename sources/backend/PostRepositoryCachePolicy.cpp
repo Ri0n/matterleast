@@ -97,7 +97,7 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend.getCurrentChannel();
+    BackendChannel* const currentChannel = backend ? backend->getCurrentChannel() : nullptr;
     if (currentChannel && currentChannel->id == channelId) {
         // setCurrentChannel() happens before the active ChatArea starts loading
         // its source. Any cache-policy decision for that channel is therefore a
@@ -111,7 +111,7 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
         // Mattermost persists channel_open_time as a user preference. Use it as
         // a lazy startup seed so we do not need to cache every joined channel
         // merely to reconstruct yesterday's working set.
-        const quint64 serverOpenTime = SidebarService::instance(backend).channelOpenTime(channelId);
+        const quint64 serverOpenTime = backend ? SidebarService::instance(*backend).channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }
@@ -137,7 +137,7 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend.getCurrentChannel();
+    BackendChannel* const currentChannel = backend ? backend->getCurrentChannel() : nullptr;
     if (currentChannel && currentChannel->id == channelId) {
         self->recordChannelOpened(channelId);
     }
@@ -145,7 +145,7 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     const QString key = channelInterestKey(account.server, account.userId, channelId);
     auto it = channelOpenedAtByAccount.constFind(key);
     if (it == channelOpenedAtByAccount.cend()) {
-        const quint64 serverOpenTime = SidebarService::instance(backend).channelOpenTime(channelId);
+        const quint64 serverOpenTime = backend ? SidebarService::instance(*backend).channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }

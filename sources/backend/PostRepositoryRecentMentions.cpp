@@ -12,6 +12,7 @@
 #include <QTimeZone>
 
 #include "Backend.h"
+#include "Storage.h"
 #include "NetworkRequest.h"
 #include "QByteArrayCreator.h"
 
@@ -83,6 +84,10 @@ void PostRepository::searchRecentMentions(const QString& terms,
                                           int perPage,
                                           CollectionCallback callback)
 {
+    if (!backend || !storage.loginUser) {
+        if (callback) callback(CollectionPage{});
+        return;
+    }
     const QString query = terms.trimmed();
     if (query.isEmpty()) {
         if (callback) {
@@ -100,18 +105,21 @@ void PostRepository::searchRecentMentions(const QString& terms,
         {QStringLiteral("is_or_search"), true},
         {QStringLiteral("include_deleted_channels"), true},
         {QStringLiteral("time_zone_offset"),
-         currentUserTimeZoneOffset(backend.getLoginUser())},
+         currentUserTimeZoneOffset(*storage.loginUser)},
         {QStringLiteral("page"), safePage},
         {QStringLiteral("per_page"), safePerPage},
     };
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("posts/search"));
-    httpConnector.post(
+    NetworkRequest request(backend->networkSession(), QStringLiteral("posts/search"));
+    backend->httpTransport().post(
         request,
         QByteArrayCreator(body),
         HttpResponseCallback(
-            [safePerPage, callback = std::move(callback)](
+            [guard = QPointer<PostRepository>(this), generation = sessionGeneration,
+             safePerPage, callback = std::move(callback)](
                 QVariant status, const QJsonDocument& document) mutable {
+                if (!guard || guard->sessionGeneration != generation)
+                    return;
                 if (callback) {
                     callback(recentMentionsPageFromDocument(
                         status, document, safePerPage));

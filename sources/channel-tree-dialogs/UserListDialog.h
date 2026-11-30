@@ -28,6 +28,7 @@
 #include <set>
 
 #include <QMetaObject>
+#include <QPointer>
 #include <QVariant>
 #include <QVector>
 
@@ -38,6 +39,7 @@ class QTableWidgetItem;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendTeamMember;
 class BackendChannelMember;
@@ -55,13 +57,14 @@ public:
     void addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)	override;
     void setItemCountLabel (uint32_t count) 								override;
     void removeRowByData (const BackendUser& user);
-    void setProfileBackend(Backend* backend);
+    void setProfileBackend(Backend* backend, Account* account = nullptr);
 protected:
     void changeEvent(QEvent* event) override;
     void create (const FilterListDialogConfig& cfg, const std::set<UserListEntry>& users, const QStringList& columnNames);
 
     QMap<const BackendUser*, QTableWidgetItem*> dataToItemMap;
     Backend* profileBackend = nullptr;
+    QPointer<Account> profileAccount;
 
 private:
     void clearVisualConnections();

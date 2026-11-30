@@ -20,6 +20,7 @@
 #include "ThreadSummaryWidget.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 
@@ -58,8 +59,9 @@ constexpr int MaxParticipantAvatars = 5;
 ThreadSummaryWidget::ThreadSummaryWidget(Backend& backend,
                                          BackendChannel& channel,
                                          BackendPost& rootPost,
-                                         QWidget* parent)
+                                         QWidget* parent, Account* account)
     : QWidget(parent)
+    , _account(account)
     , backend(backend)
     , channel(channel)
     , rootPost(rootPost)
@@ -234,7 +236,8 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         }
 
         watchUser(user);
-        AvatarService::instance(backend).ensureAvatar(*user);
+        if (auto* account = _account.data(); account && account->avatars())
+            account->avatars()->ensureAvatar(*user);
 
         auto* avatar = new ClickableLabel(this);
         avatar->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);
@@ -244,7 +247,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
             avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
         }
         connect(avatar, &ClickableLabel::clicked, this, [this, user] {
-            UserProfileDialog::showTransient(backend, *user, this);
+            UserProfileDialog::showTransient(backend, *user, this, _account.data());
         });
         layout->addWidget(avatar, 0, Qt::AlignVCenter);
     }

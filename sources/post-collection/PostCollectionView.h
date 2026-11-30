@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointer>
 
 #include <memory>
 #include <vector>
@@ -18,6 +19,7 @@ class QToolButton;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -51,7 +53,7 @@ public:
         Pinned,
     };
 
-    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr);
+    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr, Account* account = nullptr);
     ~PostCollectionView() override;
 
     Mode viewMode() const { return mode; }
@@ -100,6 +102,7 @@ private:
     void unpinPost(const QString& postId, QAbstractButton* button);
     void updateStatus();
 
+    QPointer<Account> _account;
     Backend& backend;
     Mode mode;
     CollectionList* list = nullptr;

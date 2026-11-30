@@ -1,14 +1,10 @@
 #pragma once
 
-#include <optional>
-
-#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QString>
-#include <QTimer>
 #include <QVector>
 
 #include "workspaces/AccountListModel.h"
@@ -57,6 +53,7 @@ public:
 
     Account* account(const QString& id) const { return _byId.value(id, nullptr); }
     Account* accountForBackend(const Backend* backend) const;
+    // Configured accounts in persisted catalog order, excluding unsaved forms.
     QVector<Account*> allAccounts() const;
     QVector<Backend*> registeredBackends() const;
 
@@ -73,40 +70,17 @@ public:
     // network lifetime reconciliation remains owned by AccountManager.
     bool applyLayoutEdits(const WorkspaceLayout& proposed, QString* error = nullptr);
 
-    // Temporary candidates for user-entered credentials belong to this
-    // manager until successfully reparented to their durable Account.
-    Backend* createLoginBackend();
+    // Runtime registration is immediate; only verified configuration is persisted.
+    Account* createAccount();
+    void discardUnconfiguredAccount(Account* account);
 
-    // Snapshot of editable account metadata and the manager-owned login
-    // candidate. The frontend releases the candidate with discardCandidate()
-    // when its editor closes; adopted sessions are no longer candidates.
-    struct AccountEdit {
-        QString server;
-        QString login;
-        QString displayName;
-        QString serverUserId;
-        bool connected = false;
-        Backend* candidate = nullptr;
-    };
-    enum class AccountEditStatus { MetadataOnly, Authenticated, AlreadyConnected, Rejected };
-    struct AccountEditResult {
-        AccountEditStatus status = AccountEditStatus::Rejected;
-        QString accountId;
-    };
-    std::optional<AccountEdit> beginAccountEdit(const QString& accountId);
-    AccountEditResult finishAccountEdit(const QString& accountId, Backend* candidate,
-                                        bool newCredentials, const QString& loginName,
-                                        const QString& displayName);
+    // Explicit editing supersedes a saved-session restore, without creating
+    // a network session until the user actually submits credentials.
+    Account* beginAccountEdit(const QString& accountId);
+    void saveAccountAlias(const QString& accountId, const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
     void beginNewServerLogin(const BackendLoginData& credentials,
                              const QString& displayName = {});
-    void discardCandidate(Backend* candidate);
-    // Own all arguments before replacing _layout. Restoring existing accounts
-    // passes QStrings referring to the old layout's Account records.
-    Account* adoptAuthenticated(Backend* candidate, QString loginName,
-                                QString displayName,
-                                QString recoveryId = {},
-                                bool persistToken = true);
     Backend* findAccount(const QString& server, const QString& userId) const;
 
     void restoreAccount(const QString& id);
@@ -115,11 +89,11 @@ public:
     bool disconnectAccount(const QString& id);
     // Starts only accounts admitted by the active profile, including hidden
     // accounts in its other views. Unavailable sessions retry automatically
-    // via the shared scheduler; confirmed auth failures require user action.
+    // by their own Account; confirmed auth failures require user action.
     void restoreActiveProfile();
     void cancelPendingRestore(const QString& id, AccountConnectionState status);
     // A platform connectivity/route change is a hint, not proof of reachability.
-    // Call on the account manager's thread; keep all retry policy here.
+    // Broadcast on the account manager's thread; each Account handles it.
     void onNetworkChanged();
 
     // Request retirement of a live session. The presentation acknowledges
@@ -145,8 +119,12 @@ signals:
     void credentialsStored(const QString& server, const QString& loginName);
 
 private:
-    void saveAccountAlias(const QString& accountId, const QString& displayName);
+    friend class Account;
     Account* ensureAccount(const QString& id);
+    Account* findIdentity(const QString& server, const QString& userId) const;
+    bool confirmIdentity(Account* account, const QString& server, const QString& userId,
+                         const QString& loginName, const QString& displayName);
+    void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
     void prepareStop(Account* account, bool authenticationExpired);
@@ -154,25 +132,15 @@ private:
     void finishProfileSuspension(Account* account, Backend* backend);
     enum class RetirementPhase { Preparing, Suspension, Logout, Expired, Finishing };
     void requestSuspensionAcknowledgement(Account* account, Backend* backend);
-    enum class RetryKind { SavedSession, WebSocket };
-    struct PendingRetry { RetryKind kind; qint64 deadline; };
-    void scheduleRetry(const QString& id, RetryKind kind);
-    void cancelRetry(const QString& id, bool resetFailures = true);
-    void armRetryTimer();
-    void processRetries(bool force = false);
     void reloadSessionAfterReplayGap(const QString& id);
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
     void ensureViewSessions();
     QStringList activeProfileAccountIds() const;
 
-    QElapsedTimer _retryClock;
-    QTimer _retryTimer;
-    QHash<QString, PendingRetry> _pendingRetries;
-    QHash<QString, int> _retryFailures;
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
-    QHash<QString, QPointer<Backend>> _pendingNewServers;
+    QHash<QString, QPointer<Account>> _pendingNewServers;
     QSet<QString> _failedNewServers;
     AccountListModel _listModel;
     WorkspaceTreeModel _treeModel;
@@ -181,7 +149,6 @@ private:
     QHash<QString, QString> _lastSelectedByView;
     QHash<QString, RetirementPhase> _retirements;
     QSet<QString> _suspendingProfileAccounts;
-    QSet<QString> _manuallyDisconnected;
     bool _invalidCatalog = false;
 };
 

@@ -30,6 +30,7 @@
 namespace Mattermost {
 
 class Backend;
+class Storage;
 class BackendChannel;
 class BackendPost;
 
@@ -86,7 +87,11 @@ public:
     using CollectionCallback = std::function<void(const CollectionPage&)>;
 
     static PostRepository& instance(Backend& backend);
+    explicit PostRepository(Storage& storage, QObject* parent = nullptr);
     ~PostRepository() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     /** Fetch one post by id and quietly merge it into its known channel cache. */
     void loadPost(const QString& postId, PostCallback callback);
@@ -241,8 +246,6 @@ private:
                                             const QJsonDocument&,
                                             const RequestContext&)>;
 
-    explicit PostRepository(Backend& backend);
-
     void coalescedGet(const QString& path, JsonCallback callback);
 
     void loadChannelCursor(BackendChannel& channel,
@@ -290,8 +293,9 @@ private:
 
     // Must outlive callback/residency members during reverse member destruction.
     bool shuttingDown = false;
-    Backend& backend;
-    HTTPConnector& httpConnector;
+    Storage& storage;
+    QPointer<Backend> backend;
+    quint64 sessionGeneration = 0;
     PostCacheService postCache;
     struct ResidentObservation {
         quint64 sequence = 0;

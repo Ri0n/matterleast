@@ -1077,7 +1077,10 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
+            if (auto* account = window.navigationAccount(location.accountId))
+                area = new ChatArea(account, *channel, location.rootId, parent);
+            else
+                area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
             if (parent) {
                 parent->threadsAreas.insert(area);
             }
@@ -1671,7 +1674,10 @@ void NavigationUiController::navigateTo(const Location& location)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
+            if (auto* account = window.navigationAccount(location.accountId))
+                area = new ChatArea(account, *channel, location.rootId, parent);
+            else
+                area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
             if (parent) {
                 parent->threadsAreas.insert(area);
             }

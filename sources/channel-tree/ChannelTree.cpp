@@ -25,6 +25,8 @@
 #include "ChannelTree.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
+#include "backend/AccountManager.h"
 
 #include <QAbstractItemModel>
 #include <algorithm>
@@ -471,6 +473,16 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         && (accountId == _boundAccountId || expected == backendForSidebar))
         backendForSidebar = nullptr;
     refreshMergedConversations();
+}
+
+void ChannelTree::setAccountManager(AccountManager& manager)
+{
+    _accountManager = &manager;
+}
+
+Account* ChannelTree::accountForId(const QString& accountId) const
+{
+    return _accountManager ? _accountManager->account(accountId) : nullptr;
 }
 
 Backend* ChannelTree::backendForAccount(const QString& accountId) const
@@ -1076,7 +1088,8 @@ ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamIte
         personalUserConnected = true;
         connect(&self, &BackendUser::onAvatarChanged, this,
                 [this] { refreshPersonalItems(); });
-        AvatarService::instance(backend).ensureAvatar(self);
+        if (auto* account = accountForId(accountIdForBackend(&backend)); account && account->avatars())
+            account->avatars()->ensureAvatar(self);
         connect(&self, &BackendUser::onStatusChanged, this,
                 [this] { refreshPersonalItems(); });
     }
@@ -1227,7 +1240,8 @@ void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
         updateDirectUserVisuals(user);
     });
     auto& profiles = UserProfileService::instance(owner);
-    AvatarService::instance(owner).ensureAvatar(user);
+    if (auto* account = accountForId(key.first); account && account->avatars())
+        account->avatars()->ensureAvatar(user);
     if (user.status.isEmpty() && owner.loggedIn())
         profiles.ensureStatuses({user.id});
 }
@@ -1331,7 +1345,7 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
         return;
     }
 
-    if (_channelPages->activate(*owner, *channel, teamId))
+    if (_channelPages->activate(*owner, *channel, teamId, accountForId(key.first)))
         emit channelActivated();
 }
 

@@ -24,25 +24,51 @@ QString avatarRequestKey(const BackendUser& user, uint64_t pictureVersion)
 }
 } // namespace
 
-AvatarService& AvatarService::instance(Backend& backend)
+AvatarService::AvatarService(Storage& storage)
+    : _storage(storage)
 {
-    auto* service = backend.findChild<AvatarService*>(QString(), Qt::FindDirectChildrenOnly);
-    if (!service)
-        service = new AvatarService(backend);
-    // Backend::reset disconnects its outgoing signals. Re-establish the
-    // lifecycle fence if this Backend is reused for another session.
-    connect(&backend, &Backend::sessionEnding, service,
-            &AvatarService::invalidatePendingWork, Qt::UniqueConnection);
-    return *service;
 }
 
 AvatarService::AvatarService(Backend& backend)
-    : QObject(&backend), _backend(backend)
+    : AvatarService(backend.getStorage())
 {
+    setBackend(&backend);
+}
+
+void AvatarService::setBackend(Backend* backend)
+{
+    if (backend && &backend->getStorage() != &_storage)
+        return;
+    if (_backend == backend)
+        return;
+    invalidatePendingWork();
+    _backend = backend;
+    if (!backend)
+        return;
+    connect(backend, &Backend::sessionEnding, this,
+            &AvatarService::invalidatePendingWork);
+    // Resume only unfinished requests or explicit demand recorded offline,
+    // not every avatar that has ever been shown.
+    const auto pending = _pendingUsers;
+    for (const QString& id : pending) {
+        if (auto* user = _storage.getUserById(id))
+            ensureAvatar(*user);
+        else
+            _pendingUsers.remove(id);
+    }
+}
+
+void AvatarService::clear()
+{
+    invalidatePendingWork();
+    _pendingUsers.clear();
 }
 
 void AvatarService::invalidatePendingWork()
 {
+    if (_backend)
+        disconnect(_backend, nullptr, this, nullptr);
+    _backend.clear();
     ++_generation;
     _inFlight.clear();
 }
@@ -57,17 +83,22 @@ void AvatarService::ensureAvatar(const BackendUser& user)
 {
     if (user.id.isEmpty())
         return;
-    auto* storedUser = _backend.getStorage().getUserById(user.id);
-    if (!storedUser)
+    auto* storedUser = _storage.getUserById(user.id);
+    if (storedUser != &user)
         return;
 
     // Only users requested by a graphical consumer are observed.
     connect(storedUser, &BackendUser::onPictureVersionChanged, this,
             &AvatarService::pictureVersionChanged, Qt::UniqueConnection);
     const auto version = storedUser->last_picture_update;
-    if (!storedUser->avatar.isNull() && storedUser->avatar_picture_update == version)
+    if (!storedUser->avatar.isNull() && storedUser->avatar_picture_update == version) {
+        _pendingUsers.remove(storedUser->id);
         return;
+    }
 
+    _pendingUsers.insert(storedUser->id);
+    if (!_backend)
+        return;
     const auto key = avatarRequestKey(*storedUser, version);
     if (_inFlight.contains(key))
         return;
@@ -77,13 +108,15 @@ void AvatarService::ensureAvatar(const BackendUser& user)
 
 void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, int attempt)
 {
+    if (!_backend)
+        return;
     const auto key = avatarRequestKey(user, pictureVersion);
     const auto generation = _generation;
     const QPointer<BackendUser> userGuard(&user);
     const QPointer<AvatarService> guard(this);
 
-    NetworkRequest request(_backend.networkSession(),
-        QStringLiteral("users/") + user.id + QStringLiteral("/image?_=" )
+    NetworkRequest request(_backend->networkSession(),
+        QStringLiteral("users/") + user.id + QStringLiteral("/image?_=")
             + QString::number(static_cast<qulonglong>(pictureVersion)), true);
     request.setPriority(QNetworkRequest::LowPriority);
     request.setAttribute(QNetworkRequest::BackgroundRequestAttribute, true);
@@ -93,10 +126,10 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
                          attempt == 0 ? QNetworkRequest::PreferCache
                                       : QNetworkRequest::AlwaysNetwork);
 
-    _backend.httpTransport().get(request, HttpResponseCallback(
+    _backend->httpTransport().get(request, HttpResponseCallback(
         [guard, userGuard, key, pictureVersion, attempt, generation](
             QVariant status, QByteArray data) {
-            if (!guard || guard->_generation != generation)
+            if (!guard || !guard->_backend || guard->_generation != generation)
                 return;
             auto* currentUser = userGuard.data();
             if (!currentUser || currentUser->last_picture_update != pictureVersion) {
@@ -120,11 +153,13 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
                         });
                 } else {
                     guard->_inFlight.remove(key);
+                    guard->_pendingUsers.remove(currentUser->id);
                 }
                 return;
             }
 
             guard->_inFlight.remove(key);
+            guard->_pendingUsers.remove(currentUser->id);
             currentUser->avatar = std::move(avatar);
             currentUser->avatar_picture_update = pictureVersion;
             emit currentUser->onAvatarChanged();

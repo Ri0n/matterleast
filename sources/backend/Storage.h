@@ -42,6 +42,9 @@ class Storage {
 public:
     explicit Storage(const NetworkSessionContext* session = nullptr);
     QString serverEndpoint() const;
+    // Preserve the server identity after the transport session is retired.
+    void attachSession(const NetworkSessionContext* session);
+    void detachSession(const NetworkSessionContext* session);
 	virtual ~Storage ();
 public:
 	void reset ();
@@ -67,6 +70,8 @@ public:
 	QString getUserDisplayNameByUserId (const QString& userID, bool explainLoginUser = false) const;
 
 	BackendTeam* addTeam (const QJsonObject& json);
+    void reconcileOwnTeams(const QJsonArray& snapshot);
+    void reconcileOwnChannels(const QJsonArray& snapshot);
 
     // Materialize one channel from the account-wide catalog, never replacing
     // an existing BackendChannel referenced by a live conversation.
@@ -106,6 +111,8 @@ public:
 	uint32_t							knownActiveUsersCount;
 private:
     const NetworkSessionContext* session_;
+    QString detachedEndpoint_;
+    QSet<QString> ownChannelIds_;
 };
 
 } /* namespace Mattermost */

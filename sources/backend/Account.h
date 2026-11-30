@@ -1,15 +1,25 @@
 #pragma once
 
+#include <memory>
+#include <functional>
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
 namespace Mattermost {
 class Backend;
+class BackendLoginData;
+class Storage;
+class PostRepository;
 class AccountManager;
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+class AvatarService;
+#endif
 
 // Durable account identity with an optional network session. Account remains
 // alive when its Backend is absent, disconnected or being authenticated.
@@ -20,30 +30,69 @@ class Account final : public QObject
     Q_PROPERTY(int connectionState READ connectionStateInt NOTIFY stateChanged)
 public:
     Account(const QString& id, AccountManager* manager);
+    ~Account() override;
+
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    AvatarService* avatars() const { return _avatars.get(); }
+#endif
 
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
-    Backend* pendingBackend() const;
+    // The same data store is retained across every network session.
+    Storage* storage() const { return _storage.get(); }
+    PostRepository& posts();
+    bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
+    // Login is a transition of an existing Account, not a registration.
+    enum class CredentialError { None, InvalidServer, MissingCredentials };
+    static CredentialError validateCredentials(const BackendLoginData& credentials);
+    void cancelLogin();
+    enum class TokenPersistence { BestEffort, AlreadyStored, Required };
+    void login(BackendLoginData credentials, QString displayName,
+               std::function<void(bool, QString)> done = {},
+               TokenPersistence persistence = TokenPersistence::BestEffort);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
 
 signals:
     void stateChanged();
+    void loginNetworkError(uint32_t number, const QString& text);
+    void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;
     void setState(AccountConnectionState state);
+    Backend* pendingBackend() const;
     Backend* createPendingBackend();
+    bool finishLogin(QString loginName, QString displayName, bool persistToken);
+    void restoreSavedSession();
+    void restoreFailed(bool retryable);
+    enum class RetryKind { SavedSession, WebSocket };
+    void scheduleRetry(RetryKind kind);
+    void cancelRetry(bool resetFailures = true);
+    void retryNow();
+    void onNetworkChanged();
+    void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
-    bool adoptBackend(Backend* backend);
+    void suspendBackend();
     void releaseBackend();
+    void clearSessionServices();
 
     const QString _accountId;
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
-    QPointer<Backend> _pending;
-    QPointer<Backend> _backend;
+    const std::shared_ptr<Storage> _storage;
+    std::unique_ptr<PostRepository> _posts;
+    // Connecting hides the unverified session; retirement keeps a published
+    // session accessible until all consumers acknowledge teardown.
+    QPointer<Backend> _session;
+    QTimer _retryTimer;
+    RetryKind _retryKind = RetryKind::SavedSession;
+    int _retryFailures = 0;
+    bool _manuallyDisconnected = false;
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    const std::unique_ptr<AvatarService> _avatars;
+#endif
 };
 
 } // namespace Mattermost

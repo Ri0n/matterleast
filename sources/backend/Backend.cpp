@@ -23,6 +23,7 @@
  */
 
 #include "Backend.h"
+#include "backend/AccountIdentity.h"
 #include "backend/ChannelUnreadPostSelection.h"
 #include "LoginResponsePolicy.h"
 
@@ -55,6 +56,7 @@
 #include <QList>
 
 #include "NetworkRequest.h"
+#include "PostRepository.h"
 #include "AttachmentService.h"
 #include "ServerUiService.h"
 #include "SidebarService.h"
@@ -330,8 +332,17 @@ void Backend::publishUserTyping(const QString& channelId, const QString& parentI
 }
 
 Backend::Backend(QObject *parent)
+    : Backend(parent, {}, {})
+{
+}
+
+Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
+                 PostRepository* repository)
 :QObject (parent)
-,storage(&_networkSession)
+,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
+,_expectedIdentity(std::move(expectedIdentity))
+,storage(*_storage)
+,_posts(repository)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -436,6 +447,8 @@ Backend::Backend(QObject *parent)
 
 Backend::~Backend()
 {
+    if (_posts)
+        _posts->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -445,6 +458,7 @@ Backend::~Backend()
     for (QObject* child : ownedChildren) {
         delete child;
     }
+    storage.detachSession(&_networkSession);
 }
 
 // Full HTTP header diagnostics are a compile-time opt-in. They may contain
@@ -650,6 +664,19 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         return;
     }
 
+    // Never mutate the cached account with another authenticated identity.
+    if (!_expectedIdentity.isEmpty()
+        && accountIdentityKey(_networkSession.host(),
+            doc.object().value(QStringLiteral("id")).toString()) != _expectedIdentity) {
+        _lastLoginFailureTransient = false;
+        _networkSession.clearToken();
+        qWarning("Login identity does not match the configured account");
+        if (callback) callback(QString());
+        return;
+    }
+    storage.attachSession(&_networkSession);
+    if (_posts)
+        _posts->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -675,6 +702,17 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 }
 
 void Backend::reset ()
+{
+    resetSession(true);
+}
+
+void Backend::suspendSession()
+{
+    resetSession(false);
+    storage.detachSession(&_networkSession);
+}
+
+void Backend::resetSession(bool clearStorage)
 {
     if (isLoggedIn) {
         // Account-scoped capabilities must be revoked before the blanket
@@ -721,7 +759,10 @@ void Backend::reset ()
     clearTypingActivity();
     _typingViews.clear();
     _typingTrackedViews.clear();
-	storage.reset ();
+    if (clearStorage)
+        storage.reset();
+    else
+        storage.localPostDeleteTracker.clear();
     PluginManager::restoreBackendConnections(*this);
 }
 
@@ -1045,16 +1086,7 @@ void Backend::retrieveOwnTeams (std::function<void(BackendTeam&)> callback)
             return;
         }
     	LOG_DEBUG ("retrieveOwnTeams reply");
-        // Erase the previous team's channel pointers from Storage's global
-        // index before destroying their owners. Otherwise an account-wide
-        // snapshot would mistake dangling entries for already loaded channels.
-        while (!storage.teams.empty())
-            storage.eraseTeam(storage.teams.begin()->first);
-
-		 auto root = doc.array();
-		for (const auto &itemRef: std::as_const(root)) {
-			storage.addTeam (itemRef.toObject());
-		}
+        storage.reconcileOwnTeams(doc.array());
 
 		for (auto& team: storage.teams) {
 			callback (team.second);
@@ -1247,10 +1279,9 @@ void Backend::retrieveOwnChannelMemberships()
                 if (existing && existing->type == BackendChannel::groupChannel
                     && BackendChannel::getChannelType(data) == BackendChannel::privateChannel) {
                     applyConvertedGroupChannel(data);
-                } else {
-                    storage.addOwnChannel(data);
                 }
             }
+            storage.reconcileOwnChannels(doc.array());
 
             emit onAllTeamChannelsPopulated();
         }));
@@ -2286,6 +2317,15 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+PostRepository& Backend::postRepository()
+{
+    if (!_posts) {
+        _posts = new PostRepository(storage, this);
+        _posts->setBackend(this);
+    }
+    return *_posts;
 }
 
 Storage& Backend::getStorage ()

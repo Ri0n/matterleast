@@ -92,7 +92,7 @@ const WorkspaceLayout::Account* WorkspaceLayout::account(const QString& accountI
 
 QString WorkspaceLayout::upsertAuthenticatedAccount(
     const QString& serverBaseUrl, const QString& serverUserId,
-    const QString& loginName, const QString& displayName)
+    const QString& loginName, const QString& displayName, const QString& newId)
 {
     if (loginName.trimmed().isEmpty() || displayName.trimmed().isEmpty())
         return {};
@@ -116,7 +116,7 @@ QString WorkspaceLayout::upsertAuthenticatedAccount(
     }
 
     Account record;
-    record.id = newAccountId();
+    record.id = newId.isEmpty() ? newAccountId() : newId;
     record.name = displayName;
     record.serverBaseUrl = serverBaseUrl;
     record.serverUserId = serverUserId;

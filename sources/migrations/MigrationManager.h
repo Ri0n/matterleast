@@ -9,7 +9,7 @@
 namespace Mattermost {
 
 class AccountManager;
-class Backend;
+class Account;
 class MLOptions;
 
 // Versioned, one-shot migrations. ALL pre-account legacy login/settings
@@ -49,7 +49,7 @@ private:
     Completion _completion;
     bool _running = false;
     int _currentStep = 0;
-    QPointer<Backend> _candidate;
+    QPointer<Account> _candidate;
 };
 
 } // namespace Mattermost

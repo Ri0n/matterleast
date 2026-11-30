@@ -232,7 +232,7 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
         return;
     }
 
-    BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+    BackendChannel* channel = storage.getChannelById(channelId);
     if (!channel) {
         return;
     }
@@ -272,7 +272,7 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
         return {};
     }
 
-    BackendChannel* channel = backend.getStorage().getChannelById(post.channel_id);
+    BackendChannel* channel = storage.getChannelById(post.channel_id);
     if (!channel || channel->postIdToPost.value(post.id, nullptr) != &post) {
         // Pinned-post dialogs and transient notification objects can also create
         // PostWidgets. They own different BackendPost instances and must not pin
@@ -362,7 +362,6 @@ void PostRepository::sweepResidentBodies()
     QSet<BackendChannel*> seenChannels;
     qint64 currentBytes = 0;
 
-    const Storage& storage = backend.getStorage();
     for (auto channelIt = storage.channels.cbegin(); channelIt != storage.channels.cend(); ++channelIt) {
         BackendChannel* channel = channelIt.value();
         if (!channel || seenChannels.contains(channel)) {

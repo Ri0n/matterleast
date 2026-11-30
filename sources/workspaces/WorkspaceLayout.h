@@ -70,7 +70,8 @@ public:
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,
                                        const QString& serverUserId,
                                        const QString& loginName,
-                                       const QString& displayName);
+                                       const QString& displayName,
+                                       const QString& newId = {});
     bool resolveUnconfiguredAccount(const QString& accountId,
                                     const QString& serverBaseUrl,
                                     const QString& serverUserId,

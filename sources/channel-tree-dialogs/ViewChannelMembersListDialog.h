@@ -46,7 +46,7 @@ class ViewChannelMembersListDialog: public UserListDialog {
 public:
     ViewChannelMembersListDialog(Backend& backend,
                                  BackendChannel& channel,
-                                 QWidget* parent);
+                                 QWidget* parent, Account* account = nullptr);
     ~ViewChannelMembersListDialog() override;
 
 private:

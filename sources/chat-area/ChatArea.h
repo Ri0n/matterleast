@@ -54,6 +54,7 @@ class QToolButton;
 namespace Mattermost {
 
 class AbstractPostSource;
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -67,11 +68,15 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
+    explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
+    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
+    // Transitional standalone construction for backend-only widget fixtures.
 	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize);
 	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea); //for thread window
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
+    Account* account() const;
 	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
@@ -152,6 +157,10 @@ private slots:
 private:
     friend class ChannelTree;
     friend class ChannelPageHost;
+    ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
+             QWidget* parent, bool initialize, Account* account);
+    ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
+             ChatArea* parentArea, Account* account);
     bool eventFilter(QObject* watched, QEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;
@@ -213,6 +222,7 @@ private:
 
 public:
 	Ui::ChatArea* ui;
+    QPointer<Account> _account;
 	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;

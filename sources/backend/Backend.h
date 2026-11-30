@@ -25,6 +25,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -55,6 +56,9 @@ class QJsonObject;
 namespace Mattermost {
 
 struct BackendNewPollData;
+
+class Account;
+class PostRepository;
 
 class Backend: public QObject
 {
@@ -328,6 +332,7 @@ public:
     // Account-scoped transport. Ordinary services reuse this manager/queue;
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
+    PostRepository& postRepository();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
@@ -422,6 +427,11 @@ signals:
     void serverVersionChanged();
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
+    friend class Account;
+    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
+            PostRepository* repository = nullptr);
+    void suspendSession();
+    void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
@@ -434,7 +444,11 @@ private:
     void dropTypingView(QObject* view);
 private:
     NetworkSessionContext            _networkSession;
-    Storage							storage;
+    // Account owns the persistent store; this lease covers deferred teardown.
+    const std::shared_ptr<Storage>   _storage;
+    const QString                    _expectedIdentity;
+    Storage&                         storage;
+    QPointer<PostRepository>        _posts;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 
