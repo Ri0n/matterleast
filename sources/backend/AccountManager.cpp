@@ -597,10 +597,10 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
         || item->backend() != backend)
         return;
 
-    // The application has already destroyed the dependent Widgets. Cancel
-    // outstanding HTTP/WS work while the Backend still owns its Storage.
+    // The application has already destroyed the dependent Widgets. Retire
+    // only the network session; Account keeps the last authenticated data.
     cancelRetry(item->id());
-    backend->reset();
+    item->suspendBackend();
     emit accountUnregistered(backend);
     item->releaseBackend();
     ensureViewSessions();

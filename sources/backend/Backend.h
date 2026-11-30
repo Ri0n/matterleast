@@ -25,6 +25,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -55,6 +56,8 @@ class QJsonObject;
 namespace Mattermost {
 
 struct BackendNewPollData;
+
+class Account;
 
 class Backend: public QObject
 {
@@ -422,6 +425,9 @@ signals:
     void serverVersionChanged();
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
+    friend class Account;
+    void suspendSession();
+    void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
@@ -434,7 +440,11 @@ private:
     void dropTypingView(QObject* view);
 private:
     NetworkSessionContext            _networkSession;
-    Storage							storage;
+    // A candidate owns its isolated Storage until authentication. The adopted
+    // Account retains it independently of this session; the session keeps a
+    // lease until deferred destruction has completed.
+    std::shared_ptr<Storage>         _storage;
+    Storage&                         storage;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 

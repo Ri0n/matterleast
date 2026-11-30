@@ -79,6 +79,11 @@ bool Account::adoptBackend(Backend* backend)
     if (_pending == backend)
         _pending.clear();
     backend->setParent(this);
+    // Authentication and identity checks have completed. Keep the candidate's
+    // canonical objects at their existing addresses while taking ownership of
+    // the snapshot. The retired session retains its own Storage lease until
+    // its deferred deletion, even if another candidate is adopted meanwhile.
+    _storage = backend->_storage;
     _backend = backend;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars = std::make_unique<AvatarService>(*backend);
@@ -92,6 +97,12 @@ void Account::clearSessionServices()
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars.reset();
 #endif
+}
+
+void Account::suspendBackend()
+{
+    if (_backend)
+        _backend->suspendSession();
 }
 
 void Account::releaseBackend()

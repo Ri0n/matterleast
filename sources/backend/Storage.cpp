@@ -42,7 +42,15 @@ Storage::~Storage () = default;
 
 QString Storage::serverEndpoint() const
 {
-    return session_ ? session_->host() : QString();
+    return session_ ? session_->host() : detachedEndpoint_;
+}
+
+void Storage::detachSession()
+{
+    if (!session_)
+        return;
+    detachedEndpoint_ = session_->host();
+    session_ = nullptr;
 }
 
 void Storage::reset ()

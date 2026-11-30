@@ -11,6 +11,7 @@
 
 namespace Mattermost {
 class Backend;
+class Storage;
 class AccountManager;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
@@ -36,6 +37,9 @@ public:
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
+    // Null before the first successful authentication. A disconnected account
+    // retains its last authenticated snapshot, independent of Backend lifetime.
+    Storage* storage() const { return _storage.get(); }
     Backend* pendingBackend() const;
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
@@ -49,12 +53,14 @@ private:
     Backend* createPendingBackend();
     void cancelPending(AccountConnectionState nextState);
     bool adoptBackend(Backend* backend);
+    void suspendBackend();
     void releaseBackend();
     void clearSessionServices();
 
     const QString _accountId;
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
+    std::shared_ptr<Storage> _storage;
     QPointer<Backend> _pending;
     QPointer<Backend> _backend;
 #ifdef MATTERLEAST_HAVE_GRAPHICS

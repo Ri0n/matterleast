@@ -331,7 +331,8 @@ void Backend::publishUserTyping(const QString& channelId, const QString& parentI
 
 Backend::Backend(QObject *parent)
 :QObject (parent)
-,storage(&_networkSession)
+,_storage(std::make_shared<Storage>(&_networkSession))
+,storage(*_storage)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -445,6 +446,7 @@ Backend::~Backend()
     for (QObject* child : ownedChildren) {
         delete child;
     }
+    storage.detachSession();
 }
 
 // Full HTTP header diagnostics are a compile-time opt-in. They may contain
@@ -676,6 +678,17 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 
 void Backend::reset ()
 {
+    resetSession(true);
+}
+
+void Backend::suspendSession()
+{
+    resetSession(false);
+    storage.detachSession();
+}
+
+void Backend::resetSession(bool clearStorage)
+{
     if (isLoggedIn) {
         // Account-scoped capabilities must be revoked before the blanket
         // QObject::disconnect() below removes their lifecycle observers.
@@ -721,7 +734,10 @@ void Backend::reset ()
     clearTypingActivity();
     _typingViews.clear();
     _typingTrackedViews.clear();
-	storage.reset ();
+    if (clearStorage)
+        storage.reset();
+    else
+        storage.localPostDeleteTracker.clear();
     PluginManager::restoreBackendConnections(*this);
 }
 

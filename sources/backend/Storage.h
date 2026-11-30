@@ -42,6 +42,8 @@ class Storage {
 public:
     explicit Storage(const NetworkSessionContext* session = nullptr);
     QString serverEndpoint() const;
+    // Preserve the server identity after the transport session is retired.
+    void detachSession();
 	virtual ~Storage ();
 public:
 	void reset ();
@@ -106,6 +108,7 @@ public:
 	uint32_t							knownActiveUsersCount;
 private:
     const NetworkSessionContext* session_;
+    QString detachedEndpoint_;
 };
 
 } /* namespace Mattermost */

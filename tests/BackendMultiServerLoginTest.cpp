@@ -739,6 +739,13 @@ private slots:
             backend, QStringLiteral("user"), QStringLiteral("Office"));
         QVERIFY(account);
         QCOMPARE(sessions.registeredBackends().size(), 1);
+        auto* storage = account->storage();
+        QCOMPARE(storage, &backend->getStorage());
+        QVERIFY(storage->loginUser);
+        const QString userId = storage->loginUser->id;
+        const QString endpoint = storage->serverEndpoint();
+        QPointer<BackendUser> cachedUser(storage->loginUser);
+        QPointer<Backend> retiredBackend(backend);
         QSignalSpy suspended(&sessions, &AccountManager::sessionRetirementRequested);
         const int logoutBaseline = server.logoutRequests;
         QVERIFY(sessions.disconnectAccount(account->id()));
@@ -749,6 +756,12 @@ private slots:
         sessions.finishSessionRetirement(account, backend);
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
+        QCoreApplication::sendPostedEvents(backend, QEvent::DeferredDelete);
+        QVERIFY(retiredBackend.isNull());
+        QCOMPARE(account->storage(), storage);
+        QVERIFY(cachedUser);
+        QCOMPARE(storage->getUserById(userId), cachedUser.data());
+        QCOMPARE(storage->serverEndpoint(), endpoint);
         sessions.restoreActiveProfile();
         const int identityBaseline = server.identityRequests;
         sessions.onNetworkChanged();
@@ -897,6 +910,9 @@ private slots:
         QCOMPARE(secondAccount->avatars(), secondService.data());
         QVERIFY(secondService);
         QTRY_VERIFY(!firstAccount->backend());
+        QVERIFY(firstAccount->storage());
+        QVERIFY(!firstAccount->storage()->loginUser);
+        QVERIFY(firstAccount->storage()->users.empty());
     }
 
     void twoUsersOnSameServerHaveSeparateBackendIdentities()
