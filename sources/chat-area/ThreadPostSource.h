@@ -54,7 +54,7 @@ public:
     bool isPostReadyForNavigation(const QString& postId) const;
 
     /** Reconcile the server tail without reconstructing the thread. */
-    void resyncAfterReconnect();
+    void resyncAfterReconnect() override;
 
 signals:
     /** A failed demand is explicit; a new user request can retry it. */

@@ -3,6 +3,7 @@
 #include <QJsonObject>
 
 #include "backend/Backend.h"
+#include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -121,7 +122,8 @@ private slots:
         // newest lower edge actually observed while the marker was away. Once
         // that high-water reaches the channel end, the local manual projection
         // must disappear rather than pinning Attention on the marked post.
-        model.observeReadThrough(channel->id, QString(), *last, true);
+        model.observeVisiblePost(ConversationsManager::instance(backend),
+            *channel, {}, *last, true, true);
         QVERIFY(!model.findEntry(channel->id));
     }
 
@@ -144,14 +146,22 @@ private slots:
         model.markPostUnread(channel->id, root->id,
                              firstReply->id, firstReply->create_at);
 
-        model.observeReadThrough(channel->id, root->id, *firstReply, false);
+        model.observeVisiblePost(ConversationsManager::instance(backend),
+            *channel, root->id, *firstReply, false, true);
         const FollowingModel::Entry* afterMarker = model.findEntry(channel->id, root->id);
         QVERIFY(afterMarker);
         QCOMPARE(afterMarker->readThroughPostId, firstReply->id);
         QCOMPARE(afterMarker->resumeState, FollowingModel::ResumeState::FirstUnread);
         QCOMPARE(afterMarker->firstUnreadPostId, secondReply->id);
 
-        model.observeReadThrough(channel->id, root->id, *secondReply, true);
+        // A provisional tail must not acknowledge a thread at end.
+        model.observeVisiblePost(ConversationsManager::instance(backend),
+            *channel, root->id, *secondReply, true, false);
+        const auto* provisional = model.findEntry(channel->id, root->id);
+        QVERIFY(provisional);
+        QCOMPARE(provisional->resumeState, FollowingModel::ResumeState::Unknown);
+        model.observeVisiblePost(ConversationsManager::instance(backend),
+            *channel, root->id, *secondReply, true, true);
         const FollowingModel::Entry* atEnd = model.findEntry(channel->id, root->id);
         QVERIFY(atEnd);
         QCOMPARE(atEnd->readThroughPostId, secondReply->id);

@@ -885,6 +885,19 @@ private slots:
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
         QCOMPARE(persistentSource->postAt(0), post);
+        // A non-Widget frontend can acquire the same offline source chain.
+        {
+            QObject offlinePresentation;
+            bool restored = false;
+            auto* attached = account->acquirePostSource(*cachedChannel, {}, offlinePresentation, restored);
+            QVERIFY(restored);
+            QCOMPARE(attached, static_cast<AbstractPostSource*>(presentationSource.data()));
+            QCOMPARE(attached->parent(), &offlinePresentation);
+            QCOMPARE(attached->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
+            QCOMPARE(attached->postAt(0), post);
+            account->retainPostSource(*cachedChannel, {}, *attached, offlinePresentation);
+        }
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 

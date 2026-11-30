@@ -24,7 +24,6 @@
 #include "backend/FollowingModel.h"
 #include "backend/PendingPostService.h"
 #include "backend/ConversationsManager.h"
-#include "backend/ThreadFollowService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendTeam.h"
@@ -68,17 +67,6 @@ bool isAfter(const BackendPost& lhs, const BackendPost& rhs)
         return lhs.create_at > rhs.create_at;
     }
     return lhs.id > rhs.id;
-}
-
-void acknowledgeChannelRead(Backend& backend, BackendChannel& channel)
-{
-    auto& sidebar = ConversationsManager::instance(backend);
-    if (!sidebar.isChannelUnread(channel) && !sidebar.hasUnreadMention(channel.id)) {
-        return;
-    }
-
-    sidebar.markChannelViewedLocally(channel);
-    backend.markChannelAsViewed(channel);
 }
 
 } // namespace
@@ -1096,8 +1084,6 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     auto& sidebar = ConversationsManager::instance(*backend);
     const int authoritativeCount = postSource->authoritativeItemCount();
     const bool sourceTailRead = readIndex == authoritativeCount - 1;
-    const bool rootUnreadConversation = sidebar.usesRootUnreadCounts(channel);
-
     qCDebug(lcTimelineTrace).nospace()
         << "READ_CURSOR list=" << static_cast<const void*>(this)
         << " source=" << sourceName(postSource)
@@ -1108,88 +1094,9 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         << " index=" << readIndex
         << " sourceTailRead=" << sourceTailRead;
 
-    if (chatArea->isThread) {
-        const bool threadAtEnd = sourceTailRead
-            && postSource->isPostPositionAuthoritative(readPost->id);
-
-        const FollowingModel::Entry* threadEntry =
-            followingModel.findEntry(channel.id, chatArea->root_id);
-        const bool shouldAcknowledgeThread = threadAtEnd && threadEntry
-            && (threadEntry->requiresAttention()
-                || threadEntry->resumeState == FollowingModel::ResumeState::FirstUnread);
-        const QString threadTeamId = threadEntry ? threadEntry->teamId : QString();
-
-        followingModel.observeReadThrough(channel.id, chatArea->root_id,
-                                          *readPost, threadAtEnd);
-
-        if (shouldAcknowledgeThread && !threadTeamId.isEmpty()) {
-            const FollowingModel::Entry* current =
-                followingModel.findEntry(channel.id, chatArea->root_id);
-            if (current && current->resumeState == FollowingModel::ResumeState::AtEnd) {
-                followingModel.markThreadRead(threadTeamId, chatArea->root_id);
-            }
-        }
-
-        // With CRT root counters, replies are owned by the thread unread
-        // domain and must not advance or acknowledge the parent DM/GM. On
-        // servers/modes where replies still count for the channel, preserve
-        // the legacy whole-conversation behavior.
-        if ((channel.type == BackendChannel::directChannel
-             || channel.type == BackendChannel::groupChannel)
-            && !rootUnreadConversation) {
-            const bool channelAtEnd = threadAtEnd
-                && (channel.last_post_at == 0
-                    || readPost->create_at >= channel.last_post_at);
-            followingModel.observeReadThrough(channel.id, QString(),
-                                              *readPost, channelAtEnd);
-            if (channelAtEnd) {
-                acknowledgeChannelRead(*backend, channel);
-            }
-        }
-        return;
-    }
-
-    // The main ChannelPostSource contains roots only. When CRT root counters
-    // define parent unread state, compare its tail with last_root_post_at; a
-    // newer hidden reply belongs to the thread domain and must not keep a
-    // DM/GM permanently unread. With CRT off (or root counters unavailable),
-    // replies still belong to the whole conversation and last_post_at remains
-    // the correct acknowledgement watermark.
-    bool channelAtEnd = sourceTailRead;
-    if (channel.type == BackendChannel::directChannel
-        || channel.type == BackendChannel::groupChannel) {
-        const uint64_t conversationTail = rootUnreadConversation
-            ? channel.last_root_post_at : channel.last_post_at;
-        channelAtEnd = channelAtEnd
-            && (conversationTail == 0
-                || readPost->create_at >= conversationTail);
-    }
-
-    const bool unreadBefore = sidebar.isChannelUnread(channel);
-    const bool mentionedBefore = sidebar.hasUnreadMention(channel.id);
-    followingModel.observeReadThrough(
-        channel.id, QString(), *readPost, channelAtEnd, rootUnreadConversation);
-    if (channelAtEnd) {
-        acknowledgeChannelRead(*backend, channel);
-    }
-
-    const FollowingModel::Entry* remaining = followingModel.findEntry(channel.id);
-    qCDebug(lcTimelineTrace).nospace()
-        << "READ_CHANNEL_DECISION list=" << static_cast<const void*>(this)
-        << " channel=" << channel.id
-        << " sourceTailRead=" << sourceTailRead
-        << " rootUnreadCounts=" << rootUnreadConversation
-        << " readPostAt=" << readPost->create_at
-        << " lastRootPostAt=" << channel.last_root_post_at
-        << " lastPostAt=" << channel.last_post_at
-        << " channelAtEnd=" << channelAtEnd
-        << " unreadBefore=" << unreadBefore
-        << " mentionedBefore=" << mentionedBefore
-        << " unreadAfter=" << sidebar.isChannelUnread(channel)
-        << " mentionedAfter=" << sidebar.hasUnreadMention(channel.id)
-        << " modelAttentionAfter=" << (remaining && remaining->requiresAttention())
-        << " modelResumeState=" << (remaining ? static_cast<int>(remaining->resumeState) : -1)
-        << " modelFirstUnread=" << (remaining ? remaining->firstUnreadPostId : QString());
+    followingModel.observeVisiblePost(sidebar, channel,
+        chatArea->isThread ? chatArea->root_id : QString(), *readPost, sourceTailRead,
+        postSource->isPostPositionAuthoritative(readPost->id));
 }
 
 bool ChatLogWidget::isPostLowerEdgeVisible(const QString& postId) const
@@ -1266,8 +1173,8 @@ void ChatLogWidget::flushReadProgress()
         if (success && guard->backend && guard->chatArea
             && guard->postSource && guard->isAtEnd()) {
             if (threadId.isEmpty()) {
-                acknowledgeChannelRead(*guard->backend,
-                                       guard->chatArea->getChannel());
+                ConversationsManager::instance(*guard->backend)
+                    .acknowledgeChannelRead(guard->chatArea->getChannel());
             } else if (const auto* entry =
                 FollowingModel::instance(*guard->backend).findEntry(
                     channelId, threadId)) {
@@ -1285,36 +1192,15 @@ void ChatLogWidget::flushReadProgress()
         }
     };
 
-    if (chatArea->isThread) {
-        const auto* entry = FollowingModel::instance(*backend)
-                                .findEntry(channelId, threadId);
-        if (!entry || entry->teamId.isEmpty()
-            || entry->lastViewedAt >= timestamp) {
-            readProgressInFlight_ = false;
-            return;
-        }
-        ThreadFollowService::instance(*backend).markThreadReadThrough(
-            entry->teamId, threadId, timestamp, completed);
-        return;
+    QString nextUnreadPostId;
+    if (threadId.isEmpty() && postSource->isAuthoritativeRow(index + 1)) {
+        if (const auto* next = postSource->postAt(index + 1))
+            nextUnreadPostId = next->id;
     }
-
-    auto& sidebar = ConversationsManager::instance(*backend);
-    if (sidebar.channelLastViewedTime(channelId) >= timestamp) {
+    if (!FollowingModel::instance(*backend).checkpointReadThrough(
+            ConversationsManager::instance(*backend), channelId, threadId,
+            timestamp, nextUnreadPostId, completed))
         readProgressInFlight_ = false;
-        return;
-    }
-    const int nextIndex = index + 1;
-    BackendPost* nextUnread = postSource->postAt(nextIndex);
-    if (!nextUnread || nextUnread->id.isEmpty()
-        || !postSource->isAuthoritativeRow(nextIndex)) {
-        readProgressInFlight_ = false;
-        return; // Do not guess a checkpoint in a sparse timeline.
-    }
-    // Mattermost exposes a channel-wide view API and set_unread(postId),
-    // not a partial read-through endpoint. Choosing the NEXT unread post
-    // moves the server's single read watermark forward without consuming
-    // the unread suffix. Throttle this path; never call it per wheel tick.
-    sidebar.checkpointChannelRead(channelId, nextUnread->id, completed);
 }
 
 void ChatLogWidget::markPostUnread(const QString& postId)
@@ -1369,29 +1255,9 @@ void ChatLogWidget::markPostUnread(const QString& postId)
             guard->scheduleReadCursorUpdate();
         };
 
-    if (threadId.isEmpty()) {
-        ConversationsManager::instance(*backend).markPostUnread(postId, completed);
-        return;
-    }
-
-    // CRT owns thread unread state independently from the parent channel.
-    // Mattermost exposes a dedicated thread endpoint; using the channel
-    // set_unread endpoint here creates state that markThreadRead() can never
-    // acknowledge. Prefer the model's authoritative team identity and fall
-    // back to the channel/current team for a newly synthesized thread entry.
-    QString teamId;
-    auto& following = FollowingModel::instance(*backend);
-    if (const auto* entry = following.findEntry(channelId, threadId)) {
-        teamId = entry->teamId;
-    }
-    if (teamId.isEmpty() && chatArea->getChannel().team) {
-        teamId = chatArea->getChannel().team->id;
-    }
-    if (teamId.isEmpty()) {
-        teamId = backend->getCurrentTeamContextId();
-    }
-    ThreadFollowService::instance(*backend).markThreadUnread(
-        teamId, threadId, postId, completed);
+    FollowingModel::instance(*backend).requestMarkUnread(
+        ConversationsManager::instance(*backend), chatArea->getChannel(), threadId,
+        postId, backend->getCurrentTeamContextId(), completed);
 }
 
 void ChatLogWidget::clearNavigationLock()

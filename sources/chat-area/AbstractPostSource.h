@@ -33,6 +33,9 @@ public:
 
     ~AbstractPostSource() override = default;
 
+    // Only the authoritative channel/thread source implements recovery.
+    virtual void resyncAfterReconnect() {}
+
     virtual int itemCount() const = 0;
     virtual bool isAvailable(int index) const = 0;
     virtual BackendPost* postAt(int index) const = 0;

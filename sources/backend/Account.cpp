@@ -10,6 +10,8 @@
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
 #include "navigation/ViewNavigationSession.h"
+#include "chat-area/OutboxPostSource.h"
+#include "backend/types/BackendChannel.h"
 #include <QLoggingCategory>
 #include <QUrl>
 #include <utility>
@@ -87,6 +89,43 @@ DraftService& Account::drafts()
     if (!_drafts)
         _drafts = std::make_unique<DraftService>(*_storage);
     return *_drafts;
+}
+
+AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QString& rootId,
+                                             QObject& owner, bool& restored)
+{
+    restored = false;
+    if (storage() != &channel.storage)
+        return nullptr;
+    for (auto* retained : channel.findChildren<OutboxPostSource*>(
+             QString(), Qt::FindDirectChildrenOnly)) {
+        if (retained->rootPostId() == rootId) {
+            disconnect(this, &Account::openTimelinesChanged, retained, nullptr);
+            retained->setParent(&owner);
+            restored = true;
+            return retained;
+        }
+    }
+    return OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
+}
+
+void Account::retainPostSource(BackendChannel& channel, const QString& rootId,
+                               AbstractPostSource& source, QObject& owner)
+{
+    if (storage() != &channel.storage || source.parent() != &owner
+        || !hasOpenTimeline(channel.id, rootId))
+        return;
+    source.setParent(&channel);
+    const QPointer<Account> accountGuard(this);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    const QPointer<AbstractPostSource> sourceGuard(&source);
+    connect(this, &Account::openTimelinesChanged, &source,
+        [accountGuard, channelGuard, sourceGuard, rootId] {
+            if (accountGuard && channelGuard && sourceGuard
+                && sourceGuard->parent() == channelGuard.data()
+                && !accountGuard->hasOpenTimeline(channelGuard->id, rootId))
+                delete sourceGuard.data();
+        }, Qt::QueuedConnection);
 }
 
 bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const

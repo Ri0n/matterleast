@@ -56,7 +56,7 @@ public:
     void requestBeforeFirst(RequestReason reason, quint64 generation) override;
 
     /** Reconcile the server tail without resetting the current viewport. */
-    void resyncAfterReconnect();
+    void resyncAfterReconnect() override;
 
 private:
     // Absolute page fallback and boundary discovery use ten-post units. Normal

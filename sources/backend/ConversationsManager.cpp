@@ -988,6 +988,15 @@ void ConversationsManager::reconcileDeletedUnreadPost(const QString& channelId,
     });
 }
 
+void ConversationsManager::acknowledgeChannelRead(BackendChannel& channel)
+{
+    if (!backend || (!isChannelUnread(channel) && !hasUnreadMention(channel.id)))
+        return;
+    markChannelViewedLocally(channel);
+    if (backend)
+        backend->markChannelAsViewed(channel);
+}
+
 void ConversationsManager::markChannelViewedLocally(const BackendChannel& channel)
 {
     invalidateDeletedUnreadCheck(channel.id);

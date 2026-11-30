@@ -38,12 +38,8 @@
 #include <QToolButton>
 
 #include "AbstractPostSource.h"
-#include "ChannelPostSource.h"
 #include "ChatLogWidget.h"
-#include "FilteredPostSource.h"
 #include "OutboxPostSource.h"
-#include "PostFilterPolicy.h"
-#include "ThreadPostSource.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadChatDialog.h"
 #endif
@@ -651,76 +647,22 @@ void ChatArea::updateUsersButton()
 
 void ChatArea::retainTimelineForReconnect()
 {
-    if (!_account || !postSource
-        || !_account->hasOpenTimeline(channel.id, root_id))
-        return;
-    auto* source = postSource;
-    if (source->parent() != this)
-        return;
-    // The whole source chain is session-independent now, including the
-    // visibility projection and optimistic outbox tail.
-    source->setParent(&channel);
-    const QPointer<Account> accountGuard(_account);
-    const QPointer<BackendChannel> channelGuard(&channel);
-    connect(_account.data(), &Account::openTimelinesChanged, source,
-            [accountGuard, channelGuard, source, root = root_id] {
-        if (accountGuard && channelGuard && source->parent() == channelGuard.data()
-            && !accountGuard->hasOpenTimeline(channelGuard->id, root))
-            delete source;
-    }, Qt::QueuedConnection);
+    if (_account && postSource)
+        _account->retainPostSource(channel, root_id, *postSource, *this);
 }
 
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        OutboxPostSource* retainedSource = nullptr;
         if (_account) {
-            for (auto* retained : channel.findChildren<OutboxPostSource*>(
-                     QString(), Qt::FindDirectChildrenOnly)) {
-                if (retained->rootPostId() == root_id) {
-                    retainedSource = retained;
-                    break;
-                }
-            }
-        }
-
-        if (retainedSource) {
-            disconnect(_account.data(), &Account::openTimelinesChanged,
-                       retainedSource, nullptr);
-            retainedSource->setParent(this);
-            postSource = retainedSource;
-            timelineRecoveryPending = true;
+            postSource = _account->acquirePostSource(channel, root_id, *this,
+                                                      timelineRecoveryPending);
         } else {
-            auto& repository = _account ? _account->posts() : PostRepository::instance(backend);
-            auto& outbox = _account ? _account->outbox() : PendingPostService::instance(backend);
-            AbstractPostSource* presentedServerSource = nullptr;
-            PendingPostService::VisibilityPredicate visibilityPredicate =
-                [](const BackendPost&) { return true; };
-
-            if (isThread) {
-                presentedServerSource = new ThreadPostSource(repository, channel, root_id, this);
-            } else {
-                const Storage* store = &channel.storage;
-                visibilityPredicate = [store](const BackendPost& post) {
-                    const BackendUser* loginUser = store->loginUser;
-                    return shouldShowMainTimelinePost(
-                        post.type, post.props.toObject(),
-                        loginUser ? loginUser->username : QString());
-                };
-                auto* channelSource = new ChannelPostSource(repository, channel, this);
-                presentedServerSource = new FilteredPostSource(
-                    *channelSource, visibilityPredicate, this);
-                channelSource->setParent(presentedServerSource);
-            }
-
-            // Delivery and the main timeline use the same visibility policy
-            // for the bounded automatic retry cutoff.
-            outbox.setVisibilityPredicate(channel.id, root_id, visibilityPredicate);
-            postSource = new OutboxPostSource(
-                *presentedServerSource, outbox, channel.id, root_id, this);
-            presentedServerSource->setParent(postSource);
+            postSource = OutboxPostSource::create(PostRepository::instance(backend),
+                PendingPostService::instance(backend), channel, root_id, *this);
         }
-
+        if (!postSource)
+            return;
         connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
                 this, &ChatArea::requestTimelineRecovery);
     }
@@ -1030,13 +972,8 @@ void ChatArea::requestTimelineRecovery()
         if (!timelineRecoveryPending || !initialized || !isVisible()) return;
 
         timelineRecoveryPending = false;
-        if (isThread) {
-            if (auto* source = findChild<ThreadPostSource*>()) {
-                source->resyncAfterReconnect();
-            }
-        } else if (auto* source = findChild<ChannelPostSource*>()) {
-            source->resyncAfterReconnect();
-        }
+        if (postSource)
+            postSource->authoritativeSource()->resyncAfterReconnect();
     });
 }
 

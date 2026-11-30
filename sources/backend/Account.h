@@ -21,6 +21,8 @@ class ConversationsManager;
 class PendingPostService;
 class DraftService;
 class AccountManager;
+class BackendChannel;
+class AbstractPostSource;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
 #endif
@@ -50,6 +52,11 @@ public:
     ConversationsManager& conversations();
     PendingPostService& outbox();
     DraftService& drafts();
+    // Acquire the existing retained source, or create a new presentation chain.
+    AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
+                                          QObject& owner, bool& restored);
+    void retainPostSource(BackendChannel& channel, const QString& rootId,
+                          AbstractPostSource& source, QObject& owner);
     bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.

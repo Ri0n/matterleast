@@ -14,7 +14,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
-#include "backend/PostTimelineService.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 
@@ -478,7 +478,7 @@ void ChannelPostSource::requestRange(int first,
             repository_.loadChannelBefore(
                 channel, anchorId, fetchCount,
                 [guard, anchorId, first, last](
-                    const PostTimelineService::Page& result) {
+                    const PostRepository::Page& result) {
                     if (!guard) {
                         return;
                     }
@@ -527,7 +527,7 @@ void ChannelPostSource::requestRange(int first,
             repository_.loadChannelAfter(
                 channel, anchorId, fetchCount,
                 [guard, anchorId, first, last](
-                    const PostTimelineService::Page& result) {
+                    const PostRepository::Page& result) {
                     if (!guard) {
                         return;
                     }
@@ -595,7 +595,7 @@ void ChannelPostSource::requestRange(int first,
         repository_.loadChannelAfter(
             channel, anchorId, fetchCount,
             [guard, anchorId, first, last, gated, makeRoomBeforeProvisional](
-                const PostTimelineService::Page& result) {
+                const PostRepository::Page& result) {
                 if (!guard) {
                     return;
                 }
@@ -707,7 +707,7 @@ void ChannelPostSource::requestRange(int first,
         repository_.loadChannelBefore(
             channel, anchorId, fetchCount,
             [guard, anchorId, first, last, gated, makeRoomAfterProvisional](
-                const PostTimelineService::Page& result) {
+                const PostRepository::Page& result) {
                 if (!guard) {
                     return;
                 }
@@ -823,7 +823,7 @@ void ChannelPostSource::requestRange(int first,
             << " gated=" << gated;
         repository_.loadChannelPage(
             channel, 0, fetchCount,
-            [guard, first, last, gated](const PostTimelineService::Page& result) {
+            [guard, first, last, gated](const PostRepository::Page& result) {
                 if (!guard) {
                     return;
                 }
@@ -872,7 +872,7 @@ void ChannelPostSource::requestRange(int first,
         repository_.loadChannelPage(
             channel, page, ServerPageSize,
             [guard, page, requestedFirst, oldestPage, finishPage](
-                const PostTimelineService::Page& result) {
+                const PostRepository::Page& result) {
                 if (!guard) {
                     return;
                 }
@@ -938,7 +938,7 @@ void ChannelPostSource::probeEstimatedOldestBoundary(
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelPage(
         channel, offset, 1,
-        [guard, page, offset](const PostTimelineService::Page& result) {
+        [guard, page, offset](const PostRepository::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
                 return;
             }
@@ -1110,7 +1110,7 @@ void ChannelPostSource::probeOldestBoundary()
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelPage(
         channel, offset, 1,
-        [guard, page, offset](const PostTimelineService::Page& result) {
+        [guard, page, offset](const PostRepository::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
                 return;
             }
@@ -1152,7 +1152,7 @@ void ChannelPostSource::loadOldestBoundaryPage(int page)
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelPage(
         channel, page, ServerPageSize,
-        [guard, page](const PostTimelineService::Page& result) {
+        [guard, page](const PostRepository::Page& result) {
             if (!guard || !guard->oldestBoundaryProbeInFlight) {
                 return;
             }
@@ -1337,7 +1337,7 @@ void ChannelPostSource::requestBeforeFirst(RequestReason reason, quint64 generat
 
     beforeRequestInFlight = true;
     QPointer<ChannelPostSource> guard(this);
-    auto completed = [guard](const PostTimelineService::Page& result) {
+    auto completed = [guard](const PostRepository::Page& result) {
         if (!guard) {
             return;
         }
@@ -1871,7 +1871,7 @@ void ChannelPostSource::seedCachedPosts()
     // as the real newest tail. Treating every cached root as one adjacent suffix
     // gives those islands false authoritative indices and makes the subsequent
     // server navigation context conflict with itself. Only the newest identity
-    // is intrinsically placeable here; PostTimelineService::loadCachedChannelTail
+    // is intrinsically placeable here; PostRepository::loadCachedChannelTail
     // hydrates a genuinely contiguous cached suffix on the next event-loop turn.
     BackendPost* newest = cached.last();
     if (!newest || (channel.last_root_post_at != 0
@@ -1913,12 +1913,12 @@ void ChannelPostSource::hydrateCachedTail()
         return;
     }
 
-    PostTimelineService& repository = repository_;
+    PostRepository& repository = repository_;
     repository.recordChannelOpened(channel.id);
     QPointer<ChannelPostSource> guard(this);
     repository.loadCachedChannelTail(
         channel, ServerPageSize,
-        [guard](const PostTimelineService::Page& result) {
+        [guard](const PostRepository::Page& result) {
             if (!guard) {
                 return;
             }
@@ -2034,7 +2034,7 @@ void ChannelPostSource::resyncAfterCursor(const QString& cursor)
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelAfter(
         channel, cursor, ServerPageSize,
-        [guard, cursor](const PostTimelineService::Page& result) {
+        [guard, cursor](const PostRepository::Page& result) {
             if (!guard) return;
 
             if (result.success && !result.postIds.isEmpty()) {
@@ -2083,7 +2083,7 @@ void ChannelPostSource::validateCachedTail()
     QPointer<ChannelPostSource> guard(this);
     repository_.loadChannelPage(
         channel, 0, ServerPageSize,
-        [guard](const PostTimelineService::Page& result) {
+        [guard](const PostRepository::Page& result) {
             if (!guard || !result.success) {
                 return;
             }

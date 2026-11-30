@@ -6,8 +6,40 @@
 #include <QTimer>
 
 #include "backend/PendingPostService.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/types/BackendUser.h"
+#include "ChannelPostSource.h"
+#include "ThreadPostSource.h"
+#include "FilteredPostSource.h"
+#include "PostFilterPolicy.h"
 
 namespace Mattermost {
+
+OutboxPostSource* OutboxPostSource::create(PostRepository& repository, PendingPostService& outbox,
+                         BackendChannel& channel, const QString& rootId, QObject& owner)
+{
+    AbstractPostSource* serverSource = nullptr;
+    PendingPostService::VisibilityPredicate visible = [](const BackendPost&) { return true; };
+    if (!rootId.isEmpty()) {
+        serverSource = new ThreadPostSource(repository, channel, rootId, &owner);
+    } else {
+        const Storage* store = &channel.storage;
+        visible = [store](const BackendPost& post) {
+            const BackendUser* self = store->loginUser;
+            return shouldShowMainTimelinePost(post.type, post.props.toObject(),
+                                              self ? self->username : QString());
+        };
+        auto* raw = new ChannelPostSource(repository, channel, &owner);
+        serverSource = new FilteredPostSource(*raw, visible, &owner);
+        raw->setParent(serverSource);
+    }
+    // Delivery and the timeline use the same visibility policy.
+    outbox.setVisibilityPredicate(channel.id, rootId, visible);
+    auto* source = new OutboxPostSource(*serverSource, outbox, channel.id, rootId, &owner);
+    serverSource->setParent(source);
+    return source;
+}
 
 OutboxPostSource::OutboxPostSource(AbstractPostSource& sourceInstance,
                                    PendingPostService& outboxInstance,
