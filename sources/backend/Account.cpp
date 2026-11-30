@@ -6,6 +6,7 @@
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
+#include "backend/PendingPostService.h"
 #include "backend/SessionTokenStore.h"
 #include "navigation/ViewNavigationSession.h"
 #include <QLoggingCategory>
@@ -73,6 +74,13 @@ SidebarService& Account::sidebar()
     return *_sidebar;
 }
 
+PendingPostService& Account::outbox()
+{
+    if (!_outbox)
+        _outbox = std::make_unique<PendingPostService>(*_storage);
+    return *_outbox;
+}
+
 bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
 {
     if (!_manager || channelId.isEmpty())
@@ -110,7 +118,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &sidebar()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &sidebar(), &outbox()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -444,6 +452,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    if (_outbox)
+        _outbox->clear();
     if (_posts)
         _posts->clear();
     if (_following)

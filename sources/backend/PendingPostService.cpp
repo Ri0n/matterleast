@@ -61,35 +61,87 @@ QString conversationKey(const QString& channelId, const QString& rootId)
 
 PendingPostService& PendingPostService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<PendingPostService>> instances;
-    QPointer<PendingPostService>& service = instances[&backend];
-    if (!service) {
-        service = new PendingPostService(backend);
-    }
-    return *service;
+    return backend.pendingPosts();
 }
 
-PendingPostService::PendingPostService(Backend& backendInstance)
-    : QObject(&backendInstance)
-    , backend(backendInstance)
+PendingPostService::PendingPostService(Storage& accountStorage, QObject* parent)
+    : QObject(parent), storage(accountStorage)
 {
-    ensureStorePath();
-    loadStore();
+}
 
-    connect(&backend, &Backend::onNewPost, this,
+void PendingPostService::setBackend(Backend* session)
+{
+    if (backend == session || (session && &session->getStorage() != &storage))
+        return;
+    if (backend)
+        detachBackend(*backend);
+    if (!session)
+        return;
+    backend = session;
+    if (!storeLoaded && storage.loginUser) {
+        ensureStorePath();
+        loadStore();
+        storeLoaded = true;
+    }
+
+    sessionConnections = new QObject(this);
+    connect(session, &Backend::sessionEnding, sessionConnections.data(),
+            [this, session] { detachBackend(*session); });
+    connect(session, &Backend::onNewPost, sessionConnections.data(),
             [this](BackendChannel& channel, const BackendPost& post) {
         handleAuthoritativePost(channel, post);
     });
-    AttachmentUploadService& uploadService =
-        AttachmentUploadService::instance(backend);
-    connect(&uploadService,
-            &AttachmentUploadService::changed,
-            this,
-            &PendingPostService::handleAttachmentUploadChanged);
-    connect(&uploadService,
-            &AttachmentUploadService::progressChanged,
-            this,
-            &PendingPostService::handleAttachmentUploadProgress);
+    auto& uploads = AttachmentUploadService::instance(*session);
+    connect(&uploads, &AttachmentUploadService::changed, sessionConnections.data(),
+            [this](const QString& id) { handleAttachmentUploadChanged(id); });
+    connect(&uploads, &AttachmentUploadService::progressChanged, sessionConnections.data(),
+            [this](const QString& id) { handleAttachmentUploadProgress(id); });
+}
+
+void PendingPostService::detachBackend(Backend& session)
+{
+    if (backend != &session)
+        return;
+    backend.clear();
+    delete sessionConnections.data();
+    // Unlike a brief socket reconnect, a retired session cannot establish
+    // whether an outstanding POST reached the server. Preserve its identity
+    // and user intent, but never restart delivery automatically.
+    const auto ids = order;
+    for (const QString& id : ids) {
+        auto* post = mutablePost(id);
+        if (!post || post->state == PendingPostState::Failed)
+            continue;
+        fail(*post, post->state == PendingPostState::Sending
+            ? tr("Connection closed; delivery not confirmed")
+            : tr("Connection closed; retry to send"));
+    }
+}
+
+void PendingPostService::clear()
+{
+    if (backend)
+        detachBackend(*backend);
+    // Preserve unresolved messages for the existing recovered-draft path.
+    // Do not remove the durable file simply because this account logs out.
+    if (!storePath.isEmpty() && (!order.isEmpty() || persistRetryScheduled))
+        persist();
+    for (const QString& id : QVector<QString>(order)) {
+        if (const auto* post = pendingPost(id))
+            emit postRemoved(post->channelId, post->rootId, id);
+    }
+    for (auto* channel : observedChannels)
+        disconnect(channel, nullptr, this, nullptr);
+    observedChannels.clear();
+    order.clear();
+    postsById.clear();
+    posts.clear();
+    visibilityPredicates.clear();
+    confirmedServerPostIds.clear();
+    recoveryBacklog.clear();
+    storePath.clear();
+    storeLoaded = false;
+    persistRetryScheduled = false;
 }
 
 PendingPostService::~PendingPostService()
@@ -125,7 +177,7 @@ QString PendingPostService::enqueue(BackendChannel& channel,
                                     const QJsonObject& props,
                                     const QString& pendingPostId)
 {
-    if (channel.id.isEmpty() || pendingPostId.isEmpty()
+    if (!backend || &channel.storage != &storage || channel.id.isEmpty() || pendingPostId.isEmpty()
         || (wireMessage.isEmpty() && attachments.isEmpty())) {
         return {};
     }
@@ -143,7 +195,7 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     post->props = props;
     post->attachments = attachments;
 
-    auto& uploads = AttachmentUploadService::instance(backend);
+    auto& uploads = AttachmentUploadService::instance(*backend);
     QString uploadFailure;
     bool waitingForUpload = false;
     for (PendingAttachment& attachment : post->attachments) {
@@ -293,10 +345,10 @@ void PendingPostService::rebuildSnapshot(PendingPost& post)
         {QStringLiteral("props"), post.props},
         {QStringLiteral("create_at"), QJsonValue::fromVariant(post.createdAt)},
         {QStringLiteral("update_at"), QJsonValue::fromVariant(post.createdAt)},
-        {QStringLiteral("user_id"), backend.getLoginUser().id},
-        {QStringLiteral("_mmqt_sender_name"), backend.getLoginUser().getDisplayName()},
+        {QStringLiteral("user_id"), storage.loginUser ? storage.loginUser->id : QString()},
+        {QStringLiteral("_mmqt_sender_name"), storage.loginUser ? storage.loginUser->getDisplayName() : QString()},
     };
-    post.snapshot = std::make_shared<BackendPost>(raw, backend.getStorage());
+    post.snapshot = std::make_shared<BackendPost>(raw, storage);
 }
 
 quint64 PendingPostService::conversationTailAtEnqueue(
@@ -340,6 +392,8 @@ void PendingPostService::observeChannel(BackendChannel& channel)
 void PendingPostService::tryStartConversation(const QString& channelId,
                                               const QString& rootId)
 {
+    if (!backend)
+        return;
     const QVector<QString> ids = pendingIds(channelId, rootId);
     if (ids.isEmpty()) {
         return;
@@ -406,7 +460,7 @@ void PendingPostService::tryStartConversation(const QString& channelId,
 void PendingPostService::attempt(const QString& pendingPostId)
 {
     PendingPost* post = mutablePost(pendingPostId);
-    if (!post || firstPendingId(post->channelId, post->rootId) != pendingPostId) {
+    if (!backend || !post || firstPendingId(post->channelId, post->rootId) != pendingPostId) {
         return;
     }
 
@@ -424,7 +478,7 @@ void PendingPostService::attempt(const QString& pendingPostId)
         return;
     }
 
-    BackendChannel* channel = backend.getStorage().getChannelById(post->channelId);
+    BackendChannel* channel = storage.getChannelById(post->channelId);
     if (!channel) {
         fail(*post, tr("Conversation is no longer available"));
         return;
@@ -446,16 +500,16 @@ void PendingPostService::attempt(const QString& pendingPostId)
 
     const QString id = post->pendingPostId;
     QPointer<PendingPostService> guard(this);
-    PostCreateService::instance(backend).createPostDetailed(
+    PostCreateService::instance(*backend).createPostDetailed(
         *channel,
         post->wireMessage,
         attachmentFileIds(*post),
         post->rootId,
         post->props,
         post->pendingPostId,
-        [guard, id, requestGeneration](PostCreateService::CreatePostResult result) {
+        [guard, sessionGuard = QPointer<QObject>(sessionConnections), id, requestGeneration](PostCreateService::CreatePostResult result) {
         PendingPostService* service = guard.data();
-        if (!service) {
+        if (!service || !sessionGuard) {
             return;
         }
 
@@ -591,7 +645,7 @@ void PendingPostService::fail(PendingPost& post, const QString& reason)
 bool PendingPostService::retry(const QString& pendingPostId)
 {
     PendingPost* post = mutablePost(pendingPostId);
-    if (!post || post->state != PendingPostState::Failed) {
+    if (!backend || !post || post->state != PendingPostState::Failed) {
         return false;
     }
 
@@ -600,14 +654,14 @@ bool PendingPostService::retry(const QString& pendingPostId)
     post->interveningPostIds.clear();
     post->retryWindowStartedAt = QDateTime::currentMSecsSinceEpoch();
     BackendChannel* channel =
-        backend.getStorage().getChannelById(post->channelId);
+        storage.getChannelById(post->channelId);
     if (channel) {
         post->authoritativeTailAtEnqueue =
             conversationTailAtEnqueue(*channel, post->rootId);
         observeChannel(*channel);
     }
 
-    auto& uploads = AttachmentUploadService::instance(backend);
+    auto& uploads = AttachmentUploadService::instance(*backend);
     bool waitingForUpload = false;
     post->state = PendingPostState::Uploading;
     post->failureText.clear();
@@ -704,9 +758,10 @@ void PendingPostService::remove(const QString& pendingPostId, bool startNext)
     const QString channelId = current->channelId;
     const QString rootId = current->rootId;
 
-    auto& uploads = AttachmentUploadService::instance(backend);
-    for (const PendingAttachment& attachment : current->attachments) {
-        uploads.release(attachment.uploadId);
+    if (backend) {
+        auto& uploads = AttachmentUploadService::instance(*backend);
+        for (const PendingAttachment& attachment : current->attachments)
+            uploads.release(attachment.uploadId);
     }
 
     // Presentation consumers hold a reference to the synthetic BackendPost.
@@ -825,7 +880,7 @@ void PendingPostService::persistBestEffort()
     persistRetryScheduled = true;
     QPointer<PendingPostService> guard(this);
     QTimer::singleShot(5000, this, [guard] {
-        if (!guard) {
+        if (!guard || !guard->persistRetryScheduled || guard->storePath.isEmpty()) {
             return;
         }
         guard->persistRetryScheduled = false;
@@ -859,12 +914,12 @@ QList<QString> PendingPostService::attachmentFileIds(
 void PendingPostService::handleAttachmentUploadChanged(
     const QString& uploadId)
 {
-    if (uploadId.isEmpty()) {
+    if (!backend || uploadId.isEmpty()) {
         return;
     }
 
     const AttachmentUpload* upload =
-        AttachmentUploadService::instance(backend).upload(uploadId);
+        AttachmentUploadService::instance(*backend).upload(uploadId);
     if (!upload) {
         return;
     }
@@ -933,11 +988,13 @@ void PendingPostService::handleAttachmentUploadChanged(
 int PendingPostService::attachmentUploadProgress(
     const PendingPost& post) const
 {
+    if (!backend)
+        return -1;
     qint64 sent = 0;
     qint64 total = 0;
     bool hasMeasuredUpload = false;
     const AttachmentUploadService& uploads =
-        AttachmentUploadService::instance(backend);
+        AttachmentUploadService::instance(*backend);
 
     for (const PendingAttachment& attachment : post.attachments) {
         if (attachment.uploadId.isEmpty()) {
@@ -1032,7 +1089,9 @@ QString PendingPostService::stateText(PendingPostState state,
 
 void PendingPostService::ensureStorePath()
 {
-    const QString identity = pendingStoreIdentity(backend);
+    if (!backend)
+        return;
+    const QString identity = pendingStoreIdentity(*backend);
     if (identity.isEmpty()) {
         return;
     }
@@ -1044,7 +1103,7 @@ void PendingPostService::ensureStorePath()
 
 void PendingPostService::loadStore()
 {
-    if (storePath.isEmpty()) {
+    if (!backend || storePath.isEmpty()) {
         return;
     }
 
@@ -1074,7 +1133,7 @@ void PendingPostService::loadStore()
     // item into the local Drafts collection instead, keeping one recovered
     // draft per former pending_post_id so multiple unsent messages from the
     // same conversation remain distinct and in user control.
-    auto& drafts = DraftService::instance(backend);
+    auto& drafts = DraftService::instance(*backend);
     int failedRecoveryIndex = -1;
     const QJsonArray array = root.value(QStringLiteral("posts")).toArray();
     for (int index = 0; index < array.size(); ++index) {

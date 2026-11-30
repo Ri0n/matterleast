@@ -18,6 +18,7 @@ class Storage;
 class PostRepository;
 class FollowingModel;
 class SidebarService;
+class PendingPostService;
 class AccountManager;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
@@ -46,6 +47,7 @@ public:
     PostRepository& posts();
     FollowingModel& following();
     SidebarService& sidebar();
+    PendingPostService& outbox();
     bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
@@ -91,6 +93,7 @@ private:
     std::unique_ptr<PostRepository> _posts;
     std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<SidebarService> _sidebar;
+    std::unique_ptr<PendingPostService> _outbox;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

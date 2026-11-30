@@ -33,6 +33,7 @@
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
+#include "backend/PendingPostService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -764,6 +765,8 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<PendingPostService> outbox(&account->outbox());
+        QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
         QPointer<SidebarService> sidebar(&account->sidebar());
         QCOMPARE(&SidebarService::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
@@ -805,6 +808,13 @@ private slots:
         localSidebar.categories.insert(category.id, category);
         localSidebar.order.append(category.id);
         sidebar->applyLocalTeamState(teamId, localSidebar);
+        // Retire before the queued send starts. A replacement session must
+        // not recover the same record as a draft or auto-resend it.
+        const QString pendingId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QCOMPARE(outbox->enqueue(*cachedChannel, QStringLiteral("Unsent"), {}, {}, {}, pendingId),
+                 pendingId);
+        const auto* pendingSnapshot = outbox->snapshot(pendingId);
+        QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
         page->retainTimelineForReconnect();
         page.reset();
@@ -812,6 +822,9 @@ private slots:
         QCOMPARE(persistentSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->sidebar(), sidebar.data());
+        QCOMPARE(&account->outbox(), outbox.data());
+        QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
+        QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
         QVERIFY(sidebar->teamState(teamId));
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
@@ -845,6 +858,10 @@ private slots:
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
+        QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
+        QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
+        QCOMPARE(outbox->pendingPost(pendingId)->attemptCount, 0);
+        QVERIFY(outbox->cancel(pendingId));
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
         QCOMPARE(persistentSource->postAt(0), post);
         page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);

@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -19,6 +20,7 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class Storage;
 
 enum class PendingPostState {
     Uploading,
@@ -59,7 +61,7 @@ struct PendingPost
 };
 
 /**
- * Session outbox for optimistic posts.
+ * Account outbox for optimistic posts.
  *
  * Pending posts are deliberately not inserted into BackendChannel or
  * PostRepository. They are client-side presentation data until Mattermost
@@ -82,7 +84,11 @@ public:
     using VisibilityPredicate = std::function<bool(const BackendPost&)>;
 
     static PendingPostService& instance(Backend& backend);
+    explicit PendingPostService(Storage& storage, QObject* parent = nullptr);
     ~PendingPostService() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     void setVisibilityPredicate(const QString& channelId,
                                 const QString& rootId,
@@ -130,8 +136,6 @@ signals:
                        const QString& serverPostId);
 
 private:
-    explicit PendingPostService(Backend& backend);
-
     PendingPost* mutablePost(const QString& pendingPostId);
     QString firstPendingId(const QString& channelId,
                            const QString& rootId) const;
@@ -163,7 +167,10 @@ private:
                                     const QString& rootId,
                                     const BackendPost& post) const;
 
-    Backend& backend;
+    Storage& storage;
+    QPointer<Backend> backend;
+    QPointer<QObject> sessionConnections;
+    bool storeLoaded = false;
     std::vector<std::unique_ptr<PendingPost>> posts;
     QHash<QString, PendingPost*> postsById;
     QVector<QString> order;

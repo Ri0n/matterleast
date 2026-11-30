@@ -61,6 +61,7 @@
 #include "AttachmentService.h"
 #include "ServerUiService.h"
 #include "SidebarService.h"
+#include "PendingPostService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
@@ -338,7 +339,8 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository, FollowingModel* following, SidebarService* sidebar)
+                 PostRepository* repository, FollowingModel* following, SidebarService* sidebar,
+                 PendingPostService* outbox)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -346,6 +348,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_posts(repository)
 ,_following(following)
 ,_sidebar(sidebar)
+,_outbox(outbox)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -456,6 +459,8 @@ Backend::~Backend()
         _following->detachBackend(*this);
     if (_sidebar)
         _sidebar->detachBackend(*this);
+    if (_outbox)
+        _outbox->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -767,6 +772,7 @@ void Backend::resetSession(bool clearStorage)
     _typingViews.clear();
     _typingTrackedViews.clear();
     if (clearStorage) {
+        if (_outbox) _outbox->clear();
         if (_sidebar) {
             _sidebar->detachBackend(*this);
             _sidebar->clear();
@@ -2330,6 +2336,15 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+PendingPostService& Backend::pendingPosts()
+{
+    if (!_outbox)
+        _outbox = new PendingPostService(storage, this);
+    if (loggedIn() || _outbox->parent() == this)
+        _outbox->setBackend(this);
+    return *_outbox;
 }
 
 SidebarService* Backend::existingSidebar() const
