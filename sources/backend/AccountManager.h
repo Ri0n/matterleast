@@ -57,6 +57,7 @@ public:
 
     Account* account(const QString& id) const { return _byId.value(id, nullptr); }
     Account* accountForBackend(const Backend* backend) const;
+    // Configured accounts in persisted catalog order, excluding unsaved forms.
     QVector<Account*> allAccounts() const;
     QVector<Backend*> registeredBackends() const;
 
@@ -73,9 +74,11 @@ public:
     // network lifetime reconciliation remains owned by AccountManager.
     bool applyLayoutEdits(const WorkspaceLayout& proposed, QString* error = nullptr);
 
-    // Unregistered Account owns each credential candidate. Its local ID
-    // becomes durable only after the server identity is verified.
-    Backend* createLoginBackend();
+    // Runtime registration is immediate; only verified configuration is persisted.
+    Account* createAccount();
+    void discardUnconfiguredAccount(Account* account);
+    // Transitional credential-editor/test adapter. Never transfers a Backend.
+    Backend* createLoginBackend(const QString& accountId = {});
 
     // Snapshot of editable account metadata and the manager-owned login
     // candidate Account's Backend. The frontend releases it with discardCandidate()
@@ -148,7 +151,11 @@ private:
     friend class Account;
     void accountRestoreFailed(Account* item, bool retryable);
     void saveAccountAlias(const QString& accountId, const QString& displayName);
-    Account* ensureAccount(const QString& id, Account* candidate = nullptr);
+    Account* ensureAccount(const QString& id);
+    Account* findIdentity(const QString& server, const QString& userId) const;
+    bool confirmIdentity(Account* account, const QString& server, const QString& userId,
+                         const QString& loginName, const QString& displayName);
+    void sessionStarted(Account* account, const QString& previousViewId);
     Account* loginCandidateOwner(const Backend* backend) const;
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
@@ -175,7 +182,7 @@ private:
     QHash<QString, int> _retryFailures;
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
-    QHash<QString, QPointer<Backend>> _pendingNewServers;
+    QHash<QString, QPointer<Account>> _pendingNewServers;
     QSet<QString> _failedNewServers;
     AccountListModel _listModel;
     WorkspaceTreeModel _treeModel;

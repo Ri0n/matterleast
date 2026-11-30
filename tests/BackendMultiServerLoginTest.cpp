@@ -423,6 +423,8 @@ private slots:
         QVERIFY(candidateOne && candidateTwo && candidateOne != candidateTwo);
         const QString candidateId = candidateOne->id();
         QVERIFY(!candidateOne->record());
+        QCOMPARE(sessions.account(candidateId), candidateOne);
+        QCOMPARE(sessions.account(candidateTwo->id()), candidateTwo);
         QVERIFY(sessions.allAccounts().isEmpty());
         const BackendLoginData loginOne =
             credentials(serverOne, QStringLiteral("token-one"));
@@ -1034,6 +1036,26 @@ private slots:
         QVERIFY(sawOne && sawTwo);
     }
 
+    void accountFacadeRegistersBeforeLogin()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("facade-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* item = manager.createAccount();
+        const QString id = item->id();
+        QCOMPARE(manager.account(id), item);
+        QVERIFY(!item->backend());
+        QVERIFY(!item->record());
+        bool accepted = false;
+        item->login(credentials(server, QStringLiteral("facade-token")), QStringLiteral("Facade"),
+                    [&](bool ok, const QString&) { accepted = ok; });
+        QTRY_VERIFY(accepted);
+        QCOMPARE(manager.account(id), item);
+        QVERIFY(item->record());
+        QVERIFY(item->backend());
+        QCOMPARE(item->backend()->parent(), static_cast<QObject*>(item));
+    }
+
     void candidateAccountsOwnBackendsThroughQObjectParentage()
     {
         QPointer<Backend> firstGuard;
@@ -1168,8 +1190,8 @@ private slots:
         QVERIFY(firstAccount && sharedAccount && thirdAccount);
         QCOMPARE(manager.selectedAccountId(), QStringLiteral("a"));
 
-        Backend* first = manager.createLoginBackend();
-        Backend* shared = manager.createLoginBackend();
+        Backend* first = manager.createLoginBackend(QStringLiteral("a"));
+        Backend* shared = manager.createLoginBackend(QStringLiteral("shared"));
         bool firstReady = false;
         bool sharedReady = false;
         first->login(credentials(firstServer, QStringLiteral("first-token")),
@@ -1287,8 +1309,8 @@ private slots:
         layout.activeViewId = QStringLiteral("old-view");
         AccountManager manager;
         QVERIFY(manager.load(layout.toJson()));
-        Backend* first = manager.createLoginBackend();
-        Backend* second = manager.createLoginBackend();
+        Backend* first = manager.createLoginBackend(QStringLiteral("a"));
+        Backend* second = manager.createLoginBackend(QStringLiteral("b"));
         bool firstReady = false;
         bool secondReady = false;
         first->login(credentials(firstServer, QStringLiteral("token-a")),
@@ -1370,7 +1392,7 @@ private slots:
         layout.activeViewId = QStringLiteral("old-view");
         AccountManager manager;
         QVERIFY(manager.load(layout.toJson()));
-        Backend* backend = manager.createLoginBackend();
+        Backend* backend = manager.createLoginBackend(QStringLiteral("old"));
         bool ready = false;
         backend->login(credentials(oldServer, QStringLiteral("old-token")),
                        [&](const QString& token) { ready = !token.isEmpty(); });
@@ -1476,12 +1498,12 @@ private slots:
         QCOMPARE(edit->displayName, QStringLiteral("Original name"));
         QCOMPARE(edit->serverUserId, QStringLiteral("remote-user"));
         QVERIFY(!edit->connected);
-        QCOMPARE(sessions.account(id)->state(), AccountConnectionState::AuthenticationRequired);
+        QCOMPARE(sessions.account(id)->state(), AccountConnectionState::Connecting);
         QPointer<Backend> candidate(edit->candidate);
         QVERIFY(candidate);
         auto* candidateOwner = qobject_cast<Account*>(candidate->parent());
         QVERIFY(candidateOwner);
-        QVERIFY(candidateOwner != sessions.account(id));
+        QCOMPARE(candidateOwner, sessions.account(id));
         QCOMPARE(candidateOwner->parent(), static_cast<QObject*>(&sessions));
 
         const auto renamed = sessions.finishAccountEdit(
@@ -1543,6 +1565,17 @@ private slots:
 
         QPointer<Account> duplicateOwner(qobject_cast<Account*>(duplicate->parent()));
         QVERIFY(duplicateOwner && duplicateOwner != persistent);
+        // A duplicate can never be adopted, even after the old session stops.
+        QVERIFY(!sessions.adoptAuthenticated(duplicate, QStringLiteral("second"),
+                                              QStringLiteral("Office")));
+        sessions.discardCandidate(duplicate);
+        QTRY_VERIFY(duplicateOwner.isNull());
+        duplicate = sessions.createLoginBackend(id);
+        QVERIFY(duplicate);
+        bool recovered = false;
+        duplicate->login(credentials(server, QStringLiteral("two-token")),
+                         [&](const QString& token) { recovered = !token.isEmpty(); });
+        QTRY_VERIFY(recovered);
         const auto recovery = sessions.finishAccountEdit(
             id, duplicate, true, QStringLiteral("second"), QStringLiteral("Recovered"));
         QVERIFY(recovery.status == AccountManager::AccountEditStatus::Authenticated);
@@ -1553,7 +1586,6 @@ private slots:
         sessions.discardCandidate(duplicate);
         QCOMPARE(persistent->backend(), duplicate);
         QCOMPARE(duplicate->parent(), static_cast<QObject*>(persistent));
-        QTRY_VERIFY(duplicateOwner.isNull());
         QCOMPARE(persistent->id(), id);
         QCOMPARE(sessions.activeBackend(), duplicate);
         QCOMPARE(sessions.registeredBackends().size(), 1);

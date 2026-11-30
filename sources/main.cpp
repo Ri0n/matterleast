@@ -484,11 +484,18 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         return;
     const QPointer<Backend> candidate(edit->candidate);
     const bool lockIdentity = !edit->server.isEmpty() && !edit->login.isEmpty();
-    auto* attempt = new LoginAttempt(*candidate);
-    auto* dialog = new LoginDialog(mainWindow.get(), *attempt,
-        lockIdentity ? edit->server : suggestedServer,
-        lockIdentity ? edit->login : suggestedLogin, lockIdentity);
-    attempt->setParent(dialog);
+    if (!candidate && !edit->connected)
+        return;
+    LoginDialog* dialog = nullptr;
+    if (candidate) {
+        auto* attempt = new LoginAttempt(*candidate);
+        dialog = new LoginDialog(mainWindow.get(), *attempt,
+            lockIdentity ? edit->server : suggestedServer,
+            lockIdentity ? edit->login : suggestedLogin, lockIdentity);
+        attempt->setParent(dialog);
+    } else {
+        dialog = new LoginDialog(mainWindow.get(), edit->server, edit->login);
+    }
     loginDialog = dialog;
     dialog->configureExistingAccount(edit->displayName, edit->serverUserId, edit->connected);
     if (!mainWindow)

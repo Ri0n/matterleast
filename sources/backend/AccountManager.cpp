@@ -298,14 +298,11 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     return true;
 }
 
-Account* AccountManager::ensureAccount(const QString& id, Account* candidate)
+Account* AccountManager::ensureAccount(const QString& id)
 {
     if (Account* existing = account(id))
         return existing;
-    if (!_layout.account(id))
-        return nullptr;
-    Q_ASSERT(!candidate || candidate->id() == id);
-    auto* added = candidate ? candidate : new Account(id, this);
+    auto* added = new Account(id, this);
     _byId.insert(id, added);
     connect(added, &Account::stateChanged, this,
             [this] { rebuildModel(); });
@@ -622,8 +619,7 @@ Account* AccountManager::accountForBackend(const Backend* backend) const
     return nullptr;
 }
 
-Backend* AccountManager::findAccount(const QString& server,
-                                     const QString& userId) const
+Account* AccountManager::findIdentity(const QString& server, const QString& userId) const
 {
     const QString key = accountIdentityKey(server, userId);
     if (key.isEmpty())
@@ -631,24 +627,42 @@ Backend* AccountManager::findAccount(const QString& server,
     for (Account* item : allAccounts()) {
         const auto* record = item->record();
         if (record && record->hasConnectionIdentity()
-            && key == accountIdentityKey(record->serverBaseUrl,
-                                         record->serverUserId))
-            return item->backend() && item->backend()->loggedIn()
-                ? item->backend() : nullptr;
+            && key == accountIdentityKey(record->serverBaseUrl, record->serverUserId))
+            return item;
     }
     return nullptr;
 }
 
-Backend* AccountManager::createLoginBackend()
+Backend* AccountManager::findAccount(const QString& server, const QString& userId) const
 {
-    auto* candidate = new Account(QUuid::createUuid().toString(QUuid::WithoutBraces), this);
-    return candidate->createPendingBackend();
+    const auto* item = findIdentity(server, userId);
+    return item && item->backend() && item->backend()->loggedIn() ? item->backend() : nullptr;
+}
+
+Account* AccountManager::createAccount()
+{
+    return ensureAccount(QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void AccountManager::discardUnconfiguredAccount(Account* item)
+{
+    if (!item || account(item->id()) != item || item->record() || item->backend())
+        return;
+    _byId.remove(item->id());
+    item->cancelPending(AccountConnectionState::Disconnected);
+    item->deleteLater();
+}
+
+Backend* AccountManager::createLoginBackend(const QString& accountId)
+{
+    auto* item = accountId.isEmpty() ? createAccount() : account(accountId);
+    return item ? item->beginLogin() : nullptr;
 }
 
 Account* AccountManager::loginCandidateOwner(const Backend* backend) const
 {
     auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
-    return owner && owner->parent() == this && !account(owner->id())
+    return owner && owner->parent() == this && account(owner->id()) == owner
         && owner->pendingBackend() == backend ? owner : nullptr;
 }
 
@@ -678,7 +692,7 @@ std::optional<AccountManager::AccountEdit> AccountManager::beginAccountEdit(
     edit.displayName = record->name;
     edit.serverUserId = record->serverUserId;
     edit.connected = item->state() == AccountConnectionState::Connected;
-    edit.candidate = createLoginBackend();
+    edit.candidate = edit.connected ? nullptr : item->beginLogin();
     return edit;
 }
 
@@ -746,134 +760,91 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
     const QString serverName = QUrl(credentials.domain).host();
     if (serverName.isEmpty()) return;
 
-    Backend* candidate = createLoginBackend();
-    QPointer<Backend> guard(candidate);
-    _pendingNewServers.insert(requestId, candidate);
+    auto* item = createAccount();
+    const QPointer<Account> guard(item);
+    _pendingNewServers.insert(requestId, item);
     _treeModel.setPendingServer(requestId, serverName, tr("Connecting…"));
 
-    // No credentials are persisted until /users/me has returned a verified
-    // identity. The transient entry appears in Servers immediately, without
-    // publishing an unverified Account or constructing a MainWindow.
-    const QString loginName = credentials.username;
-    candidate->login(credentials,
-        [this, guard, requestId, serverName, loginName, displayName](const QString& token) {
+    item->login(credentials, displayName,
+        [this, guard, requestId, serverName](bool accepted, const QString& duplicateId) {
         if (!guard || _pendingNewServers.value(requestId) != guard)
             return;
         _pendingNewServers.remove(requestId);
-        if (!token.isEmpty()) {
-            const QString display = displayName.isEmpty()
-                ? QUrl(guard->serverDomain()).host()
-                    + QStringLiteral(" — ") + guard->getLoginUser().username
-                : displayName;
-            Account* connected = adoptAuthenticated(guard.data(), loginName, display);
-            if (connected) {
-                _treeModel.removePendingServer(requestId);
-                // Select the new account exactly as if the user activated it
-                // from the Servers tree; the workspace presents Channels.
-                selectAccount(connected->id());
-                return;
-            }
-            // An already authenticated account may have been added again.
-            Backend* existing = findAccount(guard->networkSession().host(),
-                                            guard->getLoginUser().id);
-            if (existing) {
-                if (Account* account = accountForBackend(existing)) {
-                    _treeModel.removePendingServer(requestId);
-                    selectAccount(account->id());
-                    discardCandidate(guard.data());
-                    return;
-                }
-            }
-            qWarning("New server authentication succeeded but account could not be adopted");
+        if (accepted || !duplicateId.isEmpty()) {
+            _treeModel.removePendingServer(requestId);
+            const QString selected = accepted ? guard->id() : duplicateId;
+            if (!accepted)
+                discardUnconfiguredAccount(guard.data());
+            selectAccount(selected);
+            return;
         }
         _failedNewServers.insert(requestId);
         _treeModel.setPendingServer(requestId, serverName,
                                     tr("Sign-in failed — add server to retry"));
-        discardCandidate(guard.data());
+        discardUnconfiguredAccount(guard.data());
     });
 }
 
 void AccountManager::discardCandidate(Backend* backend)
 {
     if (auto* owner = loginCandidateOwner(backend)) {
-        owner->cancelPending(AccountConnectionState::Disconnected);
-        owner->deleteLater();
+        if (owner->record())
+            owner->cancelPending(AccountConnectionState::AuthenticationRequired);
+        else
+            discardUnconfiguredAccount(owner);
     }
 }
 
-Account* AccountManager::adoptAuthenticated(Backend* backend,
-                                             QString loginName,
-                                             QString displayName,
-                                             QString recoveryId,
-                                             bool persistToken)
+Account* AccountManager::adoptAuthenticated(Backend* backend, QString loginName,
+                                            QString displayName, QString recoveryId,
+                                            bool persistToken)
 {
-    if (!backend || !backend->loggedIn()
-        || !backend->getStorage().loginUser)
+    // Compatibility for the old credential editor and tests: finish only the
+    // owning Account. This cannot register an Account or transfer a Backend.
+    auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
+    if (!owner || account(owner->id()) != owner
+        || (!recoveryId.isEmpty() && recoveryId != owner->id()))
         return nullptr;
-    auto* owner = qobject_cast<Account*>(backend->parent());
-    if (!owner || owner->parent() != this
-        || (owner->pendingBackend() != backend && owner->backend() != backend))
+    if (owner->backend() == backend)
+        return backend->loggedIn() ? owner : nullptr;
+    if (owner->pendingBackend() != backend)
         return nullptr;
-    Account* candidate = loginCandidateOwner(backend);
-    const QString server = backend->networkSession().host();
-    const QString userId = backend->getStorage().loginUser->id;
+    return owner->finishLogin(loginName, displayName, persistToken) ? owner : nullptr;
+}
+
+bool AccountManager::confirmIdentity(Account* item, const QString& server,
+                                      const QString& userId, const QString& loginName,
+                                      const QString& displayName)
+{
+    if (!item || account(item->id()) != item)
+        return false;
     const QString key = accountIdentityKey(server, userId);
     if (key.isEmpty())
-        return nullptr;
-
+        return false;
+    const auto* duplicate = findIdentity(server, userId);
+    if (duplicate && duplicate != item)
+        return false;
     WorkspaceLayout updated = _layout;
-    QString id;
-    if (!recoveryId.isEmpty()) {
-        const auto* record = updated.account(recoveryId);
-        if (!record)
-            return nullptr;
-        if (record->hasConnectionIdentity()) {
-            if (accountIdentityKey(record->serverBaseUrl, record->serverUserId)
-                != key)
-                return nullptr;
-            id = updated.upsertAuthenticatedAccount(
-                server, userId, loginName, displayName);
-            if (id != recoveryId)
-                return nullptr;
-        } else if (updated.resolveUnconfiguredAccount(
-                       recoveryId, server, userId, loginName)) {
-            id = recoveryId;
-        }
+    const auto* previous = updated.account(item->id());
+    if (previous && !previous->hasConnectionIdentity()) {
+        if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
+            return false;
     } else {
-        id = updated.upsertAuthenticatedAccount(
-            server, userId, loginName, displayName,
-            candidate ? candidate->id() : QString());
+        if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key)
+            return false;
+        if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
+                                                item->id()) != item->id())
+            return false;
     }
-    if (id.isEmpty())
-        return nullptr;
-
-    Account* existing = account(id);
-    if (existing && existing->backend() == backend)
-        return existing; // Re-registering the same live session is harmless.
-    if (!candidate && existing != owner)
-        return nullptr;
-    if (existing && (existing->backend()
-                     || (existing->pendingBackend()
-                         && existing->pendingBackend() != backend)))
-        return nullptr;
-
-    const auto* previous = _layout.account(id);
-    const QString previousServer = previous ? previous->serverBaseUrl : QString();
-    const QString previousLogin = previous ? previous->loginName : QString();
-    const QString previousViewId = _layout.activeViewId;
     _layout = std::move(updated);
-    Account* item = existing ? existing : ensureAccount(id, candidate);
-    if (!item || !item->adoptBackend(backend))
-        return nullptr;
-    _manuallyDisconnected.remove(id);
-    // The saved-token verification has succeeded. Clear its retry cycle
-    // BEFORE observing the WebSocket state: a socket may already be offline,
-    // and clearing later would silently erase its newly scheduled retry.
-    cancelRetry(item->id());
-    item->observeBackend();
+    return true;
+}
+
+void AccountManager::sessionStarted(Account* item, const QString& previousViewId)
+{
     const bool firstAccount = _selectedId.isEmpty();
     if (firstAccount)
-        _selectedId = id;
+        _selectedId = item->id();
     rebuildModel();
     _treeModel.refreshTopology();
     ensureViewSessions();
@@ -882,35 +853,11 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
         emit activeViewChanged(_layout.activeViewId);
         emit activeViewSessionChanged();
     }
-    if (persistToken) {
-        // Only after the verified remote identity has been adopted may a
-        // credential be written to secure storage. Restoring an existing
-        // token does not write it again on every application startup.
-        const QString authenticatedToken = backend->networkSession().token();
-        if (!authenticatedToken.isEmpty()) {
-            const QString acceptedServer = backend->networkSession().host();
-            SessionTokenStore::write(item, acceptedServer, loginName,
-                                     authenticatedToken,
-                [this, itemGuard = QPointer<Account>(item),
-                 previousServer, previousLogin, acceptedServer, loginName]
-                (bool success) {
-                if (!success || !itemGuard)
-                    return;
-                emit credentialsStored(acceptedServer, loginName);
-                if (!previousLogin.isEmpty()
-                    && (previousServer != acceptedServer
-                        || previousLogin != loginName))
-                    SessionTokenStore::remove(itemGuard.data(),
-                                             previousServer, previousLogin);
-            });
-        }
-    }
+    auto* session = item->backend();
     if (firstAccount)
-        emit activeBackendChanged(backend);
-    backend->startAccountData();
-    emit accountRegistered(backend);
-    emit accountConnected(item, backend);
-    return item;
+        emit activeBackendChanged(session);
+    emit accountRegistered(session);
+    emit accountConnected(item, session);
 }
 
 void AccountManager::rebuildModel()

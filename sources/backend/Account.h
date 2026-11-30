@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 
 #include <QObject>
 #include <QPointer>
@@ -11,6 +12,7 @@
 
 namespace Mattermost {
 class Backend;
+class BackendLoginData;
 class Storage;
 class AccountManager;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
@@ -41,6 +43,12 @@ public:
     // retains its last authenticated snapshot, independent of Backend lifetime.
     Storage* storage() const { return _storage.get(); }
     Backend* pendingBackend() const;
+    // Login is a transition of an existing Account, not a registration.
+    void login(const BackendLoginData& credentials, const QString& displayName,
+               std::function<void(bool, QString)> done = {});
+    // Transitional split login for the synchronous credential editor/tests.
+    Backend* beginLogin();
+    bool finishLogin(QString loginName, QString displayName, bool persistToken = true);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
 
@@ -55,7 +63,6 @@ private:
     void restoreFailed(bool retryable);
     void observeBackend();
     void cancelPending(AccountConnectionState nextState);
-    bool adoptBackend(Backend* backend);
     void suspendBackend();
     void releaseBackend();
     void clearSessionServices();

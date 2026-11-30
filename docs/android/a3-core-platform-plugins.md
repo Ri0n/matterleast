@@ -79,3 +79,7 @@ Every login Backend is now created by Account, including user-entered credential
 ### Saved session workflow
 
 Account performs keyring read, single identity verification, candidate cancellation and authenticated identity validation. Account also observes its current Backend's authentication expiry, server version and realtime continuity. AccountManager still admits accounts to active profiles and provides the existing shared retry scheduler, so timing and exclusive-profile barriers do not change. Saved login captures configuration before state notifications; callbacks are fenced by both Account and pending Backend identity.
+
+### Account facade correction
+
+Runtime account registration now happens before authentication. A new Account is inserted into the manager's ID map immediately, without persisting an unverified layout record. Account::login and finishLogin own authentication, identity confirmation, activation and token persistence. AccountManager confirms only metadata and publishes existing frontend session notifications; it never transfers a Backend between Accounts. Duplicate identities select the existing account instead of replacing its session; an offline duplicate can be signed in through that account's credential editor. Existing-account edit creates the pending session in that Account, while connected alias edits need no candidate. The old split-login manager API remains temporarily for existing editor/test consumers; remove it when the frontend facade migration is complete. Profile retry and retirement mechanics are unchanged.

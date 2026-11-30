@@ -5,6 +5,8 @@
 #include "backend/Backend.h"
 #include "backend/SessionTokenStore.h"
 #include <QLoggingCategory>
+#include <QUrl>
+#include <utility>
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 #include "graphics/AvatarService.h"
 #endif
@@ -59,6 +61,42 @@ Backend* Account::createPendingBackend()
     _pending = new Backend(this);
     setState(AccountConnectionState::Connecting);
     return _pending.data();
+}
+
+Backend* Account::beginLogin()
+{
+    return createPendingBackend();
+}
+
+void Account::login(const BackendLoginData& credentials, const QString& displayName,
+                    std::function<void(bool, QString)> done)
+{
+    auto* session = beginLogin();
+    if (!session) {
+        if (done) done(false, {});
+        return;
+    }
+    const QPointer<Account> guard(this);
+    const QPointer<Backend> pending(session);
+    session->login(credentials, [guard, pending, loginName = credentials.username,
+                                 displayName, done = std::move(done)](const QString& token) {
+        if (!guard || !pending || guard->pendingBackend() != pending.data())
+            return;
+        QString duplicateId;
+        bool accepted = false;
+        if (!token.isEmpty()) {
+            const auto* duplicate = guard->_manager->findIdentity(
+                pending->networkSession().host(), pending->getLoginUser().id);
+            if (duplicate && duplicate != guard.data())
+                duplicateId = duplicate->id();
+            else
+                accepted = guard->finishLogin(loginName, displayName);
+        }
+        if (!accepted)
+            guard->cancelPending(AccountConnectionState::AuthenticationRequired);
+        if (done)
+            done(accepted, duplicateId);
+    });
 }
 
 void Account::restoreSavedSession()
@@ -119,8 +157,7 @@ void Account::restoreSavedSession()
                 guard->restoreFailed(false);
                 return;
             }
-            if (!guard->_manager->adoptAuthenticated(session.data(), configuration->loginName,
-                    configuration->name, guard->id(), false)) {
+            if (!guard->finishLogin(configuration->loginName, configuration->name, false)) {
                 qCWarning(accountRestoreLog)
                     << "Verified session could not be adopted for account" << guard->id();
                 guard->restoreFailed(false);
@@ -194,32 +231,52 @@ void Account::cancelPending(AccountConnectionState nextState)
     setState(nextState);
 }
 
-bool Account::adoptBackend(Backend* backend)
+bool Account::finishLogin(QString loginName, QString displayName, bool persistToken)
 {
-    if (!backend || _backend || !backend->loggedIn())
+    if (_backend)
+        return _backend->loggedIn();
+    auto* session = pendingBackend();
+    if (!session || !session->loggedIn() || !session->getStorage().loginUser)
         return false;
-    if (_pending && _pending != backend)
+    const QString server = session->networkSession().host();
+    const QString userId = session->getLoginUser().id;
+    const auto* previous = record();
+    const QString previousServer = previous ? previous->serverBaseUrl : QString();
+    const QString previousLogin = previous ? previous->loginName : QString();
+    const QString previousViewId = _manager->layout().activeViewId;
+    if (displayName.isEmpty())
+        displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
+    if (!_manager->confirmIdentity(this, server, userId, loginName, displayName))
         return false;
-    auto* owner = qobject_cast<Account*>(backend->parent());
-    if (!owner || owner->pendingBackend() != backend)
-        return false;
-    owner->_pending.clear();
-    if (owner != this) {
-        // A separately authenticated candidate resolved to an existing
-        // account. Transfer only after the manager verified the identity.
-        backend->setParent(this);
-        owner->deleteLater();
-    }
-    // Authentication and identity checks have completed. Keep the candidate's
-    // canonical objects at their existing addresses while taking ownership of
-    // the snapshot. The retired session retains its own Storage lease until
-    // its deferred deletion, even if another candidate is adopted meanwhile.
-    _storage = backend->_storage;
-    _backend = backend;
+
+    // The Backend has belonged to this Account since its construction.
+    _pending.clear();
+    _storage = session->_storage;
+    _backend = session;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars = std::make_unique<AvatarService>(*backend);
+    _avatars = std::make_unique<AvatarService>(*session);
 #endif
+    _manager->_manuallyDisconnected.remove(id());
+    _manager->cancelRetry(id());
+    observeBackend();
     setState(AccountConnectionState::Connected);
+    if (persistToken) {
+        const QString token = session->networkSession().token();
+        if (!token.isEmpty()) {
+            SessionTokenStore::write(this, server, loginName, token,
+                [guard = QPointer<Account>(this), previousServer, previousLogin, server, loginName]
+                (bool success) {
+                if (!success || !guard)
+                    return;
+                emit guard->_manager->credentialsStored(server, loginName);
+                if (!previousLogin.isEmpty()
+                    && (previousServer != server || previousLogin != loginName))
+                    SessionTokenStore::remove(guard.data(), previousServer, previousLogin);
+            });
+        }
+    }
+    session->startAccountData();
+    _manager->sessionStarted(this, previousViewId);
     return true;
 }
 
