@@ -9,6 +9,7 @@ class QStackedWidget;
 namespace Mattermost {
 
 class Backend;
+class AvatarService;
 class BackendChannel;
 class ChatArea;
 
@@ -24,7 +25,7 @@ public:
     ChatArea* currentPage() const;
     ChatArea* pageFor(const BackendChannel& channel) const;
     ChatArea* activate(Backend& backend, BackendChannel& channel,
-                       const QString& teamId);
+                       const QString& teamId, AvatarService* avatars = nullptr);
 
 signals:
     void channelActivated();

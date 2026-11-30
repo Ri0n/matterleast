@@ -30,7 +30,7 @@ namespace Mattermost {
 
 class ViewTeamMembersListDialog: public UserListDialog {
 public:
-	ViewTeamMembersListDialog (Backend& backend, BackendTeam& team, QWidget *parent);
+	ViewTeamMembersListDialog (Backend& backend, BackendTeam& team, QWidget *parent, AvatarService* avatars = nullptr);
 	virtual ~ViewTeamMembersListDialog ();
 private:
 	void addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)		override;

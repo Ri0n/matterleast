@@ -53,18 +53,19 @@ QString getString(const QString& str)
 } // namespace
 
 UserProfileDialog::UserProfileDialog(const BackendUser& user, QWidget* parent)
-    : UserProfileDialog(nullptr, user, parent)
+    : UserProfileDialog(nullptr, user, parent, nullptr)
 {
 }
 
-UserProfileDialog::UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent)
-    : UserProfileDialog(&backend, user, parent)
+UserProfileDialog::UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent,
+                                     AvatarService* avatars)
+    : UserProfileDialog(&backend, user, parent, avatars)
 {
 }
 
 UserProfileDialog::UserProfileDialog(Backend* backendInstance,
                                      const BackendUser& user,
-                                     QWidget* parent)
+                                     QWidget* parent, AvatarService* avatars)
     : QDialog(parent)
     , ui(new Ui::UserProfileDialog)
     , backend(backendInstance)
@@ -93,7 +94,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
             connect(storedUser, &BackendUser::onAvatarChanged,
                     this, &UserProfileDialog::refreshSharedAvatar);
             refreshSharedAvatar();
-            AvatarService::instance(*backend).ensureAvatar(*storedUser);
+            if (avatars) avatars->ensureAvatar(*storedUser);
         } else if (!user.avatar.isNull()) {
             ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
                                                       ProfileAvatarSize,
@@ -226,9 +227,9 @@ void UserProfileDialog::refreshSharedAvatar()
 
 UserProfileDialog* UserProfileDialog::showTransient(Backend& backend,
                                                     const BackendUser& user,
-                                                    QWidget* parent)
+                                                    QWidget* parent, AvatarService* avatars)
 {
-    return showTransient(new UserProfileDialog(backend, user, parent));
+    return showTransient(new UserProfileDialog(backend, user, parent, avatars));
 }
 
 UserProfileDialog* UserProfileDialog::showTransient(const BackendUser& user,

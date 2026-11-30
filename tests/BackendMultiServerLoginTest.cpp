@@ -20,6 +20,7 @@
 #include "AvatarTestData.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "graphics/AccountPresentation.h"
 #include "backend/Backend.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
@@ -838,8 +839,10 @@ private slots:
         auto* firstUser = first.getStorage().addUser(profile);
         auto* secondUser = second.getStorage().addUser(profile);
         QVERIFY(firstUser && secondUser);
-        auto& firstAvatars = AvatarService::instance(first);
-        auto& secondAvatars = AvatarService::instance(second);
+        AccountPresentations presentations;
+        auto& firstAvatars = presentations.attach(first).avatars();
+        auto& secondAvatars = presentations.attach(second).avatars();
+        QVERIFY(&firstAvatars != &secondAvatars);
         QSignalSpy firstChanged(firstUser, &BackendUser::onAvatarChanged);
         QSignalSpy secondChanged(secondUser, &BackendUser::onAvatarChanged);
         firstAvatars.ensureAvatar(*firstUser);

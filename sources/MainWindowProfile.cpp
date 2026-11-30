@@ -72,7 +72,7 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(source, &Backend::onWebSocketConnectionStateChanged, context, connectionChanged);
     connectionChanged(source->webSocketConnectionState());
     refreshProfileHeader();
-    AvatarService::instance(*source).ensureAvatar(*user);
+    if (auto* avatars = avatarsFor(*source)) avatars->ensureAvatar(*user);
 }
 
 void MainWindow::refreshProfileHeader()
@@ -241,7 +241,7 @@ void MainWindow::on_usericon_label_clicked()
     QAction* profile = menu.addAction(tr("View profile…"));
     connect(profile, &QAction::triggered, this, [this, source] {
         if (source && source->getStorage().loginUser)
-            UserProfileDialog::showTransient(*source, source->getLoginUser(), this);
+            UserProfileDialog::showTransient(*source, source->getLoginUser(), this, avatarsFor(*source));
     });
 
     menu.exec(ui->usericon_label->mapToGlobal(QPoint(0, ui->usericon_label->height())));

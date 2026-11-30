@@ -24,25 +24,16 @@ QString avatarRequestKey(const BackendUser& user, uint64_t pictureVersion)
 }
 } // namespace
 
-AvatarService& AvatarService::instance(Backend& backend)
-{
-    auto* service = backend.findChild<AvatarService*>(QString(), Qt::FindDirectChildrenOnly);
-    if (!service)
-        service = new AvatarService(backend);
-    // Backend::reset disconnects its outgoing signals. Re-establish the
-    // lifecycle fence if this Backend is reused for another session.
-    connect(&backend, &Backend::sessionEnding, service,
-            &AvatarService::invalidatePendingWork, Qt::UniqueConnection);
-    return *service;
-}
-
 AvatarService::AvatarService(Backend& backend)
-    : QObject(&backend), _backend(backend)
+    : _backend(&backend)
 {
+    connect(&backend, &Backend::sessionEnding, this,
+            &AvatarService::invalidatePendingWork);
 }
 
 void AvatarService::invalidatePendingWork()
 {
+    _active = false;
     ++_generation;
     _inFlight.clear();
 }
@@ -55,10 +46,10 @@ void AvatarService::pictureVersionChanged()
 
 void AvatarService::ensureAvatar(const BackendUser& user)
 {
-    if (user.id.isEmpty())
+    if (!_active || !_backend || user.id.isEmpty())
         return;
-    auto* storedUser = _backend.getStorage().getUserById(user.id);
-    if (!storedUser)
+    auto* storedUser = _backend->getStorage().getUserById(user.id);
+    if (storedUser != &user)
         return;
 
     // Only users requested by a graphical consumer are observed.
@@ -77,13 +68,15 @@ void AvatarService::ensureAvatar(const BackendUser& user)
 
 void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, int attempt)
 {
+    if (!_active || !_backend)
+        return;
     const auto key = avatarRequestKey(user, pictureVersion);
     const auto generation = _generation;
     const QPointer<BackendUser> userGuard(&user);
     const QPointer<AvatarService> guard(this);
 
-    NetworkRequest request(_backend.networkSession(),
-        QStringLiteral("users/") + user.id + QStringLiteral("/image?_=" )
+    NetworkRequest request(_backend->networkSession(),
+        QStringLiteral("users/") + user.id + QStringLiteral("/image?_=")
             + QString::number(static_cast<qulonglong>(pictureVersion)), true);
     request.setPriority(QNetworkRequest::LowPriority);
     request.setAttribute(QNetworkRequest::BackgroundRequestAttribute, true);
@@ -93,7 +86,7 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
                          attempt == 0 ? QNetworkRequest::PreferCache
                                       : QNetworkRequest::AlwaysNetwork);
 
-    _backend.httpTransport().get(request, HttpResponseCallback(
+    _backend->httpTransport().get(request, HttpResponseCallback(
         [guard, userGuard, key, pictureVersion, attempt, generation](
             QVariant status, QByteArray data) {
             if (!guard || guard->_generation != generation)

@@ -279,7 +279,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 parentArea = nullptr;
             }
 
-            threadArea = new ChatArea(source, *channel, rootId, parentArea);
+            threadArea = new ChatArea(source, *channel, rootId, parentArea, avatarsFor(source));
             if (parentArea) {
                 parentArea->threadsAreas.insert(threadArea);
             }

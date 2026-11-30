@@ -136,7 +136,7 @@ public:
                      QString role,
                      std::function<void(const BackendUser*, const QPoint&)> contextMenu,
                      std::function<void(bool)> changeRole,
-                     QWidget* parent = nullptr)
+                     AvatarService* avatars, QWidget* parent = nullptr)
         : QWidget(parent)
         , backend_(backend)
         , user_(user)
@@ -192,7 +192,7 @@ public:
                     this, [this] { updateText(); });
             connect(&backend_.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            AvatarService::instance(backend_).ensureAvatar(*user_);
+            if (avatars) avatars->ensureAvatar(*user_);
         }
 
         updateText();
@@ -315,12 +315,12 @@ private:
 ViewChannelMembersListDialog::ViewChannelMembersListDialog(
     Backend& backend,
     BackendChannel& channel,
-    QWidget* parent)
+    QWidget* parent, AvatarService* avatars)
     : UserListDialog(parent)
     , channel(channel)
     , backend(backend)
 {
-    setProfileBackend(&backend);
+    setProfileBackend(&backend, avatars);
     setupVirtualList();
     resetPagedMembers();
     refreshAddPermission();
@@ -495,7 +495,7 @@ void ViewChannelMembersListDialog::addMembers()
         memberPicker->activateWindow();
         return;
     }
-    memberPicker = UserSearchDialog::showChannelMemberPicker(backend, channel, this);
+    memberPicker = UserSearchDialog::showChannelMemberPicker(backend, channel, this, profileAvatars.data());
     addMembersButton->setEnabled(false);
     connect(memberPicker, &QObject::destroyed, this, [this] {
         memberPicker.clear();
@@ -739,7 +739,7 @@ QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
         backend, user, userId, channelMemberRole(membership, user),
         [this](const BackendUser* rowUser, const QPoint& globalPos) {
             showMemberContextMenu(rowUser, globalPos);
-        }, [this, userId](bool admin) { setMemberRole(userId, admin); });
+        }, [this, userId](bool admin) { setMemberRole(userId, admin); }, profileAvatars.data());
     refreshMemberRoleRow(row);
     return row;
 }

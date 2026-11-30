@@ -16,6 +16,9 @@ class QComboBox;
 class QLabel;
 class QToolButton;
 
+#include "graphics/AvatarService.h"
+#include <QPointer>
+
 namespace Mattermost {
 
 class Backend;
@@ -51,7 +54,8 @@ public:
         Pinned,
     };
 
-    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr);
+    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr,
+                                AvatarService* avatars = nullptr);
     ~PostCollectionView() override;
 
     Mode viewMode() const { return mode; }
@@ -101,6 +105,7 @@ private:
     void updateStatus();
 
     Backend& backend;
+    QPointer<AvatarService> _avatars;
     Mode mode;
     CollectionList* list = nullptr;
     QLabel* statusLabel = nullptr;

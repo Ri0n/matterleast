@@ -58,9 +58,10 @@ constexpr int MaxParticipantAvatars = 5;
 ThreadSummaryWidget::ThreadSummaryWidget(Backend& backend,
                                          BackendChannel& channel,
                                          BackendPost& rootPost,
-                                         QWidget* parent)
+                                         QWidget* parent, AvatarService* avatars)
     : QWidget(parent)
     , backend(backend)
+    , _avatars(avatars)
     , channel(channel)
     , rootPost(rootPost)
     , layout(new QHBoxLayout(this))
@@ -234,7 +235,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         }
 
         watchUser(user);
-        AvatarService::instance(backend).ensureAvatar(*user);
+        if (_avatars) _avatars->ensureAvatar(*user);
 
         auto* avatar = new ClickableLabel(this);
         avatar->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);
@@ -244,7 +245,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
             avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
         }
         connect(avatar, &ClickableLabel::clicked, this, [this, user] {
-            UserProfileDialog::showTransient(backend, *user, this);
+            UserProfileDialog::showTransient(backend, *user, this, _avatars.data());
         });
         layout->addWidget(avatar, 0, Qt::AlignVCenter);
     }

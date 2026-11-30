@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 
@@ -15,23 +16,22 @@ namespace Mattermost {
 class Backend;
 class BackendUser;
 
-// Lazily created by graphical consumers only. The session owns the service,
-// but does not know about it or construct it.
+// Owned by the graphical frontend, never by Backend.
 class AvatarService final : public QObject
 {
     Q_OBJECT
 public:
-    static AvatarService& instance(Backend& backend);
+    explicit AvatarService(Backend& backend);
 
     void ensureAvatar(const BackendUser& user);
 
 private:
-    explicit AvatarService(Backend& backend);
     void invalidatePendingWork();
     void pictureVersionChanged();
     void requestAvatar(BackendUser& user, uint64_t pictureVersion, int attempt);
 
-    Backend& _backend;
+    QPointer<Backend> _backend;
+    bool _active = true;
     QSet<QString> _inFlight;
     quint64 _generation = 0;
 };

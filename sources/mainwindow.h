@@ -57,15 +57,19 @@ class PostCollectionView;
 class SidebarUpdateBanner;
 class ViewNavigationSession;
 class AccountManager;
+class AccountPresentations;
+class AvatarService;
 class ServersSidebarPage;
 
 class MainWindow: public QMainWindow {
 	Q_OBJECT
 public:
-	MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon);
+	MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon,
+               AccountPresentations* presentations = nullptr);
 	~MainWindow();
 public:
     Backend* backendOrNull() const;
+    AvatarService* avatarsFor(const Backend& source) const;
     Backend& backendInstance() const;
     // Attach an already initialized account's navigation to the same central
     // surface. Does not switch the selected profile or restart its services.
@@ -154,6 +158,7 @@ private:
 	std::unique_ptr<Ui::MainWindow>		ui;
 	QSystemTrayIcon&					trayIcon;
 	NotificationManager*                    notificationManager;
+    AccountPresentations* const _presentations;
     QPointer<Backend> _backend;
     bool _sidebarStateRestored = false;
     QString retainedUnreadFilterAccountId;

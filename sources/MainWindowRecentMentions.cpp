@@ -28,7 +28,7 @@ void MainWindow::on_channelList_virtualDestinationRequested(
     if (!recentMentionsPage) {
         recentMentionsPage = new PostCollectionView(
             backendInstance(), PostCollectionView::Mode::RecentMentions,
-            ui->chatAreaStackedWidget);
+            ui->chatAreaStackedWidget, avatarsFor(backendInstance()));
     }
     showCollectionPage(recentMentionsPage);
     recentMentionsPage->activateRecentMentions();

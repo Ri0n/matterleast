@@ -9,7 +9,7 @@
 
 #include "AttentionList.h"
 #include "graphics/AvatarImage.h"
-#include "graphics/AvatarService.h"
+#include "graphics/AccountPresentation.h"
 #include "SidebarQueueRows.h"
 
 #include <algorithm>
@@ -610,7 +610,9 @@ void AttentionList::refresh()
                         });
                 } else {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
-                    AvatarService::instance(*owner).ensureAvatar(*user);
+                    if (_presentations) {
+                        if (auto* avatars = _presentations->avatarsFor(*owner)) avatars->ensureAvatar(*user);
+                    }
                 }
             } else {
                 item->setIcon(0, ChannelIcons::conversation(channel->type));

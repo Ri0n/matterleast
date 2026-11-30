@@ -14,8 +14,10 @@
 #include <QTcpSocket>
 
 #include "backend/Backend.h"
+#include "backend/NetworkRequest.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "graphics/AccountPresentation.h"
 #include "AvatarTestData.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
@@ -112,7 +114,7 @@ private slots:
         auto* user = backend.getStorage().addUser(userJson());
         QVERIFY(user);
 
-        auto& avatars = AvatarService::instance(backend);
+        AvatarService avatars(backend);
         QSignalSpy changed(user, &BackendUser::onAvatarChanged);
         avatars.ensureAvatar(*user);
         avatars.ensureAvatar(*user);
@@ -199,6 +201,60 @@ private slots:
         QVERIFY(!server.hasPendingConnections());
     }
 
+    void presentationDetachmentFencesAvatarReply()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* user = backend.getStorage().addUser(userJson());
+        QVERIFY(user);
+
+        AccountPresentations presentations;
+        auto& presentation = presentations.attach(backend);
+        QPointer<AvatarService> service(&presentation.avatars());
+        QVERIFY(!service->parent());
+        QCOMPARE(presentations.avatarsFor(backend), service.data());
+        QCOMPARE(&presentations.attach(backend), &presentation);
+
+        QSignalSpy changed(user, &BackendUser::onAvatarChanged);
+        service->ensureAvatar(*user);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* socket = server.nextPendingConnection();
+        QTRY_VERIFY(socket->canReadLine());
+        QVERIFY(socket->readLine().startsWith("GET /api/v4/users/"));
+
+        // Simulate the application retiring a presentation before it resets
+        // the corresponding Backend. The shared HTTP transport stays alive.
+        presentations.detach(backend);
+        QVERIFY(service.isNull());
+        QVERIFY(!presentations.avatarsFor(backend));
+        const auto image = makeAvatarTestData(Qt::blue, 24);
+        const auto& bytes = image.bytes();
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"
+                      "Connection: close\r\nContent-Length: "
+                      + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
+        socket->disconnectFromHost();
+
+        // Complete a subsequent request on the same transport as a fence for
+        // the outstanding callback instead of relying on a sleep.
+        bool drained = false;
+        NetworkRequest fence(backend.networkSession(), QStringLiteral("users/fence"));
+        backend.httpTransport().get(fence, HttpResponseCallback(
+            [&](QByteArray) { drained = true; }));
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* fenceSocket = server.nextPendingConnection();
+        QTRY_VERIFY(fenceSocket->canReadLine());
+        QVERIFY(fenceSocket->readLine().startsWith("GET /api/v4/users/fence "));
+        fenceSocket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                           "Connection: close\r\n\r\n{}");
+        fenceSocket->disconnectFromHost();
+        QTRY_VERIFY(drained);
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(user->avatar.isNull());
+    }
+
     void rejectedAvatarKeepsOldRevisionAndRetries()
     {
         QTcpServer server;
@@ -221,7 +277,8 @@ private slots:
                           + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
             socket->disconnectFromHost();
         };
-        AvatarService::instance(backend).ensureAvatar(*user);
+        AvatarService avatars(backend);
+        avatars.ensureAvatar(*user);
         QTRY_VERIFY(server.hasPendingConnections());
         auto* rejected = server.nextPendingConnection();
         QTRY_VERIFY(rejected->canReadLine());

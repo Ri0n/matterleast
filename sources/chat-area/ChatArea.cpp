@@ -91,9 +91,11 @@ ChatArea::ChatArea(Backend& backend,
                    BackendChannel& channel,
                    QString teamContextId,
                    QWidget* parent,
-                   bool initialize)
+                   bool initialize,
+                   AvatarService* avatars)
     : QWidget(parent)
     , parentArea(nullptr)
+    , _avatars(avatars)
     , sidebarTeamId(std::move(teamContextId))
     , ui(new Ui::ChatArea)
     , backend(backend)
@@ -162,9 +164,11 @@ ChatArea::ChatArea(Backend& backend,
 ChatArea::ChatArea(Backend& backend,
                    BackendChannel& channel,
                    QString rootId,
-                   ChatArea* parentArea)
+                   ChatArea* parentArea,
+                   AvatarService* avatars)
     : QWidget(nullptr)
     , parentArea(parentArea)
+    , _avatars(avatars ? avatars : (parentArea ? parentArea->avatarService() : nullptr))
     , parentPostId(rootId)
     , ui(new Ui::ChatArea)
     , backend(backend)
@@ -375,7 +379,7 @@ void ChatArea::setupHeaderUi()
         // DM/GM conversations belong to the current sidebar team context,
         // which may change while this ChatArea remains open.
         channel.team ? channel.team->id : QString(),
-        this, isThread);
+        this, isThread, avatarService());
 
 #ifdef MATTERLEAST_ENABLE_AI
     if (isThread) {
@@ -485,7 +489,7 @@ void ChatArea::setupPinnedPostsView()
     contentStack->addWidget(ui->listWidget);
 
     pinnedPostsView = new PostCollectionView(
-        backend, PostCollectionView::Mode::Pinned, contentStack);
+        backend, PostCollectionView::Mode::Pinned, contentStack, avatarService());
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
     ui->verticalLayout->insertWidget(listIndex, contentStack, 1);
@@ -784,7 +788,7 @@ void ChatArea::init()
                                             this, [this] {
             if (!channelMembersDialog) {
                 channelMembersDialog =
-                    new ViewChannelMembersListDialog(backend, channel, this);
+                    new ViewChannelMembersListDialog(backend, channel, this, avatarService());
                 channelMembersDialog->setObjectName(
                     QStringLiteral("channelMembersDialog"));
                 // FilterListDialog uses WA_DeleteOnClose; the QPointer becomes
@@ -870,7 +874,7 @@ void ChatArea::bindDirectPeer()
     setUserAvatar(*user);
     refreshPeerStatus();
     auto& profiles = UserProfileService::instance(backend);
-    AvatarService::instance(backend).ensureAvatar(*user);
+    if (_avatars) _avatars->ensureAvatar(*user);
     if (user->status.isEmpty() && backend.loggedIn()) {
         profiles.ensureStatuses({user->id});
     }

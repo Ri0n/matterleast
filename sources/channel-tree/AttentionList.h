@@ -24,6 +24,7 @@ class QTimer;
 namespace Mattermost {
 
 class Backend;
+class AccountPresentations;
 class BackendUser;
 
 class AttentionList : public QTreeWidget
@@ -33,6 +34,7 @@ public:
     explicit AttentionList(QWidget* parent = nullptr);
 
     void initialize(Backend& backend);
+    void setAccountPresentations(AccountPresentations* presentations) { _presentations = presentations; }
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void refresh();
     void refreshThreads();
@@ -67,6 +69,7 @@ private:
     void openThread(Backend& owner, const FollowingModel::Entry& entry);
     QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
 
+    AccountPresentations* _presentations = nullptr;
     SidebarQueueSources sources_;
 
     // Presentation-only snapshot for keeping the selected row visible.

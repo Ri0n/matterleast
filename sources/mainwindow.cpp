@@ -18,6 +18,7 @@
  */
 
 #include "mainwindow.h"
+#include "graphics/AccountPresentation.h"
 
 #include <algorithm>
 
@@ -117,15 +118,18 @@ bool filterTreeItem(QTreeWidgetItem* item, const QString& term)
 
 } // namespace
 
-MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
+MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon,
+                       AccountPresentations* presentations)
     : QMainWindow(parent)
     , ui(std::make_unique<Ui::MainWindow>())
     , trayIcon(trayIcon)
     , notificationManager(&NotificationManager::instance(trayIcon))
+    , _presentations(presentations)
 {
 	LOG_DEBUG("MainWindow create start");
 
 	ui->setupUi(this);
+    ui->channelList->setAccountPresentations(_presentations);
 	ui->toolButton->installEventFilter(this);
     ui->searchButton->installEventFilter(this);
 	setupChannelTabs();
@@ -154,7 +158,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this);
+                UserSearchDialog::showConversationPicker(*owner, this, avatarsFor(*owner));
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
                     TeamChannelsListDialog::showForTeam(
@@ -226,6 +230,11 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     connect(qApp, &QApplication::aboutToQuit, this, &MainWindow::saveState);
     // Construct the permanent navigation surface before the first show.
     NavigationUiController::instance(*this);
+}
+
+AvatarService* MainWindow::avatarsFor(const Backend& source) const
+{
+    return _presentations ? _presentations->avatarsFor(source) : nullptr;
 }
 
 Backend* MainWindow::backendOrNull() const
@@ -587,6 +596,7 @@ void MainWindow::setupChannelTabs()
     applyUnreadFilters();
 
     attentionList = new AttentionList(channelTabs);
+    attentionList->setAccountPresentations(_presentations);
 	attentionList->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	channelTabs->addTab(channelsPage, tr("Channels"));
@@ -985,7 +995,8 @@ void MainWindow::openSavedMessages(const QString& teamId)
     }
     if (!savedMessagesPage) {
         savedMessagesPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
+            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget,
+            avatarsFor(backendInstance()));
     }
     showCollectionPage(savedMessagesPage);
     savedMessagesPage->activateSaved();
@@ -1009,7 +1020,7 @@ void MainWindow::openDrafts(const QString& teamId)
     if (!draftsPage) {
         draftsPage = new PostCollectionView(
             backendInstance(), PostCollectionView::Mode::Drafts,
-            ui->chatAreaStackedWidget);
+            ui->chatAreaStackedWidget, avatarsFor(backendInstance()));
         auto* page = draftsPage.data();
         connect(page, &PostCollectionView::draftActivated, this,
                 [this, page](const QString& channelId, const QString& rootId,
@@ -1048,7 +1059,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
+            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget,
+            avatarsFor(source));
     }
 
     const bool scopedSearch = !channelId.isEmpty();
@@ -1077,7 +1089,7 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
 void MainWindow::openDirectMessageSearch()
 {
     if (!backendOrNull()) return;
-	UserSearchDialog::showConversationPicker(backendInstance(), this);
+	UserSearchDialog::showConversationPicker(backendInstance(), this, avatarsFor(backendInstance()));
 }
 
 void MainWindow::createMenu()

@@ -461,7 +461,7 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
         if (auto* channel = source.getStorage().getChannelById(dock.channelId)) {
             deferredDock.reset();
             auto* area = findThreadForBackend(source, dock.channelId, dock.rootId);
-            if (!area) area = new ChatArea(source, *channel, dock.rootId, nullptr);
+            if (!area) area = new ChatArea(source, *channel, dock.rootId, nullptr, window.avatarsFor(source));
             attachThread(area);
             if (!dock.postId.isEmpty())
                 restoreSessionBookmark(area, dock.postId, dock.viewportAnchor);
@@ -501,7 +501,7 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
         }
         if (area && area->isVisible()) continue;
         if (!area) {
-            area = new ChatArea(source, *channel, location.rootId, nullptr);
+            area = new ChatArea(source, *channel, location.rootId, nullptr, window.avatarsFor(source));
             ensureThreadButton(area);
         }
         area->setProperty("threadDetached", true);
@@ -789,7 +789,7 @@ void NavigationUiController::restoreSession()
         if (mode == "dock" &&
             (!dockVisible || !location.sameDestination(dock))) continue;
         auto* channel = backend()->getStorage().getChannelById(location.channelId);
-        auto* area = new ChatArea(*backend(), *channel, location.rootId, nullptr);
+        auto* area = new ChatArea(*backend(), *channel, location.rootId, nullptr, window.avatarsFor(*backend()));
         ensureThreadButton(area);
         if (mode == "window") {
             area->setProperty("threadDetached", true);
