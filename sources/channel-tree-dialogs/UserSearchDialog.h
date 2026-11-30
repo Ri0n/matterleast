@@ -40,14 +40,14 @@ public:
                      UserSearchOptions options,
                      const QSet<QString>& disabledUserIds = {},
                      QWidget* parent = nullptr,
-                     Mode mode = Mode::UserSelection, AvatarService* avatars = nullptr);
+                     Mode mode = Mode::UserSelection);
 
     static UserSearchDialog* showConversationPicker(Backend& backend,
-                                                    QWidget* parent = nullptr, AvatarService* avatars = nullptr);
+                                                    QWidget* parent = nullptr);
 
     static UserSearchDialog* showChannelMemberPicker(Backend& backend,
                                                       BackendChannel& channel,
-                                                      QWidget* parent = nullptr, AvatarService* avatars = nullptr);
+                                                      QWidget* parent = nullptr);
 
     const BackendUser* getSelectedUser();
     void setItemCountLabel(uint32_t count) override;

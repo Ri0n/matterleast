@@ -26,7 +26,6 @@
 #include <vector>
 
 #include <QPointer>
-#include "graphics/AvatarService.h"
 #include <QSet>
 #include <QStringList>
 #include <QTreeWidgetItem>
@@ -55,6 +54,7 @@ class QToolButton;
 namespace Mattermost {
 
 class AbstractPostSource;
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -68,13 +68,15 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize, AvatarService* avatars = nullptr);
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea, AvatarService* avatars = nullptr); //for thread window
+    explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
+    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
+    // Transitional standalone construction for backend-only widget fixtures.
+	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize);
+	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea); //for thread window
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
 	Backend& getBackend ();
-    AvatarService* avatarService() const { return _avatars.data(); }
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     QString teamContextId() const;
@@ -189,7 +191,6 @@ private:
 	void scheduleStoredPosition();
 
 	QPointer<ChatArea> parentArea;
-    QPointer<AvatarService> _avatars;
     QString sidebarTeamId;
 	QString parentPostId;
 	QString storedViewportPostId;

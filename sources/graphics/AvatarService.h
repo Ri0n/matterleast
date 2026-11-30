@@ -16,7 +16,7 @@ namespace Mattermost {
 class Backend;
 class BackendUser;
 
-// Owned by the graphical frontend, never by Backend.
+// Owned by Account in graphical builds, never by Backend.
 class AvatarService final : public QObject
 {
     Q_OBJECT

@@ -582,6 +582,9 @@ void AccountManager::finishSessionRetirement(Account* item, Backend* backend)
         return;
     const auto phase = retirement.value();
     retirement.value() = RetirementPhase::Finishing;
+    // The frontend has acknowledged retirement: its session-dependent widgets
+    // are gone. Destroy optional account services before resetting Storage.
+    item->clearSessionServices();
     if (phase == RetirementPhase::Suspension)
         finishProfileSuspension(item, backend);
     else

@@ -2,6 +2,9 @@
 
 #include "AccountManager.h"
 #include "backend/Backend.h"
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+#include "graphics/AvatarService.h"
+#endif
 
 namespace Mattermost {
 
@@ -10,6 +13,14 @@ Account::Account(const QString& id, AccountManager* manager)
     , _accountId(id)
     , _manager(manager)
 {
+}
+
+Account::~Account() = default;
+
+Account* Account::fromBackend(const Backend& backend)
+{
+    auto* account = qobject_cast<Account*>(backend.parent());
+    return account && account->backend() == &backend ? account : nullptr;
 }
 
 const WorkspaceLayout::Account* Account::record() const
@@ -69,12 +80,23 @@ bool Account::adoptBackend(Backend* backend)
         _pending.clear();
     backend->setParent(this);
     _backend = backend;
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    _avatars = std::make_unique<AvatarService>(*backend);
+#endif
     setState(AccountConnectionState::Connected);
     return true;
 }
 
+void Account::clearSessionServices()
+{
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    _avatars.reset();
+#endif
+}
+
 void Account::releaseBackend()
 {
+    clearSessionServices();
     QPointer<Backend> released = _backend;
     _backend.clear();
     if (released)

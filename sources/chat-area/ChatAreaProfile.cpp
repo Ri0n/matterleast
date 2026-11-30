@@ -18,7 +18,7 @@ void ChatArea::on_userAvatar_clicked()
         return;
     }
 
-    UserProfileDialog::showTransient(backend, *user, this, avatarService());
+    UserProfileDialog::showTransient(backend, *user, this);
 }
 
 } // namespace Mattermost

@@ -24,7 +24,8 @@
 
 #include "ChannelTree.h"
 #include "graphics/AvatarImage.h"
-#include "graphics/AccountPresentation.h"
+#include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <QAbstractItemModel>
 #include <algorithm>
@@ -399,11 +400,6 @@ void ChannelTree::attachTeamToAccountRoot(QTreeWidgetItem* team)
         }
     }
     team->setHidden(!visible);
-}
-
-AvatarService* ChannelTree::avatarsFor(const Backend& source) const
-{
-    return _presentations ? _presentations->avatarsFor(source) : nullptr;
 }
 
 bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& backend)
@@ -1081,7 +1077,8 @@ ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamIte
         personalUserConnected = true;
         connect(&self, &BackendUser::onAvatarChanged, this,
                 [this] { refreshPersonalItems(); });
-        if (auto* avatars = avatarsFor(backend)) avatars->ensureAvatar(self);
+        if (auto* account = Account::fromBackend(backend); account && account->avatars())
+            account->avatars()->ensureAvatar(self);
         connect(&self, &BackendUser::onStatusChanged, this,
                 [this] { refreshPersonalItems(); });
     }
@@ -1232,7 +1229,8 @@ void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
         updateDirectUserVisuals(user);
     });
     auto& profiles = UserProfileService::instance(owner);
-    if (auto* avatars = avatarsFor(owner)) avatars->ensureAvatar(user);
+    if (auto* account = Account::fromBackend(owner); account && account->avatars())
+        account->avatars()->ensureAvatar(user);
     if (user.status.isEmpty() && owner.loggedIn())
         profiles.ensureStatuses({user.id});
 }
@@ -1336,7 +1334,7 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
         return;
     }
 
-    if (_channelPages->activate(*owner, *channel, teamId, avatarsFor(*owner)))
+    if (_channelPages->activate(*owner, *channel, teamId))
         emit channelActivated();
 }
 

@@ -36,9 +36,6 @@
 class QEvent;
 class QTableWidgetItem;
 
-#include "graphics/AvatarService.h"
-#include <QPointer>
-
 namespace Mattermost {
 
 class Backend;
@@ -58,14 +55,13 @@ public:
     void addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)	override;
     void setItemCountLabel (uint32_t count) 								override;
     void removeRowByData (const BackendUser& user);
-    void setProfileBackend(Backend* backend, AvatarService* avatars = nullptr);
+    void setProfileBackend(Backend* backend);
 protected:
     void changeEvent(QEvent* event) override;
     void create (const FilterListDialogConfig& cfg, const std::set<UserListEntry>& users, const QStringList& columnNames);
 
     QMap<const BackendUser*, QTableWidgetItem*> dataToItemMap;
     Backend* profileBackend = nullptr;
-    QPointer<AvatarService> profileAvatars;
 
 private:
     void clearVisualConnections();

@@ -40,7 +40,6 @@ QT_END_NAMESPACE
 namespace Mattermost {
 
 class Backend;
-class AvatarService;
 class BackendTeam;
 class BackendChannel;
 class ChannelItem;
@@ -50,8 +49,6 @@ class TeamItem: public QObject, public ChannelTreeItem {
 public:
 	TeamItem (QTreeWidget& parent, Backend& backend, const QString& name, const QString& teamId);
 	virtual ~TeamItem ();
-protected:
-    AvatarService* avatarService() const;
 public:
 	virtual ChannelItem* createChannelItem (Backend& backend, ChannelItemWidget* itemWidget) = 0;
 public:

@@ -44,7 +44,7 @@ void DirectTeamItem::showContextMenu (const QPoint& pos)
 	QMenu myMenu;
 
 	myMenu.addAction ("Start conversation", [this] {
-		UserSearchDialog::showConversationPicker(backend, treeWidget(), avatarService());
+		UserSearchDialog::showConversationPicker(backend, treeWidget());
 
 	});
 

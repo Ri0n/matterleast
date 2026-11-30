@@ -23,7 +23,6 @@
  */
 
 #include "TeamItem.h"
-#include "channel-tree/ChannelTree.h"
 
 namespace Mattermost {
 
@@ -40,12 +39,6 @@ TeamItem::TeamItem (QTreeWidget& parent, Backend& backend, const QString& name, 
 }
 
 TeamItem::~TeamItem () = default;
-
-AvatarService* TeamItem::avatarService() const
-{
-    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
-    return tree ? tree->avatarsFor(backend) : nullptr;
-}
 
 } /* namespace Mattermost */
 

@@ -33,7 +33,6 @@ class UserProfileDialog;
 namespace Mattermost {
 
 class Backend;
-class AvatarService;
 
 class UserProfileDialog: public QDialog
 {
@@ -41,8 +40,7 @@ class UserProfileDialog: public QDialog
 
 public:
     explicit UserProfileDialog(const BackendUser& user, QWidget* parent = nullptr);
-    UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent = nullptr,
-                      AvatarService* avatars = nullptr);
+    UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent = nullptr);
     ~UserProfileDialog();
 
     /**
@@ -52,7 +50,7 @@ public:
      */
     static UserProfileDialog* showTransient(Backend& backend,
                                             const BackendUser& user,
-                                            QWidget* parent = nullptr, AvatarService* avatars = nullptr);
+                                            QWidget* parent = nullptr);
     static UserProfileDialog* showTransient(const BackendUser& user,
                                             QWidget* parent = nullptr);
 
@@ -60,7 +58,7 @@ protected:
     bool event(QEvent* event) override;
 
 private:
-    UserProfileDialog(Backend* backend, const BackendUser& user, QWidget* parent, AvatarService* avatars);
+    UserProfileDialog(Backend* backend, const BackendUser& user, QWidget* parent);
     static UserProfileDialog* showTransient(UserProfileDialog* dialog);
     void refreshSharedAvatar();
     void refreshStoredCustomStatus();

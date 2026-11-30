@@ -552,6 +552,9 @@ else()
     add_subdirectory(sources/platform/linux/network)
   endif()
   add_library(matterleast-core OBJECT ${SOURCES})
+  # This target is the graphical application. Future terminal builds omit
+  # the graphical sources and this definition. Propagate Account's layout.
+  target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_HAVE_GRAPHICS)
   target_link_libraries(matterleast-core PUBLIC matterleast-models matterleast-settings)
   if(MATTERLEAST_ENABLE_AI)
     # SettingsWindow.h has feature-dependent members: propagate the definition

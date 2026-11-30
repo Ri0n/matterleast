@@ -82,11 +82,9 @@ private:
     PostCollectionView& _owner;
 };
 
-PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent,
-                                       AvatarService* avatars)
+PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent)
     : QWidget(parent)
     , backend(backendInstance)
-    , _avatars(avatars)
     , mode(viewMode)
 {
     buildUi();
@@ -959,7 +957,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         postLease = ownedPosts[index];
     }
     auto* postWidget = new PostWidget(
-        backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease), _avatars.data());
+        backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease));
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);

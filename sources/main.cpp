@@ -56,7 +56,6 @@
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
 #include "application/ApplicationRuntime.h"
-#include "graphics/AccountPresentation.h"
 #include "application/LoginAttempt.h"
 #include "backend/Account.h"
 #include "platform/desktop/activity/DesktopActivitySource.h"
@@ -106,7 +105,6 @@ private:
 
     // Application services outlive the frontend's dependent presentations.
     ApplicationRuntime runtime;
-    AccountPresentations presentations;
     DesktopActivitySource _activitySource;
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
     LinuxRouteChangeObserver _routeChanges;
@@ -247,7 +245,6 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             [this](Backend* backend) {
         trayBadges.unwatch(backend);
         accountNotifications.unwatch(backend);
-        if (backend) presentations.detach(*backend);
     });
     connect(&runtime.accounts(), &AccountManager::sessionRetirementRequested,
             this, &MattermostApplication::retireAccountPresentation);
@@ -278,8 +275,6 @@ MattermostApplication::~MattermostApplication()
             if (backend && mainWindow->admitsNavigationBackend(*backend))
                 mainWindow->detachNavigationBackend(*backend);
         mainWindow.reset();
-        for (auto* backend : runtime.accounts().registeredBackends())
-            if (backend) presentations.detach(*backend);
     }
 }
 
@@ -313,7 +308,7 @@ void MattermostApplication::ensureMainWindow()
 {
     if (mainWindow) return;
 
-    mainWindow = std::make_unique<MainWindow>(nullptr, *trayIcon, &presentations);
+    mainWindow = std::make_unique<MainWindow>(nullptr, *trayIcon);
     mainWindow->setWindowIcon(IconUtils::applicationIcon());
     mainWindow->setWindowTitle(applicationDisplayName());
     const QByteArray geometry = MLOptions::instance()->value<QByteArray>(
@@ -436,13 +431,8 @@ void MattermostApplication::populateAccountMenu(QMenu& menu)
 void MattermostApplication::attachAccountPresentation(Backend& backend, bool activate)
 {
     ensureMainWindow();
-    if (!runtime.accounts().accountForBackend(&backend)) {
-        qCritical("Unable to attach account presentation");
-        return;
-    }
-    presentations.attach(backend);
-    if (!mainWindow->attachNavigationBackend(backend)) {
-        presentations.detach(backend);
+    if (!runtime.accounts().accountForBackend(&backend)
+        || !mainWindow->attachNavigationBackend(backend)) {
         qCritical("Unable to attach account presentation");
         return;
     }
@@ -544,7 +534,6 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
     QMetaObject::invokeMethod(this, [this, itemGuard, backendGuard] {
         if (!backendGuard || !itemGuard) return;
         if (mainWindow) mainWindow->detachNavigationBackend(*backendGuard);
-        presentations.detach(*backendGuard);
         runtime.accounts().finishSessionRetirement(itemGuard.data(), backendGuard.data());
         syncViewSidebar();
     }, Qt::QueuedConnection);

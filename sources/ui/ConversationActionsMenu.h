@@ -8,7 +8,6 @@ class QWidget;
 namespace Mattermost {
 
 class Backend;
-class AvatarService;
 class BackendChannel;
 
 // One source of actions, labels, icons, permissions and handlers for the
@@ -20,7 +19,7 @@ class ConversationActionsMenu
 public:
     static void populate(QMenu& menu, Backend& backend,
                          const QString& channelId, const QString& teamId,
-                         QWidget* dialogParent, bool thread = false, AvatarService* avatars = nullptr);
+                         QWidget* dialogParent, bool thread = false);
 
     static QString channelWebUrl(Backend& backend, const BackendChannel& channel,
                                  const QString& preferredTeamId = {});

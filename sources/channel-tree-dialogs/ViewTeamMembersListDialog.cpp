@@ -34,12 +34,12 @@
 
 namespace Mattermost {
 
-ViewTeamMembersListDialog::ViewTeamMembersListDialog (Backend& backend, BackendTeam& team, QWidget* parent, AvatarService* avatars)
+ViewTeamMembersListDialog::ViewTeamMembersListDialog (Backend& backend, BackendTeam& team, QWidget* parent)
 :UserListDialog (parent)
 ,team (team)
 ,backend (backend)
 {
-    setProfileBackend(&backend, avatars);
+    setProfileBackend(&backend);
 	refreshMembers();
 
 	QPointer<ViewTeamMembersListDialog> guard(this);

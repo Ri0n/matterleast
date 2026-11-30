@@ -20,6 +20,7 @@
 #include "ChatArea.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <memory>
 
@@ -87,15 +88,23 @@ QString conversationTeamName(Backend& backend, const BackendChannel& channel)
 
 } // namespace
 
+ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
+    : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize)
+{
+}
+
+ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
+    : ChatArea(*account->backend(), channel, std::move(rootId), parentArea)
+{
+}
+
 ChatArea::ChatArea(Backend& backend,
                    BackendChannel& channel,
                    QString teamContextId,
                    QWidget* parent,
-                   bool initialize,
-                   AvatarService* avatars)
+                   bool initialize)
     : QWidget(parent)
     , parentArea(nullptr)
-    , _avatars(avatars)
     , sidebarTeamId(std::move(teamContextId))
     , ui(new Ui::ChatArea)
     , backend(backend)
@@ -164,11 +173,9 @@ ChatArea::ChatArea(Backend& backend,
 ChatArea::ChatArea(Backend& backend,
                    BackendChannel& channel,
                    QString rootId,
-                   ChatArea* parentArea,
-                   AvatarService* avatars)
+                   ChatArea* parentArea)
     : QWidget(nullptr)
     , parentArea(parentArea)
-    , _avatars(avatars ? avatars : (parentArea ? parentArea->avatarService() : nullptr))
     , parentPostId(rootId)
     , ui(new Ui::ChatArea)
     , backend(backend)
@@ -379,7 +386,7 @@ void ChatArea::setupHeaderUi()
         // DM/GM conversations belong to the current sidebar team context,
         // which may change while this ChatArea remains open.
         channel.team ? channel.team->id : QString(),
-        this, isThread, avatarService());
+        this, isThread);
 
 #ifdef MATTERLEAST_ENABLE_AI
     if (isThread) {
@@ -489,7 +496,7 @@ void ChatArea::setupPinnedPostsView()
     contentStack->addWidget(ui->listWidget);
 
     pinnedPostsView = new PostCollectionView(
-        backend, PostCollectionView::Mode::Pinned, contentStack, avatarService());
+        backend, PostCollectionView::Mode::Pinned, contentStack);
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
     ui->verticalLayout->insertWidget(listIndex, contentStack, 1);
@@ -788,7 +795,7 @@ void ChatArea::init()
                                             this, [this] {
             if (!channelMembersDialog) {
                 channelMembersDialog =
-                    new ViewChannelMembersListDialog(backend, channel, this, avatarService());
+                    new ViewChannelMembersListDialog(backend, channel, this);
                 channelMembersDialog->setObjectName(
                     QStringLiteral("channelMembersDialog"));
                 // FilterListDialog uses WA_DeleteOnClose; the QPointer becomes
@@ -874,7 +881,8 @@ void ChatArea::bindDirectPeer()
     setUserAvatar(*user);
     refreshPeerStatus();
     auto& profiles = UserProfileService::instance(backend);
-    if (_avatars) _avatars->ensureAvatar(*user);
+    if (auto* account = Account::fromBackend(backend); account && account->avatars())
+        account->avatars()->ensureAvatar(*user);
     if (user->status.isEmpty() && backend.loggedIn()) {
         profiles.ensureStatuses({user->id});
     }

@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -72,7 +73,8 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(source, &Backend::onWebSocketConnectionStateChanged, context, connectionChanged);
     connectionChanged(source->webSocketConnectionState());
     refreshProfileHeader();
-    if (auto* avatars = avatarsFor(*source)) avatars->ensureAvatar(*user);
+    if (auto* account = Account::fromBackend(*source); account && account->avatars())
+        account->avatars()->ensureAvatar(*user);
 }
 
 void MainWindow::refreshProfileHeader()
@@ -241,7 +243,7 @@ void MainWindow::on_usericon_label_clicked()
     QAction* profile = menu.addAction(tr("View profile…"));
     connect(profile, &QAction::triggered, this, [this, source] {
         if (source && source->getStorage().loginUser)
-            UserProfileDialog::showTransient(*source, source->getLoginUser(), this, avatarsFor(*source));
+            UserProfileDialog::showTransient(*source, source->getLoginUser(), this);
     });
 
     menu.exec(ui->usericon_label->mapToGlobal(QPoint(0, ui->usericon_label->height())));

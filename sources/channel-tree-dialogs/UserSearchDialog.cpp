@@ -57,7 +57,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
                                    UserSearchOptions options,
                                    const QSet<QString>& disabledUserIds,
                                    QWidget* parent,
-                                   Mode mode, AvatarService* avatars)
+                                   Mode mode)
     : UserListDialog(parent)
     , backend(backend)
     , cfg(cfg)
@@ -70,7 +70,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     // is debounced and generation-gated. The generic FilterListDialog filter
     // only looks at column 0 (display name).
     setClientSideFilteringEnabled(false);
-    setProfileBackend(&backend, avatars);
+    setProfileBackend(&backend);
     create(cfg, {}, {QStringLiteral("Full Name"), QStringLiteral("Status")});
 
     if (mode != Mode::UserSelection) {
@@ -94,7 +94,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
 }
 
 UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
-                                                           QWidget* parent, AvatarService* avatars)
+                                                           QWidget* parent)
 {
     FilterListDialogConfig config;
     config.title = tr("Start Conversation");
@@ -111,14 +111,14 @@ UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
     options.limit = 100;
 
     auto* dialog = new UserSearchDialog(
-        backend, config, options, {}, parent, Mode::ConversationPicker, avatars);
+        backend, config, options, {}, parent, Mode::ConversationPicker);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
     return dialog;
 }
 
 UserSearchDialog* UserSearchDialog::showChannelMemberPicker(
-    Backend& backend, BackendChannel& channel, QWidget* parent, AvatarService* avatars)
+    Backend& backend, BackendChannel& channel, QWidget* parent)
 {
     FilterListDialogConfig config;
     config.title = tr("Add Channel Members");
@@ -134,7 +134,7 @@ UserSearchDialog* UserSearchDialog::showChannelMemberPicker(
         existing.insert(it.key());
     }
     auto* dialog = new UserSearchDialog(
-        backend, config, options, existing, parent, Mode::ChannelMembers, avatars);
+        backend, config, options, existing, parent, Mode::ChannelMembers);
     dialog->memberChannel = &channel;
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();

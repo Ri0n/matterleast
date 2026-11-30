@@ -20,7 +20,6 @@
 #include "AvatarTestData.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
-#include "graphics/AccountPresentation.h"
 #include "backend/Backend.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
@@ -822,29 +821,45 @@ private slots:
         server.avatarCacheUserId = QUuid::createUuid().toString(QUuid::WithoutBraces).toUtf8();
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        Backend first;
-        Backend second;
+        AccountManager sessions;
+        auto* first = sessions.createLoginBackend();
+        auto* second = sessions.createLoginBackend();
+        QVERIFY(!Account::fromBackend(*first));
+        QVERIFY(!Account::fromBackend(*second));
         bool firstReady = false;
         bool secondReady = false;
-        first.login(credentials(server, QStringLiteral("token-one")),
+        first->login(credentials(server, QStringLiteral("token-one")),
                     [&](const QString& token) { firstReady = !token.isEmpty(); });
-        second.login(credentials(server, QStringLiteral("token-two")),
+        second->login(credentials(server, QStringLiteral("token-two")),
                      [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
+        auto* firstAccount = sessions.adoptAuthenticated(
+            first, QStringLiteral("token-one"), QStringLiteral("First"), {}, false);
+        auto* secondAccount = sessions.adoptAuthenticated(
+            second, QStringLiteral("token-two"), QStringLiteral("Second"), {}, false);
+        QVERIFY(firstAccount && secondAccount);
+        QVERIFY(activateSimultaneousProfile(
+            sessions, QStringList({firstAccount->id(), secondAccount->id()})));
+        QCOMPARE(Account::fromBackend(*first), firstAccount);
+        QCOMPARE(Account::fromBackend(*second), secondAccount);
+        QVERIFY(firstAccount->avatars() && secondAccount->avatars());
+        QVERIFY(firstAccount->avatars() != secondAccount->avatars());
+        QVERIFY(!firstAccount->avatars()->parent());
+        QVERIFY(!secondAccount->avatars()->parent());
         const QJsonObject profile {
             {QStringLiteral("id"), QString::fromUtf8(server.avatarCacheUserId)},
             {QStringLiteral("username"), QStringLiteral("avatar-cache-user")},
             {QStringLiteral("last_picture_update"), 1},
         };
-        auto* firstUser = first.getStorage().addUser(profile);
-        auto* secondUser = second.getStorage().addUser(profile);
+        auto* firstUser = first->getStorage().addUser(profile);
+        auto* secondUser = second->getStorage().addUser(profile);
         QVERIFY(firstUser && secondUser);
-        AccountPresentations presentations;
-        auto& firstAvatars = presentations.attach(first).avatars();
-        auto& secondAvatars = presentations.attach(second).avatars();
-        QVERIFY(&firstAvatars != &secondAvatars);
+        auto& firstAvatars = *firstAccount->avatars();
+        auto& secondAvatars = *secondAccount->avatars();
         QSignalSpy firstChanged(firstUser, &BackendUser::onAvatarChanged);
         QSignalSpy secondChanged(secondUser, &BackendUser::onAvatarChanged);
+        // Same remote ID, but this user belongs to the other Storage.
+        firstAvatars.ensureAvatar(*secondUser);
         firstAvatars.ensureAvatar(*firstUser);
         secondAvatars.ensureAvatar(*secondUser);
         QTRY_COMPARE(firstChanged.count(), 1);
@@ -871,6 +886,17 @@ private slots:
         QCOMPARE(firstUser->avatar_picture_update, uint64_t(1));
         QCOMPARE(secondUser->avatar_picture_update, uint64_t(1));
         QCOMPARE(server.avatarCacheRequests, 2);
+
+        QPointer<AvatarService> firstService(firstAccount->avatars());
+        QPointer<AvatarService> secondService(secondAccount->avatars());
+        QVERIFY(sessions.requestLogout(*first, true));
+        QVERIFY(firstService); // Still alive until the presentation acknowledges.
+        sessions.finishSessionRetirement(firstAccount, first);
+        QVERIFY(firstService.isNull());
+        QVERIFY(!firstAccount->avatars());
+        QCOMPARE(secondAccount->avatars(), secondService.data());
+        QVERIFY(secondService);
+        QTRY_VERIFY(!firstAccount->backend());
     }
 
     void twoUsersOnSameServerHaveSeparateBackendIdentities()

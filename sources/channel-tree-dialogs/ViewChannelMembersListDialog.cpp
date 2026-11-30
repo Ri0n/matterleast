@@ -25,6 +25,7 @@
 #include "ViewChannelMembersListDialog.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include "ChannelMemberPagePolicy.h"
 #include "UserSearchDialog.h"
@@ -136,7 +137,7 @@ public:
                      QString role,
                      std::function<void(const BackendUser*, const QPoint&)> contextMenu,
                      std::function<void(bool)> changeRole,
-                     AvatarService* avatars, QWidget* parent = nullptr)
+                     QWidget* parent = nullptr)
         : QWidget(parent)
         , backend_(backend)
         , user_(user)
@@ -192,7 +193,8 @@ public:
                     this, [this] { updateText(); });
             connect(&backend_.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            if (avatars) avatars->ensureAvatar(*user_);
+            if (auto* account = Account::fromBackend(backend_); account && account->avatars())
+                account->avatars()->ensureAvatar(*user_);
         }
 
         updateText();
@@ -315,12 +317,12 @@ private:
 ViewChannelMembersListDialog::ViewChannelMembersListDialog(
     Backend& backend,
     BackendChannel& channel,
-    QWidget* parent, AvatarService* avatars)
+    QWidget* parent)
     : UserListDialog(parent)
     , channel(channel)
     , backend(backend)
 {
-    setProfileBackend(&backend, avatars);
+    setProfileBackend(&backend);
     setupVirtualList();
     resetPagedMembers();
     refreshAddPermission();
@@ -495,7 +497,7 @@ void ViewChannelMembersListDialog::addMembers()
         memberPicker->activateWindow();
         return;
     }
-    memberPicker = UserSearchDialog::showChannelMemberPicker(backend, channel, this, profileAvatars.data());
+    memberPicker = UserSearchDialog::showChannelMemberPicker(backend, channel, this);
     addMembersButton->setEnabled(false);
     connect(memberPicker, &QObject::destroyed, this, [this] {
         memberPicker.clear();
@@ -739,7 +741,7 @@ QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
         backend, user, userId, channelMemberRole(membership, user),
         [this](const BackendUser* rowUser, const QPoint& globalPos) {
             showMemberContextMenu(rowUser, globalPos);
-        }, [this, userId](bool admin) { setMemberRole(userId, admin); }, profileAvatars.data());
+        }, [this, userId](bool admin) { setMemberRole(userId, admin); });
     refreshMemberRoleRow(row);
     return row;
 }

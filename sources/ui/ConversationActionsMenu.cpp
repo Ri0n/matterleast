@@ -1,5 +1,4 @@
 #include "ConversationActionsMenu.h"
-#include "graphics/AvatarService.h"
 
 #include <functional>
 #include <utility>
@@ -255,13 +254,12 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 
 void ConversationActionsMenu::populate(
     QMenu& menu, Backend& backend, const QString& channelId,
-    const QString& teamId, QWidget* dialogParent, bool thread, AvatarService* avatars)
+    const QString& teamId, QWidget* dialogParent, bool thread)
 {
     // The caller owns the menu. Never capture a sidebar row or ChatArea:
     // reconciliation or tab changes can destroy them while a menu is open.
     Backend* backendPtr = &backend;
     const QPointer<QWidget> parentGuard(dialogParent);
-    const QPointer<AvatarService> avatarGuard(avatars);
     const auto activeChannel = [backendPtr, channelId] {
         return getChannel(*backendPtr, channelId);
     };
@@ -512,12 +510,12 @@ void ConversationActionsMenu::populate(
         QAction* profile = addAction(
             menu, QStringLiteral("viewConversationProfileAction"),
             QObject::tr("View Profile"), QStringLiteral(":/icons/members"),
-            [backendPtr, activeChannel, parentGuard, avatarGuard] {
+            [backendPtr, activeChannel, parentGuard] {
             const BackendChannel* channel = activeChannel();
             BackendUser* peer = channel
                 ? backendPtr->getStorage().getUserById(channel->name) : nullptr;
             if (peer) {
-                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard, avatarGuard.data());
+                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }
@@ -564,20 +562,20 @@ void ConversationActionsMenu::populate(
         });
         addAction(menu, QStringLiteral("viewChannelMembersAction"),
                   QObject::tr("View channel members"), QStringLiteral(":/icons/members"),
-                  [backendPtr, activeChannel, parentGuard, avatarGuard] {
+                  [backendPtr, activeChannel, parentGuard] {
             if (BackendChannel* channel = activeChannel()) {
                 auto* dialog =
-                    new ViewChannelMembersListDialog(*backendPtr, *channel, parentGuard, avatarGuard.data());
+                    new ViewChannelMembersListDialog(*backendPtr, *channel, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }
         });
         addAction(menu, QStringLiteral("addChannelMemberAction"),
                   QObject::tr("Add user to channel…"), QStringLiteral(":/icons/add"),
-                  [backendPtr, activeChannel, parentGuard, avatarGuard] {
+                  [backendPtr, activeChannel, parentGuard] {
             if (BackendChannel* channel = activeChannel()) {
                 UserSearchDialog::showChannelMemberPicker(
-                    *backendPtr, *channel, parentGuard, avatarGuard.data());
+                    *backendPtr, *channel, parentGuard);
             }
         });
         addAction(menu, QStringLiteral("editChannelTopicAction"),

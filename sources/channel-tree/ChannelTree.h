@@ -53,8 +53,6 @@ class ChannelTreeAccountIdentityTest;
 namespace Mattermost {
 
 class Backend;
-class AccountPresentations;
-class AvatarService;
 class BackendChannel;
 class BackendTeam;
 class BackendUser;
@@ -114,8 +112,6 @@ public:
                                 const QHash<QString, QString>& labels = {});
     // The AccountManager owns Backend lifetimes; this tree only observes them.
     bool registerAccountBackend(const QString& accountId, Backend& backend);
-    void setAccountPresentations(AccountPresentations* presentations) { _presentations = presentations; }
-    AvatarService* avatarsFor(const Backend& source) const;
     // Populate this same tree from an already loaded account snapshot.
     // Must not cause another fetch of the server's sidebar categories.
     void synchronizeAccountSidebar(const QString& accountId);
@@ -337,7 +333,6 @@ private:
     void onSidebarCategoriesChanged(const QString& teamId);
     void refreshPaletteDependentIcons();
 
-    AccountPresentations* _presentations = nullptr;
     QPointer<ChannelPageHost>          _channelPages;
     QMap<ScopedId, QList<QTreeWidgetItem*>> channelToItemMap;
     QMap<ScopedId, TeamItem*>            teamToItemMap;

@@ -28,7 +28,6 @@
 #include <QTreeWidget>
 
 #include "ChannelIcons.h"
-#include "ChannelTree.h"
 #include "ChannelItemWidget.h"
 #include "SidebarItem.h"
 #include "backend/Backend.h"
@@ -140,11 +139,9 @@ void ChannelItem::showContextMenu(const QPoint& globalPos)
     }
     QMenu menu(treeWidget());
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
-    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
     ConversationActionsMenu::populate(
         menu, backend, channel->id,
-        data(0, SidebarItem::TeamIdRole).toString(), treeWidget(), false,
-        tree ? tree->avatarsFor(backend) : nullptr);
+        data(0, SidebarItem::TeamIdRole).toString(), treeWidget());
     menu.exec(globalPos);
 }
 

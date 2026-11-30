@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -10,6 +12,9 @@
 namespace Mattermost {
 class Backend;
 class AccountManager;
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+class AvatarService;
+#endif
 
 // Durable account identity with an optional network session. Account remains
 // alive when its Backend is absent, disconnected or being authenticated.
@@ -20,6 +25,13 @@ class Account final : public QObject
     Q_PROPERTY(int connectionState READ connectionStateInt NOTIFY stateChanged)
 public:
     Account(const QString& id, AccountManager* manager);
+    ~Account() override;
+
+    // Resolve only an adopted live session, never a pending login candidate.
+    static Account* fromBackend(const Backend& backend);
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    AvatarService* avatars() const { return _avatars.get(); }
+#endif
 
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
@@ -38,12 +50,16 @@ private:
     void cancelPending(AccountConnectionState nextState);
     bool adoptBackend(Backend* backend);
     void releaseBackend();
+    void clearSessionServices();
 
     const QString _accountId;
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     QPointer<Backend> _pending;
     QPointer<Backend> _backend;
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    std::unique_ptr<AvatarService> _avatars;
+#endif
 };
 
 } // namespace Mattermost

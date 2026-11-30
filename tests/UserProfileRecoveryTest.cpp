@@ -15,9 +15,9 @@
 
 #include "backend/Backend.h"
 #include "backend/NetworkRequest.h"
+#include <memory>
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
-#include "graphics/AccountPresentation.h"
 #include "AvatarTestData.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
@@ -201,7 +201,7 @@ private slots:
         QVERIFY(!server.hasPendingConnections());
     }
 
-    void presentationDetachmentFencesAvatarReply()
+    void avatarServiceDestructionFencesAvatarReply()
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -211,12 +211,9 @@ private slots:
         auto* user = backend.getStorage().addUser(userJson());
         QVERIFY(user);
 
-        AccountPresentations presentations;
-        auto& presentation = presentations.attach(backend);
-        QPointer<AvatarService> service(&presentation.avatars());
+        auto owner = std::make_unique<AvatarService>(backend);
+        QPointer<AvatarService> service(owner.get());
         QVERIFY(!service->parent());
-        QCOMPARE(presentations.avatarsFor(backend), service.data());
-        QCOMPARE(&presentations.attach(backend), &presentation);
 
         QSignalSpy changed(user, &BackendUser::onAvatarChanged);
         service->ensureAvatar(*user);
@@ -227,9 +224,8 @@ private slots:
 
         // Simulate the application retiring a presentation before it resets
         // the corresponding Backend. The shared HTTP transport stays alive.
-        presentations.detach(backend);
+        owner.reset();
         QVERIFY(service.isNull());
-        QVERIFY(!presentations.avatarsFor(backend));
         const auto image = makeAvatarTestData(Qt::blue, 24);
         const auto& bytes = image.bytes();
         socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"

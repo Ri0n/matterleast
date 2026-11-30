@@ -55,9 +55,6 @@ namespace Ui {
 class PostWidget;
 }
 
-#include "graphics/AvatarService.h"
-#include <QPointer>
-
 namespace Mattermost {
 
 class Backend;
@@ -90,7 +87,7 @@ public:
         Backend& backend, BackendPost& post, QWidget* parent,
         ChatArea* chatArea, BackendPost* lastRootPost,
         PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {}, AvatarService* avatars = nullptr);
+        std::shared_ptr<BackendPost> postLease = {});
     ~PostWidget();
 public:
 
@@ -242,7 +239,6 @@ private:
     QString mentionTeamId() const;
 
     Backend&                            backend_;
-    QPointer<AvatarService>             _avatars;
     std::shared_ptr<BackendPost>       postLease_;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;

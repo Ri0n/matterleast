@@ -25,6 +25,7 @@
 #include "UserListDialog.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <set>
 
@@ -159,10 +160,9 @@ const BackendUser* UserListDialog::getSelectedUser ()
 	return selection.first()->data(Qt::UserRole).value<BackendUser*>();
 }
 
-void UserListDialog::setProfileBackend(Backend* backend, AvatarService* avatars)
+void UserListDialog::setProfileBackend(Backend* backend)
 {
     profileBackend = backend;
-    profileAvatars = avatars;
     if (!profileBackend || avatarViewportTrackingInstalled) {
         return;
     }
@@ -302,11 +302,14 @@ void UserListDialog::refreshUserVisual(const BackendUser* user)
 
 void UserListDialog::ensureVisibleAvatars()
 {
-    if (!profileAvatars || !ui || !ui->tableWidget || !ui->tableWidget->viewport()) {
+    if (!profileBackend || !ui || !ui->tableWidget || !ui->tableWidget->viewport()) {
         return;
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
+    auto* account = Account::fromBackend(*profileBackend);
+    auto* avatars = account ? account->avatars() : nullptr;
+    if (!avatars) return;
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {
             continue;
@@ -319,7 +322,7 @@ void UserListDialog::ensureVisibleAvatars()
 
         BackendUser* user = item->data(Qt::UserRole).value<BackendUser*>();
         if (user) {
-            profileAvatars->ensureAvatar(*user);
+            avatars->ensureAvatar(*user);
         }
     }
 }
@@ -340,7 +343,7 @@ void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selecte
 
 	menu.addAction ("View Profile", [this, user] {
         if (profileBackend) {
-            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget, profileAvatars.data());
+            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget);
         } else {
             UserProfileDialog::showTransient(*user, ui->tableWidget);
         }

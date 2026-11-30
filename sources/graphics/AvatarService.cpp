@@ -89,7 +89,7 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
     _backend->httpTransport().get(request, HttpResponseCallback(
         [guard, userGuard, key, pictureVersion, attempt, generation](
             QVariant status, QByteArray data) {
-            if (!guard || guard->_generation != generation)
+            if (!guard || !guard->_backend || guard->_generation != generation)
                 return;
             auto* currentUser = userGuard.data();
             if (!currentUser || currentUser->last_picture_update != pictureVersion) {

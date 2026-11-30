@@ -25,9 +25,6 @@ class QEvent;
 class QHBoxLayout;
 class QLabel;
 
-#include "graphics/AvatarService.h"
-#include <QPointer>
-
 namespace Mattermost {
 
 class Backend;
@@ -42,7 +39,7 @@ public:
     ThreadSummaryWidget(Backend& backend,
                         BackendChannel& channel,
                         BackendPost& rootPost,
-                        QWidget* parent = nullptr, AvatarService* avatars = nullptr);
+                        QWidget* parent = nullptr);
 
 signals:
     void clicked();
@@ -61,7 +58,6 @@ private:
     void watchUser(const BackendUser* user);
 
     Backend& backend;
-    QPointer<AvatarService> _avatars;
     BackendChannel& channel;
     BackendPost& rootPost;
     QHBoxLayout* layout = nullptr;

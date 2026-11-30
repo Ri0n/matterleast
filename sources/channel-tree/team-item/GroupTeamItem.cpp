@@ -51,12 +51,12 @@ void GroupTeamItem::showContextMenu (const QPoint& pos)
 			return;
 		}
 
-		ViewTeamMembersDialog* dialog = new ViewTeamMembersListDialog (backend, *team, treeWidget(), avatarService());
+		ViewTeamMembersDialog* dialog = new ViewTeamMembersListDialog (backend, *team, treeWidget());
 		dialog->show ();
 	});
 
 	myMenu.addAction ("Start conversation", [this] {
-		UserSearchDialog::showConversationPicker(backend, treeWidget(), avatarService());
+		UserSearchDialog::showConversationPicker(backend, treeWidget());
 
 	});
 
@@ -76,8 +76,7 @@ void GroupTeamItem::showContextMenu (const QPoint& pos)
 
 		UserSearchOptions options;
 		options.notInTeamId = team->id;
-		auto* dialog = new UserSearchDialog(backend, dialogCfg, options, {}, treeWidget(),
-                                               UserSearchDialog::Mode::UserSelection, avatarService());
+		auto* dialog = new UserSearchDialog(backend, dialogCfg, options, {}, treeWidget());
 		dialog->show();
 
 		QObject::connect(dialog, &UserSearchDialog::accepted, [this, team, dialog] {
