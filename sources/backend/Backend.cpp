@@ -62,6 +62,7 @@
 #include "ServerUiService.h"
 #include "SidebarService.h"
 #include "PendingPostService.h"
+#include "DraftService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
@@ -340,7 +341,7 @@ Backend::Backend(QObject *parent)
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, SidebarService* sidebar,
-                 PendingPostService* outbox)
+                 PendingPostService* outbox, DraftService* drafts)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -349,6 +350,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_following(following)
 ,_sidebar(sidebar)
 ,_outbox(outbox)
+,_drafts(drafts)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -461,6 +463,8 @@ Backend::~Backend()
         _sidebar->detachBackend(*this);
     if (_outbox)
         _outbox->detachBackend(*this);
+    if (_drafts)
+        _drafts->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -773,6 +777,7 @@ void Backend::resetSession(bool clearStorage)
     _typingTrackedViews.clear();
     if (clearStorage) {
         if (_outbox) _outbox->clear();
+        if (_drafts) _drafts->clear();
         if (_sidebar) {
             _sidebar->detachBackend(*this);
             _sidebar->clear();
@@ -2336,6 +2341,15 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+DraftService& Backend::drafts()
+{
+    if (!_drafts)
+        _drafts = new DraftService(storage, this);
+    if (loggedIn() || _drafts->parent() == this)
+        _drafts->setBackend(this);
+    return *_drafts;
 }
 
 PendingPostService& Backend::pendingPosts()

@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -20,12 +21,18 @@
 namespace Mattermost {
 
 class Backend;
+class Storage;
 
 class DraftService final : public QObject
 {
     Q_OBJECT
 public:
     static DraftService& instance(Backend& backend);
+    explicit DraftService(Storage& storage, QObject* parent = nullptr);
+    ~DraftService() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     QVector<DraftEntry> drafts();
     bool findDraft(const QString& channelId, const QString& rootId,
@@ -67,16 +74,17 @@ signals:
     void draftChanged(const QString& channelId, const QString& rootId);
 
 private:
-    explicit DraftService(Backend& backend);
-
     void ensureIdentity();
     bool persist();
     void syncEntry(const DraftEntry& draft);
     void finishTeamSync(quint64 generation);
     void disableRemoteSync();
 
-    Backend& backend;
-    HTTPConnector connector;
+    Storage& storage;
+    QPointer<Backend> backend;
+    QPointer<HTTPConnector> connector;
+    QPointer<QObject> sessionConnections;
+    bool keyRequested = false;
     QHash<QString, DraftEntry> entries;
     QString identity;
     QString storePath;

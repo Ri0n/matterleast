@@ -1,6 +1,7 @@
 #include "Backend.h"
 
 #include "FollowingModel.h"
+#include "DraftService.h"
 #include "PendingPostService.h"
 #include "SidebarService.h"
 #include "UserProfileService.h"
@@ -15,8 +16,9 @@ void Backend::startAccountData()
     if (_accountDataStarted || !storage.loginUser || storage.loginUser->id.isEmpty())
         return;
     _accountDataStarted = true;
-    // A session's services are initialized before any presentation subscribes.
-    // Unresolved sends become local drafts, never automatic retransmissions.
+    // Attach durable account services before presentation subscribes. Only
+    // process-restart recovery hands old outbox records to the draft store.
+    DraftService::instance(*this);
     PendingPostService::instance(*this);
     auto& sidebar = SidebarService::instance(*this);
     sidebar.invalidateCachedReads();

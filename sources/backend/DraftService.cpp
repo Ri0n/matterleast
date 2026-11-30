@@ -103,51 +103,99 @@ DraftEntry remoteDraft(const QJsonObject& object)
 
 DraftService& DraftService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<DraftService>> instances;
-    QPointer<DraftService>& service = instances[&backend];
-    if (!service) {
-        service = new DraftService(backend);
-    }
-    return *service;
+    return backend.drafts();
 }
 
-DraftService::DraftService(Backend& backendInstance)
-    : QObject(&backendInstance)
-    , backend(backendInstance)
-    , connector(&backendInstance.networkSession())
+DraftService::DraftService(Storage& accountStorage, QObject* parent)
+    : QObject(parent), storage(accountStorage)
 {
-    ensureIdentity();
-    LocalContentKeyStore::request(this, [this](const QByteArray& key) {
-        if (key.size() != LocalMessageCrypto::KeyBytes) {
-            qWarning() << "Drafts will stay in memory: local encryption key unavailable";
-            return;
-        }
-        _encryptionKey = key;
-        ensureIdentity();
-        if (_loadedLocalDrafts) {
-            persist(); // migrate legacy plaintext drafts and flush pending edits
-            emit draftsChanged();
-        }
-    });
+}
 
-    connect(&backend, &Backend::onAllTeamChannelsPopulated,
-            this, &DraftService::syncAllTeams);
-    connect(&backend, &Backend::onWebSocketConnect,
-            this, [this] {
-        if (!backend.getStorage().teams.empty()) {
+DraftService::~DraftService()
+{
+    if (backend)
+        detachBackend(*backend);
+}
+
+void DraftService::setBackend(Backend* session)
+{
+    if (backend == session || (session && &session->getStorage() != &storage))
+        return;
+    if (backend)
+        detachBackend(*backend);
+    if (!session)
+        return;
+    backend = session;
+    sessionConnections = new QObject(this);
+    connector = new HTTPConnector(&session->networkSession());
+    connector->setParent(session);
+    ensureIdentity();
+    if (!keyRequested) {
+        keyRequested = true;
+        LocalContentKeyStore::request(this, [this](const QByteArray& key) {
+            if (key.size() != LocalMessageCrypto::KeyBytes) {
+                qWarning() << "Drafts will stay in memory: local encryption key unavailable";
+                return;
+            }
+            _encryptionKey = key;
+            ensureIdentity();
+            if (_loadedLocalDrafts) {
+                persist();
+                emit draftsChanged();
+            }
+        });
+    }
+
+    connect(session, &Backend::sessionEnding, sessionConnections.data(),
+            [this, session] { detachBackend(*session); });
+    connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
+            [this] { syncAllTeams(); });
+    connect(session, &Backend::onWebSocketConnect, sessionConnections.data(),
+            [this] {
+        if (!storage.teams.empty())
             syncAllTeams();
-        }
     });
+}
+
+void DraftService::detachBackend(Backend& session)
+{
+    if (backend != &session)
+        return;
+    backend.clear();
+    delete sessionConnections.data();
+    if (connector) {
+        connector->reset();
+        connector->deleteLater();
+        connector.clear();
+    }
+    ++syncGeneration;
+    pendingTeamSyncs = 0;
+    remoteKeysSeen.clear();
+    teamSyncHadError = false;
+}
+
+void DraftService::clear()
+{
+    if (backend)
+        detachBackend(*backend);
+    entries.clear();
+    identity.clear();
+    storePath.clear();
+    _loadedLocalDrafts = false;
+    remoteSyncDisabled = false;
+    emit draftsChanged();
 }
 
 void DraftService::ensureIdentity()
 {
-    const QString userId = backend.getLoginUser().id;
+    if (!storage.loginUser || (identity.isEmpty() && !backend))
+        return;
+    const QString userId = storage.loginUser->id;
     if (userId.isEmpty()) {
         return;
     }
 
-    QByteArray identityMaterial = backend.networkSession().host().toUtf8();
+    QByteArray identityMaterial = storage.serverEndpoint().toUtf8();
     identityMaterial.append('\0');
     identityMaterial.append(userId.toUtf8());
     const QString nextIdentity = QString::fromLatin1(
@@ -533,7 +581,7 @@ void DraftService::removeDraftByKey(const QString& key)
 void DraftService::syncEntry(const DraftEntry& draft)
 {
     ensureIdentity();
-    if (draft.isRecovered() || remoteSyncDisabled || draft.channelId.isEmpty()
+    if (!backend || !connector || draft.isRecovered() || remoteSyncDisabled || draft.channelId.isEmpty()
         || !draft.syncRequested) {
         return;
     }
@@ -552,13 +600,15 @@ void DraftService::syncEntry(const DraftEntry& draft)
         {QStringLiteral("props"), props},
     };
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("drafts"));
+    NetworkRequest request(backend->networkSession(), QStringLiteral("drafts"));
     const QString key = draft.key();
-    connector.post(
+    connector->post(
         request, QByteArrayCreator(payload),
         HttpResponseCallback(
-            [this, key, draft](const QJsonDocument& document,
+            [this, sessionGuard = QPointer<QObject>(sessionConnections), key, draft](const QJsonDocument& document,
                                const QNetworkReply& reply) {
+        if (!sessionGuard)
+            return;
         if (draftApiUnsupported(reply)) {
             qCInfo(lcDraftTrace).nospace()
                 << "REMOTE_ACK key=" << key
@@ -634,7 +684,7 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
 
     const QString userId =
         object.value(QStringLiteral("user_id")).toString();
-    const QString loginUserId = backend.getLoginUser().id;
+    const QString loginUserId = storage.loginUser ? storage.loginUser->id : QString();
     if (!userId.isEmpty() && !loginUserId.isEmpty()
         && userId != loginUserId) {
         return;
@@ -730,33 +780,37 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
 void DraftService::syncAllTeams()
 {
     ensureIdentity();
-    if (remoteSyncDisabled || backend.getLoginUser().id.isEmpty()) {
+    if (!backend || !connector || remoteSyncDisabled || !storage.loginUser
+        || storage.loginUser->id.isEmpty()) {
         return;
     }
 
     QStringList teamIds;
-    for (const auto& pair : backend.getStorage().teams) {
+    for (const auto& pair : storage.teams) {
         teamIds.push_back(pair.first);
     }
     if (teamIds.isEmpty()) {
         return;
     }
 
+    const QPointer<QObject> sessionGuard(sessionConnections);
     const quint64 generation = ++syncGeneration;
     pendingTeamSyncs = static_cast<int>(teamIds.size());
     teamSyncHadError = false;
     remoteKeysSeen.clear();
 
     for (const QString& teamId : teamIds) {
-        NetworkRequest request(backend.networkSession(), 
+        if (!sessionGuard || !backend || !connector)
+            return;
+        NetworkRequest request(backend->networkSession(), 
             QStringLiteral("users/me/teams/") + teamId
             + QStringLiteral("/drafts"));
-        connector.get(
+        connector->get(
             request,
             HttpResponseCallback(
-                [this, generation](const QJsonDocument& document,
+                [this, sessionGuard, generation](const QJsonDocument& document,
                                    const QNetworkReply& reply) {
-            if (generation != syncGeneration) {
+            if (!sessionGuard || generation != syncGeneration) {
                 return;
             }
 

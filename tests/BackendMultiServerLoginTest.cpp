@@ -34,6 +34,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
 #include "backend/PendingPostService.h"
+#include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/OutboxPostSource.h"
@@ -766,6 +767,8 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<DraftService> drafts(&account->drafts());
+        QCOMPARE(&DraftService::instance(*oldBackend), drafts.data());
         QPointer<PendingPostService> outbox(&account->outbox());
         QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
         QPointer<SidebarService> sidebar(&account->sidebar());
@@ -830,6 +833,10 @@ private slots:
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        DraftEntry offlineDraft;
+        drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {});
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
         QVERIFY(sidebar->teamState(teamId));
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
@@ -864,6 +871,10 @@ private slots:
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
         QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
+        QCOMPARE(&DraftService::instance(*account->backend()), drafts.data());
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        drafts->removeDraft(channelId, {});
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->attemptCount, 0);
         QVERIFY(outbox->cancel(pendingId));

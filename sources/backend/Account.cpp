@@ -7,6 +7,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
 #include "backend/PendingPostService.h"
+#include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
 #include "navigation/ViewNavigationSession.h"
 #include <QLoggingCategory>
@@ -81,6 +82,13 @@ PendingPostService& Account::outbox()
     return *_outbox;
 }
 
+DraftService& Account::drafts()
+{
+    if (!_drafts)
+        _drafts = std::make_unique<DraftService>(*_storage);
+    return *_drafts;
+}
+
 bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
 {
     if (!_manager || channelId.isEmpty())
@@ -118,7 +126,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &sidebar(), &outbox()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &sidebar(), &outbox(), &drafts()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -454,6 +462,8 @@ void Account::clearSessionServices()
 {
     if (_outbox)
         _outbox->clear();
+    if (_drafts)
+        _drafts->clear();
     if (_posts)
         _posts->clear();
     if (_following)
