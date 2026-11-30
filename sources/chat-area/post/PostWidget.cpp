@@ -174,10 +174,11 @@ PostWidget::PostWidget(Backend& backend,
                        ChatArea* chatArea,
                        BackendPost* lastRootPost,
                        PresentationMode presentationMode,
-                       std::shared_ptr<BackendPost> postLease)
+                       std::shared_ptr<BackendPost> postLease, Account* account)
     : QWidget(parent)
     , post(post)
     , threadButton(nullptr)
+    , _account(account ? account : (chatArea ? chatArea->account() : nullptr))
     , backend_(backend)
     , postLease_(std::move(postLease))
     , residencyLease(PostRepository::instance(backend).leasePost(post))
@@ -1359,7 +1360,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                     return;
                 }
                 auto* dialog =
-                    new UserProfileDialog(backend_, *post.author, this);
+                    new UserProfileDialog(backend_, *post.author, this, _account.data());
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             });
@@ -1480,7 +1481,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             if (!post.author) {
                 return;
             }
-            auto* dialog = new UserProfileDialog(backend_, *post.author, this);
+            auto* dialog = new UserProfileDialog(backend_, *post.author, this, _account.data());
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
         });
@@ -1834,7 +1835,7 @@ void PostWidget::setAuthor(Backend& backendInstance, const BackendUser* user)
     connect(user, &BackendUser::onCustomStatusChanged,
             this, &PostWidget::updateAuthorStatusEmoji, Qt::UniqueConnection);
 
-	if (auto* account = Account::fromBackend(backendInstance); account && account->avatars())
+	if (auto* account = _account.data(); account && account->avatars())
 	    account->avatars()->ensureAvatar(*user);
 	if (!user->avatar.isNull() && user->avatar_picture_update == user->last_picture_update) {
 		updateAuthorAvatar();
@@ -1998,7 +1999,7 @@ void PostWidget::openUserProfile(const QString& username)
             if (!guard || !user) {
                 return;
             }
-            UserProfileDialog::showTransient(guard->backend_, *user, guard);
+            UserProfileDialog::showTransient(guard->backend_, *user, guard, guard->_account.data());
         });
 }
 
@@ -2289,7 +2290,7 @@ void PostWidget::addThreadButton()
 
     if (!threadSummary) {
         threadSummary = new ThreadSummaryWidget(
-            backend_, parentChatArea->getChannel(), post, this);
+            backend_, parentChatArea->getChannel(), post, this, _account.data());
         if (!chatFont_.family().isEmpty()) {
             threadSummary->setFont(chatFont_);
         }

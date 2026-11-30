@@ -88,6 +88,11 @@ QString conversationTeamName(Backend& backend, const BackendChannel& channel)
 
 } // namespace
 
+Account* ChatArea::account() const
+{
+    return _account.data();
+}
+
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
     : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize, account)
 {
@@ -510,7 +515,7 @@ void ChatArea::setupPinnedPostsView()
     contentStack->addWidget(ui->listWidget);
 
     pinnedPostsView = new PostCollectionView(
-        backend, PostCollectionView::Mode::Pinned, contentStack);
+        backend, PostCollectionView::Mode::Pinned, contentStack, _account.data());
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
     ui->verticalLayout->insertWidget(listIndex, contentStack, 1);

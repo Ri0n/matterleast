@@ -991,7 +991,8 @@ void MainWindow::openSavedMessages(const QString& teamId)
     }
     if (!savedMessagesPage) {
         savedMessagesPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
+            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget,
+            navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
     }
     showCollectionPage(savedMessagesPage);
     savedMessagesPage->activateSaved();
@@ -1015,7 +1016,7 @@ void MainWindow::openDrafts(const QString& teamId)
     if (!draftsPage) {
         draftsPage = new PostCollectionView(
             backendInstance(), PostCollectionView::Mode::Drafts,
-            ui->chatAreaStackedWidget);
+            ui->chatAreaStackedWidget, navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
         auto* page = draftsPage.data();
         connect(page, &PostCollectionView::draftActivated, this,
                 [this, page](const QString& channelId, const QString& rootId,
@@ -1054,7 +1055,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
+            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget,
+            navigationAccount(ui->channelList->accountIdForBackend(&source)));
     }
 
     const bool scopedSearch = !channelId.isEmpty();

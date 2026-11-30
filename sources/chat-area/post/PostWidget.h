@@ -18,6 +18,7 @@
  */
 
 #pragma once
+#include <QPointer>
 
 #include <functional>
 
@@ -57,6 +58,7 @@ class PostWidget;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendUser;
 class BusyIndicatorWidget;
@@ -87,7 +89,7 @@ public:
         Backend& backend, BackendPost& post, QWidget* parent,
         ChatArea* chatArea, BackendPost* lastRootPost,
         PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {});
+        std::shared_ptr<BackendPost> postLease = {}, Account* account = nullptr);
     ~PostWidget();
 public:
 
@@ -238,6 +240,7 @@ private:
                        bool notifyGeometry = true);
     QString mentionTeamId() const;
 
+    QPointer<Account>                  _account;
     Backend&                            backend_;
     std::shared_ptr<BackendPost>       postLease_;
     PostResidencyLease                 residencyLease;

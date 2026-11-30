@@ -1,4 +1,5 @@
 #include "PostCollectionView.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 
@@ -82,8 +83,9 @@ private:
     PostCollectionView& _owner;
 };
 
-PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent)
+PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent, Account* account)
     : QWidget(parent)
+    , _account(account)
     , backend(backendInstance)
     , mode(viewMode)
 {
@@ -957,7 +959,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         postLease = ownedPosts[index];
     }
     auto* postWidget = new PostWidget(
-        backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease));
+        backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease), _account.data());
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);

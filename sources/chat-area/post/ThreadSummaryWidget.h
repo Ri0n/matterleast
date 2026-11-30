@@ -18,6 +18,7 @@
  */
 
 #pragma once
+#include <QPointer>
 
 #include <QWidget>
 
@@ -27,6 +28,7 @@ class QLabel;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -39,7 +41,7 @@ public:
     ThreadSummaryWidget(Backend& backend,
                         BackendChannel& channel,
                         BackendPost& rootPost,
-                        QWidget* parent = nullptr);
+                        QWidget* parent = nullptr, Account* account = nullptr);
 
 signals:
     void clicked();
@@ -57,6 +59,7 @@ private:
     void rebuildParticipantAvatars();
     void watchUser(const BackendUser* user);
 
+    QPointer<Account> _account;
     Backend& backend;
     BackendChannel& channel;
     BackendPost& rootPost;

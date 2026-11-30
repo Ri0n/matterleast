@@ -76,6 +76,7 @@ public:
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
+    Account* account() const;
 	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
