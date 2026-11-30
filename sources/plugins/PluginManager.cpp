@@ -2,7 +2,6 @@
 
 #include <algorithm>
 
-#include <QAction>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -11,7 +10,6 @@
 #include <QPointer>
 #include <QStandardPaths>
 #include <QTemporaryDir>
-#include <QWidget>
 
 #include "PluginHost.h"
 #include "PluginSignature.h"
@@ -30,7 +28,6 @@
 #include "plugins/api/CallsProviderInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/ConversationMenuInterface.h"
-#include "plugins/api/MainWindowOverlayInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
 
 namespace Mattermost {
@@ -40,8 +37,6 @@ const QString ManagerObjectName = QStringLiteral("matterleastPluginManager");
 // Preserve the optional application-wide lookup without QObject ownership
 // or a recursive child search. Only the composition root owns the manager.
 QPointer<PluginManager> currentManager;
-const char PluginActionProperty[] = "matterleastPluginAction";
-const char PluginIdProperty[] = "matterleastPluginId";
 
 bool nativePluginLoadingDisabled()
 {
@@ -304,14 +299,6 @@ void PluginManager::initializePlugins()
     loadStandardPlugins();
 }
 
-void PluginManager::restoreBackendConnections(Backend& backend)
-{
-    auto* manager = instance();
-    if (manager && !manager->accountId(backend).isEmpty()) {
-        manager->connectBackendSignals(backend);
-    }
-}
-
 QString PluginManager::accountId(const Backend& backend) const
 {
     const Account* account = accounts().accountForBackend(&backend);
@@ -415,28 +402,14 @@ QStringList PluginManager::pluginSearchPaths() const
     return paths;
 }
 
-void PluginManager::attachMainWindow(QWidget& window)
+QList<QObject*> PluginManager::enabledPluginObjects() const
 {
-    // The application window is stable across account and View switches.
-    if (_mainWindow) {
-        Q_ASSERT(_mainWindow == &window);
-        return;
-    }
-    _mainWindow = &window;
+    QList<QObject*> result;
     for (const auto& host : plugins_) {
-        if (host && host->isEnabled()) attachWindowOverlay(*host);
+        if (host && host->isEnabled() && host->instance())
+            result.push_back(host->instance());
     }
-}
-
-void PluginManager::attachWindowOverlay(PluginHost& host)
-{
-    if (!host.isEnabled()) return;
-    QObject* object = host.instance();
-    auto* overlay = object
-        ? qobject_cast<MatterLeast::PluginApi::MainWindowOverlayInterface*>(object)
-        : nullptr;
-    if (!overlay) return;
-    if (_mainWindow) overlay->attachToMainWindow(_mainWindow.data());
+    return result;
 }
 
 void PluginManager::loadStandardPlugins()
@@ -509,7 +482,10 @@ bool PluginManager::loadPluginFile(const QString& filePath)
     }
 
     const bool wasAvailable = callsAvailable();
+    QObject* activated = host->isEnabled() ? host->instance() : nullptr;
     plugins_.push_back(std::move(host));
+    if (activated)
+        emit pluginActivated(activated);
     if (callsAvailable() != wasAvailable) {
         emit callsAvailabilityChanged(callsAvailable());
         emit callsSnapshotChanged();
@@ -626,8 +602,8 @@ bool PluginManager::setPluginEnabled(const QString& pluginId, bool enabled)
     }
 
     MLOptions::instance()->setValue<bool>(pluginEnabledOption(pluginId), enabled);
-    if (enabled) {
-        attachWindowOverlay(host);
+    if (enabled && host.instance()) {
+        emit pluginActivated(host.instance());
     }
     if (callsAvailable() != wasAvailable) {
         emit callsAvailabilityChanged(callsAvailable());
@@ -731,92 +707,49 @@ QStringList PluginManager::loadedPluginIds() const
     return ids;
 }
 
-QList<QAction*> PluginManager::createConversationMenuActions(
-    QObject* parent,
-    const QString& conversationId,
-    const QString& threadRootId)
+QList<PluginManager::ConversationMenuAction> PluginManager::conversationMenuActions(
+    const QString& conversationId, const QString& threadRootId)
 {
-    QList<QAction*> result;
-
+    QList<ConversationMenuAction> result;
     for (const auto& host : plugins_) {
         QObject* object = host && host->isEnabled() ? host->instance() : nullptr;
         auto* extension = object
             ? qobject_cast<MatterLeast::PluginApi::ConversationMenuInterface*>(object)
             : nullptr;
-        if (!extension) {
+        if (!extension)
             continue;
-        }
 
-        const QList<QVariantHash> descriptors =
-            extension->conversationMenuActions(conversationId, threadRootId);
-        for (const QVariantHash& descriptor : descriptors) {
-            const QString actionId =
-                descriptor.value(QStringLiteral("id")).toString().trimmed();
-            const QString text =
-                descriptor.value(QStringLiteral("text")).toString().trimmed();
+        const auto descriptors = extension->conversationMenuActions(conversationId, threadRootId);
+        for (const auto& descriptor : descriptors) {
+            const auto actionId = descriptor.value(QStringLiteral("id")).toString().trimmed();
+            const auto text = descriptor.value(QStringLiteral("text")).toString().trimmed();
             if (actionId.isEmpty() || text.isEmpty()) {
-                qWarning() << "Ignoring invalid conversation action from plugin"
-                           << host->id();
+                qWarning() << "Ignoring invalid conversation action from plugin" << host->id();
                 continue;
             }
-
-            if (descriptor.value(QStringLiteral("separatorBefore"), false).toBool()
-                && !result.isEmpty() && !result.back()->isSeparator()) {
-                auto* separator = new QAction(parent);
-                separator->setSeparator(true);
-                separator->setProperty(PluginActionProperty, true);
-                separator->setProperty(PluginIdProperty, host->id());
-                result.push_back(separator);
-            }
-
-            auto* action = new QAction(text, parent);
-            action->setProperty(PluginActionProperty, true);
-            action->setProperty(PluginIdProperty, host->id());
-            action->setEnabled(
-                descriptor.value(QStringLiteral("enabled"), true).toBool());
-            action->setCheckable(
-                descriptor.value(QStringLiteral("checkable"), false).toBool());
-            if (action->isCheckable()) {
-                action->setChecked(
-                    descriptor.value(QStringLiteral("checked"), false).toBool());
-            }
-
-            const QPointer<PluginManager> manager(this);
-            const QString pluginId = host->id();
-            connect(action, &QAction::triggered, action,
-                    [manager, pluginId, actionId, conversationId,
-                     threadRootId](bool checked) {
-                if (!manager) {
-                    return;
-                }
-
-                const auto currentHost = std::find_if(
-                    manager->plugins_.cbegin(), manager->plugins_.cend(),
-                    [&pluginId](const std::unique_ptr<PluginHost>& candidate) {
-                        return candidate && candidate->id() == pluginId
-                            && candidate->isEnabled();
-                    });
-                if (currentHost == manager->plugins_.cend()) {
-                    return;
-                }
-
-                QObject* currentObject = (*currentHost)->instance();
-                auto* current = currentObject
-                    ? qobject_cast<
-                        MatterLeast::PluginApi::ConversationMenuInterface*>(
-                            currentObject)
-                    : nullptr;
-                if (!current) {
-                    return;
-                }
-                current->conversationMenuActionTriggered(
-                    actionId, conversationId, threadRootId, checked);
-            });
-            result.push_back(action);
+            result.push_back({host->id(), actionId, descriptor});
         }
     }
-
     return result;
+}
+
+void PluginManager::triggerConversationMenuAction(
+    const QString& pluginId, const QString& actionId,
+    const QString& conversationId, const QString& threadRootId, bool checked)
+{
+    const auto currentHost = std::find_if(plugins_.cbegin(), plugins_.cend(),
+        [&pluginId](const std::unique_ptr<PluginHost>& candidate) {
+            return candidate && candidate->id() == pluginId && candidate->isEnabled();
+        });
+    if (currentHost == plugins_.cend())
+        return;
+
+    QObject* currentObject = (*currentHost)->instance();
+    auto* current = currentObject
+        ? qobject_cast<MatterLeast::PluginApi::ConversationMenuInterface*>(currentObject)
+        : nullptr;
+    if (current)
+        current->conversationMenuActionTriggered(actionId, conversationId, threadRootId, checked);
 }
 
 } // namespace Mattermost

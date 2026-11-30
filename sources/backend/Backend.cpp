@@ -69,7 +69,6 @@
 #include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
 #include "types/BackendNewPollData.h"
-#include "plugins/PluginManager.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "log.h"
 
@@ -788,7 +787,6 @@ void Backend::resetSession(bool clearStorage)
         storage.reset();
     } else
         storage.localPostDeleteTracker.clear();
-    PluginManager::restoreBackendConnections(*this);
 }
 
 void Backend::prepareForLogout()

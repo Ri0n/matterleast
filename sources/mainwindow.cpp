@@ -28,6 +28,7 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QKeySequence>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -262,7 +263,33 @@ bool MainWindow::attachNavigationBackend(Backend& source)
     if (!ui->channelList->registerAccountBackend(account->id(), source)) return false;
     auto& navigation = NavigationUiController::instance(*this);
     navigation.attachBackend(source);
-    AppNavigationService::instance(source).bindMainWindow(*this);
+    auto& service = AppNavigationService::instance(source);
+    if (service.bindPresentation(*this,
+            [this, &source](const QString& channelId, const QString& rootId, bool restoreBookmark) {
+                return NavigationUiController::instance(*this).activateExistingTab(
+                    source, channelId, rootId, restoreBookmark);
+            })) {
+        connect(&service, &AppNavigationService::navigationStarted, this,
+                [this, &source] { beginSemanticNavigationFrom(&source); });
+        connect(&service, &AppNavigationService::channelRequested, this,
+                [this, &source](const QString& channelId, const QString& postId,
+                               const QString& rootId, const QStringList& contextPostIds,
+                               bool reachedOldest, bool reachedNewest, bool preserveIfOpen) {
+            openChannelPostForBackend(source, channelId, postId, rootId,
+                                      contextPostIds, reachedOldest, reachedNewest,
+                                      preserveIfOpen);
+        });
+        connect(&service, &AppNavigationService::tabRequested, this,
+                [this, &source](const QString& channelId, const QString& rootId,
+                               const QString& postId, const QStringList& contextPostIds,
+                               bool reachedOldest, bool reachedNewest) {
+            NavigationUiController::instance(*this).openInTab(
+                source, channelId, rootId, postId, contextPostIds,
+                reachedOldest, reachedNewest);
+        });
+        connect(&service, &AppNavigationService::externalUrlRequested, this,
+                [](const QUrl& url) { QDesktopServices::openUrl(url); });
+    }
     if (!_navigationSubscriptions.contains(&source)) {
         auto* context = new QObject(this);
         _navigationSubscriptions.insert(&source, context);

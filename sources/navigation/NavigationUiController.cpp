@@ -507,7 +507,7 @@ void NavigationUiController::detachBackend(Backend& source)
     const QScopedValueRollback<bool> applying(applyingViewSession, true);
     const QScopedValueRollback<bool> switching(switchingTabs, true);
     attachedBackends.remove(&source);
-    AppNavigationService::instance(source).unbindMainWindow(window);
+    AppNavigationService::instance(source).unbindPresentation(window);
     disconnect(&source, nullptr, this, nullptr);
     disconnect(&ConversationsManager::instance(source), nullptr, this, nullptr);
     disconnect(&FollowingModel::instance(source), nullptr, this, nullptr);

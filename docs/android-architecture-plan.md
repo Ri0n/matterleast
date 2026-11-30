@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #443.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #444; #445 implementation pending CI.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -62,9 +62,10 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 | --- | --- |
 | A1 | Partial: QtCore model subset and CI accepted (#428); final target separation and full headless closure remain. |
 | A2 | Implementation accepted (#430–437, revised Account ownership in #442); manual platform checks deferred to A9. |
-| A3 | Active: avatar extraction and stable account-local storage, services and source chains accepted (#438–443). Server dialog correlation now uses action context rather than ambient current channel. Encoded avatar residency, Widgets session independence, remaining platform/emoji/plugin boundaries and real headless linkage remain. |
+| A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback in #445 (CI pending). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
 | A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
-| A5–A7 | Planned; retained source chains, drafts and outbox are prerequisites, not completed controllers. |
+| A5 | Started: semantic navigation/presentation boundary in #445 (CI pending); conversation controller and view/session independence remain. |
+| A6–A7 | Planned; retained source chains, drafts and outbox are prerequisites, not completed controllers. |
 | A8–A9 | Pending. |
 | B1–B7 | Pending; no Android frontend yet. |
 
@@ -85,6 +86,9 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 4. Tests: no saved account, restored multi-account with mixed failure, login failure/cancel, exclusive profile switch, overlapping views, disconnect/logout while reconnect or callback pending, network change, shutdown with in-flight requests; verify no hidden window needed.
 
 ### A3 — backend and platform dependency cleanup
+
+Plugin menu descriptors, invocation and activation are separated from the desktop QAction/overlay adapter in #445. Backend no longer reaches into PluginManager on retirement. Existing plugin ABI remains; the internal desktop compatibility declarations and final target split still need cleanup.
+
 1. Resolve BackendUser QPixmap and similar avatar/image/emoji data dependencies: store semantic identity/cache data in core; decode/rasterize in graphical support, preserve lazy fetching, cache and notification granularity. Remove direct QWidget/QApplication/QDesktopServices/dialog creation and theme dependencies from services; server OpenDialog events become data + validated action APIs.
 2. Separate generic attachment transfer/cache/save/export orchestration from file picker, clipboard, external viewer, URL launch and desktop-specific path choice. Use explicit cancellation, errors and safe account scope. Keep attachment cache reuse and streaming semantics.
 3. Extract application-wide non-UI plugin lifecycle and Calls event/state/accessors from Widgets menu/overlay handling. Existing PluginApi interface headers, CMake exports, signatures and desktop ABI must remain compatible; UI extensions adapt existing API rather than polluting common runtime. Optional unsupported features report capability unavailable. Headless core can run without native plugins, Multimedia, AI, X11, DBus.
@@ -98,6 +102,9 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 5. Test with QAbstractItemModelTester where baseline allows, persistent indexes, duplicate remote IDs on separate servers, multi-account view transition, unread/mute/filter/order changes, selected-row removal, moves, drag policy. Compare desktop before/after including memory and event volume for large sidebars. Do not merge this milestone without manual desktop review.
 
 ### A5 — navigation and conversation ownership
+
+The semantic navigation/presentation boundary is implemented in #445 (CI pending); the conversation controller and full session-independent presentation remain outstanding.
+
 1. Retain ViewNavigationSession and semantic destinations (account/channel/thread, saved/drafts/search etc.), split AppNavigationService routing/resolution from MainWindow, NavigationUiController and ChannelPageHost. Shared navigation commands are semantic; desktop tabs, splitters, reparenting, detached windows, pin layouts and platform Back gestures stay in frontend. Persist existing stable tab IDs/history/bookmarks with no format changes unless justified.
 2. Extract conversation session/controller from ChatArea: binds exact account + channel/thread, owns source chain subscriptions, context, permissions, typing state, action availability, per-conversation state and requests. View lifetime != backend lifetime. Decide who owns per-open-conversation controller once and ensure no duplicate network loads on tab/phone page recreation. Keep passive restore vs active navigation distinct.
 3. Tests: pinned tabs, per-view history, cross-account permalink/notification, back/forward, detached/docked thread, repeated Following activation, cancellation of late requests, logout while page alive. No new widgets or layout changes.

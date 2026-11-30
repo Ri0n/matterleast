@@ -50,12 +50,25 @@ class PluginManager final : public QObject
 public:
     // Optional: tests may construct widgets without the application plugin service.
     static PluginManager* instance();
-    static void restoreBackendConnections(Backend& backend);
     explicit PluginManager(ApplicationRuntime* runtime);
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
 
+    // Semantic action descriptors and invocation; no GUI objects are created.
+    struct ConversationMenuAction {
+        QString pluginId;
+        QString actionId;
+        QVariantHash descriptor;
+    };
+    QList<ConversationMenuAction> conversationMenuActions(
+        const QString& conversationId, const QString& threadRootId);
+    void triggerConversationMenuAction(const QString& pluginId, const QString& actionId,
+                                       const QString& conversationId, const QString& threadRootId,
+                                       bool checked);
+    QList<QObject*> enabledPluginObjects() const;
+
+    // Desktop compatibility entry points, implemented in the Widgets adapter.
     QList<QAction*> createConversationMenuActions(
         QObject* parent,
         const QString& conversationId,
@@ -87,6 +100,7 @@ public:
                             const QString& callId, bool accept);
 
 signals:
+    void pluginActivated(QObject* object);
     void callsAvailabilityChanged(bool available);
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
@@ -119,7 +133,6 @@ private:
     QHash<QString, quint64> incomingCallsAccountGeneration_;
 
     void connectBackendSignals(Backend& backend);
-    void attachWindowOverlay(PluginHost& host);
     void restorePluginSettings(const QString& pluginId, QObject& object);
     void loadStandardPlugins();
     bool loadPluginFile(const QString& filePath);
@@ -128,7 +141,7 @@ private:
 
     AccountManager& accounts() const;
     ApplicationRuntime* const runtime_;
-    QPointer<QWidget> _mainWindow;
+    QPointer<QObject> _presentationOwner;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;
