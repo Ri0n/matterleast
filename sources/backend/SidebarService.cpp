@@ -1509,11 +1509,18 @@ void SidebarService::storeCategories(QString teamId, SidebarTeamState state,
         }
     }
 
+    if (!backend || !sessionConnections)
+        return;
     const auto statePtr = std::make_shared<SidebarTeamState>(std::move(state));
-    UserProfileService::instance(backend).ensureUsers(directUserIds,
-        [this, teamId = std::move(teamId), statePtr, directUserIds, callback, storeResponse] {
-            UserProfileService::instance(backend).ensureStatuses(directUserIds,
-                [this, teamId, statePtr, callback, storeResponse] {
+    const QPointer<QObject> sessionGuard(sessionConnections);
+    UserProfileService::instance(*backend).ensureUsers(directUserIds,
+        [this, sessionGuard, teamId = std::move(teamId), statePtr, directUserIds, callback, storeResponse] {
+            if (!sessionGuard || !backend)
+                return;
+            UserProfileService::instance(*backend).ensureStatuses(directUserIds,
+                [this, sessionGuard, teamId, statePtr, callback, storeResponse] {
+                    if (!sessionGuard)
+                        return;
                     if (storeResponse) {
                         sidebarByTeam.insert(teamId, *statePtr);
                         rebuildMutedCategoryIndex();
