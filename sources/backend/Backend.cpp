@@ -60,7 +60,6 @@
 #include "SidebarService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
-#include "UserProfileService.h"
 #include "PublicChannelPaging.h"
 #include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
@@ -330,9 +329,8 @@ void Backend::publishUserTyping(const QString& channelId, const QString& parentI
     }
 }
 
-Backend::Backend(QObject *parent, AvatarValidator avatarValidator)
+Backend::Backend(QObject *parent)
 :QObject (parent)
-,_avatarValidator(std::move(avatarValidator))
 ,storage(&_networkSession)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
@@ -1011,23 +1009,11 @@ void Backend::retrieveAllUsers ()
 				}
 				storage.knownActiveUsersCount = storage.knownActiveUsers.size();
 				storage.knownUsers = QJsonArray();
-				//other users avatars are loaded only when needed
-				retrieveUserAvatar (getLoginUser().id);
+
 			}
 		}));
 
 	}
-}
-
-bool Backend::acceptsAvatar(const AvatarData& avatar) const
-{
-    return !avatar.isNull() && (!_avatarValidator || _avatarValidator(avatar));
-}
-
-void Backend::retrieveUserAvatar (const QString & userID)
-{
-    if (const auto* user = storage.getUserById(userID))
-        UserProfileService::instance(*this).ensureAvatar(*user);
 }
 
 void Backend::retrieveFile(const QString& fileID,

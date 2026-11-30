@@ -19,6 +19,7 @@
 
 #include "UserProfileDialog.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "ui_UserProfileDialog.h"
 
 #include <memory>
@@ -92,7 +93,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
             connect(storedUser, &BackendUser::onAvatarChanged,
                     this, &UserProfileDialog::refreshSharedAvatar);
             refreshSharedAvatar();
-            UserProfileService::instance(*backend).ensureAvatar(*storedUser);
+            AvatarService::instance(*backend).ensureAvatar(*storedUser);
         } else if (!user.avatar.isNull()) {
             ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
                                                       ProfileAvatarSize,

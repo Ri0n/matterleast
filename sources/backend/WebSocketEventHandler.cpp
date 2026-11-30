@@ -36,7 +36,6 @@
 #include "FollowingModel.h"
 #include "ThreadFollowService.h"
 #include "Storage.h"
-#include "UserProfileService.h"
 #include "types/BackendTeam.h"
 #include "log.h"
 
@@ -516,17 +515,10 @@ void WebSocketEventHandler::handleEvent (const UserUpdatedEvent& event)
 		LOG_DEBUG ("User updated: new user " << event.userID());
 		user = storage.addUser (event.userObject);
 	} else {
-		const uint64_t previousPictureVersion = user->last_picture_update;
-		const bool avatarWasLoaded = !user->avatar.isNull();
-
 		QString updatedPropertiesString;
 		user->updateFrom (BackendUser (event.userObject), updatedPropertiesString);
 		LOG_DEBUG ("User updated: existing user " << user->getDisplayName()
 		           << ". Modified properties:\n" << updatedPropertiesString);
-
-		if (avatarWasLoaded && previousPictureVersion != user->last_picture_update) {
-			UserProfileService::instance(backend).ensureAvatar(*user);
-		}
 	}
 
 	if (!user) {

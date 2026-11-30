@@ -33,7 +33,7 @@ namespace Mattermost {
 class ApplicationRuntime final : public QObject
 {
 public:
-    explicit ApplicationRuntime(AvatarValidator avatarValidator = {});
+    ApplicationRuntime();
 
     // Initialize configuration and plugins before starting account restoration.
     void initialize();

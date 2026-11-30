@@ -88,6 +88,7 @@ static std::ostream& operator<< (std::ostream& os, const QString& qstr)
 
 void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
 {
+    const auto previousPictureVersion = last_picture_update;
 	std::ostringstream ss;
 	CHECK_AND_UPDATE_PROPERTY (username);
 	CHECK_AND_UPDATE_PROPERTY (auth_data);
@@ -113,6 +114,7 @@ void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
     if (customChanged) emit onCustomStatusChanged();
 
 	resultString += QString::fromStdString (ss.str());
+    if (previousPictureVersion != last_picture_update) emit onPictureVersionChanged();
 }
 
 } /* namespace Mattermost */

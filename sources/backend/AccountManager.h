@@ -11,7 +11,6 @@
 #include <QTimer>
 #include <QVector>
 
-#include "backend/types/AvatarData.h"
 #include "workspaces/AccountListModel.h"
 #include "workspaces/WorkspaceTreeModel.h"
 #include "workspaces/WorkspaceLayout.h"
@@ -39,7 +38,7 @@ class AccountManager final : public QObject
     Q_PROPERTY(QAbstractItemModel* activeViewTabs READ activeViewTabs
                NOTIFY activeViewSessionChanged)
 public:
-    explicit AccountManager(QObject* parent = nullptr, AvatarValidator avatarValidator = {});
+    explicit AccountManager(QObject* parent = nullptr);
     ~AccountManager() override;
 
     bool load(const QByteArray& json, QString* error = nullptr);
@@ -146,8 +145,6 @@ signals:
     void credentialsStored(const QString& server, const QString& loginName);
 
 private:
-    friend class Account;
-    Backend* createBackend(QObject* owner);
     void saveAccountAlias(const QString& accountId, const QString& displayName);
     Account* ensureAccount(const QString& id);
     void rebuildModel();
@@ -169,7 +166,6 @@ private:
     void ensureViewSessions();
     QStringList activeProfileAccountIds() const;
 
-    const AvatarValidator _avatarValidator;
     QElapsedTimer _retryClock;
     QTimer _retryTimer;
     QHash<QString, PendingRetry> _pendingRetries;

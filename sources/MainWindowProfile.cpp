@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -71,6 +72,7 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(source, &Backend::onWebSocketConnectionStateChanged, context, connectionChanged);
     connectionChanged(source->webSocketConnectionState());
     refreshProfileHeader();
+    AvatarService::instance(*source).ensureAvatar(*user);
 }
 
 void MainWindow::refreshProfileHeader()

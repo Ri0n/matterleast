@@ -19,6 +19,7 @@
 
 #include "ThreadSummaryWidget.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 
 #include <algorithm>
 
@@ -233,10 +234,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         }
 
         watchUser(user);
-        if (user->avatar.isNull()
-            || user->avatar_picture_update != user->last_picture_update) {
-            UserProfileService::instance(backend).ensureAvatar(*user);
-        }
+        AvatarService::instance(backend).ensureAvatar(*user);
 
         auto* avatar = new ClickableLabel(this);
         avatar->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);

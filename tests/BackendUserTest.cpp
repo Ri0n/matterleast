@@ -51,8 +51,12 @@ private slots:
         user.avatar_picture_update = 1234;
 
         BackendUser updated(userJson(5678, 200, QStringLiteral("Alicia")));
+        QSignalSpy pictureChanged(&user, &BackendUser::onPictureVersionChanged);
         QString changes;
         user.updateFrom(updated, changes);
+        QCOMPARE(pictureChanged.count(), 1);
+        user.updateFrom(updated, changes);
+        QCOMPARE(pictureChanged.count(), 1);
 
         QCOMPARE(user.last_picture_update, uint64_t(5678));
         QCOMPARE(user.avatar_picture_update, uint64_t(1234));

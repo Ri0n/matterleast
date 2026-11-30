@@ -21,13 +21,10 @@
 
 #include "config/Config.h"
 
-#include <utility>
-
 namespace Mattermost {
 
-ApplicationRuntime::ApplicationRuntime(AvatarValidator avatarValidator)
-    : _accounts(nullptr, std::move(avatarValidator))
-    , _plugins(this)
+ApplicationRuntime::ApplicationRuntime()
+    : _plugins(this)
     , _startup(this)
     , _activity(this)
 {

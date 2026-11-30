@@ -53,7 +53,6 @@
 #include "login/LoginDialog.h"
 #include "mainwindow.h"
 #include "backend/Backend.h"
-#include "graphics/AvatarImage.h"
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
 #include "application/ApplicationRuntime.h"
@@ -121,7 +120,6 @@ private:
 
 inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 :QApplication (argc, argv)
-,runtime([](const AvatarData& avatar) { return !avatarPixmap(avatar).isNull(); })
 ,_activitySource(runtime.activity())
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))

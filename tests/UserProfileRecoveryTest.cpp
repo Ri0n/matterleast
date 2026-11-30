@@ -15,6 +15,7 @@
 
 #include "backend/Backend.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "AvatarTestData.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
@@ -101,23 +102,21 @@ class UserProfileRecoveryTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void avatarEntryPointsShareVersionedRequestsAndIgnoreStaleReplies()
+    void avatarRequestsCoalesceAndIgnoreStaleReplies()
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend(nullptr, [](const AvatarData& avatar) {
-            return !avatarPixmap(avatar).isNull();
-        });
+        Backend backend;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         auto* user = backend.getStorage().addUser(userJson());
         QVERIFY(user);
 
-        auto& profiles = UserProfileService::instance(backend);
+        auto& avatars = AvatarService::instance(backend);
         QSignalSpy changed(user, &BackendUser::onAvatarChanged);
-        backend.retrieveUserAvatar(user->id);
-        profiles.ensureAvatar(*user);
-        backend.retrieveUserAvatar(user->id);
+        avatars.ensureAvatar(*user);
+        avatars.ensureAvatar(*user);
+        avatars.ensureAvatar(*user);
 
         QTRY_VERIFY(server.hasPendingConnections());
         auto* oldSocket = server.nextPendingConnection();
@@ -129,9 +128,10 @@ private slots:
         // Request the new revision while the old one is outstanding.
         // Qt's HTTP scheduler may serialize background requests, so do not
         // require two concurrent TCP connections to the same origin.
-        user->last_picture_update = 2;
-        profiles.ensureAvatar(*user);
-        backend.retrieveUserAvatar(user->id);
+        auto updatedProfile = userJson();
+        updatedProfile.insert(QStringLiteral("last_picture_update"), 2);
+        QCOMPARE(backend.getStorage().addUser(updatedProfile), user);
+        avatars.ensureAvatar(*user);
 
         // Reply to the stale request first. The user must not be marked as
         // having a current avatar just because some image bytes arrived.
@@ -162,11 +162,40 @@ private slots:
         QVERIFY(!user->avatar.isNull());
         QCOMPARE(avatarPixmap(user->avatar).toImage().pixelColor(0, 0), QColor(Qt::blue));
 
-        // Both entry points should now use the same already-loaded revision.
-        backend.retrieveUserAvatar(user->id);
-        profiles.ensureAvatar(*user);
+        // Subsequent requests should now use the same already-loaded revision.
+        avatars.ensureAvatar(*user);
+        avatars.ensureAvatar(*user);
         QCoreApplication::processEvents();
         QCOMPARE(changed.count(), 1);
+        QVERIFY(!server.hasPendingConnections());
+    }
+
+    void profileStartupDoesNotLoadAvatars()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* user = backend.getStorage().addUser(userJson(), true);
+        QVERIFY(user);
+
+        UserProfileService::instance(backend).clear();
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* socket = server.nextPendingConnection();
+        QTRY_VERIFY(socket->canReadLine());
+        QVERIFY(socket->readLine().startsWith("POST /api/v4/users/status/ids "));
+        const QByteArray body = QJsonDocument(QJsonArray{QJsonObject{
+            {QStringLiteral("user_id"), user->id},
+            {QStringLiteral("status"), QStringLiteral("online")},
+        }}).toJson(QJsonDocument::Compact);
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                      "Connection: close\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+        QTRY_COMPARE(user->status, QStringLiteral("online"));
+        QVERIFY(user->avatar.isNull());
+        QVERIFY(!backend.findChild<AvatarService*>(QString(), Qt::FindDirectChildrenOnly));
         QVERIFY(!server.hasPendingConnections());
     }
 
@@ -174,11 +203,7 @@ private slots:
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        int validations = 0;
-        Backend backend(nullptr, [&](const AvatarData& avatar) {
-            ++validations;
-            return !avatarPixmap(avatar).isNull();
-        });
+        Backend backend;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         auto* user = backend.getStorage().addUser(userJson());
@@ -196,20 +221,18 @@ private slots:
                           + QByteArray::number(bytes.size()) + "\r\n\r\n" + bytes);
             socket->disconnectFromHost();
         };
-
-        backend.retrieveUserAvatar(user->id);
+        AvatarService::instance(backend).ensureAvatar(*user);
         QTRY_VERIFY(server.hasPendingConnections());
         auto* rejected = server.nextPendingConnection();
         QTRY_VERIFY(rejected->canReadLine());
         QVERIFY(rejected->readLine().startsWith(
             "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
         reply(rejected, QByteArrayLiteral("not an image"));
-        QTRY_COMPARE(validations, 1);
+
+        QTRY_VERIFY(server.hasPendingConnections());
         QCOMPARE(changed.count(), 0);
         QCOMPARE(user->avatar_picture_update, uint64_t(1));
         QCOMPARE(user->avatar.contentDigest(), oldDigest);
-
-        QTRY_VERIFY(server.hasPendingConnections());
         auto* retry = server.nextPendingConnection();
         QTRY_VERIFY(retry->canReadLine());
         QVERIFY(retry->readLine().startsWith(
@@ -218,7 +241,6 @@ private slots:
         QVERIFY(!newAvatar.isNull());
         reply(retry, newAvatar.bytes());
         QTRY_COMPARE(changed.count(), 1);
-        QCOMPARE(validations, 2);
         QCOMPARE(user->avatar_picture_update, uint64_t(2));
         QCOMPARE(user->avatar.contentDigest(), newAvatar.contentDigest());
     }

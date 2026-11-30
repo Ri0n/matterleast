@@ -6,7 +6,6 @@
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QString>
-#include <functional>
 #include <utility>
 
 namespace Mattermost {
@@ -32,8 +31,5 @@ private:
     QByteArray _bytes;
     QString _digest;
 };
-
-// Optional synchronous frontend validation. Must not mutate the session.
-using AvatarValidator = std::function<bool(const AvatarData&)>;
 
 } // namespace Mattermost
