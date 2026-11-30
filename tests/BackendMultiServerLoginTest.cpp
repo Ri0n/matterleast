@@ -15,7 +15,11 @@
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QUuid>
 
+#include "AvatarTestData.h"
+#include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "backend/Backend.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
@@ -65,6 +69,9 @@ public:
 
                     QByteArray body;
                     QByteArray status = QByteArrayLiteral("200 OK");
+                    const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
+                        && requestLine.startsWith("GET /api/v4/users/"
+                            + avatarCacheUserId + "/image?_=1 ");
                     if (requestLine.startsWith("POST /api/v4/users/logout ")) {
                         ++logoutRequests;
                         body = QByteArrayLiteral("{}");
@@ -180,6 +187,12 @@ public:
                         } else {
                             body = QByteArrayLiteral("[]");
                         }
+                    } else if (cacheableAvatar) {
+                        ++avatarCacheRequests;
+                        avatarCacheCookies.append(cookie);
+                        const auto avatar = makeAvatarTestData(
+                            cookie.contains("MMAUTHTOKEN=token-two") ? Qt::blue : Qt::red, 24);
+                        body = avatar.bytes();
                     } else if (requestLine.startsWith("GET /api/v4/users/")
                                && requestLine.contains("/image?")) {
                         // Avatar requests are not profile lookups. The fixture
@@ -212,12 +225,15 @@ public:
                                 + id + QByteArrayLiteral("\r\n")
                             : QByteArray();
                     const QByteArray cacheControl =
-                        requestLine.startsWith("GET /api/v4/files/legacy-file ")
+                        (cacheableAvatar
+                         || requestLine.startsWith("GET /api/v4/files/legacy-file "))
                             ? QByteArrayLiteral("Cache-Control: private, max-age=3600\r\n")
                             : QByteArray();
                     const QByteArray response = QByteArrayLiteral("HTTP/1.1 ")
                         + status
-                        + QByteArrayLiteral("\r\nContent-Type: application/json\r\n")
+                        + (cacheableAvatar
+                            ? QByteArrayLiteral("\r\nContent-Type: image/png\r\n")
+                            : QByteArrayLiteral("\r\nContent-Type: application/json\r\n"))
                         + setCookie + cacheControl
                         + QByteArrayLiteral("Connection: close"
                                             "\r\nContent-Length: ")
@@ -268,6 +284,9 @@ public:
     int logoutRequests = 0;
     int preferencesRequests = 0;
     int profileRequests = 0;
+    QByteArray avatarCacheUserId;
+    int avatarCacheRequests = 0;
+    QList<QByteArray> avatarCacheCookies;
     int clientConfigRequests = 0;
     int postLookupRequests = 0;
     int channelLookupRequests = 0;
@@ -792,6 +811,63 @@ private slots:
             QStringLiteral("paged-two-page-one")));
         QVERIFY(!second.getStorage().getUserById(
             QStringLiteral("paged-one-page-one")));
+    }
+
+    void avatarsUseAccountDiskCacheWithoutCrossSessionReuse()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("avatar-cache"));
+        server.separateIdentitiesByToken = true;
+        // Avoid a stale disk entry if a previous test run reused this port.
+        server.avatarCacheUserId = QUuid::createUuid().toString(QUuid::WithoutBraces).toUtf8();
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+
+        Backend first;
+        Backend second;
+        bool firstReady = false;
+        bool secondReady = false;
+        first.login(credentials(server, QStringLiteral("token-one")),
+                    [&](const QString& token) { firstReady = !token.isEmpty(); });
+        second.login(credentials(server, QStringLiteral("token-two")),
+                     [&](const QString& token) { secondReady = !token.isEmpty(); });
+        QTRY_VERIFY(firstReady && secondReady);
+        const QJsonObject profile {
+            {QStringLiteral("id"), QString::fromUtf8(server.avatarCacheUserId)},
+            {QStringLiteral("username"), QStringLiteral("avatar-cache-user")},
+            {QStringLiteral("last_picture_update"), 1},
+        };
+        auto* firstUser = first.getStorage().addUser(profile);
+        auto* secondUser = second.getStorage().addUser(profile);
+        QVERIFY(firstUser && secondUser);
+        auto& firstAvatars = AvatarService::instance(first);
+        auto& secondAvatars = AvatarService::instance(second);
+        QSignalSpy firstChanged(firstUser, &BackendUser::onAvatarChanged);
+        QSignalSpy secondChanged(secondUser, &BackendUser::onAvatarChanged);
+        firstAvatars.ensureAvatar(*firstUser);
+        secondAvatars.ensureAvatar(*secondUser);
+        QTRY_COMPARE(firstChanged.count(), 1);
+        QTRY_COMPARE(secondChanged.count(), 1);
+        QCOMPARE(server.avatarCacheRequests, 2);
+        QCOMPARE(server.avatarCacheCookies.size(), 2);
+        QVERIFY(server.avatarCacheCookies.at(0) != server.avatarCacheCookies.at(1));
+        const auto firstDigest = firstUser->avatar.contentDigest();
+        const auto secondDigest = secondUser->avatar.contentDigest();
+        QVERIFY(firstDigest != secondDigest);
+        QCOMPARE(avatarPixmap(firstUser->avatar).toImage().pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(avatarPixmap(secondUser->avatar).toImage().pixelColor(0, 0), QColor(Qt::blue));
+
+        // Remove the resident encoded payloads, not the account disk cache.
+        // This simulates eviction; the production eviction policy comes later.
+        firstUser->avatar = AvatarData();
+        secondUser->avatar = AvatarData();
+        firstAvatars.ensureAvatar(*firstUser);
+        secondAvatars.ensureAvatar(*secondUser);
+        QTRY_COMPARE(firstChanged.count(), 2);
+        QTRY_COMPARE(secondChanged.count(), 2);
+        QCOMPARE(firstUser->avatar.contentDigest(), firstDigest);
+        QCOMPARE(secondUser->avatar.contentDigest(), secondDigest);
+        QCOMPARE(firstUser->avatar_picture_update, uint64_t(1));
+        QCOMPARE(secondUser->avatar_picture_update, uint64_t(1));
+        QCOMPARE(server.avatarCacheRequests, 2);
     }
 
     void twoUsersOnSameServerHaveSeparateBackendIdentities()
