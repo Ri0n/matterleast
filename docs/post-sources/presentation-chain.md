@@ -705,4 +705,4 @@ author-run grouping later changes, restore the same indicator to the normal
 header layout without recreating the post widget. Regression coverage lives
 in `PostAuthorGroupingTest::pendingContinuationSpinnerDoesNotChangeRowHeight`.
 
-`ConversationTimeline` constructs and reattaches this same chain for an account-qualified channel/root and QObject presentation owner. A retained chain stays on its channel until a presentation reacquires it or the last semantic destination closes. A backend-less owner can acquire cached rows without reconstructing the source. The source's recovery operation targets the authoritative layer; viewport activation decides when to request it.
+`OutboxPostSource::create` constructs this same chain; Account reattaches and retains it for an account-qualified channel/root and QObject presentation owner. A retained chain stays on its channel until a presentation reacquires it or the last semantic destination closes. A backend-less owner can acquire cached rows without reconstructing the source. The source's recovery operation targets the authoritative layer; viewport activation decides when to request it.

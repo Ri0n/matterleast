@@ -10,7 +10,7 @@
 
 #include "ThreadTimelineSizing.h"
 #include "backend/Backend.h"
-#include "backend/PostTimelineService.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 
@@ -299,8 +299,8 @@ struct ThreadPostSource::Demand
 struct ThreadPostSource::IslandLoad
 {
     std::vector<std::shared_ptr<Demand>> waiters;
-    PostTimelineService::Page before;
-    PostTimelineService::Page after;
+    PostRepository::Page before;
+    PostRepository::Page after;
     QString targetId;
     QString anchorId;
     quint64 epoch = 0;
@@ -521,7 +521,7 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
     }
     islandLoad = load;
     QPointer<ThreadPostSource> guard(this);
-    const auto acceptPage = [guard, load, anchorTime](bool backward, const PostTimelineService::Page& page) {
+    const auto acceptPage = [guard, load, anchorTime](bool backward, const PostRepository::Page& page) {
         if (!guard) return;
         (backward ? load->before : load->after) = page;
         if (--load->pending) return;
@@ -534,7 +534,7 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
         };
         if (load->epoch != guard->islandEpoch || load->generation != guard->latestGeneration
             || !guard->islandForPost(load->targetId)) { finish(); return; }
-        const auto validPage = [&](const PostTimelineService::Page& result, bool before) {
+        const auto validPage = [&](const PostRepository::Page& result, bool before) {
             if (!result.success) return false;
             QString previous;
             uint64_t previousTime = 0;
@@ -585,11 +585,11 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
     auto& repository = repository_;
     if (load->bootstrap || load->backward) {
         repository.loadThreadBefore(channel, rootId, load->anchorId, anchorTime, fetchCount,
-            [acceptPage](const PostTimelineService::Page& page) { acceptPage(true, page); });
+            [acceptPage](const PostRepository::Page& page) { acceptPage(true, page); });
     }
     if (load->bootstrap || !load->backward) {
         repository.loadThreadAfter(channel, rootId, load->anchorId, anchorTime, fetchCount,
-            [acceptPage](const PostTimelineService::Page& page) { acceptPage(false, page); });
+            [acceptPage](const PostRepository::Page& page) { acceptPage(false, page); });
     }
 }
 
@@ -677,7 +677,7 @@ void ThreadPostSource::seedSeekIsland(const std::shared_ptr<Demand>& demand)
         root->create_at, std::max(root->create_at, root->last_reply_at), anchors);
     const quint64 epoch = islandEpoch;
     QPointer<ThreadPostSource> guard(this);
-    auto callback = [guard, demand, target, epoch](const PostTimelineService::Page& page) {
+    auto callback = [guard, demand, target, epoch](const PostRepository::Page& page) {
         if (!guard) return;
         if (demand->generation != guard->latestGeneration || epoch != guard->islandEpoch) {
             guard->finishDemand(demand);
@@ -748,7 +748,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
         demand->expectedLast = 0;
         QPointer<ThreadPostSource> guard(this);
         repository_.loadPost(rootId,
-            [guard, demand](const PostTimelineService::PostResult& result) {
+            [guard, demand](const PostRepository::PostResult& result) {
                 if (!guard) return;
                 BackendPost* root = guard->rootPost();
                 if (!result.success || !root || !root->root_id.isEmpty()) {
@@ -806,7 +806,7 @@ void ThreadPostSource::continueDemand(const std::shared_ptr<Demand>& demand)
         << " requested=[" << first << ',' << last << "] perPage=" << fetchCount;
 
     QPointer<ThreadPostSource> guard(this);
-    auto callback = [guard, demand, first, last, anchorIndex, anchorId, backward, tail](const PostTimelineService::Page& result) {
+    auto callback = [guard, demand, first, last, anchorIndex, anchorId, backward, tail](const PostRepository::Page& result) {
         if (!guard) return;
         if (demand->generation < guard->latestGeneration) {
             guard->finishDemand(demand);
@@ -1230,12 +1230,12 @@ void ThreadPostSource::hydrateCachedTail()
         return;
     }
 
-    PostTimelineService& repository = repository_;
+    PostRepository& repository = repository_;
     repository.recordChannelOpened(channel.id);
     QPointer<ThreadPostSource> guard(this);
     repository.loadCachedThreadTail(
         channel, rootId, ServerBlockSize,
-        [guard](const PostTimelineService::Page& result) {
+        [guard](const PostRepository::Page& result) {
             if (!guard || !result.success || result.postIds.isEmpty()) {
                 return;
             }
@@ -1353,7 +1353,7 @@ void ThreadPostSource::validateCachedTail()
     if (static_cast<int>(postIds.size()) - 1 <= ServerBlockSize) {
         repository_.loadThreadPage(
             channel, rootId, ServerBlockSize, QString(), 0,
-            [guard](const PostTimelineService::Page& result) {
+            [guard](const PostRepository::Page& result) {
                 if (!guard || !result.success || result.postIds.isEmpty()) {
                     return;
                 }
@@ -1365,7 +1365,7 @@ void ThreadPostSource::validateCachedTail()
 
     repository_.loadThreadTail(
         channel, rootId, ServerBlockSize,
-        [guard](const PostTimelineService::Page& result) {
+        [guard](const PostRepository::Page& result) {
             if (!guard || !result.success || result.postIds.isEmpty()) {
                 return;
             }
@@ -1616,7 +1616,7 @@ void ThreadPostSource::resyncAfterReconnect()
     // No current-channel pointer or visible widget is required, so detached
     // and tabbed thread sources can catch up independently.
     repository_.loadThreadTail(
-        channel, rootId, ServerBlockSize, [guard](const PostTimelineService::Page& page) {
+        channel, rootId, ServerBlockSize, [guard](const PostRepository::Page& page) {
         if (!guard) return;
         guard->_recoveryInFlight = false;
         if (page.success && !page.postIds.isEmpty()) {

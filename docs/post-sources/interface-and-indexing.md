@@ -14,7 +14,7 @@ flowchart TD
     G[PostSourceRequestGate\nshort-lived boundary request attachment]
     CPS[ChannelPostSource\nedge/cursor paging / count repair]
     TPS[ThreadPostSource\nroot + replies / edge/cursor paging]
-    PTR[PostTimelineService / PostRepository\nHTTP coalescing / resident ingest / SQLite cache]
+    PTR[PostRepository\nHTTP coalescing / resident ingest / SQLite cache]
 
     LL --> CL
     CL --> FPS
