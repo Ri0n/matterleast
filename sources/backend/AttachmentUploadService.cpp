@@ -14,12 +14,7 @@ namespace Mattermost {
 
 AttachmentUploadService& AttachmentUploadService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<AttachmentUploadService>> instances;
-    QPointer<AttachmentUploadService>& service = instances[&backend];
-    if (!service) {
-        service = new AttachmentUploadService(backend);
-    }
-    return *service;
+    return backend.attachmentUploads();
 }
 
 AttachmentUploadService::AttachmentUploadService(Backend& backendInstance)
@@ -32,7 +27,7 @@ QString AttachmentUploadService::stage(BackendChannel& channel,
                                        const QString& path,
                                        const QString& requestedUploadId)
 {
-    if (channel.id.isEmpty() || path.isEmpty()) {
+    if (&channel.storage != &backend.getStorage() || channel.id.isEmpty() || path.isEmpty()) {
         return {};
     }
 
@@ -93,7 +88,7 @@ void AttachmentUploadService::start(const QString& uploadId)
         it->state = AttachmentUploadState::Failed;
         it->fileId.clear();
         it->error = tr("Conversation is no longer available");
-        ++it->generation;
+        it->generation = ++nextGeneration;
         emit changed(uploadId);
         return;
     }
@@ -104,7 +99,7 @@ void AttachmentUploadService::start(const QString& uploadId)
     it->bytesSent = 0;
     it->bytesTotal = 0;
     it->progressPercent = -1;
-    const quint64 generation = ++it->generation;
+    const quint64 generation = it->generation = ++nextGeneration;
     const QString path = it->path;
     qCInfo(lcUploadTrace).nospace()
         << "ATTACHMENT_UPLOAD_START id=" << uploadId

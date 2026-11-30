@@ -962,14 +962,8 @@ void OutgoingPostCreator::sendPost()
 
 	if (outgoingPostData->postToEdit) {
 		qDebug() << "Send post edit" << attachmentsLogStr;
-		QString wireMessage = outgoingPostData->message;
-		const QString existingFallback =
-			QuotedReplyFormat::fallbackPrefix(outgoingPostData->postToEdit->message);
-		if (!existingFallback.isEmpty()) {
-			wireMessage.prepend(existingFallback);
-		}
-		service.editPost(outgoingPostData->postToEdit->id,
-		                 wireMessage,
+		service.editPost(*outgoingPostData->postToEdit,
+		                 outgoingPostData->message,
 		                 outgoingPostData->attachmentIds,
 		                 [guard](BackendPost* post) {
 			if (!guard) {

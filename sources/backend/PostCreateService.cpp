@@ -1,7 +1,6 @@
 #include "PostCreateService.h"
 
 #include <QDebug>
-#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -17,6 +16,7 @@
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/QuotedReplyFormat.h"
 
 namespace Mattermost {
 namespace {
@@ -56,12 +56,7 @@ QString buildMatterpollCommand(const QString& trigger, const BackendNewPollData&
 
 PostCreateService& PostCreateService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<PostCreateService>> instances;
-    QPointer<PostCreateService>& service = instances[&backend];
-    if (!service) {
-        service = new PostCreateService(backend);
-    }
-    return *service;
+    return backend.postCreator();
 }
 
 PostCreateService::PostCreateService(Backend& sourceBackend)
@@ -216,6 +211,13 @@ void PostCreateService::editPost(const QString& postId,
                 callback(post);
             }
         }));
+}
+
+void PostCreateService::editPost(const BackendPost& post, const QString& message,
+                                 const QList<QString>& attachments, PostCallback callback)
+{
+    editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
+             attachments, std::move(callback));
 }
 
 void PostCreateService::submitPoll(BackendChannel& channel,

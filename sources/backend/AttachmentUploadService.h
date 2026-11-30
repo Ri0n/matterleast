@@ -55,11 +55,14 @@ signals:
     void progressChanged(const QString& uploadId);
 
 private:
+    friend class Backend;
+    void clear() { uploads.clear(); }
     explicit AttachmentUploadService(Backend& backend);
     void start(const QString& uploadId);
 
     Backend& backend;
     QHash<QString, AttachmentUpload> uploads;
+    quint64 nextGeneration = 0;
 };
 
 } // namespace Mattermost

@@ -75,11 +75,17 @@ public:
                   const QList<QString>& attachments,
                   PostCallback callback = {});
 
+    // Editor text excludes the interoperability fallback; preserve the
+    // existing quoted prefix when saving an edit.
+    void editPost(const BackendPost& post, const QString& message,
+                  const QList<QString>& attachments, PostCallback callback = {});
+
     void submitPoll(BackendChannel& channel,
                     const BackendNewPollData& pollData,
                     ResultCallback callback = {});
 
 private:
+    friend class Backend;
     explicit PostCreateService(Backend& backend);
 
     BackendPost* ingestCreatedPost(const QJsonObject& postObject);
