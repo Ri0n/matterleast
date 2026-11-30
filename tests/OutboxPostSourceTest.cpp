@@ -163,7 +163,7 @@ private slots:
         QCOMPARE(pending->props.value(QString::fromLatin1(PostProps::ReplyToPostId)).toString(), quoted->id);
         QVERIFY(pending->wireMessage.startsWith(QLatin1Char('>')));
         QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
-        metadata.clear();
+        metadata = QJsonObject{};
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("changed"), {}, {}, {}, id, metadata), id);
         QVERIFY(!pending->metadata.isEmpty());
         QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
