@@ -767,7 +767,10 @@ void Backend::resetSession(bool clearStorage)
     _typingViews.clear();
     _typingTrackedViews.clear();
     if (clearStorage) {
-        if (_sidebar) _sidebar->clear();
+        if (_sidebar) {
+            _sidebar->detachBackend(*this);
+            _sidebar->clear();
+        }
         if (_following) _following->clear();
         if (_posts) _posts->clear();
         storage.reset();

@@ -76,6 +76,8 @@ public:
     const Location& currentLocation() const { return _current; }
     const NavigationTabsModel& tabs() const { return _tabs; }
     Snapshot snapshot() const;
+    bool hasOpenTimeline(const QString& accountId, const QString& channelId,
+                         const QString& rootId) const;
     QByteArray serializeSnapshot() const;
     bool restoreSerializedSnapshot(const QByteArray& json);
     // Reject malformed or ambiguous snapshots without changing state. The

@@ -649,6 +649,27 @@ void ChatArea::updateUsersButton()
     ui->usersButton->setAccessibleName(tooltip);
 }
 
+void ChatArea::retainTimelineForReconnect()
+{
+    if (!_account || !postSource
+        || !_account->hasOpenTimeline(channel.id, root_id))
+        return;
+    auto* source = postSource->authoritativeSource();
+    if (!source || source->parent() != this)
+        return;
+    // The canonical channel outlives Backend and destroys its retained models
+    // on leave/logout. The widget-specific decorators remain owned by ChatArea.
+    source->setParent(&channel);
+    const QPointer<Account> accountGuard(_account);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    connect(_account.data(), &Account::openTimelinesChanged, source,
+            [accountGuard, channelGuard, source, root = root_id] {
+        if (accountGuard && channelGuard && source->parent() == channelGuard.data()
+            && !accountGuard->hasOpenTimeline(channelGuard->id, root))
+            delete source;
+    }, Qt::QueuedConnection);
+}
+
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
@@ -658,8 +679,24 @@ void ChatArea::setupPostSource()
 
         auto& repository = _account ? _account->posts() : PostRepository::instance(backend);
         if (isThread) {
-            presentedServerSource =
-                new ThreadPostSource(repository, channel, root_id, this);
+            ThreadPostSource* source = nullptr;
+            if (_account) {
+                for (auto* retained : channel.findChildren<ThreadPostSource*>(
+                         QString(), Qt::FindDirectChildrenOnly)) {
+                    if (retained->rootPostId() == root_id) {
+                        source = retained;
+                        break;
+                    }
+                }
+            }
+            if (source) {
+                disconnect(_account.data(), &Account::openTimelinesChanged, source, nullptr);
+                source->setParent(this);
+                timelineRecoveryPending = true;
+            } else {
+                source = new ThreadPostSource(repository, channel, root_id, this);
+            }
+            presentedServerSource = source;
             connect(presentedServerSource, &AbstractPostSource::recoveryRequested,
                     this, &ChatArea::requestTimelineRecovery);
         } else {
@@ -673,7 +710,15 @@ void ChatArea::setupPostSource()
                     post.props.toObject(),
                     loginUser ? loginUser->username : QString());
             };
-            auto* channelSource = new ChannelPostSource(repository, channel, this);
+            auto* channelSource = _account ? channel.findChild<ChannelPostSource*>(
+                QString(), Qt::FindDirectChildrenOnly) : nullptr;
+            if (channelSource) {
+                disconnect(_account.data(), &Account::openTimelinesChanged, channelSource, nullptr);
+                channelSource->setParent(this);
+                timelineRecoveryPending = true;
+            } else {
+                channelSource = new ChannelPostSource(repository, channel, this);
+            }
             connect(channelSource, &AbstractPostSource::recoveryRequested,
                     this, &ChatArea::requestTimelineRecovery);
             presentedServerSource = new FilteredPostSource(

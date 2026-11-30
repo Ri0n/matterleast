@@ -46,6 +46,7 @@ public:
     PostRepository& posts();
     FollowingModel& following();
     SidebarService& sidebar();
+    bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -60,6 +61,7 @@ public:
 
 signals:
     void stateChanged();
+    void openTimelinesChanged();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
 

@@ -542,6 +542,7 @@ void NavigationUiController::detachBackend(Backend& source)
     for (const auto& thread : threads) {
         if (!thread) continue;
         thread->onDeactivate();
+        thread->retainTimelineForReconnect();
         if (navigationSurfaceStack) navigationSurfaceStack->removeWidget(thread);
         if (threadStack) threadStack->removeWidget(thread);
         delete thread.data();
@@ -556,7 +557,10 @@ void NavigationUiController::detachBackend(Backend& source)
             if ((!area || &area->getBackend() != &source)
                 && (!collection || &collection->backendInstance() != &source))
                 continue;
-            if (area) area->onDeactivate();
+            if (area) {
+                area->onDeactivate();
+                area->retainTimelineForReconnect();
+            }
             mainStack->removeWidget(page);
             delete page;
         }

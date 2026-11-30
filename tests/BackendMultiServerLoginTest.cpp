@@ -34,6 +34,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
 #include "chat-area/ChannelPostSource.h"
+#include "chat-area/ChatArea.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
@@ -781,8 +782,16 @@ private slots:
         };
         auto* post = cachedChannel->addPost(server.cachedPost);
         QVERIFY(post);
-        ChannelPostSource persistentSource(*repository, *cachedChannel);
-        QCOMPARE(persistentSource.postAt(0), post);
+        auto* view = manager.viewSession(manager.activeViewId());
+        QVERIFY(view);
+        ViewNavigationSession::Location destination;
+        destination.accountId = account->id();
+        destination.channelId = channelId;
+        QVERIFY(view->openTab(destination) >= 0);
+        auto page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QPointer<ChannelPostSource> persistentSource(page->findChild<ChannelPostSource*>());
+        QVERIFY(persistentSource);
+        QCOMPARE(persistentSource->postAt(0), post);
         following->markPostUnread(channelId, QStringLiteral("cached-post"), post->id, 1000);
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
         SidebarTeamState localSidebar;
@@ -794,12 +803,16 @@ private slots:
         localSidebar.order.append(category.id);
         sidebar->applyLocalTeamState(teamId, localSidebar);
         QVERIFY(manager.disconnectAccount(account->id()));
+        page->retainTimelineForReconnect();
+        page.reset();
+        QVERIFY(persistentSource);
+        QCOMPARE(persistentSource->parent(), cachedChannel.data());
         manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->sidebar(), sidebar.data());
         QVERIFY(sidebar->teamState(teamId));
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
-        QCOMPARE(persistentSource.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
@@ -830,7 +843,9 @@ private slots:
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&SidebarService::instance(*account->backend()), sidebar.data());
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
-        QCOMPARE(persistentSource.postAt(0), post);
+        QCOMPARE(persistentSource->postAt(0), post);
+        page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QCOMPARE(storage->getTeamById(teamId), cachedTeam.data());

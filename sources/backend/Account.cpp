@@ -7,6 +7,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/SidebarService.h"
 #include "backend/SessionTokenStore.h"
+#include "navigation/ViewNavigationSession.h"
 #include <QLoggingCategory>
 #include <QUrl>
 #include <utility>
@@ -36,6 +37,12 @@ Account::Account(const QString& id, AccountManager* manager)
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
+    if (manager) {
+        connect(manager, &AccountManager::viewDestinationsChanged,
+                this, &Account::openTimelinesChanged);
+        connect(manager, &AccountManager::layoutChanged,
+                this, &Account::openTimelinesChanged);
+    }
 }
 
 Account::~Account() = default;
@@ -64,6 +71,17 @@ SidebarService& Account::sidebar()
     if (!_sidebar)
         _sidebar = std::make_unique<SidebarService>(*_storage);
     return *_sidebar;
+}
+
+bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
+{
+    if (!_manager || channelId.isEmpty())
+        return false;
+    for (auto* view : _manager->_viewSessions) {
+        if (view->hasOpenTimeline(id(), channelId, rootId))
+            return true;
+    }
+    return false;
 }
 
 Backend* Account::backend() const
