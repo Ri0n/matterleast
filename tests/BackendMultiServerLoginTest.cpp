@@ -31,6 +31,7 @@
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
+#include "backend/FollowingModel.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
@@ -758,6 +759,8 @@ private slots:
         QTRY_VERIFY(ready);
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
+        QPointer<FollowingModel> following(&account->following());
+        QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
         QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
@@ -775,9 +778,13 @@ private slots:
         };
         auto* post = cachedChannel->addPost(server.cachedPost);
         QVERIFY(post);
+        following->markPostUnread(channelId, QStringLiteral("cached-post"), post->id, 1000);
+        QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
         QVERIFY(manager.disconnectAccount(account->id()));
         manager.finishSessionRetirement(account, oldBackend);
         QVERIFY(!account->backend());
+        QCOMPARE(&account->following(), following.data());
+        QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
         // A successful HTTP login for a different user must not touch the cache.
         server.id = QByteArrayLiteral("wrong-user");
@@ -803,6 +810,7 @@ private slots:
         QCOMPARE(account->storage(), storage);
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
+        QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
         QCOMPARE(storage->loginUser, cachedUser.data());

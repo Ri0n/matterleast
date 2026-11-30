@@ -4,6 +4,7 @@
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
+#include "backend/FollowingModel.h"
 #include "backend/SessionTokenStore.h"
 #include <QLoggingCategory>
 #include <QUrl>
@@ -50,6 +51,13 @@ PostRepository& Account::posts()
     return *_posts;
 }
 
+FollowingModel& Account::following()
+{
+    if (!_following)
+        _following = std::make_unique<FollowingModel>(*_storage);
+    return *_following;
+}
+
 Backend* Account::backend() const
 {
     return loginInProgress() ? nullptr : _session.data();
@@ -76,7 +84,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -412,6 +420,8 @@ void Account::clearSessionServices()
 {
     if (_posts)
         _posts->clear();
+    if (_following)
+        _following->clear();
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->clear();
 #endif

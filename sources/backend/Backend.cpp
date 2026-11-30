@@ -57,6 +57,7 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
+#include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "ServerUiService.h"
 #include "SidebarService.h"
@@ -337,12 +338,13 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository)
+                 PostRepository* repository, FollowingModel* following)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
 ,_posts(repository)
+,_following(following)
 ,_emojiRegistry()
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -449,6 +451,8 @@ Backend::~Backend()
 {
     if (_posts)
         _posts->detachBackend(*this);
+    if (_following)
+        _following->detachBackend(*this);
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
@@ -2317,6 +2321,14 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+FollowingModel& Backend::followingModel()
+{
+    if (!_following)
+        _following = new FollowingModel(storage, this);
+    _following->setBackend(this);
+    return *_following;
 }
 
 PostRepository& Backend::postRepository()

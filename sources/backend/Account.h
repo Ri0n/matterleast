@@ -16,6 +16,7 @@ class Backend;
 class BackendLoginData;
 class Storage;
 class PostRepository;
+class FollowingModel;
 class AccountManager;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
@@ -42,6 +43,7 @@ public:
     // The same data store is retained across every network session.
     Storage* storage() const { return _storage.get(); }
     PostRepository& posts();
+    FollowingModel& following();
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -83,6 +85,7 @@ private:
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
     std::unique_ptr<PostRepository> _posts;
+    std::unique_ptr<FollowingModel> _following;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

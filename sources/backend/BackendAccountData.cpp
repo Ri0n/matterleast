@@ -53,6 +53,7 @@ void Backend::startAccountData()
         SidebarService::instance(*this).refreshAccountSnapshot();
         FollowingModel::instance(*this).noteThreadUpdated();
     });
+    FollowingModel::instance(*this);
     sidebar.retrieveChannelMemberships();
     retrieveOwnTeams([this](BackendTeam& team) { emit ownTeamDiscovered(team); });
 }
