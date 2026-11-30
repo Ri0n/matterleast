@@ -156,6 +156,10 @@ private slots:
 private:
     friend class ChannelTree;
     friend class ChannelPageHost;
+    ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
+             QWidget* parent, bool initialize, Account* account);
+    ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
+             ChatArea* parentArea, Account* account);
     bool eventFilter(QObject* watched, QEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;
@@ -217,6 +221,7 @@ private:
 
 public:
 	Ui::ChatArea* ui;
+    QPointer<Account> _account;
 	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;

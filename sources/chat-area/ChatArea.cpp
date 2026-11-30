@@ -89,12 +89,12 @@ QString conversationTeamName(Backend& backend, const BackendChannel& channel)
 } // namespace
 
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
-    : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize)
+    : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize, account)
 {
 }
 
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
-    : ChatArea(*account->backend(), channel, std::move(rootId), parentArea)
+    : ChatArea(*account->backend(), channel, std::move(rootId), parentArea, account)
 {
 }
 
@@ -103,10 +103,17 @@ ChatArea::ChatArea(Backend& backend,
                    QString teamContextId,
                    QWidget* parent,
                    bool initialize)
+    : ChatArea(backend, channel, std::move(teamContextId), parent, initialize, nullptr)
+{
+}
+
+ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
+                   QWidget* parent, bool initialize, Account* account)
     : QWidget(parent)
     , parentArea(nullptr)
     , sidebarTeamId(std::move(teamContextId))
     , ui(new Ui::ChatArea)
+    , _account(account)
     , backend(backend)
     , channel(channel)
     , isThread(false)
@@ -174,10 +181,17 @@ ChatArea::ChatArea(Backend& backend,
                    BackendChannel& channel,
                    QString rootId,
                    ChatArea* parentArea)
+    : ChatArea(backend, channel, std::move(rootId), parentArea, nullptr)
+{
+}
+
+ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
+                   ChatArea* parentArea, Account* account)
     : QWidget(nullptr)
     , parentArea(parentArea)
     , parentPostId(rootId)
     , ui(new Ui::ChatArea)
+    , _account(account)
     , backend(backend)
     , channel(channel)
     , isThread(true)
@@ -881,8 +895,8 @@ void ChatArea::bindDirectPeer()
     setUserAvatar(*user);
     refreshPeerStatus();
     auto& profiles = UserProfileService::instance(backend);
-    if (auto* account = Account::fromBackend(backend); account && account->avatars())
-        account->avatars()->ensureAvatar(*user);
+    if (_account && _account->avatars())
+        _account->avatars()->ensureAvatar(*user);
     if (user->status.isEmpty() && backend.loggedIn()) {
         profiles.ensureStatuses({user->id});
     }

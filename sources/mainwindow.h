@@ -56,6 +56,7 @@ class NotificationManager;
 class PostCollectionView;
 class SidebarUpdateBanner;
 class ViewNavigationSession;
+class Account;
 class AccountManager;
 class ServersSidebarPage;
 
@@ -75,6 +76,7 @@ public:
     void setVisibleAccounts(const QStringList& ids, const QHash<QString, QString>& labels,
                             const QString& sorting);
     void showStartupError(const QString& message);
+    Account* navigationAccount(const QString& accountId) const;
     Backend* navigationBackend(const QString& accountId) const;
     bool admitsNavigationBackend(const Backend& source) const;
     void beginSemanticNavigationFrom(Backend* source);

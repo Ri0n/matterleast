@@ -73,7 +73,7 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(source, &Backend::onWebSocketConnectionStateChanged, context, connectionChanged);
     connectionChanged(source->webSocketConnectionState());
     refreshProfileHeader();
-    if (auto* account = Account::fromBackend(*source); account && account->avatars())
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source)); account && account->avatars())
         account->avatars()->ensureAvatar(*user);
 }
 

@@ -52,6 +52,8 @@ class ChannelTreeAccountIdentityTest;
 
 namespace Mattermost {
 
+class Account;
+class AccountManager;
 class Backend;
 class BackendChannel;
 class BackendTeam;
@@ -118,6 +120,8 @@ public:
     bool setMergedConversationSorting(const QString& sorting);
     void refreshMergedConversations();
     void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr);
+    void setAccountManager(AccountManager& manager);
+    Account* accountForId(const QString& accountId) const;
     Backend* backendForAccount(const QString& accountId) const;
     Backend* backendForRow(const QTreeWidgetItem* row) const;
     QString accountIdForBackend(const Backend* backend) const;
@@ -341,6 +345,7 @@ private:
     QSet<ScopedId>                        pendingChannelAdmissions;
     QPointer<Backend>                   backendForSidebar;
     QString                             _boundAccountId;
+    QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Backend>>     _accountBackends;
     QMap<ScopedId, QPointer<BackendTeam>> _observedTeams;
     QTreeWidgetItem* _sharedConversationsRoot = nullptr;

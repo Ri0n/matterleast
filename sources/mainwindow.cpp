@@ -239,6 +239,11 @@ Backend& MainWindow::backendInstance() const
     return *_backend.data();
 }
 
+Account* MainWindow::navigationAccount(const QString& accountId) const
+{
+    return ui->channelList->accountForId(accountId);
+}
+
 Backend* MainWindow::navigationBackend(const QString& accountId) const
 {
     return ui->channelList->backendForAccount(accountId);
@@ -401,6 +406,7 @@ void MainWindow::refreshQueueAccounts()
 
 void MainWindow::installServersSidebar(AccountManager& manager)
 {
+    ui->channelList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager

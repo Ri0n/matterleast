@@ -1077,7 +1077,7 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            if (auto* account = Account::fromBackend(*sourceBackend))
+            if (auto* account = window.navigationAccount(location.accountId))
                 area = new ChatArea(account, *channel, location.rootId, parent);
             else
                 area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
@@ -1674,7 +1674,7 @@ void NavigationUiController::navigateTo(const Location& location)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            if (auto* account = Account::fromBackend(*sourceBackend))
+            if (auto* account = window.navigationAccount(location.accountId))
                 area = new ChatArea(account, *channel, location.rootId, parent);
             else
                 area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);

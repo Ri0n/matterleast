@@ -463,7 +463,7 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
             deferredDock.reset();
             auto* area = findThreadForBackend(source, dock.channelId, dock.rootId);
             if (!area) {
-                if (auto* account = Account::fromBackend(source))
+                if (auto* account = window.navigationAccount(accountId))
                     area = new ChatArea(account, *channel, dock.rootId, nullptr);
                 else
                     area = new ChatArea(source, *channel, dock.rootId, nullptr);
@@ -507,7 +507,7 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
         }
         if (area && area->isVisible()) continue;
         if (!area) {
-            if (auto* account = Account::fromBackend(source))
+            if (auto* account = window.navigationAccount(accountId))
                 area = new ChatArea(account, *channel, location.rootId, nullptr);
             else
                 area = new ChatArea(source, *channel, location.rootId, nullptr);
@@ -798,7 +798,7 @@ void NavigationUiController::restoreSession()
         if (mode == "dock" &&
             (!dockVisible || !location.sameDestination(dock))) continue;
         auto* channel = backend()->getStorage().getChannelById(location.channelId);
-        auto* account = Account::fromBackend(*backend());
+        auto* account = window.navigationAccount(location.accountId);
         auto* area = account
             ? new ChatArea(account, *channel, location.rootId, nullptr)
             : new ChatArea(*backend(), *channel, location.rootId, nullptr);
