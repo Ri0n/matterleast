@@ -18,6 +18,7 @@
  */
 
 #include "UserProfileDialog.h"
+#include "graphics/AvatarImage.h"
 #include "ui_UserProfileDialog.h"
 
 #include <memory>
@@ -93,7 +94,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
             refreshSharedAvatar();
             UserProfileService::instance(*backend).ensureAvatar(*storedUser);
         } else if (!user.avatar.isNull()) {
-            ui->avatar->setPixmap(user.avatar.scaled(ProfileAvatarSize,
+            ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
                                                       ProfileAvatarSize,
                                                       Qt::KeepAspectRatio,
                                                       Qt::SmoothTransformation));
@@ -105,7 +106,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
         // Display the avatar already supplied by the caller, but never fetch
         // it from the process-global last-login host.
         if (!user.avatar.isNull()) {
-            ui->avatar->setPixmap(user.avatar.scaled(ProfileAvatarSize,
+            ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
                                                       ProfileAvatarSize,
                                                       Qt::KeepAspectRatio,
                                                       Qt::SmoothTransformation));
@@ -216,7 +217,7 @@ void UserProfileDialog::refreshSharedAvatar()
         return;
     }
 
-    ui->avatar->setPixmap(user->avatar.scaled(ProfileAvatarSize,
+    ui->avatar->setPixmap(avatarPixmap(user->avatar).scaled(ProfileAvatarSize,
                                                ProfileAvatarSize,
                                                Qt::KeepAspectRatio,
                                                Qt::SmoothTransformation));

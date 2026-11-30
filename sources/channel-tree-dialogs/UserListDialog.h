@@ -91,7 +91,6 @@ public:
 		return fields[userName] < other.fields[userName];
 	}
 public:
-	const QPixmap*			userAvatar;
 	const BackendUser*		dataPointer;
 
 	std::array<QString, 4> 	fields;

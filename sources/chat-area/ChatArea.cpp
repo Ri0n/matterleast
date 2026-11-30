@@ -18,6 +18,7 @@
  */
 
 #include "ChatArea.h"
+#include "graphics/AvatarImage.h"
 
 #include <memory>
 
@@ -883,7 +884,7 @@ void ChatArea::refreshPeerStatus()
 
 void ChatArea::setUserAvatar(const BackendUser& user)
 {
-    ui->userAvatar->setPixmap(user.avatar);
+    ui->userAvatar->setPixmap(avatarPixmap(user.avatar));
 }
 
 Ui::ChatArea* ChatArea::getUi()

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -14,13 +15,12 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 #include <QNetworkReply>
-#include <QPixmap>
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
 
 #include "backend/Backend.h"
-#include "backend/AvatarImage.h"
+#include "graphics/AvatarImage.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
 #include "backend/Storage.h"
@@ -291,9 +291,11 @@ void UserProfileService::requestAvatar(const QString& userId,
                 return;
             }
 
-            const QPixmap pixmap = status.toInt() == QNetworkReply::NoError
-                ? decodeAvatarImage(data) : QPixmap();
-            if (pixmap.isNull()) {
+            AvatarData avatar(std::move(data));
+            // Temporary graphical validation bridge: keep the existing
+            // invalid-image retry contract and prime the shared GUI cache.
+            if (status.toInt() != QNetworkReply::NoError
+                || avatarPixmap(avatar).isNull()) {
                 // One transient image request used to leave a blank avatar
                 // indefinitely. Keep a single in-flight key across bounded
                 // backoff so multiple visible posts cannot start retry storms.
@@ -312,7 +314,7 @@ void UserProfileService::requestAvatar(const QString& userId,
             }
 
             inFlightAvatarKeys.remove(key);
-            currentUser->avatar = pixmap;
+            currentUser->avatar = std::move(avatar);
             currentUser->avatar_picture_update = pictureVersion;
             emit currentUser->onAvatarChanged();
         }));

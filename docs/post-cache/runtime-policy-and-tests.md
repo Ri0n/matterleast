@@ -33,8 +33,8 @@ avoided because a multi-gigabyte cache should not require another database-sized
 The resident-memory limiter uses:
 
 - channel-open memory admission horizon: 1 hour;
-- 500 MiB hard accounted limit;
-- pressure trim target around 400 MiB;
+- 160 MiB hard accounted limit;
+- pressure trim target around 128 MiB;
 - 5-minute idle TTL for unleased cold posts;
 - 30-second independent sweep;
 - explicit leases for visible widgets, active edit/reply contexts and active thread roots;

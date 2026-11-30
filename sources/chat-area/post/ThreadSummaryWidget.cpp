@@ -18,6 +18,7 @@
  */
 
 #include "ThreadSummaryWidget.h"
+#include "graphics/AvatarImage.h"
 
 #include <algorithm>
 
@@ -242,7 +243,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         avatar->setAlignment(Qt::AlignCenter);
         avatar->setToolTip(user->getDisplayName());
         if (!user->avatar.isNull()) {
-            avatar->setPixmap(AvatarUtils::circular(user->avatar, ParticipantAvatarSize));
+            avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
         }
         connect(avatar, &ClickableLabel::clicked, this, [this, user] {
             UserProfileDialog::showTransient(backend, *user, this);

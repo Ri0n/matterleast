@@ -18,6 +18,7 @@
  */
 
 #include "PostWidget.h"
+#include "graphics/AvatarImage.h"
 #include "plugins/PluginManager.h"
 
 #include <QApplication>
@@ -1877,7 +1878,7 @@ void PostWidget::updateAuthorAvatar()
 	}
 
 	ui->authorAvatar->setPixmap(
-		AvatarUtils::withStatus(post.author->avatar, 48, post.author->status, 12,
+		AvatarUtils::withStatus(avatarPixmap(post.author->avatar), 48, post.author->status, 12,
 		                        palette().color(QPalette::Window)));
 }
 

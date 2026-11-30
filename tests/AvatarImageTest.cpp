@@ -3,7 +3,8 @@
 #include <QBuffer>
 #include <QImage>
 
-#include "backend/AvatarImage.h"
+#include "graphics/AvatarImage.h"
+#include "AvatarTestData.h"
 
 using namespace Mattermost;
 
@@ -11,6 +12,22 @@ class AvatarImageTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void cachedPixmapUsesEncodedContentIdentity()
+    {
+        const auto blue = makeAvatarTestData(Qt::blue, 24);
+        const auto sameBlue = makeAvatarTestData(Qt::blue, 24);
+        const auto red = makeAvatarTestData(Qt::red, 24);
+        QVERIFY(!blue.isNull());
+        QCOMPARE(blue.contentDigest(), sameBlue.contentDigest());
+        QVERIFY(blue.contentDigest() != red.contentDigest());
+        const auto first = avatarPixmap(blue);
+        QVERIFY(!first.isNull());
+        QCOMPARE(avatarPixmap(sameBlue).cacheKey(), first.cacheKey());
+        QCOMPARE(avatarPixmap(red).toImage().pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(avatarPixmap(AvatarData(QByteArrayLiteral("invalid image"))).isNull());
+        QVERIFY(avatarPixmap(AvatarData()).isNull());
+    }
+
     void decodeKeepsSourceResolution()
     {
         QImage source(320, 180, QImage::Format_ARGB32_Premultiplied);

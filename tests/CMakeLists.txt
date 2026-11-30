@@ -372,11 +372,10 @@ target_include_directories(backend-user-test
 target_link_libraries(backend-user-test
     PRIVATE
         Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Core
 )
 
 add_test(NAME backend-user-test COMMAND backend-user-test)
-set_tests_properties(backend-user-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(backend-poll-test
     BackendPollTest.cpp

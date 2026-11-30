@@ -2,9 +2,9 @@
 
 #include <QItemSelectionModel>
 #include <QJsonObject>
-#include <QPixmap>
 #include <QStackedWidget>
 
+#include "AvatarTestData.h"
 #include "backend/Backend.h"
 #include "backend/SidebarService.h"
 #include "backend/Storage.h"
@@ -37,8 +37,8 @@ private slots:
             {QStringLiteral("last_name"), QStringLiteral("Person")},
         });
         QVERIFY(peer);
-        QPixmap avatar(4, 4);
-        avatar.fill(Qt::transparent);
+        const auto avatar = makeAvatarTestData(Qt::transparent, 4);
+        QVERIFY(!avatar.isNull());
         self->avatar = avatar;
         peer->avatar = avatar;
 
