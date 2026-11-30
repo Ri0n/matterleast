@@ -76,9 +76,16 @@ bool Account::adoptBackend(Backend* backend)
         return false;
     if (_pending && _pending != backend)
         return false;
-    if (_pending == backend)
-        _pending.clear();
-    backend->setParent(this);
+    auto* owner = qobject_cast<Account*>(backend->parent());
+    if (!owner || owner->pendingBackend() != backend)
+        return false;
+    owner->_pending.clear();
+    if (owner != this) {
+        // A separately authenticated candidate resolved to an existing
+        // account. Transfer only after the manager verified the identity.
+        backend->setParent(this);
+        owner->deleteLater();
+    }
     // Authentication and identity checks have completed. Keep the candidate's
     // canonical objects at their existing addresses while taking ownership of
     // the snapshot. The retired session retains its own Storage lease until

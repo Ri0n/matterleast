@@ -73,12 +73,12 @@ public:
     // network lifetime reconciliation remains owned by AccountManager.
     bool applyLayoutEdits(const WorkspaceLayout& proposed, QString* error = nullptr);
 
-    // Temporary candidates for user-entered credentials belong to this
-    // manager until successfully reparented to their durable Account.
+    // Unregistered Account owns each credential candidate. Its local ID
+    // becomes durable only after the server identity is verified.
     Backend* createLoginBackend();
 
     // Snapshot of editable account metadata and the manager-owned login
-    // candidate. The frontend releases the candidate with discardCandidate()
+    // candidate Account's Backend. The frontend releases it with discardCandidate()
     // when its editor closes; adopted sessions are no longer candidates.
     struct AccountEdit {
         QString server;
@@ -146,7 +146,8 @@ signals:
 
 private:
     void saveAccountAlias(const QString& accountId, const QString& displayName);
-    Account* ensureAccount(const QString& id);
+    Account* ensureAccount(const QString& id, Account* candidate = nullptr);
+    Account* loginCandidateOwner(const Backend* backend) const;
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
     void prepareStop(Account* account, bool authenticationExpired);

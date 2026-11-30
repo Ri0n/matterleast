@@ -298,13 +298,14 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     return true;
 }
 
-Account* AccountManager::ensureAccount(const QString& id)
+Account* AccountManager::ensureAccount(const QString& id, Account* candidate)
 {
     if (Account* existing = account(id))
         return existing;
     if (!_layout.account(id))
         return nullptr;
-    auto* added = new Account(id, this);
+    Q_ASSERT(!candidate || candidate->id() == id);
+    auto* added = candidate ? candidate : new Account(id, this);
     _byId.insert(id, added);
     connect(added, &Account::stateChanged, this,
             [this] { rebuildModel(); });
@@ -640,7 +641,15 @@ Backend* AccountManager::findAccount(const QString& server,
 
 Backend* AccountManager::createLoginBackend()
 {
-    return new Backend(this);
+    auto* candidate = new Account(QUuid::createUuid().toString(QUuid::WithoutBraces), this);
+    return candidate->createPendingBackend();
+}
+
+Account* AccountManager::loginCandidateOwner(const Backend* backend) const
+{
+    auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
+    return owner && owner->parent() == this && !account(owner->id())
+        && owner->pendingBackend() == backend ? owner : nullptr;
 }
 
 std::optional<AccountManager::AccountEdit> AccountManager::beginAccountEdit(
@@ -696,7 +705,7 @@ AccountManager::AccountEditResult AccountManager::finishAccountEdit(
         saveAccountAlias(accountId, displayName);
         return {AccountEditStatus::MetadataOnly, accountId};
     }
-    if (!candidate || candidate->parent() != this || !candidate->loggedIn()
+    if (!loginCandidateOwner(candidate) || !candidate->loggedIn()
         || !candidate->getStorage().loginUser)
         return {};
 
@@ -744,7 +753,7 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
 
     // No credentials are persisted until /users/me has returned a verified
     // identity. The transient entry appears in Servers immediately, without
-    // constructing a dummy Account or a full MainWindow for this Backend.
+    // publishing an unverified Account or constructing a MainWindow.
     const QString loginName = credentials.username;
     candidate->login(credentials,
         [this, guard, requestId, serverName, loginName, displayName](const QString& token) {
@@ -786,13 +795,10 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
 
 void AccountManager::discardCandidate(Backend* backend)
 {
-    if (!backend || backend->parent() != this)
-        return;
-    if (backend->loggedIn())
-        backend->reset();
-    else
-        backend->cancelPendingLogin();
-    backend->deleteLater();
+    if (auto* owner = loginCandidateOwner(backend)) {
+        owner->cancelPending(AccountConnectionState::Disconnected);
+        owner->deleteLater();
+    }
 }
 
 Account* AccountManager::adoptAuthenticated(Backend* backend,
@@ -804,6 +810,11 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
     if (!backend || !backend->loggedIn()
         || !backend->getStorage().loginUser)
         return nullptr;
+    auto* owner = qobject_cast<Account*>(backend->parent());
+    if (!owner || owner->parent() != this
+        || (owner->pendingBackend() != backend && owner->backend() != backend))
+        return nullptr;
+    Account* candidate = loginCandidateOwner(backend);
     const QString server = backend->networkSession().host();
     const QString userId = backend->getStorage().loginUser->id;
     const QString key = accountIdentityKey(server, userId);
@@ -830,7 +841,8 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
         }
     } else {
         id = updated.upsertAuthenticatedAccount(
-            server, userId, loginName, displayName);
+            server, userId, loginName, displayName,
+            candidate ? candidate->id() : QString());
     }
     if (id.isEmpty())
         return nullptr;
@@ -838,6 +850,8 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
     Account* existing = account(id);
     if (existing && existing->backend() == backend)
         return existing; // Re-registering the same live session is harmless.
+    if (!candidate && existing != owner)
+        return nullptr;
     if (existing && (existing->backend()
                      || (existing->pendingBackend()
                          && existing->pendingBackend() != backend)))
@@ -848,7 +862,7 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
     const QString previousLogin = previous ? previous->loginName : QString();
     const QString previousViewId = _layout.activeViewId;
     _layout = std::move(updated);
-    Account* item = existing ? existing : ensureAccount(id);
+    Account* item = existing ? existing : ensureAccount(id, candidate);
     if (!item || !item->adoptBackend(backend))
         return nullptr;
     _manuallyDisconnected.remove(id);
