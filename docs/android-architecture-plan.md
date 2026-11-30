@@ -73,6 +73,9 @@ Each numbered work package is an independently reviewable PR or a sequence of sm
 4. Tests: no saved account, restored multi-account with mixed failure, login failure/cancel, exclusive profile switch, overlapping views, disconnect/logout while reconnect or callback pending, network change, shutdown with in-flight requests; verify no hidden window needed.
 
 ### A3 — backend and platform dependency cleanup
+
+Status: plugin menu descriptor generation, action dispatch and activation are separated from the desktop QAction/overlay adapter (pending CI). Existing ABI and widget-facing compatibility methods are retained. Final target separation and removal of Backend's legacy plugin reset callback remain pending.
+
 1. Resolve BackendUser QPixmap and similar avatar/image/emoji data dependencies: store semantic identity/cache data in core; decode/rasterize in graphical support, preserve lazy fetching, cache and notification granularity. Remove direct QWidget/QApplication/QDesktopServices/dialog creation and theme dependencies from services; server OpenDialog events become data + validated action APIs.
 2. Separate generic attachment transfer/cache/save/export orchestration from file picker, clipboard, external viewer, URL launch and desktop-specific path choice. Use explicit cancellation, errors and safe account scope. Keep attachment cache reuse and streaming semantics.
 3. Extract application-wide non-UI plugin lifecycle and Calls event/state/accessors from Widgets menu/overlay handling. Existing PluginApi interface headers, CMake exports, signatures and desktop ABI must remain compatible; UI extensions adapt existing API rather than polluting common runtime. Optional unsupported features report capability unavailable. Headless core can run without native plugins, Multimedia, AI, X11, DBus.
