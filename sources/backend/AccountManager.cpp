@@ -653,12 +653,6 @@ void AccountManager::discardUnconfiguredAccount(Account* item)
     item->deleteLater();
 }
 
-Backend* AccountManager::createLoginBackend(const QString& accountId)
-{
-    auto* item = accountId.isEmpty() ? createAccount() : account(accountId);
-    return item ? item->beginLogin() : nullptr;
-}
-
 Account* AccountManager::loginCandidateOwner(const Backend* backend) const
 {
     auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
@@ -719,16 +713,15 @@ AccountManager::AccountEditResult AccountManager::finishAccountEdit(
         saveAccountAlias(accountId, displayName);
         return {AccountEditStatus::MetadataOnly, accountId};
     }
-    if (!loginCandidateOwner(candidate) || !candidate->loggedIn()
-        || !candidate->getStorage().loginUser)
+    auto* item = loginCandidateOwner(candidate);
+    if (!item || !candidate->loggedIn() || !candidate->getStorage().loginUser)
         return {};
 
     const QString display = displayName.isEmpty()
         ? QUrl(candidate->serverDomain()).host() + QStringLiteral(" — ")
             + candidate->getLoginUser().username
         : displayName;
-    Account* item = adoptAuthenticated(candidate, loginName, display, accountId);
-    if (item) {
+    if (item->id() == accountId && item->finishLogin(loginName, display)) {
         const QString id = item->id();
         saveAccountAlias(id, displayName);
         return {AccountEditStatus::Authenticated, id};
@@ -740,7 +733,7 @@ AccountManager::AccountEditResult AccountManager::finishAccountEdit(
                                     candidate->getLoginUser().id);
     if (auto* owner = accountForBackend(existing))
         return {AccountEditStatus::AlreadyConnected, owner->id()};
-    qWarning("Authenticated account could not be registered");
+    qWarning("Authenticated identity does not match the edited account");
     return {};
 }
 
@@ -756,11 +749,11 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
     for (const QString& id : _failedNewServers)
         _treeModel.removePendingServer(id);
     _failedNewServers.clear();
-    const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const QString serverName = QUrl(credentials.domain).host();
     if (serverName.isEmpty()) return;
 
     auto* item = createAccount();
+    const QString requestId = item->id();
     const QPointer<Account> guard(item);
     _pendingNewServers.insert(requestId, item);
     _treeModel.setPendingServer(requestId, serverName, tr("Connecting…"));
@@ -793,23 +786,6 @@ void AccountManager::discardCandidate(Backend* backend)
         else
             discardUnconfiguredAccount(owner);
     }
-}
-
-Account* AccountManager::adoptAuthenticated(Backend* backend, QString loginName,
-                                            QString displayName, QString recoveryId,
-                                            bool persistToken)
-{
-    // Compatibility for the old credential editor and tests: finish only the
-    // owning Account. This cannot register an Account or transfer a Backend.
-    auto* owner = backend ? qobject_cast<Account*>(backend->parent()) : nullptr;
-    if (!owner || account(owner->id()) != owner
-        || (!recoveryId.isEmpty() && recoveryId != owner->id()))
-        return nullptr;
-    if (owner->backend() == backend)
-        return backend->loggedIn() ? owner : nullptr;
-    if (owner->pendingBackend() != backend)
-        return nullptr;
-    return owner->finishLogin(loginName, displayName, persistToken) ? owner : nullptr;
 }
 
 bool AccountManager::confirmIdentity(Account* item, const QString& server,

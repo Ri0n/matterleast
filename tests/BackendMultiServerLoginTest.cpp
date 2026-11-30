@@ -330,6 +330,25 @@ void checkCookies(const QList<QByteArray>& cookies,
 // Most accounts start in exclusive profiles. This fixture intentionally
 // exercises two simultaneously connected sessions, so opt into a shared
 // profile explicitly rather than relying on implicit grouping at login.
+// Test-only split login adapter. Production never registers a Backend.
+Backend* beginFixtureLogin(AccountManager& manager, const QString& id = {})
+{
+    auto* item = id.isEmpty() ? manager.createAccount() : manager.account(id);
+    return item ? item->beginLogin() : nullptr;
+}
+
+Account* finishFixtureLogin(Backend* session, const QString& login,
+                            const QString& display, const QString& expectedId = {},
+                            bool persistToken = true)
+{
+    auto* item = session ? qobject_cast<Account*>(session->parent()) : nullptr;
+    if (!item || (!expectedId.isEmpty() && item->id() != expectedId))
+        return nullptr;
+    if (item->backend() != session && item->pendingBackend() != session)
+        return nullptr;
+    return item->finishLogin(login, display, persistToken) ? item : nullptr;
+}
+
 bool activateSimultaneousProfile(AccountManager& manager,
                                  const QStringList& accountIds)
 {
@@ -413,8 +432,8 @@ private slots:
         QVERIFY(serverTwo.listen(QHostAddress::LocalHost));
 
         AccountManager sessions;
-        Backend* backendOne = sessions.createLoginBackend();
-        Backend* backendTwo = sessions.createLoginBackend();
+        Backend* backendOne = beginFixtureLogin(sessions);
+        Backend* backendTwo = beginFixtureLogin(sessions);
         QCOMPARE(sessions.findChildren<Backend*>().size(), 2);
         QVERIFY(sessions.registeredBackends().isEmpty());
         QVERIFY(!sessions.accountForBackend(backendOne));
@@ -456,9 +475,9 @@ private slots:
         QCOMPARE(backendTwo->getStorage().loginUser->id,
                  QStringLiteral("user-two"));
 
-        Account* accountOne = sessions.adoptAuthenticated(
+        Account* accountOne = finishFixtureLogin(
             backendOne, loginOne.username, QStringLiteral("One"));
-        Account* accountTwo = sessions.adoptAuthenticated(
+        Account* accountTwo = finishFixtureLogin(
             backendTwo, loginTwo.username, QStringLiteral("Two"));
         QCOMPARE(accountOne, candidateOne);
         QCOMPARE(accountTwo, candidateTwo);
@@ -466,7 +485,7 @@ private slots:
         QVERIFY(accountOne->record());
         QVERIFY(activateSimultaneousProfile(
             sessions, QStringList({accountOne->id(), accountTwo->id()})));
-        QCOMPARE(sessions.adoptAuthenticated(
+        QCOMPARE(finishFixtureLogin(
             backendOne, loginOne.username, QStringLiteral("One")),
             accountOne);
         QCOMPARE(sessions.registeredBackends().size(), 2);
@@ -740,12 +759,12 @@ private slots:
         FakeMattermostServer server(QByteArrayLiteral("manual-disconnect"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
         AccountManager sessions;
-        Backend* backend = sessions.createLoginBackend();
+        Backend* backend = beginFixtureLogin(sessions);
         bool ready = false;
         backend->login(credentials(server, QStringLiteral("manual-token")),
                        [&](const QString& token) { ready = !token.isEmpty(); });
         QTRY_VERIFY(ready);
-        Account* account = sessions.adoptAuthenticated(
+        Account* account = finishFixtureLogin(
             backend, QStringLiteral("user"), QStringLiteral("Office"));
         QVERIFY(account);
         QCOMPARE(sessions.registeredBackends().size(), 1);
@@ -871,8 +890,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
         AccountManager sessions;
-        auto* first = sessions.createLoginBackend();
-        auto* second = sessions.createLoginBackend();
+        auto* first = beginFixtureLogin(sessions);
+        auto* second = beginFixtureLogin(sessions);
         QVERIFY(!Account::fromBackend(*first));
         QVERIFY(!Account::fromBackend(*second));
         bool firstReady = false;
@@ -882,9 +901,9 @@ private slots:
         second->login(credentials(server, QStringLiteral("token-two")),
                      [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
-        auto* firstAccount = sessions.adoptAuthenticated(
+        auto* firstAccount = finishFixtureLogin(
             first, QStringLiteral("token-one"), QStringLiteral("First"), {}, false);
-        auto* secondAccount = sessions.adoptAuthenticated(
+        auto* secondAccount = finishFixtureLogin(
             second, QStringLiteral("token-two"), QStringLiteral("Second"), {}, false);
         QVERIFY(firstAccount && secondAccount);
         QVERIFY(activateSimultaneousProfile(
@@ -966,8 +985,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
         AccountManager sessions;
-        Backend* first = sessions.createLoginBackend();
-        Backend* second = sessions.createLoginBackend();
+        Backend* first = beginFixtureLogin(sessions);
+        Backend* second = beginFixtureLogin(sessions);
         bool firstReady = false;
         bool secondReady = false;
         first->login(credentials(server, QStringLiteral("token-one")),
@@ -975,9 +994,9 @@ private slots:
         second->login(credentials(server, QStringLiteral("token-two")),
                      [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
-        Account* firstAccount = sessions.adoptAuthenticated(
+        Account* firstAccount = finishFixtureLogin(
             first, QStringLiteral("token-one"), QStringLiteral("First"));
-        Account* secondAccount = sessions.adoptAuthenticated(
+        Account* secondAccount = finishFixtureLogin(
             second, QStringLiteral("token-two"), QStringLiteral("Second"));
         QVERIFY(firstAccount);
         QVERIFY(secondAccount);
@@ -1062,8 +1081,8 @@ private slots:
         QPointer<Backend> secondGuard;
         {
             AccountManager manager;
-            Backend* first = manager.createLoginBackend();
-            Backend* second = manager.createLoginBackend();
+            Backend* first = beginFixtureLogin(manager);
+            Backend* second = beginFixtureLogin(manager);
             firstGuard = first;
             secondGuard = second;
             QPointer<Account> firstOwner(qobject_cast<Account*>(first->parent()));
@@ -1190,8 +1209,8 @@ private slots:
         QVERIFY(firstAccount && sharedAccount && thirdAccount);
         QCOMPARE(manager.selectedAccountId(), QStringLiteral("a"));
 
-        Backend* first = manager.createLoginBackend(QStringLiteral("a"));
-        Backend* shared = manager.createLoginBackend(QStringLiteral("shared"));
+        Backend* first = beginFixtureLogin(manager, QStringLiteral("a"));
+        Backend* shared = beginFixtureLogin(manager, QStringLiteral("shared"));
         bool firstReady = false;
         bool sharedReady = false;
         first->login(credentials(firstServer, QStringLiteral("first-token")),
@@ -1199,10 +1218,10 @@ private slots:
         shared->login(credentials(sharedServer, QStringLiteral("shared-token")),
                       [&](const QString& token) { sharedReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && sharedReady);
-        QCOMPARE(manager.adoptAuthenticated(first, QStringLiteral("first-token"),
+        QCOMPARE(finishFixtureLogin(first, QStringLiteral("first-token"),
                                             QStringLiteral("First"), {}, false),
                  firstAccount);
-        QCOMPARE(manager.adoptAuthenticated(shared, QStringLiteral("shared-token"),
+        QCOMPARE(finishFixtureLogin(shared, QStringLiteral("shared-token"),
                                             QStringLiteral("Shared"), {}, false),
                  sharedAccount);
 
@@ -1309,8 +1328,8 @@ private slots:
         layout.activeViewId = QStringLiteral("old-view");
         AccountManager manager;
         QVERIFY(manager.load(layout.toJson()));
-        Backend* first = manager.createLoginBackend(QStringLiteral("a"));
-        Backend* second = manager.createLoginBackend(QStringLiteral("b"));
+        Backend* first = beginFixtureLogin(manager, QStringLiteral("a"));
+        Backend* second = beginFixtureLogin(manager, QStringLiteral("b"));
         bool firstReady = false;
         bool secondReady = false;
         first->login(credentials(firstServer, QStringLiteral("token-a")),
@@ -1318,10 +1337,10 @@ private slots:
         second->login(credentials(secondServer, QStringLiteral("token-b")),
                       [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
-        QCOMPARE(manager.adoptAuthenticated(first, QStringLiteral("token-a"),
+        QCOMPARE(finishFixtureLogin(first, QStringLiteral("token-a"),
                                             QStringLiteral("First"), {}, false),
                  manager.account(QStringLiteral("a")));
-        QCOMPARE(manager.adoptAuthenticated(second, QStringLiteral("token-b"),
+        QCOMPARE(finishFixtureLogin(second, QStringLiteral("token-b"),
                                             QStringLiteral("Second"), {}, false),
                  manager.account(QStringLiteral("b")));
         QVector<QPair<Account*, Backend*>> suspensions;
@@ -1392,7 +1411,7 @@ private slots:
         layout.activeViewId = QStringLiteral("old-view");
         AccountManager manager;
         QVERIFY(manager.load(layout.toJson()));
-        Backend* backend = manager.createLoginBackend(QStringLiteral("old"));
+        Backend* backend = beginFixtureLogin(manager, QStringLiteral("old"));
         bool ready = false;
         backend->login(credentials(oldServer, QStringLiteral("old-token")),
                        [&](const QString& token) { ready = !token.isEmpty(); });
@@ -1400,7 +1419,7 @@ private slots:
         auto* oldAccount = manager.account(QStringLiteral("old"));
         auto* newAccount = manager.account(QStringLiteral("new"));
         QVERIFY(oldAccount && newAccount);
-        QCOMPARE(manager.adoptAuthenticated(backend, QStringLiteral("old-login"),
+        QCOMPARE(finishFixtureLogin(backend, QStringLiteral("old-login"),
                                             QStringLiteral("Old"), {}, false), oldAccount);
         QSignalSpy requests(&manager, &AccountManager::sessionRetirementRequested);
         QSignalSpy newState(newAccount, &Account::stateChanged);
@@ -1529,8 +1548,8 @@ private slots:
         FakeMattermostServer server(QByteArrayLiteral("same-user"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
         AccountManager sessions;
-        Backend* first = sessions.createLoginBackend();
-        Backend* duplicate = sessions.createLoginBackend();
+        Backend* first = beginFixtureLogin(sessions);
+        Backend* duplicate = beginFixtureLogin(sessions);
         bool firstReady = false;
         bool secondReady = false;
         first->login(credentials(server, QStringLiteral("one-token")),
@@ -1539,11 +1558,11 @@ private slots:
                          [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
 
-        Account* persistent = sessions.adoptAuthenticated(
+        Account* persistent = finishFixtureLogin(
             first, QStringLiteral("first"), QStringLiteral("Office"));
         QVERIFY(persistent);
         const QString id = persistent->id();
-        QVERIFY(!sessions.adoptAuthenticated(
+        QVERIFY(!finishFixtureLogin(
             duplicate, QStringLiteral("second"), QStringLiteral("Office")));
         const auto duplicateEdit = sessions.finishAccountEdit(
             id, duplicate, true, QStringLiteral("second"), QStringLiteral("Other name"));
@@ -1566,11 +1585,11 @@ private slots:
         QPointer<Account> duplicateOwner(qobject_cast<Account*>(duplicate->parent()));
         QVERIFY(duplicateOwner && duplicateOwner != persistent);
         // A duplicate can never be adopted, even after the old session stops.
-        QVERIFY(!sessions.adoptAuthenticated(duplicate, QStringLiteral("second"),
+        QVERIFY(!finishFixtureLogin(duplicate, QStringLiteral("second"),
                                               QStringLiteral("Office")));
         sessions.discardCandidate(duplicate);
         QTRY_VERIFY(duplicateOwner.isNull());
-        duplicate = sessions.createLoginBackend(id);
+        duplicate = beginFixtureLogin(sessions, id);
         QVERIFY(duplicate);
         bool recovered = false;
         duplicate->login(credentials(server, QStringLiteral("two-token")),
@@ -1706,8 +1725,8 @@ private slots:
         QVERIFY(stalled.listen(QHostAddress::LocalHost));
         QVERIFY(healthy.listen(QHostAddress::LocalHost));
         AccountManager sessions;
-        Backend* waitingBackend = sessions.createLoginBackend();
-        Backend* activeBackend = sessions.createLoginBackend();
+        Backend* waitingBackend = beginFixtureLogin(sessions);
+        Backend* activeBackend = beginFixtureLogin(sessions);
 
         bool staleCallback = false;
         waitingBackend->login(credentials(stalled, QStringLiteral("stalled-token")),
@@ -1727,9 +1746,9 @@ private slots:
         QVERIFY(!staleCallback);
         QVERIFY(!waitingBackend->loggedIn());
         QVERIFY(activeBackend->loggedIn());
-        QVERIFY(!sessions.adoptAuthenticated(
+        QVERIFY(!finishFixtureLogin(
             waitingBackend, QStringLiteral("stalled"), QStringLiteral("Stalled")));
-        Account* active = sessions.adoptAuthenticated(
+        Account* active = finishFixtureLogin(
             activeBackend, QStringLiteral("healthy"), QStringLiteral("Healthy"));
         QVERIFY(active);
         QCOMPARE(sessions.activeBackend(), activeBackend);

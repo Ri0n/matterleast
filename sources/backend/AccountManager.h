@@ -77,12 +77,9 @@ public:
     // Runtime registration is immediate; only verified configuration is persisted.
     Account* createAccount();
     void discardUnconfiguredAccount(Account* account);
-    // Transitional credential-editor/test adapter. Never transfers a Backend.
-    Backend* createLoginBackend(const QString& accountId = {});
 
-    // Snapshot of editable account metadata and the manager-owned login
-    // candidate Account's Backend. The frontend releases it with discardCandidate()
-    // when its editor closes; adopted sessions are no longer candidates.
+    // Transitional synchronous credential editor. The pending session belongs
+    // to the edited Account; connected alias-only edits return no candidate.
     struct AccountEdit {
         QString server;
         QString login;
@@ -104,12 +101,6 @@ public:
     void beginNewServerLogin(const BackendLoginData& credentials,
                              const QString& displayName = {});
     void discardCandidate(Backend* candidate);
-    // Own all arguments before replacing _layout. Restoring existing accounts
-    // passes QStrings referring to the old layout's Account records.
-    Account* adoptAuthenticated(Backend* candidate, QString loginName,
-                                QString displayName,
-                                QString recoveryId = {},
-                                bool persistToken = true);
     Backend* findAccount(const QString& server, const QString& userId) const;
 
     void restoreAccount(const QString& id);
