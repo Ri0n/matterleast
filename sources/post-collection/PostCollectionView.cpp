@@ -949,7 +949,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
                 emit postActivated(postId);
                 return;
             }
-            AppNavigationService::instance(backend).openPost(postId);
+            if (_account) _account->navigation().openPost(postId);
         });
     }
     metadata->addWidget(jump);

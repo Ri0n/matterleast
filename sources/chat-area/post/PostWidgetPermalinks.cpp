@@ -10,6 +10,7 @@
  */
 
 #include "PostWidget.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 #include <QJsonArray>
@@ -174,10 +175,10 @@ void PostWidget::refreshPermalinkPreviews()
                 this,
                 &PostWidget::dimensionsChanged);
         preview->setActivatedCallback([this, postId] {
-            navigation().openPost(postId);
+            if (_account) _account->navigation().openPost(postId);
         });
         preview->setLinkActivatedCallback([this](const QUrl& url) {
-            navigation().openUrl(url);
+            if (_account) _account->navigation().openUrl(url);
         });
 
         ui->verticalLayout->insertWidget(insertIndex++, preview.get());

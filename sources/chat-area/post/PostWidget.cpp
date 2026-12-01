@@ -560,7 +560,7 @@ PostWidget::PostWidget(Backend* backend,
             connect(quotedReplyPreview.get(), &QuotedPostPreview::dimensionsChanged,
                     this, &PostWidget::dimensionsChanged);
             quotedReplyPreview->setActivatedCallback([this, replyPostId] {
-                navigation().openPost(replyPostId);
+                if (_account) _account->navigation().openPost(replyPostId);
             });
             ui->verticalLayout->insertWidget(1, quotedReplyPreview.get());
         } else {
@@ -586,10 +586,8 @@ PostWidget::PostWidget(Backend* backend,
                             guard, &PostWidget::dimensionsChanged);
                     guard->quotedReplyPreview->setActivatedCallback(
                         [guard, replyPostId] {
-                            if (guard) {
-                                guard->navigation()
-                                    .openPost(replyPostId);
-                            }
+                            if (guard && guard->_account)
+                                guard->_account->navigation().openPost(replyPostId);
                         });
                     guard->ui->verticalLayout->insertWidget(
                         1, guard->quotedReplyPreview.get());
@@ -603,7 +601,7 @@ PostWidget::PostWidget(Backend* backend,
         const QString rootPostId = post.rootPost->id;
 		connect(quoteFrame.get(), &PostQuoteFrame::postClicked, this,
                 [this, rootPostId] {
-            navigation().openPost(rootPostId);
+            if (_account) _account->navigation().openPost(rootPostId);
         });
 	}
 
@@ -807,8 +805,8 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
                     const bool profileLink =
                         url.scheme() == QStringLiteral("mattermost-user")
                         || url.scheme() == QStringLiteral("mattermost-group");
-                    if (!profileLink) {
-                        navigation().openUrlInTab(url);
+                    if (!profileLink && _account) {
+                        _account->navigation().openUrlInTab(url);
                         event->accept();
                         return true;
                     }
@@ -1965,11 +1963,6 @@ EmojiRegistry& PostWidget::emojiRegistry() const
     return _account ? _account->emojiRegistry() : session()->emojiRegistry();
 }
 
-AppNavigationService& PostWidget::navigation() const
-{
-    return _account ? _account->navigation() : session()->appNavigation();
-}
-
 QString PostWidget::mentionTeamId() const
 {
     return parentChatArea && parentChatArea->channel.team
@@ -2037,7 +2030,7 @@ void PostWidget::connectMessageLinks()
                 }
                 return;
             }
-			navigation().openUrl(url);
+			if (_account) _account->navigation().openUrl(url);
 		});
 
 	}
@@ -2400,7 +2393,7 @@ void PostWidget::activateDefault()
         if (post.root_id.isEmpty()) {
             openThreadWindow();
         } else {
-            navigation().openThread(
+            if (_account) _account->navigation().openThread(
                 parentChatArea->getChannel().id, post.root_id);
         }
     }
@@ -2412,7 +2405,7 @@ void PostWidget::openThreadWindow()
         return;
     }
 
-    navigation().openThread(
+    if (_account) _account->navigation().openThread(
         parentChatArea->getChannel().id, post.id);
 }
 

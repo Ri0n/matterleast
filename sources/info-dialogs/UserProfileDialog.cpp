@@ -69,6 +69,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
     : QDialog(parent)
     , ui(new Ui::UserProfileDialog)
     , backend(backendInstance)
+    , account_(account)
     , userId(user.id)
 {
     ui->setupUi(this);
@@ -148,7 +149,7 @@ UserProfileDialog::UserProfileDialog(Backend* backendInstance,
         refreshStoredCustomStatus();
     }
 
-    ui->messageButton->setVisible(backend != nullptr && !user.id.isEmpty());
+    ui->messageButton->setVisible(backend && account_ && !user.id.isEmpty());
     if (backend) {
         connect(ui->messageButton, &QPushButton::clicked,
                 this, &UserProfileDialog::startDirectMessage);
@@ -266,7 +267,7 @@ bool UserProfileDialog::event(QEvent* event)
 
 void UserProfileDialog::startDirectMessage()
 {
-    if (!backend || userId.isEmpty()) {
+    if (!backend || !account_ || account_->backend() != backend.data() || userId.isEmpty()) {
         return;
     }
 
@@ -276,7 +277,7 @@ void UserProfileDialog::startDirectMessage()
     }
 
     if (BackendChannel* channel = backend->getStorage().getDirectChannelByUserId(userId)) {
-        AppNavigationService::instance(*backend).openChannel(channel->id);
+        account_->navigation().openChannel(channel->id);
         accept();
         return;
     }
@@ -284,19 +285,21 @@ void UserProfileDialog::startDirectMessage()
     // New direct channels arrive asynchronously through the ordinary backend
     // channel path. Keep one backend-owned connection alive after this dialog
     // closes and navigate exactly once when the requested user's DM appears.
-    Backend* backendInstance = backend;
+    const QPointer<Backend> backendInstance = backend;
+    const QPointer<Account> owner = account_;
     const QString requestedUserId = userId;
     auto connection = std::make_shared<QMetaObject::Connection>();
     *connection = connect(&backendInstance->getStorage().directChannels,
                           &BackendDirectChannelsTeam::onNewChannel,
-                          backendInstance,
-                          [backendInstance, requestedUserId, connection](BackendChannel& channel) {
+                          backendInstance.data(),
+                          [backendInstance, owner, requestedUserId, connection](BackendChannel& channel) {
         if (channel.type != BackendChannel::directChannel
             || channel.name != requestedUserId) {
             return;
         }
         QObject::disconnect(*connection);
-        AppNavigationService::instance(*backendInstance).openChannel(channel.id);
+        if (owner && owner->backend() == backendInstance.data())
+            owner->navigation().openChannel(channel.id);
     });
 
     ui->messageButton->setEnabled(false);

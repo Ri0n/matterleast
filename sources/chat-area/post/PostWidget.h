@@ -63,7 +63,6 @@ class Backend;
 class BackendUser;
 class Storage;
 class EmojiRegistry;
-class AppNavigationService;
 class BusyIndicatorWidget;
 class PostQuoteFrame;
 class QuotedPostPreview;
@@ -138,7 +137,6 @@ public:
     void addThreadButton();
     Backend* session() const;
     EmojiRegistry& emojiRegistry() const;
-    AppNavigationService& navigation() const;
 
     void prepareInlineAttachmentContext()
     {

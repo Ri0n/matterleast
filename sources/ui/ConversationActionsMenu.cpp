@@ -21,6 +21,7 @@
 #include <QPointer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -89,7 +90,7 @@ QAction* addAction(QMenu& menu, const QString& name, const QString& title,
     return action;
 }
 
-void openGroupConversionDialog(Backend& backend, const QString& channelId,
+void openGroupConversionDialog(Account& account, Backend& backend, const QString& channelId,
                                const QString& preferredTeam, QWidget* parent)
 {
     if (!parent) return;
@@ -127,6 +128,7 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
     layout->addWidget(buttons);
     const QPointer<QDialog> dialogGuard(dialog);
     const QPointer<Backend> backendGuard(&backend);
+    const QPointer<Account> owner(&account);
     const auto validate = [teams, displayName, urlName, convert] {
         static const QRegularExpression validName(QStringLiteral("^[a-z0-9][a-z0-9_-]{0,63}$"));
         convert->setEnabled(teams->currentIndex() >= 0 && teams->isEnabled()
@@ -143,7 +145,7 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
     QObject::connect(teams, QOverload<int>::of(&QComboBox::currentIndexChanged), dialog, validate);
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, dialog,
-        [dialogGuard, backendGuard, channelId, teams, displayName, urlName, status, validate] {
+        [dialogGuard, backendGuard, owner, channelId, teams, displayName, urlName, status, validate] {
         if (!dialogGuard || !backendGuard || !teams->isEnabled()) return;
         const QString teamId = teams->currentData().toString();
         const QString name = urlName->text().trimmed();
@@ -154,13 +156,13 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
         validate();
         status->setText(QObject::tr("Converting…"));
         backendGuard->convertGroupMessageToChannel(channelId, teamId, name, display,
-            [dialogGuard, backendGuard, channelId, teams, displayName, urlName, status, validate]
+            [dialogGuard, backendGuard, owner, channelId, teams, displayName, urlName, status, validate]
             (bool success, const QString& error) {
             if (!dialogGuard || !backendGuard) return;
             if (success) {
                 dialogGuard->accept();
-                if (backendGuard)
-                    AppNavigationService::instance(*backendGuard).openChannel(channelId);
+                if (owner && owner->backend() == backendGuard.data())
+                    owner->navigation().openChannel(channelId);
                 return;
             }
             status->setText(error);
@@ -246,9 +248,13 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 }
 
 void ConversationActionsMenu::populate(
-    QMenu& menu, Backend& backend, const QString& channelId,
+    QMenu& menu, Account& account, const QString& channelId,
     const QString& teamId, QWidget* dialogParent, bool thread)
 {
+    auto* session = account.backend();
+    if (!session) return;
+    Backend& backend = *session;
+    const QPointer<Account> owner(&account);
     // The caller owns the menu. Never capture a sidebar row or ChatArea:
     // reconciliation or tab changes can destroy them while a menu is open.
     const QPointer<Backend> backendPtr(&backend);
@@ -266,8 +272,8 @@ void ConversationActionsMenu::populate(
     if (!thread) {
         addAction(menu, QStringLiteral("openConversationInTabAction"),
                   QObject::tr("Open in new tab"), QStringLiteral(":/icons/open-in-new-tab"),
-                  [backendPtr, channelId] {
-            if (backendPtr) AppNavigationService::instance(*backendPtr).openChannelInTab(channelId);
+                  [owner, channelId] {
+            if (owner) owner->navigation().openChannelInTab(channelId);
         });
     }
 
@@ -509,12 +515,12 @@ void ConversationActionsMenu::populate(
         QAction* profile = addAction(
             menu, QStringLiteral("viewConversationProfileAction"),
             QObject::tr("View Profile"), QStringLiteral(":/icons/members"),
-            [backendPtr, activeChannel, parentGuard] {
+            [backendPtr, activeChannel, parentGuard, owner] {
             const BackendChannel* channel = activeChannel();
             BackendUser* peer = channel
                 ? backendPtr->getStorage().getUserById(channel->name) : nullptr;
             if (peer) {
-                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard);
+                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard, owner.data());
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }
@@ -532,10 +538,10 @@ void ConversationActionsMenu::populate(
         auto* separator = menu.addSeparator();
         auto* convert = addAction(menu, QStringLiteral("convertGroupMessageAction"),
             QObject::tr("Convert to private channel…"), QStringLiteral(":/icons/edit"),
-            [backendPtr, activeChannel, resolveTeam, parentGuard] {
+            [backendPtr, activeChannel, resolveTeam, parentGuard, owner] {
             const BackendChannel* channel = activeChannel();
-            if (channel && channel->type == BackendChannel::groupChannel)
-                openGroupConversionDialog(*backendPtr, channel->id, resolveTeam(), parentGuard);
+            if (owner && channel && channel->type == BackendChannel::groupChannel)
+                openGroupConversionDialog(*owner, *backendPtr, channel->id, resolveTeam(), parentGuard);
         });
         const auto update = [activeChannel, separator, convert] {
             const auto* channel = activeChannel();

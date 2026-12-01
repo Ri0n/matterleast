@@ -10,6 +10,7 @@
 #include <QMenu>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -119,7 +120,10 @@ private slots:
 
     void headerAndSidebarExposeExactlyTheSameActions()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         ConversationsManager::instance(backend).applyLocalTeamState(
@@ -129,9 +133,9 @@ private slots:
         QMenu header(&host);
         QMenu sidebar(&host);
         ConversationActionsMenu::populate(
-            header, backend, channelId, QStringLiteral("team"), &host);
+            header, account, channelId, QStringLiteral("team"), &host);
         ConversationActionsMenu::populate(
-            sidebar, backend, channelId, QStringLiteral("team"), &host);
+            sidebar, account, channelId, QStringLiteral("team"), &host);
 
         emit header.aboutToShow();
         emit sidebar.aboutToShow();
@@ -154,7 +158,10 @@ private slots:
 
     void directAndGroupConversationMenusAreIdenticalAcrossSurfaces()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         QVERIFY(addTeamChannel(backend, QStringLiteral("normal")));
         Storage& storage = backend.getStorage();
         storage.addUser(QJsonObject {
@@ -194,9 +201,9 @@ private slots:
             QMenu header(&host);
             QMenu sidebar(&host);
             ConversationActionsMenu::populate(
-                header, backend, id, QStringLiteral("team"), &host);
+                header, account, id, QStringLiteral("team"), &host);
             ConversationActionsMenu::populate(
-                sidebar, backend, id, QStringLiteral("team"), &host);
+                sidebar, account, id, QStringLiteral("team"), &host);
             emit header.aboutToShow();
             emit sidebar.aboutToShow();
             QCOMPARE(actionSignature(header), actionSignature(sidebar));
@@ -214,7 +221,10 @@ private slots:
 
     void conversionPreservesChannelIdentityAndUpdatesPersistentMenu()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         QVERIFY(addTeamChannel(backend, QStringLiteral("normal")));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "me"}, {"username", "me"}}, true);
@@ -231,7 +241,7 @@ private slots:
         QVERIFY(post);
         QWidget host;
         QMenu menu(&host);
-        ConversationActionsMenu::populate(menu, backend, group->id, QStringLiteral("team"), &host);
+        ConversationActionsMenu::populate(menu, account, group->id, QStringLiteral("team"), &host);
         auto* convert = actionNamed(menu, QStringLiteral("convertGroupMessageAction"));
         auto* topic = actionNamed(menu, QStringLiteral("editChannelTopicAction"));
         QVERIFY(convert && convert->isVisible());
@@ -357,17 +367,20 @@ private slots:
 
     void openInNewTabRequestsTheClickedConversation()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         QWidget host;
         QMenu menu(&host);
         ConversationActionsMenu::populate(
-            menu, backend, channelId, QStringLiteral("team"), &host);
+            menu, account, channelId, QStringLiteral("team"), &host);
 
         QAction* open = actionNamed(menu, QStringLiteral("openConversationInTabAction"));
         QVERIFY(open);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         QSignalSpy tabs(&navigation, &AppNavigationService::tabRequested);
         QSignalSpy ordinaryNavigation(&navigation,
                                       &AppNavigationService::channelRequested);
@@ -380,7 +393,10 @@ private slots:
 
     void favoritesStatusAndIconUpdateInBothMenus()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         auto& sidebarState = ConversationsManager::instance(backend);
@@ -391,9 +407,9 @@ private slots:
         QMenu header(&host);
         QMenu sidebar(&host);
         ConversationActionsMenu::populate(
-            header, backend, channelId, QStringLiteral("team"), &host);
+            header, account, channelId, QStringLiteral("team"), &host);
         ConversationActionsMenu::populate(
-            sidebar, backend, channelId, QStringLiteral("team"), &host);
+            sidebar, account, channelId, QStringLiteral("team"), &host);
 
         QAction* headFavorite = actionNamed(
             header, QStringLiteral("toggleConversationFavoriteAction"));

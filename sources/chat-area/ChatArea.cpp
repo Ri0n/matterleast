@@ -403,8 +403,8 @@ void ChatArea::rebuildHeaderActions()
     chatActionsMenu->setObjectName(QStringLiteral("chatActionsMenu"));
     // Use the same actions as the sidebar, with the view's team context.
     // Only this menu is rebuilt when its transport changes.
-    if (auto* transport = session()) {
-        ConversationActionsMenu::populate(*chatActionsMenu, *transport,
+    if (session()) {
+        ConversationActionsMenu::populate(*chatActionsMenu, account_,
             channel.id, teamContextId(), this, isThread);
     }
 

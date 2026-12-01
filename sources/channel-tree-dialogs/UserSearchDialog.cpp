@@ -20,6 +20,7 @@
 #include <QToolButton>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
@@ -230,7 +231,7 @@ void UserSearchDialog::accept()
             const QString channelId = firstItem->data(ExistingConversationRole).toString();
             if (!channelId.isEmpty()) {
                 handledExistingConversation = true;
-                AppNavigationService::instance(backend).openChannel(channelId);
+                if (profileAccount) profileAccount->navigation().openChannel(channelId);
                 QDialog::accept();
                 return;
             }
@@ -241,7 +242,7 @@ void UserSearchDialog::accept()
     if (user) {
         if (BackendChannel* channel = backend.getStorage().getDirectChannelByUserId(user->id)) {
             handledExistingConversation = true;
-            AppNavigationService::instance(backend).openChannel(channel->id);
+            if (profileAccount) profileAccount->navigation().openChannel(channel->id);
         }
     }
     QDialog::accept();
@@ -813,7 +814,7 @@ void UserSearchDialog::openSelectedConversation()
         return;
     }
 
-    AppNavigationService::instance(backend).openChannel(channelId);
+    if (profileAccount) profileAccount->navigation().openChannel(channelId);
     QDialog::accept();
 }
 
@@ -844,7 +845,7 @@ void UserSearchDialog::createConversation()
         const QString userId = userIds.first();
         if (BackendChannel* existing =
                 backend.getStorage().getDirectChannelByUserId(userId)) {
-            AppNavigationService::instance(backend).openChannel(existing->id);
+            if (profileAccount) profileAccount->navigation().openChannel(existing->id);
             QDialog::accept();
             return;
         }
@@ -858,7 +859,7 @@ void UserSearchDialog::createConversation()
                 if (!guard) {
                     return;
                 }
-                AppNavigationService::instance(guard->backend).openChannel(channel.id);
+                if (guard->profileAccount) guard->profileAccount->navigation().openChannel(channel.id);
                 guard->QDialog::accept();
             });
         return;
@@ -869,7 +870,7 @@ void UserSearchDialog::createConversation()
             if (!guard) {
                 return;
             }
-            AppNavigationService::instance(guard->backend).openChannel(channel.id);
+            if (guard->profileAccount) guard->profileAccount->navigation().openChannel(channel.id);
             guard->QDialog::accept();
         });
 }

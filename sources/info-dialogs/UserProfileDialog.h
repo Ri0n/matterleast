@@ -21,6 +21,7 @@
 #define USERPROFILEDIALOG_H
 
 #include <QDialog>
+#include <QPointer>
 
 #include "fwd.h"
 
@@ -67,7 +68,8 @@ private:
     void startDirectMessage();
 
     Ui::UserProfileDialog* ui;
-    Backend* backend = nullptr;
+    QPointer<Backend> backend;
+    QPointer<Account> account_;
     QString userId;
 };
 
