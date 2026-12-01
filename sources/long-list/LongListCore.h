@@ -23,12 +23,13 @@
  */
 
 #pragma once
+#include <QBitArray>
 #include <QVector>
 #include <QtGlobal>
 
 namespace Mattermost {
 
-// Numeric geometry of a virtual list in integer logical pixels.
+// Geometry and logical demand of a virtual list in integer logical pixels.
 // One instance per viewport; no QWidget, scrollbar, source or item objects.
 // Range queries take an effective (already clamped) content offset. Offset
 // computations return unclamped values; the adapter applies its scroll bounds.
@@ -70,6 +71,32 @@ public:
     qint64 totalHeight() const { return prefixHeight(size()); }
     int indexAtPixel(qint64 pixel) const;
 
+    // Measurement belongs to the row identity, not to the resident delegate.
+    bool isMeasured(int index) const;
+    bool measureHeight(int index, int height);
+    bool forgetMeasurement(int index);
+
+    // A replacement/remap may change slot identity without reporting source
+    // progress. Availability always releases suppression for the affected row.
+    void setAvailable(int index, bool available, bool reportProgress = true);
+    bool isAvailable(int index) const;
+    bool hasMissingItems(const Range& range) const;
+    // Reserve one contiguous missing run immediately before dispatch. The
+    // caller advances past the returned run even after synchronous completion.
+    Range takeMissingRange(const Range& desired);
+    void clearPendingRequest(int first, int last);
+    void clearPendingRequests();
+    bool takeAvailabilityProgress();
+
+    bool needsViewportSync(const Range& desired) const;
+    void noteViewportSync(const Range& desired);
+    void invalidateViewportSync();
+    // Input is the adapter's sorted resident indices. No duplicate resident
+    // map is kept here, and the caller owns delegate creation/destruction.
+    static QVector<int> evictionPlan(const QVector<int>& resident,
+                                     const Range& keepRange, int preferredCenter,
+                                     int budget);
+
     qint64 maximumOffset(int viewportHeight) const;
     Range visibleRange(qint64 top, int viewportHeight) const;
     Range desiredRange(qint64 top, int viewportHeight, int bufferScreens) const;
@@ -98,6 +125,11 @@ private:
     void rebuildFenwick();
     QVector<int> values;
     QVector<qint64> fenwick;
+    QBitArray measured;
+    QBitArray available;
+    QBitArray pendingRequest;
+    bool availabilityProgress = false;
+    Range lastSynchronizedViewportRange;
 };
 
 } // namespace Mattermost

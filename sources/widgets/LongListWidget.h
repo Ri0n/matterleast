@@ -26,7 +26,6 @@
 #pragma once
 
 #include <QAbstractScrollArea>
-#include <QBitArray>
 #include <QColor>
 #include <QHash>
 #include <QPointer>
@@ -46,7 +45,7 @@ namespace Mattermost {
  *
  * LongListWidget owns all scroll geometry, materialization and viewport anchoring.
  * There are no placeholder/gap widgets: unavailable or unmaterialized items are
- * represented only by their estimated heights in the internal height index.
+ * represented only by their estimated core in the internal height index.
  *
  * Subclasses provide concrete item widgets through createItemWidget(). Data
  * availability is reported independently with setRangeAvailable(). When a range
@@ -107,7 +106,7 @@ public:
     explicit LongListWidget(QWidget* parent = nullptr);
     ~LongListWidget() override;
 
-    int itemCount() const { return logicalCount; }
+    int itemCount() const { return core.size(); }
     void setItemCount(int count);
 
     /**
@@ -371,8 +370,6 @@ private:
     void requestMissing(const Range& desired,
                         RequestReason reason,
                         quint64 generation);
-    void clearPendingRequest(int first, int last);
-    bool hasMissingItems(const Range& range) const;
     bool hasMissingVisibleItems() const;
 
     ViewAnchor captureAnchor() const;
@@ -401,17 +398,13 @@ private:
     void emitRangeChanges(VisibilityChangeReason reason = VisibilityChangeReason::LayoutChange);
     void updateItemVisibilities(VisibilityChangeReason reason);
 
-    int logicalCount = 0;
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
     int bufferScreens = 0;
     int seekDebounceInterval = 100;
 
-    LongListCore heights;
-    QBitArray measured;
-    QBitArray available;
-    QBitArray pendingRequest;
+    LongListCore core;
 
     QHash<int, QWidget*> materialized;
     QHash<QObject*, int> widgetIndexes;
@@ -440,14 +433,11 @@ private:
     bool seekActive = false;
     int scrollAnimationStartValue = 0;
 
-    quint64 availabilityRevision = 0;
-    quint64 observedAvailabilityRevision = 0;
 
     ViewportLock viewportLock;
 
     Range lastVisibleRange;
     Range lastMaterializedRange;
-    Range lastSynchronizedViewportRange;
     QHash<int, ItemVisibilities> lastItemVisibilities;
 };
 
