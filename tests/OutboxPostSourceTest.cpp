@@ -9,6 +9,7 @@
 
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostProps.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -139,6 +140,34 @@ private slots:
             PendingPostService::stateText(
                 PendingPostState::Uploading, 0, 0, QString()),
             QStringLiteral("Uploading attachment…"));
+    }
+
+    void messageSubmissionSnapshotsQuoteAndMetadata()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("quote-test-user")},
+            {QStringLiteral("username"), QStringLiteral("quote-test-user")}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        auto* quoted = channel.addPost(postJson(QStringLiteral("quoted"), 1000));
+        QVERIFY(quoted);
+        auto& outbox = PendingPostService::instance(backend);
+        QJsonObject metadata{{QStringLiteral("priority"), QJsonObject{
+            {QStringLiteral("priority"), QStringLiteral("important")}}}};
+        const QString id = QStringLiteral("pending-quoted-metadata");
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("reply"), {}, {},
+                                      quoted->id, id, metadata), id);
+        const auto* pending = outbox.pendingPost(id);
+        QVERIFY(pending);
+        QCOMPARE(pending->metadata, metadata);
+        QCOMPARE(pending->props.value(QString::fromLatin1(PostProps::ReplyToPostId)).toString(), quoted->id);
+        QVERIFY(pending->wireMessage.startsWith(QLatin1Char('>')));
+        QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
+        metadata = QJsonObject{};
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("changed"), {}, {}, {}, id, metadata), id);
+        QVERIFY(!pending->metadata.isEmpty());
+        QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
+        QVERIFY(outbox.cancel(id));
     }
 
     void authoritativeRowsInsertBeforePendingTail()

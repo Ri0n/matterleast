@@ -255,6 +255,7 @@ struct OutgoingPostData {
 	QString replyToPostId;
 	QString pendingPostId;
     QString rootId;
+    QJsonObject metadata;
 	QList<QString> attachmentPaths;
     QList<QString> attachmentUploadIds;
 	QList<QString> attachmentIds;
@@ -366,6 +367,7 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                                QPushButton& sendButtonInstance)
 {
 	backend = &backendInstance;
+    draftService = &DraftService::instance(backendInstance);
     if (_emojiAddedConnection) {
         disconnect(_emojiAddedConnection);
     }
@@ -743,6 +745,8 @@ void OutgoingPostCreator::sendPostButtonAction()
     outgoingPostData->rootId = root_id;
 	if (!outgoingPostData->postToEdit) {
 		outgoingPostData->replyToPostId = replyToPostId;
+        if (root_id.isEmpty())
+            outgoingPostData->metadata = currentPostMetadata();
 		outgoingPostData->pendingPostId = backend->getLoginUser().id
 			+ QLatin1Char(':') + QString::number(QDateTime::currentMSecsSinceEpoch());
 	}
@@ -958,14 +962,8 @@ void OutgoingPostCreator::sendPost()
 
 	if (outgoingPostData->postToEdit) {
 		qDebug() << "Send post edit" << attachmentsLogStr;
-		QString wireMessage = outgoingPostData->message;
-		const QString existingFallback =
-			QuotedReplyFormat::fallbackPrefix(outgoingPostData->postToEdit->message);
-		if (!existingFallback.isEmpty()) {
-			wireMessage.prepend(existingFallback);
-		}
-		service.editPost(outgoingPostData->postToEdit->id,
-		                 wireMessage,
+		service.editPost(*outgoingPostData->postToEdit,
+		                 outgoingPostData->message,
 		                 outgoingPostData->attachmentIds,
 		                 [guard](BackendPost* post) {
 			if (!guard) {
@@ -991,23 +989,6 @@ void OutgoingPostCreator::sendPost()
 		});
 	} else {
 		qDebug() << "Send post" << attachmentsLogStr;
-		QJsonObject props;
-		QString wireMessage = outgoingPostData->message;
-		if (!outgoingPostData->replyToPostId.isEmpty()) {
-			props.insert(PostProps::ReplyToPostId, outgoingPostData->replyToPostId);
-
-			if (BackendPost* quotedPost = channel->postIdToPost.value(
-			        outgoingPostData->replyToPostId, nullptr)) {
-				wireMessage.prepend(QuotedReplyFormat::buildFallback(
-					quotedPost->id,
-					quotedPost->getDisplayAuthorName(),
-					quotedPost->message,
-					!quotedPost->files.empty()));
-			} else {
-				qWarning() << "Quoted reply target is not materialized:"
-				           << outgoingPostData->replyToPostId;
-			}
-		}
         QList<PendingAttachment> pendingAttachments;
         const qsizetype attachmentCount =
             outgoingPostData->attachmentPaths.size();
@@ -1027,13 +1008,14 @@ void OutgoingPostCreator::sendPost()
         }
 
         const QString pendingPostId =
-            PendingPostService::instance(*backend).enqueue(
+            PendingPostService::instance(*backend).enqueueMessage(
                 *channel,
-                wireMessage,
+                outgoingPostData->message,
                 pendingAttachments,
                 outgoingPostData->rootId,
-                props,
-                outgoingPostData->pendingPostId);
+                outgoingPostData->replyToPostId,
+                outgoingPostData->pendingPostId,
+                outgoingPostData->metadata);
         if (pendingPostId.isEmpty()) {
             failSend();
             return;
@@ -1042,6 +1024,8 @@ void OutgoingPostCreator::sendPost()
         // The local outbox row is now the user's immediate acknowledgement.
         // Release the composer before any network round trip; the outbox owns
         // delivery/retry/correlation from this point on.
+        if (outgoingPostData->rootId.isEmpty())
+            resetMessagePriority();
         finishSend(pendingPostId);
 	}
 }
@@ -1124,7 +1108,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	editResidencyLease.reset();
 	sendFailed = false;
 
-    if (!wasEdit && backend && channel) {
+    if (!wasEdit && draftService && channel) {
         discardPersistentDraft();
     }
 
@@ -2121,7 +2105,7 @@ bool OutgoingPostCreator::event(QEvent* event)
 
 void OutgoingPostCreator::schedulePersistentDraftSave()
 {
-    if (suppressDraftPersistence || !draftSaveTimer || !backend || !channel
+    if (suppressDraftPersistence || !draftSaveTimer || !draftService || !channel
         || isEditingPost()) {
         return;
     }
@@ -2130,11 +2114,11 @@ void OutgoingPostCreator::schedulePersistentDraftSave()
 
 void OutgoingPostCreator::savePersistentDraftNow()
 {
-    if (suppressDraftPersistence || !backend || !channel || isEditingPost()) {
+    if (suppressDraftPersistence || !draftService || !channel || isEditingPost()) {
         return;
     }
 
-    auto& drafts = DraftService::instance(*backend);
+    auto& drafts = *draftService;
     const QString message = toPlainText();
     const QString replyToPostId =
         property(PostProps::ReplyToPostId).toString();
@@ -2156,7 +2140,7 @@ void OutgoingPostCreator::savePersistentDraftNow()
 
 void OutgoingPostCreator::flushPersistentDraft()
 {
-    if (!backend || !channel || isEditingPost()) {
+    if (!draftService || !channel || isEditingPost()) {
         return;
     }
 
@@ -2166,7 +2150,7 @@ void OutgoingPostCreator::flushPersistentDraft()
     }
 
     if (activeRecoveredDraftKey.isEmpty()) {
-        DraftService::instance(*backend).flushDraft(channel->id, root_id);
+        draftService->flushDraft(channel->id, root_id);
     }
 }
 
@@ -2175,8 +2159,8 @@ void OutgoingPostCreator::discardPersistentDraft()
     if (draftSaveTimer) {
         draftSaveTimer->stop();
     }
-    if (backend && channel) {
-        auto& drafts = DraftService::instance(*backend);
+    if (draftService && channel) {
+        auto& drafts = *draftService;
         if (!activeRecoveredDraftKey.isEmpty()) {
             drafts.removeDraftByKey(activeRecoveredDraftKey);
             activeRecoveredDraftKey.clear();
@@ -2188,7 +2172,7 @@ void OutgoingPostCreator::discardPersistentDraft()
 
 void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 {
-    if (!backend || !channel || isEditingPost() || outgoingPostData) {
+    if (!draftService || !channel || isEditingPost() || outgoingPostData) {
         return;
     }
 
@@ -2199,7 +2183,7 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
     flushPersistentDraft();
 
     DraftEntry draft;
-    auto& drafts = DraftService::instance(*backend);
+    auto& drafts = *draftService;
     const bool requestedRecovered = !draftKey.isEmpty();
     const bool found = requestedRecovered
         ? drafts.findDraftByKey(draftKey, draft)

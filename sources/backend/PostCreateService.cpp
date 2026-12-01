@@ -1,14 +1,12 @@
 #include "PostCreateService.h"
 
 #include <QDebug>
-#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QStringList>
-#include <QTimer>
 
 #include "Backend.h"
 #include "NetworkRequest.h"
@@ -18,11 +16,10 @@
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/QuotedReplyFormat.h"
 
 namespace Mattermost {
 namespace {
-
-constexpr int PendingMetadataLifetimeMs = 10 * 60 * 1000;
 
 QString quoteMatterpollArgument(QString value)
 {
@@ -59,12 +56,7 @@ QString buildMatterpollCommand(const QString& trigger, const BackendNewPollData&
 
 PostCreateService& PostCreateService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<PostCreateService>> instances;
-    QPointer<PostCreateService>& service = instances[&backend];
-    if (!service) {
-        service = new PostCreateService(backend);
-    }
-    return *service;
+    return backend.postCreator();
 }
 
 PostCreateService::PostCreateService(Backend& sourceBackend)
@@ -73,28 +65,6 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     , httpConnector(sourceBackend.httpTransport())
 {
     // Backend already forwards errors from the shared network transport.
-}
-
-void PostCreateService::stagePendingPostMetadata(
-    const QString& pendingPostId,
-    const QJsonObject& metadata)
-{
-    if (pendingPostId.isEmpty()) {
-        return;
-    }
-    if (metadata.isEmpty()) {
-        pendingPostMetadata.remove(pendingPostId);
-        return;
-    }
-
-    pendingPostMetadata.insert(pendingPostId, metadata);
-    QPointer<PostCreateService> guard(this);
-    QTimer::singleShot(PendingMetadataLifetimeMs, this,
-                       [guard, pendingPostId] {
-        if (guard) {
-            guard->pendingPostMetadata.remove(pendingPostId);
-        }
-    });
 }
 
 void PostCreateService::createPost(BackendChannel& channel,
@@ -121,7 +91,8 @@ void PostCreateService::createPostDetailed(
     const QString& rootId,
     const QJsonObject& props,
     const QString& pendingPostId,
-    CreatePostCallback callback)
+    CreatePostCallback callback,
+    const QJsonObject& metadata)
 {
     QString wireMessage;
     QString localReferenceError;
@@ -148,7 +119,6 @@ void PostCreateService::createPostDetailed(
     if (!props.isEmpty()) {
         json.insert(QStringLiteral("props"), props);
     }
-    const QJsonObject metadata = pendingPostMetadata.value(pendingPostId);
     if (!metadata.isEmpty()) {
         json.insert(QStringLiteral("metadata"), metadata);
     }
@@ -168,7 +138,7 @@ void PostCreateService::createPostDetailed(
     httpConnector.post(
         request, payload,
         HttpResponseCallback(
-            [guard, pendingPostId, callback = std::move(callback)](
+            [guard, callback = std::move(callback)](
                 QVariant status,
                 QByteArray response,
                 const QNetworkReply& reply) mutable {
@@ -188,11 +158,6 @@ void PostCreateService::createPostDetailed(
             && parseError.error == QJsonParseError::NoError
             && document.isObject()) {
             result.post = guard->ingestCreatedPost(document.object());
-        }
-
-        if (guard && !pendingPostId.isEmpty()
-            && (result.success() || !result.retryable())) {
-            guard->pendingPostMetadata.remove(pendingPostId);
         }
 
         if (callback) {
@@ -246,6 +211,13 @@ void PostCreateService::editPost(const QString& postId,
                 callback(post);
             }
         }));
+}
+
+void PostCreateService::editPost(const BackendPost& post, const QString& message,
+                                 const QList<QString>& attachments, PostCallback callback)
+{
+    editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
+             attachments, std::move(callback));
 }
 
 void PostCreateService::submitPoll(BackendChannel& channel,

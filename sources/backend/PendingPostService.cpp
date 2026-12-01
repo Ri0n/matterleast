@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -183,7 +184,8 @@ QString PendingPostService::enqueue(BackendChannel& channel,
                                     const QList<PendingAttachment>& attachments,
                                     const QString& rootId,
                                     const QJsonObject& props,
-                                    const QString& pendingPostId)
+                                    const QString& pendingPostId,
+                                    const QJsonObject& metadata)
 {
     if (!backend || &channel.storage != &storage || channel.id.isEmpty() || pendingPostId.isEmpty()
         || (wireMessage.isEmpty() && attachments.isEmpty())) {
@@ -201,6 +203,7 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     post->rootId = rootId;
     post->wireMessage = wireMessage;
     post->props = props;
+    post->metadata = metadata;
     post->attachments = attachments;
 
     auto& uploads = AttachmentUploadService::instance(*backend);
@@ -291,6 +294,28 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     scheduleRetryDeadline(id, retryWindowStartedAt);
 
     return id;
+}
+
+QString PendingPostService::enqueueMessage(BackendChannel& channel, const QString& message,
+                                           const QList<PendingAttachment>& attachments,
+                                           const QString& rootId, const QString& replyToPostId,
+                                           const QString& pendingPostId,
+                                           const QJsonObject& metadata)
+{
+    if (&channel.storage != &storage)
+        return {};
+    QJsonObject props;
+    QString wireMessage = message;
+    if (!replyToPostId.isEmpty()) {
+        props.insert(PostProps::ReplyToPostId, replyToPostId);
+        if (const auto* quoted = channel.postIdToPost.value(replyToPostId, nullptr)) {
+            wireMessage.prepend(QuotedReplyFormat::buildFallback(
+                quoted->id, quoted->getDisplayAuthorName(), quoted->message, !quoted->files.empty()));
+        } else {
+            qWarning() << "Quoted reply target is not materialized:" << replyToPostId;
+        }
+    }
+    return enqueue(channel, wireMessage, attachments, rootId, props, pendingPostId, metadata);
 }
 
 QVector<QString> PendingPostService::pendingIds(const QString& channelId,
@@ -573,7 +598,7 @@ void PendingPostService::attempt(const QString& pendingPostId)
             reason = service->tr("Message could not be sent");
         }
         service->fail(*current, reason);
-    });
+    }, post->metadata);
 }
 
 void PendingPostService::scheduleRetry(PendingPost& post)
@@ -1257,6 +1282,7 @@ bool PendingPostService::persist() const
             {QStringLiteral("root_id"), post->rootId},
             {QStringLiteral("message"), post->wireMessage},
             {QStringLiteral("props"), post->props},
+            {QStringLiteral("metadata"), post->metadata},
             {QStringLiteral("file_ids"), fileIds},
             {QStringLiteral("attachment_paths"), attachmentPaths},
             {QStringLiteral("created_at"),

@@ -54,6 +54,7 @@ struct OutgoingPostData;
 struct OutgoingAttachmentItem;
 
 class ChatLogWidget;
+class DraftService;
 class EmojiPickerWidget;
 class VoiceMessageRecorder;
 
@@ -173,7 +174,6 @@ private:
     void setEmbeddedEmojiPickerExpanded(bool expanded, bool animate = true);
     void ensureEmbeddedEmojiPicker();
     void destroyEmbeddedEmojiPicker();
-    void ensurePriorityOutboxHook();
     bool messagePriorityAvailable();
     QJsonObject currentPostMetadata() const;
     void resetMessagePriority();
@@ -188,6 +188,7 @@ private:
 
 private:
 	Backend*							backend = nullptr;
+    QPointer<DraftService>               draftService;
     QMetaObject::Connection              _emojiAddedConnection;
 	BackendChannel*						channel = nullptr;
 	ChatLogWidget*						chatLogWidget = nullptr;
@@ -227,7 +228,6 @@ private:
 #endif
     bool                                priorityRequestedAck = false;
     bool                                priorityPersistentNotifications = false;
-    bool                                priorityOutboxHookInstalled = false;
 };
 
 } /* namespace Mattermost */

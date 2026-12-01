@@ -67,9 +67,18 @@ public:
                     if (!incoming.contains("\r\n\r\n")
                         || socket->property("replied").toBool())
                         return;
-                    socket->setProperty("replied", true);
-
                     const QByteArray requestLine = incoming.left(incoming.indexOf("\r\n"));
+                    if (requestLine.startsWith("POST /api/v4/posts ")) {
+                        const auto headerEnd = incoming.indexOf("\r\n\r\n");
+                        qint64 contentLength = 0;
+                        for (const auto& line : incoming.left(headerEnd).split('\n')) {
+                            if (line.toLower().startsWith("content-length:"))
+                                contentLength = line.mid(15).trimmed().toLongLong();
+                        }
+                        if (incoming.size() - headerEnd - 4 < contentLength)
+                            return;
+                    }
+                    socket->setProperty("replied", true);
                     QByteArray cookie;
                     for (const QByteArray& line : incoming.split('\n')) {
                         if (line.startsWith("Cookie:") || line.startsWith("cookie:"))
@@ -115,6 +124,13 @@ public:
                                  .arg(QString::fromUtf8(id))},
                             {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")}
                         }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/posts ")) {
+                        postCreates.append(QJsonDocument::fromJson(
+                            incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
+                        // A terminal failure lets the test inspect the immutable
+                        // payload on a subsequent explicit retry.
+                        status = QByteArrayLiteral("400 Bad Request");
+                        body = QByteArrayLiteral(R"({"message":"fixture rejection"})");
                     } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
                         body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
@@ -295,6 +311,7 @@ public:
     QJsonArray ownTeams;
     QJsonArray ownChannels;
     QJsonObject cachedPost;
+    QVector<QJsonObject> postCreates;
     bool holdIdentity = false;
     bool rejectIdentity = false;
     int transientIdentityResponses = 0;
@@ -861,8 +878,14 @@ private slots:
         // Retire before the queued send starts. A replacement session must
         // not recover the same record as a draft or auto-resend it.
         const QString pendingId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QCOMPARE(outbox->enqueue(*cachedChannel, QStringLiteral("Unsent"), {}, {}, {}, pendingId),
-                 pendingId);
+        const QJsonObject priorityMetadata{
+            {QStringLiteral("priority"), QJsonObject{
+                {QStringLiteral("priority"), QStringLiteral("urgent")}}}};
+        QCOMPARE(outbox->enqueueMessage(*cachedChannel, QStringLiteral("Unsent"), {}, {},
+                                       post->id, pendingId, priorityMetadata), pendingId);
+        QCOMPARE(outbox->pendingPost(pendingId)->metadata, priorityMetadata);
+        QVERIFY(outbox->pendingPost(pendingId)->wireMessage.endsWith(QStringLiteral("Unsent")));
+        QVERIFY(outbox->pendingPost(pendingId)->wireMessage != QStringLiteral("Unsent"));
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
@@ -877,6 +900,7 @@ private slots:
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        QCOMPARE(outbox->pendingPost(pendingId)->metadata, priorityMetadata);
         DraftEntry offlineDraft;
         drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {});
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
@@ -934,6 +958,17 @@ private slots:
         drafts->removeDraft(channelId, {});
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->attemptCount, 0);
+        QVERIFY(server.postCreates.isEmpty());
+        QVERIFY(outbox->retry(pendingId));
+        QTRY_COMPARE(server.postCreates.size(), 1);
+        QTRY_COMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        const auto firstCreate = server.postCreates.first();
+        QCOMPARE(firstCreate.value(QStringLiteral("metadata")).toObject(), priorityMetadata);
+        QCOMPARE(firstCreate.value(QStringLiteral("pending_post_id")).toString(), pendingId);
+        QVERIFY(outbox->retry(pendingId));
+        QTRY_COMPARE(server.postCreates.size(), 2);
+        QTRY_COMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
+        QCOMPARE(server.postCreates.last(), firstCreate);
         QVERIFY(outbox->cancel(pendingId));
         QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
         QCOMPARE(persistentSource->postAt(0), post);

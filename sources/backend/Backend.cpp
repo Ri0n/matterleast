@@ -59,6 +59,8 @@
 #include "PostRepository.h"
 #include "FollowingModel.h"
 #include "AttachmentService.h"
+#include "AttachmentUploadService.h"
+#include "PostCreateService.h"
 #include "ServerUiService.h"
 #include "ConversationsManager.h"
 #include "PendingPostService.h"
@@ -762,6 +764,8 @@ void Backend::resetSession(bool clearStorage)
 	//reinit all network connectors
 	timeoutTimer.disconnect ();
     HTTPConnector::resetSessionTransports(&_networkSession);
+    if (_attachmentUploads)
+        _attachmentUploads->clear();
     if (auto* attachments = findChild<AttachmentService*>(
             QString(), Qt::FindDirectChildrenOnly)) {
         attachments->clearSessionState();
@@ -806,6 +810,8 @@ void Backend::prepareForLogout()
     // handlers are suppressed instead of touching destroyed post widgets.
     webSocketConnector.close();
     HTTPConnector::resetSessionTransports(&_networkSession);
+    if (_attachmentUploads)
+        _attachmentUploads->clear();
     if (auto* attachments = findChild<AttachmentService*>(
             QString(), Qt::FindDirectChildrenOnly)) {
         attachments->clearSessionState();
@@ -2347,6 +2353,20 @@ void Backend::sendSubmitDialog (const QJsonDocument& json)
 const BackendUser& Backend::getLoginUser () const
 {
 	return *storage.loginUser;
+}
+
+AttachmentUploadService& Backend::attachmentUploads()
+{
+    if (!_attachmentUploads)
+        _attachmentUploads = new AttachmentUploadService(*this);
+    return *_attachmentUploads;
+}
+
+PostCreateService& Backend::postCreator()
+{
+    if (!_postCreator)
+        _postCreator = new PostCreateService(*this);
+    return *_postCreator;
 }
 
 DraftService& Backend::drafts()

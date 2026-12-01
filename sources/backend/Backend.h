@@ -63,6 +63,8 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
+class AttachmentUploadService;
+class PostCreateService;
 
 class Backend: public QObject
 {
@@ -341,6 +343,8 @@ public:
     ConversationsManager& conversations();
     PendingPostService& pendingPosts();
     DraftService& drafts();
+    AttachmentUploadService& attachmentUploads();
+    PostCreateService& postCreator();
     ConversationsManager* existingConversations() const;
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
@@ -463,6 +467,8 @@ private:
     QPointer<ConversationsManager>          _conversations;
     QPointer<PendingPostService>      _outbox;
     QPointer<DraftService>            _drafts;
+    QPointer<AttachmentUploadService> _attachmentUploads;
+    QPointer<PostCreateService>       _postCreator;
     EmojiRegistry                   _emojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 
