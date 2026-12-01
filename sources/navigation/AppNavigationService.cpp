@@ -269,18 +269,36 @@ private:
 
 AppNavigationService& AppNavigationService::instance(Backend& backend)
 {
-    if (auto* existing = backend.findChild<AppNavigationService*>(
-            QStringLiteral("appNavigationService"), Qt::FindDirectChildrenOnly)) {
-        return *existing;
-    }
-    return *new AppNavigationService(backend);
+    return backend.appNavigation();
 }
 
-AppNavigationService::AppNavigationService(Backend& sourceBackend)
-    : QObject(&sourceBackend)
-    , backend(sourceBackend)
+AppNavigationService::AppNavigationService(Storage& accountStorage, PostRepository& accountRepository,
+                                           QObject* parent)
+    : QObject(parent)
+    , storage(accountStorage)
+    , repository(accountRepository)
 {
     setObjectName(QStringLiteral("appNavigationService"));
+}
+
+void AppNavigationService::setBackend(Backend* session)
+{
+    if (session && &session->getStorage() != &storage)
+        return;
+    if (backend == session)
+        return;
+    cancelPendingNavigation();
+    // Frontend callbacks currently capture the concrete Backend. A binding
+    // must be reinstalled explicitly for a replacement session.
+    if (presentationOwner)
+        unbindPresentation(*presentationOwner);
+    backend = session;
+}
+
+void AppNavigationService::detachBackend(Backend& session)
+{
+    if (backend == &session)
+        setBackend(nullptr);
 }
 
 bool AppNavigationService::bindPresentation(QObject& owner, ExistingDestinationActivator activate)
@@ -332,7 +350,7 @@ bool AppNavigationService::activateExistingDestination(
 BackendChannel* AppNavigationService::findChannel(const QString& teamName,
                                                    const QString& channelName) const
 {
-    for (BackendChannel* channel : backend.getStorage().channels) {
+    for (BackendChannel* channel : storage.channels) {
         if (!channel
             || (channel->name != channelName && channel->id != channelName)) {
             continue;
@@ -351,7 +369,7 @@ BackendChannel* AppNavigationService::findPostChannel(const QString& postId) con
         return nullptr;
     }
 
-    for (BackendChannel* channel : backend.getStorage().channels) {
+    for (BackendChannel* channel : storage.channels) {
         if (channel && channel->postIdToPost.contains(postId)) {
             return channel;
         }
@@ -362,7 +380,7 @@ BackendChannel* AppNavigationService::findPostChannel(const QString& postId) con
 void AppNavigationService::openChannel(const QString& channelId)
 {
     beginNavigation();
-    if (channelId.isEmpty() || !backend.getStorage().getChannelById(channelId)) {
+    if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
         return;
     }
 
@@ -380,7 +398,7 @@ void AppNavigationService::openChannel(const QString& channelId)
 void AppNavigationService::openChannelInTab(const QString& channelId)
 {
     beginNavigation();
-    if (channelId.isEmpty() || !backend.getStorage().getChannelById(channelId)) {
+    if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
         return;
     }
     emit tabRequested(channelId, QString(), QString(), QStringList(),
@@ -391,7 +409,7 @@ void AppNavigationService::openThread(const QString& channelId, const QString& r
 {
     beginNavigation();
     if (channelId.isEmpty() || rootId.isEmpty()
-        || !backend.getStorage().getChannelById(channelId)) {
+        || !storage.getChannelById(channelId)) {
         return;
     }
 
@@ -413,7 +431,7 @@ void AppNavigationService::openThreadInTab(const QString& channelId,
 {
     beginNavigation();
     if (channelId.isEmpty() || rootId.isEmpty()
-        || !backend.getStorage().getChannelById(channelId)) {
+        || !storage.getChannelById(channelId)) {
         return;
     }
     emit tabRequested(channelId, rootId, QString(), QStringList(),
@@ -436,7 +454,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         return;
     }
 
-    const QUrl serverUrl(backend.networkSession().host());
+    const QUrl serverUrl(storage.serverEndpoint());
     const MattermostUrlRoute route =
         MattermostUrlRouter::classify(url, serverUrl);
 
@@ -456,12 +474,14 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         // using the same API/cache as ~channel display-name lookups, then
         // materialize the channel before navigating to it.
         const quint64 generation = beginNavigation();
+        if (!backend)
+            return;
         QPointer<AppNavigationService> guard(this);
         const QString teamName = route.teamName;
-        ChannelReferenceService::instance(backend).resolveId(
+        ChannelReferenceService::instance(*backend).resolveId(
             teamName, route.target,
             [guard, generation, inTab, teamName](const QString& channelId) {
-                if (!guard || !guard->navigationRequests.isCurrent(generation)) {
+                if (!guard || !guard->backend || !guard->navigationRequests.isCurrent(generation)) {
                     return;
                 }
                 if (channelId.isEmpty()) {
@@ -484,19 +504,19 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
                 };
 
                 if (BackendChannel* channel =
-                        guard->backend.getStorage().getChannelById(channelId)) {
+                        guard->storage.getChannelById(channelId)) {
                     if (channel->team && channel->team->name == teamName) {
                         navigate(*channel);
                     }
                     return;
                 }
 
-                for (auto& entry : guard->backend.getStorage().teams) {
+                for (auto& entry : guard->storage.teams) {
                     BackendTeam& team = entry.second;
                     if (team.name != teamName) {
                         continue;
                     }
-                    guard->backend.retrieveChannel(
+                    guard->backend->retrieveChannel(
                         team, channelId,
                         [navigate, teamName](BackendChannel& loaded) {
                             if (loaded.team && loaded.team->name == teamName) {
@@ -515,13 +535,13 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         if (username.startsWith(QLatin1Char('@'))) {
             username.remove(0, 1);
         }
-        for (const auto& entry : backend.getStorage().getAllUsers()) {
+        for (const auto& entry : storage.getAllUsers()) {
             const BackendUser& user = entry.second;
             if (QString::compare(user.username, username, Qt::CaseInsensitive) != 0) {
                 continue;
             }
             if (BackendChannel* channel =
-                    backend.getStorage().getDirectChannelByUserId(user.id)) {
+                    storage.getDirectChannelByUserId(user.id)) {
                 if (inTab) {
                     openChannelInTab(channel->id);
                 } else {
@@ -532,7 +552,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
             break;
         }
     } else if (route.kind == MattermostUrlRoute::Kind::GroupMessage) {
-        for (BackendChannel* channel : backend.getStorage().channels) {
+        for (BackendChannel* channel : storage.channels) {
             if (!channel || channel->type != BackendChannel::groupChannel
                 || channel->name != route.target) {
                 continue;
@@ -583,9 +603,11 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
         return;
     }
 
+    if (!backend)
+        return;
     QPointer<AppNavigationService> guard(this);
     auto* resolver = new NavigationPostResolver(
-        backend,
+        *backend,
         postId,
         [guard, postId, navigationGeneration, inTab](BackendChannel* channel) {
             if (!guard || !guard->navigationRequests.isCurrent(navigationGeneration)) {
@@ -599,7 +621,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
             guard->openPostInChannel(
                 *channel, postId, navigationGeneration, inTab);
         },
-        this);
+        backend.data());
     resolver->start();
 }
 
@@ -611,7 +633,7 @@ void AppNavigationService::openThreadAtLastViewed(const QString& channelId,
                                                   bool preserveIfOpen)
 {
     const quint64 navigationGeneration = beginNavigation();
-    BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+    BackendChannel* channel = storage.getChannelById(channelId);
     if (!channel || rootId.isEmpty()) {
         if (callback) {
             callback(false);
@@ -620,7 +642,7 @@ void AppNavigationService::openThreadAtLastViewed(const QString& channelId,
     }
 
     QPointer<AppNavigationService> guard(this);
-    PostRepository::instance(backend).loadThreadFromTime(
+    repository.loadThreadFromTime(
         *channel, rootId, 30, lastViewedAt,
         [guard, channelId, rootId, lastViewedAt, fallbackPostId, preserveIfOpen,
          navigationGeneration, callback = std::move(callback)](const PostRepository::Page& page) mutable {
@@ -631,7 +653,7 @@ void AppNavigationService::openThreadAtLastViewed(const QString& channelId,
                 return;
             }
 
-            BackendChannel* currentChannel = guard->backend.getStorage().getChannelById(channelId);
+            BackendChannel* currentChannel = guard->storage.getChannelById(channelId);
             QString targetPostId;
             if (page.success && currentChannel) {
                 for (const QString& postId : page.postIds) {
@@ -770,7 +792,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
             }
 
             QPointer<AppNavigationService> guard(this);
-            PostRepository::instance(backend).loadPost(
+            repository.loadPost(
                 rootId,
                 [guard, channelId, postId, rootId, navigationGeneration, inTab](
                     const PostRepository::PostResult& result) {
@@ -781,7 +803,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                     }
 
                     BackendChannel* currentChannel =
-                        guard->backend.getStorage().getChannelById(channelId);
+                        guard->storage.getChannelById(channelId);
                     BackendPost* root = currentChannel
                         ? currentChannel->postIdToPost.value(rootId, nullptr) : nullptr;
                     BackendPost* target = currentChannel
@@ -797,9 +819,17 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
         }
     }
 
+    if (!backend) {
+        // A cached body can be opened without claiming authoritative context
+        // or forcing a network operation while the account is disconnected.
+        if (channel.postIdToPost.contains(postId))
+            presentPost(channel.id, postId, QString(), QStringList(), false, false, inTab);
+        return;
+    }
+
     QPointer<AppNavigationService> guard(this);
     const QString channelId = channel.id;
-    PostRepository::instance(backend).loadChannelAround(
+    repository.loadChannelAround(
         channel, postId,
         [guard, channelId, postId, navigationGeneration, inTab](
             const PostRepository::Context& context) {
@@ -810,7 +840,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
 
             QString rootId;
             if (BackendChannel* currentChannel =
-                    guard->backend.getStorage().getChannelById(channelId)) {
+                    guard->storage.getChannelById(channelId)) {
                 if (BackendPost* target =
                         currentChannel->postIdToPost.value(postId, nullptr)) {
                     rootId = target->root_id;

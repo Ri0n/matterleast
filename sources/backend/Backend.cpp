@@ -66,6 +66,7 @@
 #include "PendingPostService.h"
 #include "DraftService.h"
 #include "CustomEmojiService.h"
+#include "navigation/AppNavigationService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
 #include "RealtimeFallbackService.h"
@@ -343,7 +344,7 @@ Backend::Backend(QObject *parent)
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
                  PendingPostService* outbox, DraftService* drafts,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry)
+                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -354,6 +355,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_outbox(outbox)
 ,_drafts(drafts)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
+,_navigation(navigation)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -457,6 +459,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 
 Backend::~Backend()
 {
+    if (_navigation)
+        _navigation->detachBackend(*this);
     if (_posts)
         _posts->detachBackend(*this);
     if (_following)
@@ -696,6 +700,8 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     storage.attachSession(&_networkSession);
     if (_posts)
         _posts->setBackend(this);
+    if (_navigation)
+        _navigation->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -734,6 +740,8 @@ void Backend::suspendSession()
 
 void Backend::resetSession(bool clearStorage)
 {
+    if (_navigation)
+        _navigation->detachBackend(*this);
     serverDialogsMap.clear();
     if (isLoggedIn) {
         // Account-scoped capabilities must be revoked before the blanket
@@ -799,6 +807,8 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
+    if (_navigation)
+        _navigation->detachBackend(*this);
     CustomEmojiService::instance(*this).setRegistryActive(false);
     serverDialogsMap.clear();
     if (isLoggedIn) {
@@ -2372,6 +2382,20 @@ PostCreateService& Backend::postCreator()
     if (!_postCreator)
         _postCreator = new PostCreateService(*this);
     return *_postCreator;
+}
+
+AppNavigationService& Backend::appNavigation()
+{
+    if (!_navigation) {
+        _navigation = new AppNavigationService(storage, postRepository(), this);
+        _navigation->setBackend(this);
+    }
+    return *_navigation;
+}
+
+AppNavigationService* Backend::existingAppNavigation() const
+{
+    return _navigation.data();
 }
 
 DraftService& Backend::drafts()

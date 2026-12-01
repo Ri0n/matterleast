@@ -366,6 +366,32 @@ private slots:
         QVERIFY(!service.isNavigationCurrent(second));
     }
 
+    void retainedNavigationResolvesCachedChannelsWithoutBackend()
+    {
+        Account account(QStringLiteral("cached"), nullptr);
+        Account other(QStringLiteral("other"), nullptr);
+        auto* channel = account.storage()->addGroupChannel(
+            QJsonObject{{"id", "cached-channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto& service = account.navigation();
+        QCOMPARE(&service, &account.navigation());
+        QSignalSpy requested(&service, &AppNavigationService::channelRequested);
+        service.openChannel(channel->id);
+        QCOMPARE(requested.size(), 1);
+        service.openThread(channel->id, QStringLiteral("root"));
+        QCOMPARE(requested.size(), 2);
+        service.openChannel(QStringLiteral("unknown"));
+        QCOMPARE(requested.size(), 2);
+        QSignalSpy unrelated(&other.navigation(), &AppNavigationService::channelRequested);
+        other.navigation().openChannel(channel->id);
+        QVERIFY(unrelated.isEmpty());
+        Backend standalone;
+        auto& local = AppNavigationService::instance(standalone);
+        const auto generation = local.beginNavigation();
+        standalone.prepareForLogout();
+        QVERIFY(!local.isNavigationCurrent(generation));
+    }
+
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()
     {
         Backend first;

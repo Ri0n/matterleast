@@ -21,6 +21,7 @@ class ConversationsManager;
 class PendingPostService;
 class DraftService;
 class EmojiRegistry;
+class AppNavigationService;
 class AccountManager;
 class BackendChannel;
 class AbstractPostSource;
@@ -53,6 +54,7 @@ public:
     ConversationsManager& conversations();
     PendingPostService& outbox();
     DraftService& drafts();
+    AppNavigationService& navigation();
     EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     // Acquire the existing retained source, or create a new presentation chain.
     AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
@@ -107,6 +109,7 @@ private:
     std::unique_ptr<ConversationsManager> _conversations;
     std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<DraftService> _drafts;
+    std::unique_ptr<AppNavigationService> _navigation;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

@@ -10,6 +10,7 @@
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
 #include "navigation/ViewNavigationSession.h"
+#include "navigation/AppNavigationService.h"
 #include "chat-area/OutboxPostSource.h"
 #include "backend/types/BackendChannel.h"
 #include <QLoggingCategory>
@@ -92,6 +93,13 @@ DraftService& Account::drafts()
     return *_drafts;
 }
 
+AppNavigationService& Account::navigation()
+{
+    if (!_navigation)
+        _navigation = std::make_unique<AppNavigationService>(*_storage, posts());
+    return *_navigation;
+}
+
 AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QString& rootId,
                                              QObject& owner, bool& restored)
 {
@@ -166,7 +174,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts(), _emojiRegistry));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts(), _emojiRegistry, &navigation()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -501,6 +509,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 void Account::clearSessionServices()
 {
     _emojiRegistry->clearCustomEmojis();
+    if (_navigation)
+        _navigation->cancelPendingNavigation();
     if (_outbox)
         _outbox->clear();
     if (_drafts)

@@ -16,3 +16,7 @@ AppNavigationService remains a session-owned route/resolve/cancel service. MainW
 ### Shared timeline orchestration
 
 `Account` acquires and retains account-qualified sources; `OutboxPostSource::create` composes the existing chain, and the authoritative source handles recovery through its virtual method. It requires a QObject owner, not a widget or a live Backend for account attachment. Desktop still owns its visibility/activation and positioning; no additional cache or source is introduced. See A6 for semantic read extraction. The remaining view state and frontend retirement are not complete.
+
+### Account-owned navigation
+
+AppNavigationService now belongs to Account and operates on its existing Storage and PostRepository. Known channel/thread destinations and cached root targets no longer require a live transport. Cold permalink resolution stays in a Backend-owned request object; a retired session invalidates pending navigation and unbinds presentation callbacks capturing that session before cancellation. Frontends rebind when they attach the replacement session. Standalone Backend fixtures keep their own service. This does not yet keep desktop ChatAreas alive across retirement: the frontend currently still requires an attached Backend to present those destinations.

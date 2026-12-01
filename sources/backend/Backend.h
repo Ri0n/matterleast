@@ -63,6 +63,7 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
+class AppNavigationService;
 class AttachmentUploadService;
 class PostCreateService;
 
@@ -343,6 +344,8 @@ public:
     ConversationsManager& conversations();
     PendingPostService& pendingPosts();
     DraftService& drafts();
+    AppNavigationService& appNavigation();
+    AppNavigationService* existingAppNavigation() const;
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
     ConversationsManager* existingConversations() const;
@@ -444,7 +447,7 @@ private:
     Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
             PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {});
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
     void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -472,6 +475,7 @@ private:
     QPointer<PostCreateService>       _postCreator;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
+    QPointer<AppNavigationService> _navigation;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;
