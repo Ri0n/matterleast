@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #453; shared per-viewport timeline state and source replacement fixes pending CI.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #453; timeline service binding and source replacement fixes pending CI.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -65,7 +65,7 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 | A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback accepted (#445). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
 | A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
 | A5 | Started: semantic navigation/presentation boundary accepted (#445); shared timeline acquisition, retention, recovery and read dispatch accepted (#446); remaining conversation state and view/session independence remain. |
-| A6 | Active: shared semantic read dispatch accepted (#446); generic QtCore height index, viewport ranges and anchor arithmetic accepted (#448). Logical state, demand and eviction planning accepted (#449); seek generation, sticky-end intent and persistent viewport lock state accepted (#450). Test suite consolidation accepted (#451). Shared sync/restore priority, geometry visibility, unread queries, sparse availability reconciliation and manual-unread gate accepted (#453). Per-viewport read/checkpoint and semantic navigation state, source replacement fencing and account-owned unread completion pending CI. Remaining shared source binding/Qt Quick adapter, session-independent views and manual desktop regression. |
+| A6 | Active: shared semantic read dispatch accepted (#446); generic QtCore height index, viewport ranges and anchor arithmetic accepted (#448). Logical state, demand and eviction planning accepted (#449); seek generation, sticky-end intent and persistent viewport lock state accepted (#450). Test suite consolidation accepted (#451). Shared sync/restore priority, geometry visibility, unread queries, sparse availability reconciliation and manual-unread gate accepted (#453). Keep per-view navigation/read coordination in the frontend until a concrete second consumer justifies shared state. Account-owned unread completion, stable service bindings and source replacement fixes pending CI; session-independent views and manual desktop regression remain. |
 | A7 | Started: direct account draft binding, shared quote/priority submission and explicit Backend-owned upload/mutation services accepted (#447); remaining editor/view lifetime and upload orchestration pending. |
 | A8–A9 | Pending. |
 | B1–B7 | Pending; no Android frontend yet. |

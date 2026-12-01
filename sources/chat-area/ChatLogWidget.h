@@ -12,8 +12,7 @@
 #include <QString>
 
 #include "AbstractPostSource.h"
-#include "TimelineReadState.h"
-#include "TimelineNavigationState.h"
+#include "ManualUnreadVisibilityGate.h"
 #include "PostListWidget.h"
 
 class QFrame;
@@ -25,6 +24,9 @@ namespace Mattermost {
 
 class Backend;
 class BackendPost;
+class FollowingModel;
+class ConversationsManager;
+class PendingPostService;
 class AttentionFlashLifetime;
 class ChatArea;
 class PostWidget;
@@ -133,11 +135,9 @@ private:
     int firstUnreadEdgeIndex() const;
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();
-    void scheduleUnreadEdgeFinalize();
-    void reconcileUnreadTarget(bool mappingChanged = false);
+    void reconcileUnreadTarget(bool remapped = false);
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
-    void acknowledgeVisibleLiveThreadPost(const BackendPost& post);
     void applyAuthorRunPresentation(int index, PostWidget& widget);
     void refreshMaterializedAuthorRuns();
     void scheduleAuthorRunRefresh();
@@ -158,7 +158,10 @@ private:
     void applyPendingPresentation(PostWidget& widget,
                                   const PendingPost& pending);
 
-    Backend* backend = nullptr;
+    QPointer<Backend> backend;
+    QPointer<FollowingModel> following_;
+    QPointer<ConversationsManager> conversations_;
+    QPointer<PendingPostService> outbox_;
     ChatArea* chatArea = nullptr;
     QPointer<AbstractPostSource> postSource;
     QPointer<PostWidget> editedPostWidget;
@@ -169,20 +172,34 @@ private:
     std::unique_ptr<AttentionFlashLifetime> _attentionFlashLifetime;
     QVector<QMetaObject::Connection> sourceConnections;
 
-    TimelineNavigationState navigation_;
+    QString navigationPostId;
     QString pendingHighlightPostId;
-    bool navigationFinalizePending_ = false;
-    bool unreadFinalizePending_ = false;
-    quint64 sourceRevision_ = 0;
+    int navigationLogicalIndex = -1;
+    Alignment navigationAlignment = Alignment::Center;
+    std::optional<SemanticViewportBookmark> _navigationSemanticBookmark;
+    int navigationQuietPeriodMs = 2000;
+    bool navigationLockPending = false;
+    bool navigationRecenterPending = false;
     bool readCursorUpdatePending_ = false;
     bool authorRunRefreshPending_ = false;
     bool _initialScrollBarPulsePending = true;
+    ManualUnreadVisibilityGate manualUnreadGate_;
 
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
+    bool autoUnreadHeadConsumed_ = false;
+    bool manualUnreadTail_ = false;
     int previousScrollValue_ = 0;
-    TimelineReadState readState_;
+    int pendingUnreadIndex_ = -1;
+    QString pendingUnreadPostId_;
+    quint64 sourceRevision_ = 0;
+    bool navigationFinalizePending_ = false;
+    uint64_t observedReadAt_ = 0;
+    QString observedReadPostId_;
     QTimer* readProgressTimer_ = nullptr;
+    bool readProgressInFlight_ = false;
+    uint64_t readProgressSentAt_ = 0;
+    quint64 readProgressGeneration_ = 0;
 
     bool messageSelectionMode_ = false;
     bool messageSelectionDragActive_ = false;
