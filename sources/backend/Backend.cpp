@@ -584,7 +584,7 @@ void Backend::restoreLogin(const BackendLoginData& credentials,
                            std::function<void(const QString&)> callback)
 {
     stopSavedLoginRetry();
-    if (credentials.token.isEmpty() || isLoggedIn) {
+    if (credentials.token.isEmpty() || isLoggedIn || _networkSession.retired()) {
         if (callback) callback({});
         return;
     }
@@ -865,11 +865,14 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 
 void Backend::reset ()
 {
-    resetSession(true);
+    if (!_networkSession.retired())
+        resetSession(true);
 }
 
 void Backend::suspendSession()
 {
+    if (_networkSession.retired())
+        return;
     resetSession(false);
     storage.detachSession(&_networkSession);
 }
@@ -943,6 +946,8 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
+    if (_networkSession.retired())
+        return;
     stopWebSocketRetry();
     CustomEmojiService::instance(*this).setRegistryActive(false);
     serverDialogsMap.clear();
@@ -964,6 +969,8 @@ void Backend::prepareForLogout()
 
 void Backend::logout(std::function<void()> callback)
 {
+    if (_networkSession.retired())
+        return;
     stopWebSocketRetry();
     serverDialogsMap.clear();
     NetworkRequest request(_networkSession, QStringLiteral("users/logout"));
@@ -989,6 +996,8 @@ void Backend::logout(std::function<void()> callback)
         // inside QNetworkReply::finished. Complete on the Backend event loop
         // after the transport callback has returned.
         QMetaObject::invokeMethod(this, [this, callback] {
+            if (_networkSession.retired())
+                return;
             reset();
             if (callback)
                 callback();

@@ -933,8 +933,16 @@ private slots:
                        Account::TokenPersistence::AlreadyStored);
         QVERIFY(!account->backend());
         QCOMPARE(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
-        QTRY_VERIFY(rejected);
+        // Destroy the retired object while the replacement still owns its
+        // pending request. No destructor may reset shared account state.
+        storage->localPostDeleteTracker.noteRequest(QUrl(QStringLiteral("https://example.test/api/v4/posts/new-delete")));
+        retiring->reset();
+        QCOMPARE(storage->loginUser, cachedUser.data());
+        QCoreApplication::sendPostedEvents(retiring.data(), QEvent::DeferredDelete);
         QVERIFY(retiring.isNull());
+        QVERIFY(storage->localPostDeleteTracker.take(QStringLiteral("new-delete")));
+        QVERIFY(account->loginInProgress());
+        QTRY_VERIFY(rejected);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
         QCOMPARE(account->storage(), storage);

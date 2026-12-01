@@ -478,6 +478,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
             });
         }
     }
+    if (backend() != session || session->networkSession().retired())
+        return false;
     session->startAccountData();
     emit sessionChanged(session);
     _manager.sessionStarted(this, previousViewId);
