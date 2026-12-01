@@ -45,6 +45,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
+#include "backend/RealtimeFallbackService.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -292,8 +293,7 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 ChatArea::~ChatArea()
 {
     // Stop backend typing callbacks before deleting ui/viewport children.
-    if (auto* transport = session())
-        transport->setTypingViewVisible(this, channel.id, root_id, false);
+    setSessionViewVisible(session(), false);
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     deinit();
@@ -454,8 +454,7 @@ void ChatArea::setThreadFollowing(bool following)
 void ChatArea::bindSession(Backend* transport)
 {
     if (session_ == transport && chatActionsMenu && (transport || !sessionConnections_)) return;
-    if (session_)
-        session_->setTypingViewVisible(this, channel.id, root_id, false);
+    setSessionViewVisible(session_.data(), false);
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
@@ -491,7 +490,7 @@ void ChatArea::bindSession(Backend* transport)
             updateTypingOverlay();
     });
     bindComposerSession(*context);
-    if (isVisible()) transport->setTypingViewVisible(this, channel.id, root_id, true);
+    if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
         if (channel.type == BackendChannel::directChannel) {
             auto& profiles = UserProfileService::instance(*transport);
@@ -1014,9 +1013,15 @@ void ChatArea::requestTimelineRecovery()
     });
 }
 
+void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
+{
+    if (!transport) return;
+    transport->setTypingViewVisible(this, channel.id, root_id, visible);
+    RealtimeFallbackService::setDemand(*transport, *this, channel, visible);
+}
+
 void ChatArea::onActivate()
 {
-    if (auto* transport = session()) transport->setCurrentChannel(channel);
 
     // Pinned is an inspection mode, not durable channel state. Entering a chat
     // always returns to the canonical conversation surface.
@@ -1026,7 +1031,7 @@ void ChatArea::onActivate()
 
     init();
     if (isVisible()) {
-        if (auto* transport = session()) transport->setTypingViewVisible(this, channel.id, root_id, true);
+        setSessionViewVisible(session(), true);
     }
     updateTypingOverlay();
     if (timelineRecoveryPending) requestTimelineRecovery();
@@ -1035,7 +1040,7 @@ void ChatArea::onActivate()
 void ChatArea::onDeactivate()
 {
     // Notify navigation before sidebar selection detaches our measured view.
-    if (auto* transport = session()) transport->setTypingViewVisible(this, channel.id, root_id, false);
+    setSessionViewVisible(session(), false);
     setTypingOverlayVisible(false, true);
     emit aboutToDeactivate();
 

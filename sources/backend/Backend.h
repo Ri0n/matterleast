@@ -317,10 +317,6 @@ public:
 
 	const BackendUser& getLoginUser () const;
 
-	void setCurrentChannel (BackendChannel& channel);
-
-	BackendChannel* getCurrentChannel () const;
-
     WebSocketConnector::ConnectionState webSocketConnectionState() const;
     void retryWebSocketConnectionNow();
     void probeWebSocketConnection();
@@ -512,7 +508,6 @@ private:
     WebSocketConnector				webSocketConnector;
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
-    QPointer<BackendChannel>            currentChannel;
     QString                             currentTeamContextId;
     QSet<QString> _flaggedPostIds;
     TypingActivityState _typingActivity;

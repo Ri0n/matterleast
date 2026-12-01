@@ -286,7 +286,7 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         return;
     }
 
-    const BackendChannel* currentChannel = owner->getCurrentChannel();
+    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,
@@ -335,7 +335,7 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         return;
     }
 
-    if (owner->getCurrentChannel() == channel && !entry->requiresAttention()) {
+    if (currentChannel == channel && !entry->requiresAttention()) {
         AppNavigationService::instance(*owner).openChannel(channelId);
         return;
     }

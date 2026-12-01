@@ -18,14 +18,42 @@ constexpr int PollPageSize = 100;
 
 }
 
-RealtimeFallbackService& RealtimeFallbackService::instance(Backend& backend)
+void RealtimeFallbackService::setDemand(Backend& backend, QObject& consumer,
+                                        BackendChannel& channel, bool enabled)
 {
-    static QHash<Backend*, QPointer<RealtimeFallbackService>> instances;
-    QPointer<RealtimeFallbackService>& service = instances[&backend];
-    if (!service) {
-        service = new RealtimeFallbackService(backend);
+    auto* service = backend.findChild<RealtimeFallbackService*>(
+        QString(), Qt::FindDirectChildrenOnly);
+    if (!enabled) {
+        if (service) service->unwatch(&consumer);
+        return;
     }
-    return *service;
+    if (&channel.storage != &backend.getStorage())
+        return;
+    if (!service)
+        service = new RealtimeFallbackService(backend);
+    service->watch(consumer, channel);
+}
+
+void RealtimeFallbackService::watch(QObject& consumer, BackendChannel& channel)
+{
+    if (watches.value(&consumer).channel == &channel)
+        return;
+    unwatch(&consumer);
+    Watch watch;
+    watch.channel = &channel;
+    watch.destroyed = connect(&consumer, &QObject::destroyed, this,
+                              [this, key = &consumer] { unwatch(key); });
+    watches.insert(&consumer, watch);
+    if (backend.webSocketConnectionState() == WebSocketConnector::ConnectionState::WaitingForReconnect)
+        startPolling();
+}
+
+void RealtimeFallbackService::unwatch(QObject* consumer)
+{
+    const auto watch = watches.take(consumer);
+    disconnect(watch.destroyed);
+    if (watches.isEmpty())
+        stopPolling();
 }
 
 RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
@@ -44,7 +72,7 @@ RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
 
 void RealtimeFallbackService::startPolling()
 {
-    if (polling || !backend.loggedIn()) {
+    if (polling || watches.isEmpty() || !backend.loggedIn()) {
         return;
     }
 
@@ -67,15 +95,24 @@ void RealtimeFallbackService::stopPolling()
 
 void RealtimeFallbackService::pollNow()
 {
-    if (!polling || requestInFlight) {
+    if (!polling || !backend.loggedIn())
         return;
+    // A channel and its detached threads may have several subscribers. Poll
+    // each channel once, without coupling the transport to frontend identity.
+    QHash<QString, QPointer<BackendChannel>> channels;
+    for (const auto& watch : watches) {
+        if (watch.channel)
+            channels.insert(watch.channel->id, watch.channel);
     }
-
-    BackendChannel* channel = backend.getCurrentChannel();
-    if (!channel) {
-        return;
+    for (const auto& channel : channels) {
+        if (channel && !requestsInFlight.contains(channel->id))
+            pollChannel(*channel);
     }
+}
 
+void RealtimeFallbackService::pollChannel(BackendChannel& source)
+{
+    auto* channel = &source;
     QSet<QString> knownPostIds;
     for (auto it = channel->postIdToPost.cbegin(); it != channel->postIdToPost.cend(); ++it) {
         knownPostIds.insert(it.key());
@@ -93,15 +130,16 @@ void RealtimeFallbackService::pollNow()
         }
     }
 
-    requestInFlight = true;
+    const QString channelId = channel->id;
+    requestsInFlight.insert(channelId);
     QPointer<RealtimeFallbackService> guard(this);
     QPointer<BackendChannel> channelGuard(channel);
-    auto deliver = [guard, channelGuard, knownPostIds](const PostRepository::Page& page) {
+    auto deliver = [guard, channelGuard, channelId, knownPostIds](const PostRepository::Page& page) {
         if (!guard) {
             return;
         }
-        guard->requestInFlight = false;
-        if (!page.success || !channelGuard) {
+        guard->requestsInFlight.remove(channelId);
+        if (!page.success || !channelGuard || !guard->backend.loggedIn()) {
             return;
         }
 

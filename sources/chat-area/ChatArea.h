@@ -176,6 +176,7 @@ private:
 	void setupHeaderUi();
     void rebuildHeaderActions();
     void bindSession(Backend* session);
+    void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
     void setThreadFollowing(bool following);
     void refreshCallButton();

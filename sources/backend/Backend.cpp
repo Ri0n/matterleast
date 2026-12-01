@@ -69,7 +69,6 @@
 #include "navigation/AppNavigationService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
-#include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
 #include "types/BackendNewPollData.h"
 #include "reactions/ReactionUsageTracker.h"
@@ -362,7 +361,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
 ,webSocketConnector (webSocketEventHandler)
-,currentChannel (nullptr)
 ,isLoggedIn (false)
 ,autoLoginEnabledFlag (true)
 ,avatarsLoaded(0)
@@ -488,7 +486,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     // Standalone sessions retain the original local resolver behavior. An
     // account's shared registry is bound only after identity verification.
     CustomEmojiService::instance(*this).setRegistryActive(!emojiRegistry);
-	(void)RealtimeFallbackService::instance(*this);
 }
 
 Backend::~Backend()
@@ -707,16 +704,6 @@ void Backend::cancelPendingLogin()
     CustomEmojiService::instance(*this).setRegistryActive(false);
 }
 
-void Backend::setCurrentChannel (BackendChannel& channel)
-{
-	currentChannel = &channel;
-}
-
-BackendChannel* Backend::getCurrentChannel () const
-{
-	return currentChannel;
-}
-
 WebSocketConnector::ConnectionState Backend::webSocketConnectionState() const
 {
     return webSocketConnector.connectionState();
@@ -899,10 +886,6 @@ void Backend::resetSession(bool clearStorage)
         _attachments->clearSessionState();
     }
     webSocketConnector.close();
-    // Session projections must not retain pointers into the old Storage after
-    // logout. Previously currentChannel could still point to a deleted
-    // BackendChannel, even once the MainWindow was destroyed.
-    currentChannel = nullptr;
     currentTeamContextId.clear();
     clearTypingActivity();
     _typingViews.clear();

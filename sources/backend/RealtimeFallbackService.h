@@ -1,36 +1,43 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
+#include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 namespace Mattermost {
 
 class Backend;
+class BackendChannel;
 
-/**
- * Keeps the active channel usable when WebSocket transport is unavailable.
- *
- * WebSocket remains the preferred realtime transport; the account controller
- * owns its reconnect/backoff. While it is disconnected, this service polls the
- * active channel over REST and feeds newly discovered posts through the same
- * live channel/backend signals used by realtime delivery.
- */
+// Optional HTTP fallback for explicitly subscribed channel consumers.
+// The protocol client does not know about active conversations or views.
 class RealtimeFallbackService final : public QObject
 {
+    Q_OBJECT
 public:
-    static RealtimeFallbackService& instance(Backend& backend);
+    static void setDemand(Backend& backend, QObject& consumer,
+                          BackendChannel& channel, bool enabled);
 
 private:
     explicit RealtimeFallbackService(Backend& backend);
-
+    void watch(QObject& consumer, BackendChannel& channel);
+    void unwatch(QObject* consumer);
     void startPolling();
     void stopPolling();
     void pollNow();
+    void pollChannel(BackendChannel& channel);
 
+    struct Watch {
+        QPointer<BackendChannel> channel;
+        QMetaObject::Connection destroyed;
+    };
     Backend& backend;
     QTimer pollTimer;
+    QHash<QObject*, Watch> watches;
+    QSet<QString> requestsInFlight;
     bool polling = false;
-    bool requestInFlight = false;
 };
 
 } // namespace Mattermost

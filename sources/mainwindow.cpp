@@ -67,6 +67,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/FollowingModel.h"
 #include "navigation/NavigationUiController.h"
+#include "navigation/ChannelPageHost.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
@@ -701,6 +702,9 @@ void MainWindow::setupChannelTabs()
     applyUnreadFilters();
 
     attentionList = new AttentionList(channelTabs);
+    auto& pageHost = ChannelPageHost::instance(*ui->chatAreaStackedWidget);
+    recentChannels->setPageHost(pageHost);
+    attentionList->setPageHost(pageHost);
 	attentionList->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	channelTabs->addTab(channelsPage, tr("Channels"));
@@ -1168,9 +1172,11 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
 
     const bool scopedSearch = !channelId.isEmpty();
+    auto* active = ui->channelList->getCurrentPage();
     BackendChannel* channel = scopedSearch
         ? source.getStorage().getChannelById(channelId)
-        : source.getCurrentChannel();
+        : active && active->account()->storage() == &source.getStorage()
+            ? &active->getChannel() : nullptr;
 
     QString preferredTeamId;
     QString presetTerms;

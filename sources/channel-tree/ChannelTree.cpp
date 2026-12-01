@@ -872,7 +872,17 @@ void ChannelTree::setConversationSearchTerm(const QString& term)
         // Leaving search admits the current DM/GM into this account's own
         // categories without disturbing selection or the other accounts.
         if (wasSearching && !sidebar.conversationSearchActive()) {
-            BackendChannel* current = owner->getCurrentChannel();
+            BackendChannel* current = nullptr;
+            if (auto* page = getCurrentPage()) {
+                if (page->account()->storage() == &owner->getStorage())
+                    current = &page->getChannel();
+            } else if (!_channelPages && currentItem()
+                       && currentItem()->data(0, ItemKindRole).toInt() == ChannelItemKind
+                       && currentItem()->data(0, ItemAccountIdRole).toString() == accountIdForBackend(owner)) {
+                // A standalone sidebar has selection but no central surface.
+                current = owner->getStorage().getChannelById(
+                    currentItem()->data(0, ItemIdRole).toString());
+            }
             if (current && (current->type == BackendChannel::directChannel
                             || current->type == BackendChannel::groupChannel))
                 admitStoredConversation(*current);
