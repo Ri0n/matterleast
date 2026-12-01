@@ -60,6 +60,7 @@
 #include "VoiceMessageRecorder.h"
 #include "VoiceRecordingPolicy.h"
 #endif
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -359,7 +360,7 @@ OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
 
 }
 
-void OutgoingPostCreator::init(Backend& backendInstance,
+void OutgoingPostCreator::init(Account& account,
                                BackendChannel& channelInstance,
                                ChatLogWidget& chatLogWidgetInstance,
                                QBoxLayout* attachmentParentLayout,
@@ -368,12 +369,11 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                                QPushButton& addEmojiButtonInstance,
                                QPushButton& sendButtonInstance)
 {
-	backend = &backendInstance;
-    draftService = &backendInstance.drafts();
-    repository_ = &backendInstance.postRepository();
-    outbox_ = &backendInstance.pendingPosts();
+    draftService = &account.drafts();
+    repository_ = &account.posts();
+    outbox_ = &account.outbox();
     channel = &channelInstance;
-    _emojiRegistry = &backendInstance.emojiRegistry();
+    _emojiRegistry = &account.emojiRegistry();
     if (_emojiAddedConnection) {
         disconnect(_emojiAddedConnection);
     }
@@ -400,22 +400,6 @@ void OutgoingPostCreator::init(Backend& backendInstance,
         });
 	chatLogWidget = &chatLogWidgetInstance;
 
-    auto& attachmentUploads =
-        AttachmentUploadService::instance(backendInstance);
-    connect(&attachmentUploads,
-            &AttachmentUploadService::changed,
-            this,
-            [this](const QString& uploadId) {
-        if (!attachmentList) {
-            return;
-        }
-        for (const OutgoingAttachmentItem& item : attachmentList->attachments()) {
-            if (item.id == uploadId) {
-                updateSendButtonState();
-                return;
-            }
-        }
-    });
 	attachmentParent = attachmentParentLayout;
 	statusLabel = &statusLabelInstance;
 	attachButton = &attachButtonInstance;
@@ -510,8 +494,55 @@ void OutgoingPostCreator::init(Backend& backendInstance,
 	connect(addEmojiButton, &QPushButton::clicked,
             this, &OutgoingPostCreator::toggleEmbeddedEmojiPicker);
 
-	setEditingVisual(false);
-	updateSendButtonState();
+    setEditingVisual(false);
+    connect(&account, &Account::sessionChanged, this, &OutgoingPostCreator::bindSession);
+    bindSession(account.backend());
+    updateSendButtonState();
+}
+
+void OutgoingPostCreator::bindSession(Backend* session)
+{
+    if (backend == session && (session || !sessionEndingConnection_)) return;
+    ++sessionGeneration_;
+    disconnect(uploadConnection_);
+    disconnect(sessionEndingConnection_);
+    disconnect(sessionDestroyedConnection_);
+    uploadConnection_ = {};
+    sessionEndingConnection_ = {};
+    sessionDestroyedConnection_ = {};
+    // The full picker still uses the session's custom emoji discovery.
+    destroyRankedEmojiPopup();
+    backend = session;
+    if (!session) {
+        // The outbox owns ordinary sends. Only edits/polls can be waiting in
+        // this editor; preserve their exact retry snapshot on interruption.
+        if (outgoingPostData)
+            failSend(tr("Connection interrupted · retry after reconnect"));
+        updateSendButtonState();
+        return;
+    }
+    sessionEndingConnection_ = connect(session, &Backend::sessionEnding, this,
+                                      [this] { bindSession(nullptr); });
+    sessionDestroyedConnection_ = connect(session, &QObject::destroyed, this,
+                                         [this] { bindSession(nullptr); });
+    auto& uploads = AttachmentUploadService::instance(*session);
+    uploadConnection_ = connect(&uploads, &AttachmentUploadService::changed, this,
+        [this](const QString& uploadId) {
+            if (!attachmentList) return;
+            for (const auto& item : attachmentList->attachments()) {
+                if (item.id == uploadId) {
+                    updateSendButtonState();
+                    return;
+                }
+            }
+        });
+    // Local files in the unsent draft retain their IDs. Re-stage only files
+    // not handed to an in-flight edit/poll operation.
+    if (attachmentList && !outgoingPostData) {
+        for (const auto& item : attachmentList->attachments())
+            startAttachmentUpload(item.id, item.path);
+    }
+    updateSendButtonState();
 }
 
 OutgoingPostCreator::~OutgoingPostCreator()
@@ -895,6 +926,7 @@ void OutgoingPostCreator::prepareAndSendPost()
     outgoingPostData->uploadFailureText.clear();
 
     QPointer<OutgoingPostCreator> guard(this);
+    const auto generation = sessionGeneration_;
     for (const qsizetype index : missingIndexes) {
         const QString filePath = outgoingPostData->attachmentPaths.at(index);
         qCInfo(lcUploadTrace).nospace()
@@ -903,8 +935,8 @@ void OutgoingPostCreator::prepareAndSendPost()
         backend->uploadFile(
             *channel,
             filePath,
-            [guard, index](QString fileId, QString errorText) {
-                if (!guard || !guard->outgoingPostData
+            [guard, index, generation](QString fileId, QString errorText) {
+                if (!guard || guard->sessionGeneration_ != generation || !guard->outgoingPostData
                     || index < 0
                     || index >= guard->outgoingPostData->attachmentIds.size()) {
                     return;
@@ -990,8 +1022,8 @@ void OutgoingPostCreator::sendPost()
 		service.editPost(*outgoingPostData->postToEdit,
 		                 outgoingPostData->message,
 		                 outgoingPostData->attachmentIds,
-		                 [guard](BackendPost* post) {
-			if (!guard) {
+		                 [guard, generation = sessionGeneration_](BackendPost* post) {
+			if (!guard || guard->sessionGeneration_ != generation) {
 				return;
 			}
 			if (post) {
@@ -1003,8 +1035,8 @@ void OutgoingPostCreator::sendPost()
 	} else if (outgoingPostData->pollData) {
         auto& service = backend->postCreator();
 		service.submitPoll(*channel, *outgoingPostData->pollData,
-		                   [guard](bool success) {
-			if (!guard) {
+		                   [guard, generation = sessionGeneration_](bool success) {
+			if (!guard || guard->sessionGeneration_ != generation) {
 				return;
 			}
 			if (success) {
@@ -1415,6 +1447,16 @@ void OutgoingPostCreator::updateSendButtonState()
 		attachButton->setToolTip(busyText.isEmpty() ? tooltipText : busyText);
 	}
 
+    if (!backend) {
+#ifdef MATTERLEAST_VOICE_RECORDING
+        if (!recording && !finishingVoice) {
+#endif
+            sendButtonEnabled = false;
+            tooltipText = tr("Account is offline");
+#ifdef MATTERLEAST_VOICE_RECORDING
+        }
+#endif
+    }
 	sendButton->setDisabled(!sendButtonEnabled);
 	sendButton->setToolTip(tooltipText);
 }
@@ -1422,7 +1464,7 @@ void OutgoingPostCreator::updateSendButtonState()
 #ifdef MATTERLEAST_VOICE_RECORDING
 bool OutgoingPostCreator::canOfferVoiceRecording() const
 {
-    return VoiceRecordingPolicy::canOfferMicrophone(
+    return backend && VoiceRecordingPolicy::canOfferMicrophone(
         !toPlainText().isEmpty(), attachmentList != nullptr,
         postToEdit != nullptr, outgoingPostData != nullptr)
         && !(voiceRecorder_ && (voiceRecorder_->active()

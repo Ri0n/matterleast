@@ -349,7 +349,7 @@ void QuotedPostPreview::invalidateTextLayout()
 }
 
 void QuotedPostPreview::setInteractiveAttachments(
-    Backend& backend,
+    AttachmentService& attachments,
     const std::list<BackendFile>& files,
     const QString& authorName)
 {
@@ -366,7 +366,7 @@ void QuotedPostPreview::setInteractiveAttachments(
         delete attachmentList;
     }
 
-    attachmentList = new PostAttachmentList(backend, this);
+    attachmentList = new PostAttachmentList(attachments, this);
     connect(attachmentList,
             &PostAttachmentList::dimensionsChanged,
             this,

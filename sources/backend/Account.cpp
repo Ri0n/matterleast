@@ -512,6 +512,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         }
     }
     session->startAccountData();
+    emit sessionChanged(session);
     _manager->sessionStarted(this, previousViewId);
     return true;
 }
@@ -551,6 +552,7 @@ void Account::releaseBackend()
 #endif
     const QPointer<Backend> released = _session;
     _session.clear();
+    if (released) emit sessionChanged(nullptr);
     if (released)
         released->deleteLater();
 }

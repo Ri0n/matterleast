@@ -53,6 +53,7 @@ struct BackendNewPollData;
 struct OutgoingPostData;
 struct OutgoingAttachmentItem;
 
+class Account;
 class ChatLogWidget;
 class DraftService;
 class PostRepository;
@@ -67,7 +68,7 @@ public:
 	explicit OutgoingPostCreator (QWidget *parent = nullptr);
 	~OutgoingPostCreator();
 public:
-	void init(Backend& backend,
+	void init(Account& account,
 	          BackendChannel& channel,
 	          ChatLogWidget& chatLogWidget,
 	          QBoxLayout* attachmentParent,
@@ -145,6 +146,7 @@ protected:
 	void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    void bindSession(Backend* session);
 	void createAttachmentList(QStringList& files);
     void startAttachmentUpload(const QString& itemId, const QString& path);
 #ifdef MATTERLEAST_VOICE_RECORDING
@@ -191,6 +193,10 @@ private:
 
 private:
 	QPointer<Backend>					backend;
+    QMetaObject::Connection uploadConnection_;
+    QMetaObject::Connection sessionEndingConnection_;
+    QMetaObject::Connection sessionDestroyedConnection_;
+    quint64 sessionGeneration_ = 0;
     QPointer<DraftService>               draftService;
     QPointer<PostRepository>             repository_;
     QPointer<PendingPostService>         outbox_;

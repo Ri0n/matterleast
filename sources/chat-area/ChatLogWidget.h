@@ -28,6 +28,7 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class AttentionFlashLifetime;
+class Account;
 class ChatArea;
 class PostWidget;
 struct PendingPost;
@@ -40,7 +41,7 @@ public:
     explicit ChatLogWidget(QWidget* parent = nullptr);
     ~ChatLogWidget() override;
 
-    void configure(Backend& backend, ChatArea& chatArea);
+    void configure(Account& account, ChatArea& chatArea);
     void setSource(AbstractPostSource* source);
     AbstractPostSource* source() const { return postSource; }
 
@@ -158,7 +159,10 @@ private:
     void applyPendingPresentation(PostWidget& widget,
                                   const PendingPost& pending);
 
+    void bindSession(Backend* session);
     QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection_;
+    QMetaObject::Connection sessionDestroyedConnection_;
     QPointer<FollowingModel> following_;
     QPointer<ConversationsManager> conversations_;
     QPointer<PendingPostService> outbox_;

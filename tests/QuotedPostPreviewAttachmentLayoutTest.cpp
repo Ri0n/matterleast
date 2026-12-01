@@ -201,7 +201,7 @@ private slots:
             {QStringLiteral("size"), 230932},
         });
         preview.setInteractiveAttachments(
-            backend, std::list<BackendFile> {file}, QStringLiteral("Sergey"));
+            backend.attachments(), std::list<BackendFile> {file}, QStringLiteral("Sergey"));
         preview.resize(650, 300);
         preview.show();
 

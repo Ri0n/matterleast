@@ -40,6 +40,7 @@ public:
         account.drafts().setBackend(session.get());
         account.navigation().setBackend(session.get());
         account.attachments().setBackend(session.get());
+        emit account.sessionChanged(session.get());
         return session;
     }
 };

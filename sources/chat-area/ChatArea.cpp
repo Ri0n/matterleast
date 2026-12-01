@@ -117,13 +117,13 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     // sidebar splitter, so its outer left gutter should not decorate that
     // one-pixel divider.
     setSplitterEdgeGutters(true, false);
-    ui->listWidget->configure(backend, *this);
+    ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupPinnedPostsView();
     setupComposerUi();
     setupTypingOverlay();
 
-    ui->outgoingPostCreator->init(backend, channel, *ui->listWidget,
+    ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
                                   ui->footerLayout, *ui->composerStatusLabel,
                                   *ui->attachButton, *ui->addEmojiButton,
                                   *ui->sendButton);
@@ -186,12 +186,12 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
         defaultOuterLeftMargin = outerMargins.left();
         defaultOuterRightMargin = outerMargins.right();
     }
-    ui->listWidget->configure(backend, *this);
+    ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
     setupTypingOverlay();
 
-    ui->outgoingPostCreator->init(backend, channel, *ui->listWidget,
+    ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
                                   ui->footerLayout, *ui->composerStatusLabel,
                                   *ui->attachButton, *ui->addEmojiButton,
                                   *ui->sendButton);

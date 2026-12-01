@@ -79,6 +79,8 @@ public:
 
 signals:
     void stateChanged();
+    // Published only for authenticated sessions, and cleared on retirement.
+    void sessionChanged(Backend* session);
     void openTimelinesChanged();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
