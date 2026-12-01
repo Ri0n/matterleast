@@ -18,11 +18,6 @@
 
 namespace Mattermost {
 
-AttachmentService& AttachmentService::instance(Backend& backend)
-{
-    return backend.attachments();
-}
-
 AttachmentService::AttachmentService(QObject* parent)
     : QObject(parent)
 {

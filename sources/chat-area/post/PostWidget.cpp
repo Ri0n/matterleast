@@ -168,20 +168,20 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
 
 } // namespace
 
-PostWidget::PostWidget(Backend* backend,
+PostWidget::PostWidget(Account& account,
                        BackendPost& post,
                        QWidget* parent,
                        ChatArea* chatArea,
                        BackendPost* lastRootPost,
                        PresentationMode presentationMode,
-                       std::shared_ptr<BackendPost> postLease, Account* account)
+                       std::shared_ptr<BackendPost> postLease)
     : QWidget(parent)
     , post(post)
     , threadButton(nullptr)
-    , _account(account ? account : (chatArea ? chatArea->account() : nullptr))
-    , session_(backend)
+    , _account(&account)
+    , session_(account.backend())
     , postLease_(std::move(postLease))
-    , residencyLease((_account ? _account->posts() : backend->postRepository()).leasePost(post))
+    , residencyLease(account.posts().leasePost(post))
     , ui(new Ui::PostWidget)
     , messageContent(nullptr)
     , parentChatArea(chatArea)
@@ -442,9 +442,9 @@ PostWidget::PostWidget(Backend* backend,
 	messageContent->setMessage(displayMessage(post, post.message));
     if (presentationMode_ == PresentationMode::Interactive
         && post.type == QLatin1String("custom_calls")
-        && PluginManager::instance() && (_account || session())) {
+        && PluginManager::instance()) {
         auto& calls = *PluginManager::instance();
-        const QString accountId = _account ? _account->id() : calls.accountId(*session());
+        const QString accountId = account.id();
         auto* actions = new QWidget(this);
         auto* layout = new QHBoxLayout(actions);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -565,7 +565,7 @@ PostWidget::PostWidget(Backend* backend,
             ui->verticalLayout->insertWidget(1, quotedReplyPreview.get());
         } else {
             QPointer<PostWidget> guard(this);
-            (_account ? _account->posts() : backend->postRepository()).loadPost(
+            account.posts().loadPost(
                 replyPostId,
                 [guard, replyPostId](const PostRepository::PostResult& result) {
                     if (!guard || !result.success || !guard->parentChatArea
@@ -633,9 +633,8 @@ PostWidget::PostWidget(Backend* backend,
             [this](const QVariant& value) {
         applyChatFont(value.toString());
     });
-    if (_account)
-        connect(_account.data(), &Account::sessionChanged, this, &PostWidget::bindSession);
-    bindSession(backend);
+    connect(&account, &Account::sessionChanged, this, &PostWidget::bindSession);
+    bindSession(account.backend());
 }
 
 Backend* PostWidget::session() const
@@ -1950,17 +1949,17 @@ void PostWidget::setEdited(const QString& message)
 
 AttachmentService& PostWidget::attachmentService() const
 {
-    return _account ? _account->attachments() : AttachmentService::instance(*session());
+    return _account->attachments();
 }
 
 Storage& PostWidget::storage() const
 {
-    return _account ? *_account->storage() : session()->getStorage();
+    return *_account->storage();
 }
 
 EmojiRegistry& PostWidget::emojiRegistry() const
 {
-    return _account ? _account->emojiRegistry() : session()->emojiRegistry();
+    return _account->emojiRegistry();
 }
 
 QString PostWidget::mentionTeamId() const

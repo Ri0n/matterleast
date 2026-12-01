@@ -58,7 +58,6 @@ struct BackendNewPollData;
 
 class PostRepository;
 class ConversationsManager;
-class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
 
@@ -71,8 +70,7 @@ public:
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, ConversationsManager* conversations = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {},
-            AttachmentService* attachments = nullptr);
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {});
     // End the session while preserving the externally supplied data store.
     void suspendSession();
     // Terminal shutdown: the object may await deleteLater but cannot start work.
@@ -140,9 +138,6 @@ public:
 
 	//get all users (/users?per_page=200&page=pageIdx);
 	void retrieveAllUsers ();
-
-	//get file (files/fileID)
-	void retrieveFile (const QString& fileID, std::function<void(const QByteArray&)> callback);
 
 	//get own teams (/users/me/teams)
 	void retrieveOwnTeams (std::function<void(BackendTeam&)> callback);
@@ -341,7 +336,6 @@ public:
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
-    AttachmentService& attachments();
     ConversationsManager& conversations();
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
@@ -486,7 +480,6 @@ private:
     QPointer<PostCreateService>       _postCreator;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
-    QPointer<AttachmentService> _attachments;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;

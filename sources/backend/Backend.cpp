@@ -57,7 +57,6 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
-#include "AttachmentService.h"
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
 #include "ConversationsManager.h"
@@ -232,8 +231,7 @@ Backend::Backend(QObject *parent)
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, ConversationsManager* conversations,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry,
-                 AttachmentService* attachments)
+                 std::shared_ptr<EmojiRegistry> emojiRegistry)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -241,7 +239,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_posts(repository)
 ,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
-,_attachments(attachments)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -698,9 +695,6 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     _authExpiryNotified = false;
 	isLoggedIn = true;
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
-    if (_attachments && _attachments->parent() == this) {
-        _attachments->setBackend(this);
-    }
     retrieveUserPreferences();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
@@ -771,9 +765,6 @@ void Backend::resetSession(bool clearStorage)
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (clearStorage && _attachments && _attachments->parent() == this) {
-        _attachments->clearSessionState();
-    }
     webSocketConnector.close();
     _lastTypingSentMs.clear();
     if (clearStorage) {
@@ -1080,15 +1071,6 @@ void Backend::retrieveAllUsers ()
 		}));
 
 	}
-}
-
-void Backend::retrieveFile(const QString& fileID,
-                           std::function<void(const QByteArray&)> callback)
-{
-    // AttachmentService already shares this Backend's isolated HTTP transport,
-    // account-partitioned disk cache and coalesced requests for the same file.
-    // A second cache keyed only by file ID could return another server's bytes.
-    AttachmentService::instance(*this).retrieveFile(fileID, std::move(callback));
 }
 
 /**
@@ -2402,15 +2384,6 @@ ConversationsManager& Backend::conversations()
     if (_conversations->parent() == this && !_sessionEndingNotified)
         _conversations->setBackend(this);
     return *_conversations;
-}
-
-AttachmentService& Backend::attachments()
-{
-    if (!_attachments) {
-        _attachments = new AttachmentService(this);
-        _attachments->setBackend(this);
-    }
-    return *_attachments;
 }
 
 PostRepository& Backend::postRepository()

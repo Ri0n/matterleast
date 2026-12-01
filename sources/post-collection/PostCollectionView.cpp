@@ -824,7 +824,7 @@ void PostCollectionView::loadNextPage()
 
 QWidget* PostCollectionView::createRow(int index, QWidget* parent)
 {
-    if (index < 0 || index >= static_cast<int>(posts.size()) || !posts[index]) {
+    if (!_account || index < 0 || index >= static_cast<int>(posts.size()) || !posts[index]) {
         return nullptr;
     }
 
@@ -963,7 +963,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         postLease = ownedPosts[index];
     }
     auto* postWidget = new PostWidget(
-        &backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease), _account.data());
+        *_account, post, row, nullptr, nullptr, presentationMode, std::move(postLease));
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);

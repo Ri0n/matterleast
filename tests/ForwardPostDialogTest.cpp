@@ -23,6 +23,7 @@
 #include "backend/UserProfileService.h"
 #include "chat-area/post/ForwardPostDialog.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/MattermostUrlRouter.h"
@@ -338,7 +339,10 @@ private slots:
         MLOptions::instance()->optionObject<bool>(
             FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)
             ->setValue(usePermalink);
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         QVERIFY(addChannel(backend, QStringLiteral("destination"),
                            QStringLiteral("P"), QStringLiteral("destination")));
         backend.getStorage().addUser(QJsonObject{
@@ -358,7 +362,7 @@ private slots:
                 {QStringLiteral("originalAuthorId"), QStringLiteral("original-author")},
             }},
         }, backend.getStorage());
-        PostWidget widget(&backend, forward, nullptr, nullptr, nullptr,
+        PostWidget widget(account, forward, nullptr, nullptr, nullptr,
                           PostWidget::PresentationMode::ReadOnlySnapshot);
         auto* forwardedLabel = widget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel"));
@@ -397,7 +401,7 @@ private slots:
                 }}},
             }},
         }, backend.getStorage());
-        PostWidget permalinkWidget(&backend, permalinkPost,
+        PostWidget permalinkWidget(account, permalinkPost,
                                   nullptr, nullptr, nullptr,
                                   PostWidget::PresentationMode::ReadOnlySnapshot);
         QVERIFY(!permalinkWidget.findChild<QLabel*>(

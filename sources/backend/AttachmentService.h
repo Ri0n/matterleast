@@ -24,7 +24,6 @@ public:
 
     explicit AttachmentService(QObject* parent = nullptr);
     ~AttachmentService() override;
-    static AttachmentService& instance(Backend& backend);
     void setBackend(Backend* session);
     void detachBackend(Backend& session);
     bool online() const { return !backend.isNull(); }
