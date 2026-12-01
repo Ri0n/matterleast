@@ -18,6 +18,13 @@ namespace Mattermost {
 
 namespace {
 
+static_assert(int(LongListWidget::Alignment::EnsureVisible) == int(LongListCore::Alignment::EnsureVisible));
+static_assert(int(LongListWidget::Alignment::Top) == int(LongListCore::Alignment::Top));
+static_assert(int(LongListWidget::Alignment::Center) == int(LongListCore::Alignment::Center));
+static_assert(int(LongListWidget::Alignment::Bottom) == int(LongListCore::Alignment::Bottom));
+static_assert(int(LongListWidget::SemanticAnchorPoint::ItemCenter) == int(LongListCore::SemanticAnchorPoint::ItemCenter));
+static_assert(int(LongListWidget::SemanticAnchorPoint::ItemBottom) == int(LongListCore::SemanticAnchorPoint::ItemBottom));
+
 constexpr int HoverHighlightAlpha = 24;
 
 bool sameRange(const LongListWidget::Range& lhs, const LongListWidget::Range& rhs)
@@ -63,120 +70,6 @@ QBitArray removedBits(const QBitArray& source, int first, int count)
 }
 
 } // namespace
-
-void LongListWidget::HeightIndex::reset(int count, int height)
-{
-    count = std::max(0, count);
-    height = boundedHeight(height);
-    values.fill(height, count);
-    rebuildFenwick();
-}
-
-void LongListWidget::HeightIndex::resize(int count, int height)
-{
-    count = std::max(0, count);
-    const QVector<int> previous = values;
-    reset(count, height);
-    const int preserved = std::min(static_cast<int>(previous.size()), count);
-    for (int index = 0; index < preserved; ++index) {
-        setValue(index, previous.at(index));
-    }
-}
-
-void LongListWidget::HeightIndex::insert(int first, int count, int height)
-{
-    first = std::max(0, std::min(first, static_cast<int>(values.size())));
-    count = std::max(0, count);
-    height = boundedHeight(height);
-    for (int offset = 0; offset < count; ++offset) {
-        values.insert(first + offset, height);
-    }
-    rebuildFenwick();
-}
-
-void LongListWidget::HeightIndex::remove(int first, int count)
-{
-    first = std::max(0, std::min(first, static_cast<int>(values.size())));
-    count = std::max(0, std::min(count, static_cast<int>(values.size()) - first));
-    for (int offset = 0; offset < count; ++offset) {
-        values.removeAt(first);
-    }
-    rebuildFenwick();
-}
-
-int LongListWidget::HeightIndex::value(int index) const
-{
-    return index >= 0 && index < values.size() ? values.at(index) : 0;
-}
-
-void LongListWidget::HeightIndex::setValue(int index, int value)
-{
-    if (index < 0 || index >= values.size()) {
-        return;
-    }
-    value = boundedHeight(value);
-    const qint64 delta = static_cast<qint64>(value) - values.at(index);
-    if (delta == 0) {
-        return;
-    }
-    values[index] = value;
-    add(index, delta);
-}
-
-void LongListWidget::HeightIndex::add(int index, qint64 delta)
-{
-    for (int pos = index + 1; pos < fenwick.size(); pos += pos & -pos) {
-        fenwick[pos] += delta;
-    }
-}
-
-void LongListWidget::HeightIndex::rebuildFenwick()
-{
-    fenwick.fill(0, values.size() + 1);
-    for (int index = 0; index < values.size(); ++index) {
-        add(index, values.at(index));
-    }
-}
-
-qint64 LongListWidget::HeightIndex::prefixHeight(int count) const
-{
-    count = std::max(0, std::min(count, static_cast<int>(values.size())));
-    qint64 result = 0;
-    for (int pos = count; pos > 0; pos -= pos & -pos) {
-        result += fenwick.at(pos);
-    }
-    return result;
-}
-
-int LongListWidget::HeightIndex::indexAtPixel(qint64 pixel) const
-{
-    if (values.isEmpty()) {
-        return -1;
-    }
-
-    const qint64 total = totalHeight();
-    if (total <= 0) {
-        return 0;
-    }
-    pixel = std::max<qint64>(0, std::min(pixel, total - 1));
-
-    int index = 0;
-    qint64 accumulated = 0;
-    int bit = 1;
-    while ((bit << 1) < fenwick.size()) {
-        bit <<= 1;
-    }
-
-    for (; bit != 0; bit >>= 1) {
-        const int next = index + bit;
-        if (next < fenwick.size() && accumulated + fenwick.at(next) <= pixel) {
-            index = next;
-            accumulated += fenwick.at(next);
-        }
-    }
-
-    return std::min(index, static_cast<int>(values.size()) - 1);
-}
 
 LongListWidget::LongListWidget(QWidget* parent)
     : QAbstractScrollArea(parent)
@@ -1008,17 +901,7 @@ QVector<int> LongListWidget::materializedIndices() const
 
 LongListWidget::Range LongListWidget::visibleRange() const
 {
-    Range result;
-    if (logicalCount <= 0 || viewport()->height() <= 0 || heights.totalHeight() <= 0) {
-        return result;
-    }
-
-    const qint64 top = contentOffset();
-    const qint64 bottom = std::min<qint64>(heights.totalHeight() - 1,
-        top + std::max(0, viewport()->height() - 1));
-    result.first = heights.indexAtPixel(top);
-    result.last = heights.indexAtPixel(bottom);
-    return result;
+    return heights.visibleRange(contentOffset(), viewport()->height());
 }
 
 LongListWidget::Range LongListWidget::materializedRange() const
@@ -1048,18 +931,9 @@ bool LongListWidget::captureSemanticAnchorFraction(int index,
                                                     SemanticAnchorPoint point,
                                                     qreal& fraction) const
 {
-    if (index < 0 || index >= logicalCount || viewport()->height() <= 0) {
-        return false;
-    }
-    const qint64 h = heights.value(index);
-    const qint64 itemAnchor = heights.prefixHeight(index)
-        + (point == SemanticAnchorPoint::ItemCenter ? h / 2 : h);
-    const qint64 viewportAnchor = contentOffset()
-        + (point == SemanticAnchorPoint::ItemCenter
-            ? viewport()->height() / 2 : viewport()->height());
-    fraction = static_cast<qreal>(itemAnchor - viewportAnchor)
-        / static_cast<qreal>(viewport()->height());
-    return true;
+    return heights.captureSemanticAnchorFraction(index,
+        static_cast<LongListCore::SemanticAnchorPoint>(point),
+        contentOffset(), viewport()->height(), fraction);
 }
 
 LongListWidget::ItemVisibilities LongListWidget::itemVisibility(int index) const
@@ -1097,40 +971,8 @@ int LongListWidget::indexAtViewportPosition(int viewportY) const
 
 qint64 LongListWidget::alignedContentOffset(int index, Alignment alignment) const
 {
-    if (index < 0 || index >= logicalCount) {
-        return contentOffset();
-    }
-
-    const qint64 itemTop = heights.prefixHeight(index);
-    const qint64 itemBottom = heights.prefixHeight(index + 1);
-    const qint64 itemHeight = heights.value(index);
-    const qint64 viewportHeight = std::max(0, viewport()->height());
-    const qint64 currentTop = contentOffset();
-    const qint64 currentBottom = currentTop + viewportHeight;
-
-    switch (alignment) {
-    case Alignment::Top:
-        return itemTop;
-    case Alignment::Center:
-        // A widget that does not fit has no useful visual centre: clipping its
-        // beginning hides the context the user navigated to. Show its beginning
-        // instead, while ordinary rows stay genuinely centred.
-        if (itemHeight >= viewportHeight) {
-            return itemTop;
-        }
-        return itemTop - (viewportHeight - itemHeight) / 2;
-    case Alignment::Bottom:
-        return itemBottom - viewportHeight;
-    case Alignment::EnsureVisible:
-        if (itemTop < currentTop) {
-            return itemTop;
-        }
-        if (itemBottom > currentBottom) {
-            return itemBottom - viewportHeight;
-        }
-        return currentTop;
-    }
-    return currentTop;
+    return heights.alignedOffset(index, static_cast<LongListCore::Alignment>(alignment),
+                                 contentOffset(), viewport()->height());
 }
 
 void LongListWidget::scrollToIndex(int index, Alignment alignment)
@@ -1503,102 +1345,29 @@ void LongListWidget::synchronizeRange(const Range& desired,
 
 LongListWidget::Range LongListWidget::desiredRangeForViewport(int scrollValue) const
 {
-    Range result;
-    if (logicalCount <= 0 || viewport()->height() <= 0) {
-        return result;
-    }
-
     const qint64 top = scrollValue >= 0
-        ? contentOffsetForScrollValue(scrollValue)
-        : contentOffset();
-    const qint64 buffer = static_cast<qint64>(viewport()->height()) * bufferScreens;
-    const qint64 firstPixel = std::max<qint64>(0, top - buffer);
-    const qint64 lastPixel = std::min<qint64>(heights.totalHeight() - 1,
-        top + viewport()->height() + buffer - 1);
-    result.first = heights.indexAtPixel(firstPixel);
-    result.last = heights.indexAtPixel(std::max(firstPixel, lastPixel));
-
-    // Estimate screen capacity from the average height of the visible rows.
-    // Unknown rows retain their estimated height; measurements refine the margin
-    // through the normal geometry sync. Keep at least one neighbour for tall posts.
-    Range visible;
-    const qint64 visibleBottom = std::min<qint64>(heights.totalHeight() - 1,
-        top + std::max(0, viewport()->height() - 1));
-    visible.first = heights.indexAtPixel(top);
-    visible.last = heights.indexAtPixel(visibleBottom);
-    if (visible.isValid()) {
-        const qint64 rowHeightSum = heights.prefixHeight(visible.last + 1)
-            - heights.prefixHeight(visible.first);
-        const qint64 numerator = qint64(viewport()->height()) * visible.count();
-        const qint64 denominator = 2 * std::max<qint64>(1, rowHeightSum);
-        const int margin = static_cast<int>(std::clamp<qint64>(
-            (numerator + denominator - 1) / denominator, 1, logicalCount));
-        result.first = std::min(result.first,
-                                std::max(0, visible.first - margin));
-        result.last = std::max(result.last,
-                               std::min(logicalCount - 1,
-                                        visible.last + margin));
-    }
-    return result;
+        ? contentOffsetForScrollValue(scrollValue) : contentOffset();
+    return heights.desiredRange(top, viewport()->height(), bufferScreens);
 }
 
 LongListWidget::Range LongListWidget::desiredRangeForSeek() const
 {
-    if (!seekActive || seekTarget < 0 || logicalCount <= 0) {
+    if (!seekActive || seekTarget < 0 || logicalCount <= 0)
         return {};
-    }
-
-    if (!materialized.contains(seekTarget)) {
-        return boundedAround(seekTarget, blockSize);
-    }
-
-    const qint64 targetTop = heights.prefixHeight(seekTarget);
-    const qint64 targetCenter = targetTop + heights.value(seekTarget) / 2;
-    // restoreSeekTarget() clamps the centered offset at the source boundaries.
-    // Use that same effective viewport: a symmetric window about the target
-    // misses visible rows on the opposite side when centering is impossible.
-    const qint64 top = contentOffsetForScrollValue(scrollValueForContentOffset(
-        targetCenter - viewport()->height() / 2));
-    const qint64 buffer = static_cast<qint64>(viewport()->height()) * bufferScreens;
-    const qint64 firstPixel = std::max<qint64>(0, top - buffer);
-    const qint64 lastPixel = std::min<qint64>(heights.totalHeight() - 1,
-        top + viewport()->height() + buffer - 1);
-
-    Range result;
-    result.first = heights.indexAtPixel(firstPixel);
-    result.last = heights.indexAtPixel(lastPixel);
-    const Range minimum = boundedAround(seekTarget, blockSize);
-    if (minimum.isValid()) {
-        result.first = std::min(result.first, minimum.first);
-        result.last = std::max(result.last, minimum.last);
-    }
-    return result;
+    const bool ready = materialized.contains(seekTarget);
+    const qint64 top = ready ? contentOffsetForScrollValue(scrollValueForContentOffset(
+        heights.seekOffset(seekTarget, viewport()->height()))) : 0;
+    return heights.seekRange(seekTarget, blockSize, ready, top, viewport()->height(), bufferScreens);
 }
 
 LongListWidget::Range LongListWidget::boundedAround(int center, int count) const
 {
-    Range result;
-    if (logicalCount <= 0 || center < 0 || center >= logicalCount || count <= 0) {
-        return result;
-    }
-    count = std::min(count, logicalCount);
-    int first = center - (count - 1) / 2;
-    first = std::max(0, std::min(first, logicalCount - count));
-    result.first = first;
-    result.last = first + count - 1;
-    return result;
+    return heights.boundedAround(center, count);
 }
 
 LongListWidget::Range LongListWidget::clampToBudget(const Range& range, int preferredCenter) const
 {
-    if (!range.isValid() || range.count() <= maxMaterializedItems) {
-        return range;
-    }
-    preferredCenter = std::max(range.first, std::min(range.last, preferredCenter));
-    Range result = boundedAround(preferredCenter, maxMaterializedItems);
-    result.first = std::max(result.first, range.first);
-    result.last = std::min(result.last, range.last);
-    return result;
+    return heights.clampToBudget(range, preferredCenter, maxMaterializedItems);
 }
 
 void LongListWidget::materializeAvailable(const Range& range)
@@ -1866,40 +1635,17 @@ bool LongListWidget::hasMissingVisibleItems() const
 
 LongListWidget::ViewAnchor LongListWidget::captureAnchor() const
 {
-    ViewAnchor anchor;
-    if (logicalCount <= 0) {
-        return anchor;
-    }
-
-    const qint64 offset = contentOffset();
-    if ((verticalScrollBar()->maximum() > verticalScrollBar()->minimum()
-         || endIntentWhenUnscrollable)
-        && verticalScrollBar()->value() == verticalScrollBar()->maximum()) {
-        anchor.kind = ViewAnchor::Bottom;
-        return anchor;
-    }
-
-    const int index = heights.indexAtPixel(offset);
-    if (index < 0) {
-        return anchor;
-    }
-    anchor.kind = ViewAnchor::Item;
-    anchor.index = index;
-    anchor.offsetInsideItem = offset - heights.prefixHeight(index);
-    return anchor;
+    const auto* bar = verticalScrollBar();
+    return heights.captureAnchor(contentOffset(),
+        (bar->maximum() > bar->minimum() || endIntentWhenUnscrollable)
+        && bar->value() == bar->maximum());
 }
 
 void LongListWidget::restoreAnchor(const ViewAnchor& anchor)
 {
     endIntentWhenUnscrollable = anchor.kind == ViewAnchor::Bottom;
-    qint64 offset = contentOffset();
-    if (anchor.kind == ViewAnchor::Bottom) {
-        offset = maximumContentOffset();
-    } else if (anchor.kind == ViewAnchor::Item
-               && anchor.index >= 0 && anchor.index < logicalCount) {
-        offset = heights.prefixHeight(anchor.index) + anchor.offsetInsideItem;
-    }
-    verticalScrollBar()->setValue(scrollValueForContentOffset(offset));
+    verticalScrollBar()->setValue(scrollValueForContentOffset(
+        heights.restoreAnchor(anchor, contentOffset(), viewport()->height())));
 }
 
 void LongListWidget::restoreSeekTarget()
@@ -1907,9 +1653,7 @@ void LongListWidget::restoreSeekTarget()
     if (!seekActive || seekTarget < 0 || seekTarget >= logicalCount) {
         return;
     }
-    const qint64 targetCenter = heights.prefixHeight(seekTarget)
-        + heights.value(seekTarget) / 2;
-    const qint64 offset = targetCenter - viewport()->height() / 2;
+    const qint64 offset = heights.seekOffset(seekTarget, viewport()->height());
     verticalScrollBar()->setValue(scrollValueForContentOffset(offset));
 }
 
@@ -1918,10 +1662,8 @@ void LongListWidget::captureViewportLockFraction()
     if (!hasViewportLock() || viewportLock.index >= logicalCount) {
         return;
     }
-    const int viewportHeight = std::max(1, viewport()->height());
-    const qint64 itemTopY = heights.prefixHeight(viewportLock.index) - contentOffset();
-    viewportLock.itemTopFraction = static_cast<long double>(itemTopY)
-        / static_cast<long double>(viewportHeight);
+    viewportLock.itemTopFraction = heights.itemTopFraction(
+        viewportLock.index, contentOffset(), viewport()->height());
 }
 
 void LongListWidget::restoreViewportLock()
@@ -1945,20 +1687,11 @@ void LongListWidget::restoreViewportLock()
     }
 
     viewportLock.itemHeight = currentItemHeight;
-    const int viewHeight = std::max(1, viewport()->height());
-    const long double desiredViewportY = viewportLock.explicitSemanticAnchor
-        ? ((viewportLock.semanticPoint == SemanticAnchorPoint::ItemBottom
-                ? static_cast<long double>(viewHeight)
-                : static_cast<long double>(viewHeight) / 2)
-            + viewportLock.semanticFraction * viewHeight)
-        : (viewportLock.itemTopFraction * viewHeight);
-    const qint64 itemAnchor = heights.prefixHeight(viewportLock.index)
-        + (viewportLock.explicitSemanticAnchor
-            ? (viewportLock.semanticPoint == SemanticAnchorPoint::ItemBottom
-                ? currentItemHeight : currentItemHeight / 2)
-            : 0);
-    const qint64 targetOffset = itemAnchor
-        - static_cast<qint64>(std::llround(desiredViewportY));
+    const qint64 targetOffset = heights.lockedOffset(
+        viewportLock.index, viewport()->height(), viewportLock.itemTopFraction,
+        viewportLock.explicitSemanticAnchor,
+        static_cast<LongListCore::SemanticAnchorPoint>(viewportLock.semanticPoint),
+        viewportLock.semanticFraction);
     verticalScrollBar()->setValue(scrollValueForContentOffset(targetOffset));
 }
 
@@ -2002,7 +1735,7 @@ void LongListWidget::stopScrollAnimation()
 
 qint64 LongListWidget::maximumContentOffset() const
 {
-    return std::max<qint64>(0, heights.totalHeight() - viewport()->height());
+    return heights.maximumOffset(viewport()->height());
 }
 
 qint64 LongListWidget::contentOffset() const
@@ -2137,19 +1870,7 @@ void LongListWidget::activateSeekTarget()
 
 int LongListWidget::logicalTargetForScrollValue(int value) const
 {
-    if (logicalCount <= 0) {
-        return -1;
-    }
-
-    // Scrollbar values represent the viewport's top content offset, not a post
-    // ordinal. Map the centre of that viewport through the height index so the
-    // bottom scrollbar position targets the centre of the last visible rows
-    // rather than always targeting the final logical item.
-    const qint64 top = contentOffsetForScrollValue(value);
-    const qint64 center = std::min<qint64>(
-        std::max<qint64>(0, heights.totalHeight() - 1),
-        top + std::max(0, viewport()->height() / 2));
-    return heights.indexAtPixel(center);
+    return heights.logicalTarget(contentOffsetForScrollValue(value), viewport()->height());
 }
 
 void LongListWidget::clearSeek()

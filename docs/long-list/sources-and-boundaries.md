@@ -97,7 +97,7 @@ would create phantom logical rows.
 
 ## Cache boundary
 
-`PostTimelineService` remains below sources and is responsible for:
+`PostRepository` remains below sources and is responsible for:
 
 1. already present BackendChannel data;
 2. equivalent physical in-flight HTTP request coalescing;
@@ -150,7 +150,7 @@ Old responsibility -> new owner:
 | `PostsListWidget` semantic post navigation identity | `ChatLogWidget` post-ID identity |
 | `PostsListWidget` semantic viewport position lock | `LongListWidget` persistent viewport lock |
 | `ResizableListWidget` chat-row size anchoring | `LongListWidget` child event filter |
-| channel/thread HTTP adapters | post sources / `PostTimelineService` |
+| channel/thread HTTP adapters | post sources / `PostRepository` |
 | PostWidget-specific actions | `ChatLogWidget` |
 
 The migration should remove dependencies rather than add compatibility wrappers back to deprecated

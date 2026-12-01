@@ -1,5 +1,5 @@
 # A7 — composer and post actions
-Status: started; immutable submission and draft/service binding extracted, CI pending. [Roadmap](../android-architecture-plan.md).
+Status: started; immutable submission and draft/service binding accepted (#447). [Roadmap](../android-architecture-plan.md).
 
 ## Existing and findings
 OutgoingPostCreator inherits MessageTextEditWidget; cpp ~2239 lines at baseline, legacy LGPL header credits Lyubomir Filipov. Mixed methods include startSendPostSequence/prepareAndSendPost/sendPost/finishSend/failSend, startAttachmentUpload/releaseComposerAttachmentUploads, draft save/restore/flush/discard, edit/cancel, priority/poll, emoji popup, voice gesture, file dialog/drag, QTextCursor. Existing DraftService/DraftStore, PendingPostService, PostCreateService, AttachmentUploadService, PostRepository, QuotedReplyFormat/Controller, VoiceRecordingPolicy, MentionAutocomplete, ReactionUsageTracker. See [composer markdown](../composer-markdown.md), [quoted replies](../quoted-replies.md), [mention autocomplete](../mention-autocomplete.md), [post context](../post-context-menu.md), [presentation chain](../post-sources/presentation-chain.md).

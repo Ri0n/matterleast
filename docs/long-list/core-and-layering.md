@@ -4,7 +4,7 @@
 
 ## Core rule
 
-**Exactly one object owns scroll geometry and the viewport: `LongListWidget`.**
+**Exactly one subsystem owns scroll geometry and the viewport: `LongListCore` and its `LongListWidget` adapter.**
 
 Pixels are private implementation detail below that boundary. `LongListWidget` translates
 scrollbar, viewport and child-widget geometry into logical item semantics before notifying the rest
@@ -23,7 +23,7 @@ If another class needs something visible, it asks `LongListWidget` in logical-it
 QAbstractScrollArea
         |
         v
- LongListWidget                    generic geometry + viewport intent
+ LongListWidget                    Widgets viewport, owns one LongListCore
         |
         v
    ChatLogWidget                   Mattermost post UI + semantic post identity
@@ -46,7 +46,7 @@ QAbstractScrollArea
         |                   |
         +---------+---------+
                   |
-          PostTimelineService
+          PostRepository
                   |
           memory / HTTP / SQLite
 ```
@@ -56,13 +56,12 @@ Presentation decorators are optional and composable. The current channel path is
 path is `ThreadPostSource -> OutboxPostSource -> ChatLogWidget`. They do not own pixels or viewport
 intent.
 
-`LongListWidget` owns geometry, scrolling, viewport anchoring and persistent logical-item viewport
-locks. `ChatLogWidget` owns post-specific presentation, actions and semantic post-ID identity.
+`LongListWidget` owns scrolling, geometry transactions and persistent logical-item viewport locks. Its single `LongListCore` member owns numeric height storage, range planning and anchor arithmetic. The core does not know about widgets, posts, source requests or scrollbar values. `ChatLogWidget` owns post-specific presentation, actions and semantic post-ID identity.
 `AbstractPostSource` is the view/source interface; `FilteredPostSource` may expose a second
 view-facing logical coordinate system without modifying the wrapped source; `IndexedPostSource` owns
 the raw transport-agnostic logical ID slot map, exact-window mutation and structural source signals
 shared by channel/thread sources. Concrete sources alone decide what server evidence makes a placement
-exact and how raw logical demand maps to edge/cursor/page transport. `PostTimelineService` owns
+exact and how raw logical demand maps to edge/cursor/page transport. `PostRepository` owns
 retrieval, physical HTTP request coalescing and cache tiers. See `post-source-architecture.md` for the
 complete source-layer contract.
 

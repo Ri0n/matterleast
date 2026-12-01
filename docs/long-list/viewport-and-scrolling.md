@@ -353,3 +353,5 @@ retain only that bookmark and destination; their `ChatArea`, `PostSource`,
 PostWidgets and residency leases are recreated lazily on activation. Closed
 tabs/windows are absent from the snapshot, including any former anchors.
 Pixel scroll offsets and the Back/Forward history stack are **not** persisted.
+
+The numerical part of this transaction is implemented in `LongListCore`, with integer logical pixels and 64-bit content offsets. It accepts the adapter's effective content offset (including QScrollBar quantization) and viewport height. Capture/restore and alignment return logical offsets; the Widgets adapter still owns scrollbar application, sticky-end intent, lock timing, identity remapping and atomic measurement. Fenwick structural rebuilds are linear; measured height updates and pixel/index lookup are logarithmic. The QtCore test exercises this implementation without a display, and the existing widget tests exercise it through the adapter.
