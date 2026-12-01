@@ -62,7 +62,6 @@
 #include "AttachmentService.h"
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
-#include "ServerUiService.h"
 #include "ConversationsManager.h"
 #include "PendingPostService.h"
 #include "DraftService.h"
@@ -174,7 +173,7 @@ void Backend::requestCallsPlugin(const QString& method,
     }
 }
 
-bool Backend::handleEphemeralMessage(const QJsonObject& data)
+void Backend::handleEphemeralMessage(const QJsonObject& data)
 {
     // Mattermost encodes websocket "post" as a JSON string. Decode at the
     // backend boundary rather than the event/transport adapter.
@@ -185,16 +184,8 @@ bool Backend::handleEphemeralMessage(const QJsonObject& data)
     } else if (postValue.isObject()) {
         post = postValue.toObject();
     }
-    if (post.isEmpty()) {
-        return false;
-    }
-
-    auto& ui = ServerUiService::instance(*this);
-    const bool handled = ui.dispatchEphemeralPost(post);
-    if (!handled) {
-        ui.notifyEphemeralMessage(post.value(QStringLiteral("message")).toString());
-    }
-    return handled;
+    if (!post.isEmpty())
+        emit serverEphemeralPost(post);
 }
 
 void Backend::noteUserTyping(const QString& channelId, const QString& parentId,
@@ -396,8 +387,8 @@ Backend::~Backend()
     if (!_networkSession.retired())
         HTTPConnector::resetSessionTransports(&_networkSession);
     const auto ownedChildren = children();
-    for (QObject* child : ownedChildren) {
-        delete child;
+    for (auto it = ownedChildren.crbegin(); it != ownedChildren.crend(); ++it) {
+        delete *it;
     }
     storage.detachSession(&_networkSession);
 }

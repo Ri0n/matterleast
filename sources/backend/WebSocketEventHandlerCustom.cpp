@@ -10,7 +10,6 @@
 #include "WebSocketEventHandler.h"
 
 #include "Backend.h"
-#include "ServerUiService.h"
 
 namespace Mattermost {
 
@@ -18,7 +17,7 @@ void WebSocketEventHandler::handleCustomEvent(const QString& eventName,
                                               const QJsonObject& data,
                                               const QJsonObject& broadcast)
 {
-    ServerUiService::instance(backend).notifyCustomWebSocketEvent(
+    emit backend.serverCustomEvent(
         eventName, data, broadcast);
 }
 

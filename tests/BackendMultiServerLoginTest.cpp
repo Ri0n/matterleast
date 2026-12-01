@@ -402,6 +402,28 @@ class BackendMultiServerLoginTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void ephemeralProtocolEventIsIndependentOfPresentation()
+    {
+        Backend backend;
+        QSignalSpy events(&backend, &Backend::serverEphemeralPost);
+        const QJsonObject post{{QStringLiteral("message"), QStringLiteral("notice")}};
+        const QJsonObject payload{{QStringLiteral("post"), post}};
+        backend.handleEphemeralMessage(payload);
+        QCOMPARE(events.count(), 1);
+
+        auto& ui = ServerUiService::instance(backend);
+        QSignalSpy notices(&ui, &ServerUiService::ephemeralMessageReceived);
+        QObject receiver;
+        ui.registerEphemeralPostHandler(&receiver, [](const QJsonObject&) { return true; });
+        backend.handleEphemeralMessage(payload);
+        QCOMPARE(events.count(), 2);
+        QCOMPARE(notices.count(), 0);
+        ui.unregisterEphemeralPostHandler(&receiver);
+        backend.handleEphemeralMessage(payload);
+        QCOMPARE(events.count(), 3);
+        QCOMPARE(notices.count(), 1);
+    }
+
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));

@@ -27,7 +27,6 @@
 #include <QTimer>
 
 #include "Backend.h"
-#include "ServerUiService.h"
 
 namespace Mattermost {
 
@@ -96,7 +95,7 @@ void ServerDialogsMap::complete(Pending& entry)
     entry.event.reset();
     entry.channelId.clear();
     entry.teamId.clear();
-    ServerUiService::instance(backend).requestInteractiveDialog(
+    emit backend.serverInteractiveDialog(
         event.dialog, event.url, channelId, teamId);
 }
 

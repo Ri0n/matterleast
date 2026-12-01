@@ -114,10 +114,10 @@ private:
     const std::shared_ptr<Storage> _storage;
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     std::unique_ptr<PostRepository> _posts;
-    std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<ConversationsManager> _conversations;
-    std::unique_ptr<PendingPostService> _outbox;
+    std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<DraftService> _drafts;
+    std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<AppNavigationService> _navigation;
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.

@@ -381,12 +381,8 @@ public:
 	//retrieve list of users that have any relation with logged in user
 	void retrieveKnownUsers(std::function<void()> callback);
 
-    /**
-     * Offer raw websocket ephemeral data to synchronous transient UI handlers.
-     * Returns true only when a handler accepts it; unhandled text falls back
-     * to the regular ephemeral notification.
-     */
-    bool handleEphemeralMessage(const QJsonObject& data);
+    // Decode the websocket payload and publish the protocol event.
+    void handleEphemeralMessage(const QJsonObject& data);
 signals:
 
 	/**
@@ -461,6 +457,11 @@ signals:
     void serverVersionChanged();
     void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
     void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
+    void serverEphemeralPost(const QJsonObject& post);
+    void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
+                                 const QString& channelId, const QString& teamId);
+    void serverCustomEvent(const QString& eventName, const QJsonObject& data,
+                           const QJsonObject& broadcast);
 private:
     void resetSession(bool clearStorage);
     void notifySessionEnding();

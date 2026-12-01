@@ -28,6 +28,17 @@ ServerUiService& ServerUiService::instance(Backend& backend)
 ServerUiService::ServerUiService(Backend& backend)
     : QObject(&backend)
 {
+    connect(&backend, &Backend::serverInteractiveDialog,
+            this, &ServerUiService::requestInteractiveDialog);
+    connect(&backend, &Backend::serverCustomEvent,
+            this, &ServerUiService::notifyCustomWebSocketEvent);
+    connect(&backend, &Backend::serverEphemeralPost, this, [this](const QJsonObject& post) {
+        if (!dispatchEphemeralPost(post))
+            notifyEphemeralMessage(post.value(QStringLiteral("message")).toString());
+    });
+    connect(&backend, &Backend::sessionEnding, this, [this] {
+        ephemeralHandlers_.clear();
+    });
 }
 
 void ServerUiService::requestInteractiveDialog(const QJsonObject& dialog,
