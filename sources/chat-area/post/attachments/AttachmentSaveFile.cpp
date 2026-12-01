@@ -15,12 +15,11 @@
 #include "AttachmentSavePaths.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
-#include "backend/Backend.h"
 #include "options/MLOptions.h"
 
 namespace Mattermost {
 
-void AttachmentSaveFile::chooseAndSave(Backend& backend, const QString& fileId,
+void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QString& fileId,
                                        const QString& fileName, QWidget* parent,
                                        const QString& cachedPath)
 {
@@ -29,7 +28,7 @@ void AttachmentSaveFile::chooseAndSave(Backend& backend, const QString& fileId,
     const QString id = fileId;
     const QString name = fileName;
     const QString cached = cachedPath;
-    const QPointer<Backend> owner(&backend);
+    const QPointer<AttachmentService> owner(&attachments);
     const QPointer<QWidget> parentGuard(parent);
     const QString defaultDir =
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
@@ -42,7 +41,7 @@ void AttachmentSaveFile::chooseAndSave(Backend& backend, const QString& fileId,
     saveToPath(*owner, id, destination, parentGuard, cached);
 }
 
-void AttachmentSaveFile::saveToPath(Backend& backend, const QString& fileId,
+void AttachmentSaveFile::saveToPath(AttachmentService& attachments, const QString& fileId,
                                     const QString& destination, QWidget* parent,
                                     const QString& cachedPath)
 {
@@ -60,7 +59,7 @@ void AttachmentSaveFile::saveToPath(Backend& backend, const QString& fileId,
     // temporary cache. Reuse it without a second HTTP request; copy outside
     // the GUI thread and commit atomically to the user's destination.
     const QString sourcePath = !cachedPath.isEmpty() && QFileInfo::exists(cachedPath)
-        ? cachedPath : AttachmentService::instance(backend).localFilePath(fileId);
+        ? cachedPath : attachments.localFilePath(fileId);
     if (!sourcePath.isEmpty()) {
         auto error = std::make_shared<QString>();
         auto* worker = QThread::create([sourcePath, destination, error] {
@@ -85,10 +84,11 @@ void AttachmentSaveFile::saveToPath(Backend& backend, const QString& fileId,
             }
             if (!target.commit()) *error = target.errorString();
         });
-        QObject::connect(worker, &QThread::finished, &backend,
-                         [&backend, fileId, destination, error, reportError] {
-            if (error->isEmpty()) {
-                AttachmentService::instance(backend).rememberLocalFile(
+        const auto generation = attachments.dataGeneration();
+        QObject::connect(worker, &QThread::finished, &attachments,
+                         [&attachments, generation, fileId, destination, error, reportError] {
+            if (error->isEmpty() && attachments.dataGeneration() == generation) {
+                attachments.rememberLocalFile(
                     fileId, destination);
             }
             reportError(*error);
@@ -100,10 +100,10 @@ void AttachmentSaveFile::saveToPath(Backend& backend, const QString& fileId,
 
     // QSaveFile inside AttachmentService also prevents partially saved media
     // and handles authentication, redirects and HTTP/server errors.
-    AttachmentService::instance(backend).downloadToFile(
-        fileId, destination, {}, [&backend, fileId, destination, reportError](const QString& error) {
+    attachments.downloadToFile(
+        fileId, destination, {}, [&attachments, fileId, destination, reportError](const QString& error) {
             if (error.isEmpty()) {
-                AttachmentService::instance(backend).rememberLocalFile(
+                attachments.rememberLocalFile(
                     fileId, destination);
             }
             reportError(error);

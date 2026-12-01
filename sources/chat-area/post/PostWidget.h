@@ -154,19 +154,19 @@ public:
             }
         }
 
-        Backend* sourceBackend = &backend_;
+        const QPointer<AttachmentService> attachments(&AttachmentService::instance(backend_));
         messageContent->setInlineAttachmentContext(
             imageFileIds,
-            [sourceBackend](
+            [attachments](
                 const QString& fileId,
                 bool thumbnail,
                 MessageContentWidget::InlineImageDataCallback callback) {
-                AttachmentService& service =
-                    AttachmentService::instance(*sourceBackend);
-                if (thumbnail) {
-                    service.retrieveThumbnail(fileId, callback);
+                if (!attachments) {
+                    if (callback) callback({});
+                } else if (thumbnail) {
+                    attachments->retrieveThumbnail(fileId, callback);
                 } else {
-                    service.retrievePreview(fileId, callback);
+                    attachments->retrievePreview(fileId, callback);
                 }
             });
 

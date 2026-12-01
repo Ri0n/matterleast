@@ -54,6 +54,7 @@ void AttachmentService::detachBackend(Backend& session)
 void AttachmentService::clearSessionState()
 {
     setBackend(nullptr);
+    ++accountGeneration;
     localFiles.clear();
     emit accountDataCleared();
 }
@@ -65,10 +66,13 @@ void AttachmentService::cancelRequests()
 
     // A streaming response must not commit a partial file or dispatch the
     // completion of a retired session to a surviving presentation.
-    const auto replies = downloadManager.findChildren<QNetworkReply*>(
-        QString(), Qt::FindDirectChildrenOnly);
-    for (auto* reply : replies) {
-        QObject::disconnect(reply, nullptr, this, nullptr);
+    QList<QPointer<QNetworkReply>> replies;
+    for (auto* reply : downloadManager.findChildren<QNetworkReply*>(
+             QString(), Qt::FindDirectChildrenOnly))
+        replies.append(QPointer<QNetworkReply>(reply));
+    for (const auto& reply : replies) {
+        if (!reply) continue;
+        QObject::disconnect(reply.data(), nullptr, this, nullptr);
         reply->abort();
         reply->deleteLater();
     }

@@ -118,7 +118,7 @@ namespace Mattermost {
 
 std::map <const QWidget*, FilePreview*> AttachedImageFile::currentlyOpenFiles;
 
-AttachedImageFile::AttachedImageFile(Backend& backend,
+AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                                      const BackendFile& file,
                                      const QString& authorName,
                                      QWidget* parent)
@@ -129,7 +129,7 @@ AttachedImageFile::AttachedImageFile(Backend& backend,
     , fileAuthor(authorName)
     , fileMimeType(file.mimeType)
     , fileExtension(file.extension)
-    , backend(backend)
+    , attachments(attachments)
 {
     ui->setupUi(this);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -165,7 +165,7 @@ AttachedImageFile::AttachedImageFile(Backend& backend,
             return;
         }
 
-        AttachmentService::instance(self->backend).retrieveThumbnail(
+        self->attachments.retrieveThumbnail(
             self->fileId,
             [self](const QByteArray& thumbnailContents) {
                 if (!self) {
@@ -200,8 +200,15 @@ AttachedImageFile::AttachedImageFile(Backend& backend,
     // SVG filter graphs were the source of the old multi-second GUI stalls.
     if (isSvg) {
         showPreviewFallback();
-    } else {
-        AttachmentService::instance(backend).retrievePreview(
+        return;
+    }
+    const auto requestPreview = [this, self, requestThumbnailFallback] {
+        if (!this->attachments.online()) {
+            if (sourcePixmap.isNull()) showPreviewFallback();
+            return;
+        }
+        if (!sourcePixmap.isNull()) return;
+        this->attachments.retrievePreview(
             fileId,
             [self, requestThumbnailFallback](const QByteArray& previewContents) {
                 if (!self) {
@@ -225,8 +232,9 @@ AttachedImageFile::AttachedImageFile(Backend& backend,
                         self->setPreviewPixmap(QPixmap::fromImage(image));
                     });
             });
-    }
-
+    };
+    connect(&attachments, &AttachmentService::sessionChanged, this, requestPreview);
+    requestPreview();
 }
 
 AttachedImageFile::~AttachedImageFile()
@@ -240,7 +248,7 @@ QImage AttachedImageFile::displayedImage() const
     return sourcePixmap.toImage();
 }
 
-void AttachedImageFile::copyFileImageToClipboard(Backend& backend,
+void AttachedImageFile::copyFileImageToClipboard(AttachmentService& attachments,
                                                  const QString& fileId,
                                                  const QImage& fallback)
 {
@@ -254,7 +262,7 @@ void AttachedImageFile::copyFileImageToClipboard(Backend& backend,
         return;
     }
 
-    AttachmentService::instance(backend).retrieveFile(
+    attachments.retrieveFile(
         fileId, [copyFallback](const QByteArray& contents) {
             if (contents.isEmpty()) {
                 copyFallback();
@@ -272,7 +280,7 @@ void AttachedImageFile::copyFileImageToClipboard(Backend& backend,
 
 void AttachedImageFile::saveImageAs()
 {
-    AttachmentSaveFile::chooseAndSave(backend, fileId, fileName, this);
+    AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this);
 }
 
 void AttachedImageFile::setPreviewPixmap(QPixmap pixmap)
@@ -422,7 +430,7 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
                     return;
                 }
                 AttachmentSaveFile::saveToPath(
-                    saveOwner->backend, saveOwner->fileId, destination,
+                    saveOwner->attachments, saveOwner->fileId, destination,
                     saveOwner.data());
             });
         currentlyOpenFiles.emplace(key, filePreview);
@@ -446,7 +454,7 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
         if (!self) {
             return;
         }
-        AttachmentService::instance(self->backend).retrievePreview(
+        self->attachments.retrievePreview(
             self->fileId,
             [self, showDecodedImage](const QByteArray& previewContents) {
                 if (!self) {
@@ -485,7 +493,7 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
     // Opening a raster image is an explicit user action, so use the original
     // bytes instead of Mattermost's 1920px server preview. Decode still happens
     // off the GUI thread. Fall back to /preview for older/unavailable files.
-    AttachmentService::instance(backend).retrieveFile(
+    attachments.retrieveFile(
         fileId,
         [self, showDecodedImage, requestServerPreview](const QByteArray& contents) {
             if (!self) {

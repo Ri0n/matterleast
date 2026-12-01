@@ -28,6 +28,7 @@ public:
     void setBackend(Backend* session);
     void detachBackend(Backend& session);
     bool online() const { return !backend.isNull(); }
+    quint64 dataGeneration() const { return accountGeneration; }
     // Logout invalidates account-owned saved-file references as well as requests.
     void clearSessionState();
 
@@ -61,6 +62,7 @@ private:
 
     QPointer<Backend> backend;
     quint64 sessionGeneration = 0;
+    quint64 accountGeneration = 0;
     QNetworkAccessManager downloadManager;
     struct LocalFile {
         QString path;

@@ -654,7 +654,7 @@ PostWidget::PostWidget(Backend& backend,
 	}
 
 	if (!post.isDeleted && !post.files.empty()) {
-		attachments = std::make_unique<PostAttachmentList>(backend, this);
+		attachments = std::make_unique<PostAttachmentList>(AttachmentService::instance(backend), this);
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
@@ -1271,7 +1271,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                        this, [this, target] {
             if (target) {
                 AttachedImageFile::copyFileImageToClipboard(
-                    backend_, target->imageFileId(), target->displayedImage());
+                    AttachmentService::instance(backend_), target->imageFileId(), target->displayedImage());
             }
         });
         menu.addAction(tr("Save image as..."),
@@ -1295,7 +1295,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         menu.addAction(icon(QStringLiteral(":/icons/copy")), tr("Copy image"),
                        this, [this, inlineImage] {
             AttachedImageFile::copyFileImageToClipboard(
-                backend_, inlineImage.fileId, inlineImage.rendered);
+                AttachmentService::instance(backend_), inlineImage.fileId, inlineImage.rendered);
         });
         menu.addSeparator();
     }
@@ -1308,7 +1308,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             tr("Save all attachments to…"),
             this, [this] {
                 AttachmentBatchSave::chooseFolderAndSave(
-                    backend_, post.files, this);
+                    AttachmentService::instance(backend_), post.files, this);
             });
         menu.addSeparator();
     }

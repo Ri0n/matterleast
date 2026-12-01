@@ -15,28 +15,28 @@ class QWidget;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 
-// The transfer is backend-owned, not PostWidget-owned: virtualized posts can
+// The transfer is account-owned, not PostWidget-owned: virtualized posts can
 // leave the viewport while saving multiple files to a chosen directory.
 class AttachmentBatchSave final : public QObject
 {
 public:
     // Snapshot file metadata before the modal directory picker runs: a
     // virtualized PostWidget may disappear inside its nested event loop.
-    static void chooseFolderAndSave(Backend& backend,
+    static void chooseFolderAndSave(AttachmentService& attachments,
                                     std::list<BackendFile> files,
                                     QWidget* parent = nullptr);
 
 private:
-    AttachmentBatchSave(Backend& backend, std::list<BackendFile> files,
+    AttachmentBatchSave(AttachmentService& attachments, std::list<BackendFile> files,
                         QString directory);
     ~AttachmentBatchSave() override;
     void startNext();
     void finish();
     void cancel();
 
-    Backend& _backend;
+    AttachmentService& _attachments;
     std::list<BackendFile> _files;
     QString _directory;
     QStringList _errors;

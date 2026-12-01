@@ -22,7 +22,7 @@
 
 #include "AttachmentMediaOpener.h"
 #include "AttachmentSaveFile.h"
-#include "backend/Backend.h"
+#include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
 #include "ui_AttachedVideoFile.h"
 
@@ -34,10 +34,10 @@ namespace {
 class AttachmentMediaSaveMenu final : public QObject
 {
 public:
-    AttachmentMediaSaveMenu(Backend& backend, QUrl source,
+    AttachmentMediaSaveMenu(AttachmentService& attachments, QUrl source,
                             QString fileName, QWidget* player)
         : QObject(player)
-        , _backend(&backend)
+        , _attachments(&attachments)
         , _source(std::move(source))
         , _fileName(std::move(fileName))
     {
@@ -71,10 +71,10 @@ protected:
         auto* menu = new QMenu(target);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         auto* save = menu->addAction(AttachedVideoFile::tr("Save attachment as…"));
-        save->setEnabled(_backend);
+        save->setEnabled(_attachments);
         const QPointer<QWidget> owner(target);
         connect(save, &QAction::triggered, this, [this, owner] {
-            if (_backend && owner) saveAs(owner);
+            if (_attachments && owner) saveAs(owner);
         });
         menu->popup(static_cast<QContextMenuEvent*>(event)->globalPos());
         return true;
@@ -83,14 +83,14 @@ protected:
 private:
     void saveAs(QWidget* player)
     {
-        if (!_backend) return;
+        if (!_attachments) return;
         const QString cached =
-            AttachmentMediaOpener::instance(*_backend).cachedFilePath(_source);
+            AttachmentMediaOpener::instance(*_attachments).cachedFilePath(_source);
         AttachmentSaveFile::chooseAndSave(
-            *_backend, _source.path().mid(1), _fileName, player->window(), cached);
+            *_attachments, _source.path().mid(1), _fileName, player->window(), cached);
     }
 
-    QPointer<Backend> _backend;
+    QPointer<AttachmentService> _attachments;
     QUrl _source;
     QString _fileName;
 };
@@ -98,9 +98,9 @@ private:
 } // namespace
 
 AttachedVideoFile::AttachedVideoFile(
-    Backend& backend, const BackendFile& file, bool audio, QWidget* parent)
+    AttachmentService& attachments, const BackendFile& file, bool audio, QWidget* parent)
     : QWidget(parent)
-    , _backend(backend)
+    , _attachments(attachments)
     , _fileId(file.id)
     , _fileName(file.name)
     , _source(AttachmentMediaOpener::sourceFor(file))
@@ -155,9 +155,9 @@ void AttachedVideoFile::openMedia()
     }
 
     QWidget* player = ITEVideoController::createPlayer(
-        _source, &AttachmentMediaOpener::instance(_backend), this, {}, 0, _audio,
+        _source, &AttachmentMediaOpener::instance(_attachments), this, {}, 0, _audio,
         _audio); // In messages, only real album art warrants the tall area.
-    new AttachmentMediaSaveMenu(_backend, _source, _fileName, player);
+    new AttachmentMediaSaveMenu(_attachments, _source, _fileName, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The
     // surrounding chat sets a bounded, aspect-correct inline size; detached
     // and fullscreen windows are free to expand.
@@ -196,8 +196,8 @@ void AttachedVideoFile::openMedia()
 void AttachedVideoFile::saveAttachmentAs()
 {
     AttachmentSaveFile::chooseAndSave(
-        _backend, _fileId, _fileName, this,
-        AttachmentMediaOpener::instance(_backend).cachedFilePath(_source));
+        _attachments, _fileId, _fileName, this,
+        AttachmentMediaOpener::instance(_attachments).cachedFilePath(_source));
 }
 
 void AttachedVideoFile::setAvailableWidth(int width)

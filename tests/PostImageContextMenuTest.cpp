@@ -213,7 +213,7 @@ private slots:
         const QString destination = directory.filePath(
             QStringLiteral("saved-original.png"));
         AttachmentSaveFile::saveToPath(
-            *_backend, FileId, destination);
+            _backend->attachments(), FileId, destination);
         QTRY_VERIFY(QFileInfo::exists(destination));
         QFile file(destination);
         QVERIFY(file.open(QIODevice::ReadOnly));
