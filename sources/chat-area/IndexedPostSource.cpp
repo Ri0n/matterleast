@@ -83,7 +83,8 @@ void IndexedPostSource::scheduleTypingExpiration()
         typingTimer_.stop();
         return;
     }
-    typingTimer_.start(static_cast<int>(qBound<qint64>(1, next - typingClock_.elapsed(), 600000)));
+    const qint64 remaining = std::max<qint64>(1, next - typingClock_.elapsed());
+    typingTimer_.start(static_cast<int>(std::min<qint64>(remaining, 600000)));
 }
 
 bool IndexedPostSource::isAvailable(int index) const
