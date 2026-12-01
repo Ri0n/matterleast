@@ -457,7 +457,7 @@ void Account::cancelPending(AccountConnectionState nextState)
             discarded->suspendSession();
         else
             discarded->cancelPendingLogin();
-        retireSession(*discarded);
+        retireSession();
     }
     setState(nextState);
 }
@@ -546,21 +546,20 @@ void Account::suspendBackend()
 
 void Account::releaseBackend()
 {
-    auto* released = backend();
-    if (!released)
+    if (!backend())
         return;
     _retiringSession = true;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(nullptr);
 #endif
-    retireSession(*released);
+    retireSession();
     emit sessionChanged(nullptr);
 }
 
-void Account::retireSession(Backend& session)
+void Account::retireSession()
 {
-    _retiringSession = true;
-    connect(&session, &QObject::destroyed, this, [this] {
+    Q_ASSERT(_session && _retiringSession);
+    connect(_session.data(), &QObject::destroyed, this, [this] {
         // destroyed() is emitted during QObject teardown. Do not run another
         // login on that destructor's stack, even though QPointer is cleared.
         QMetaObject::invokeMethod(this, [this] {
@@ -570,7 +569,7 @@ void Account::retireSession(Backend& session)
                 connectNext();
         }, Qt::QueuedConnection);
     });
-    session.deleteLater();
+    _session->deleteLater();
 }
 
 } // namespace Mattermost

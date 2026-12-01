@@ -104,7 +104,7 @@ private:
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
     void releaseBackend();
-    void retireSession(Backend& session);
+    void retireSession();
     void clearSessionServices();
 
     const QString _accountId;
