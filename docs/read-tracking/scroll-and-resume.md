@@ -11,11 +11,11 @@ such as selection retention and sorting.
 
 Read progress belongs to the timeline and shared model:
 
-- `ChatLogWidget` observes the concrete viewport and determines the newest post
-  that the user has actually read.
+- `ChatLogWidget` observes the concrete active viewport; `AbstractPostSource`
+  selects the newest eligible authoritative post by semantic chronology.
 - `FollowingModel` owns the monotonic semantic resume cursor for entries shown in
   Following/Attention.
-- `SidebarService` owns channel unread/mention state.
+- `ConversationsManager` owns channel unread/mention state.
 - `ThreadFollowService` owns the server operation that acknowledges a collapsed
   reply thread (CRT) as read.
 - `ChannelQuickList` and `AttentionList` navigate to model state; they must not
@@ -28,7 +28,7 @@ The relevant implementation files are:
 - `sources/channel-tree/ChannelQuickList.cpp`
 - `sources/channel-tree/AttentionList.cpp`
 - `sources/chat-area/ThreadPostSource.{h,cpp}`
-- `sources/backend/SidebarService.{h,cpp}`
+- `sources/backend/ConversationsManager.{h,cpp}`
 - `sources/backend/ThreadFollowService.{h,cpp}`
 
 For the underlying virtualized list and thread source contracts, also see
@@ -37,7 +37,7 @@ For the underlying virtualized list and thread source contracts, also see
 
 ## One read rule for every scrolling mechanism
 
-`ChatLogWidget::updateReadCursorFromViewport()` is the canonical place where
+`ChatLogWidget::updateReadCursorFromVisibility()` is the canonical place where
 visible timeline geometry becomes read progress. It is scheduled after viewport,
 materialization, source, and navigation changes. Consequently wheel scrolling,
 scrollbar dragging/clicking, keyboard scrolling, and programmatic positioning all
@@ -58,8 +58,8 @@ the viewport therefore has `Body` or `Body|Top` but not `Bottom`, and is
 **not** read. This must not be weakened to “the item is visible” or “the item is
 materialized”.
 
-Among all posts satisfying the lower-edge condition, `ChatLogWidget` chooses the
-latest semantic post by `(create_at, id)`. The logical list index is useful for
+Among all posts satisfying the lower-edge condition, `AbstractPostSource::newestAuthoritativePost` chooses the
+latest semantic post by `(create_at, id)`, excluding local optimistic rows. `ManualUnreadVisibilityGate` retains the newest eligible observation after a visible manual-unread marker exits and returns its semantic ID when that marker re-enters. A new marker discards the previous high-water. The adapter resolves the ID against the current source and keeps network/debounce and active-window checks local. The logical list index is useful for
 source-tail checks, but it is not the durable read identity.
 
 ```mermaid

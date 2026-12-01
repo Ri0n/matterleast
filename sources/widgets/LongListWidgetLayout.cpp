@@ -192,11 +192,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
     viewport()->setUpdatesEnabled(false);
     committingGeometry = true;
     updateScrollBarRange(oldOffset);
-    if (hasViewportLock()) {
-        restoreViewportLock();
-    } else {
-        restoreAnchor(anchor);
-    }
+    restoreViewport(anchor);
     layoutMaterialized();
     committingGeometry = false;
     viewport()->setUpdatesEnabled(true);

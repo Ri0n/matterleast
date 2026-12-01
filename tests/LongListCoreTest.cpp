@@ -391,6 +391,68 @@ private slots:
         QVERIFY(!core.clearViewportLock());
     }
 
+    void syncPlanAndRestorePriority()
+    {
+        LongListCore core;
+        core.reset(20, 100);
+        const auto ordinary = core.planSync({0, 9}, 5);
+        QVERIFY(!ordinary.seek);
+        QCOMPARE(ordinary.generation, quint64(0));
+        QCOMPARE(ordinary.preferredCenter, 4);
+        QCOMPARE(ordinary.desired.first, 2);
+        QCOMPARE(ordinary.desired.last, 6);
+        QVERIFY(!core.needsSyncAfterMeasurement(ordinary, {1, 9}, 5));
+        QVERIFY(core.needsSyncAfterMeasurement(ordinary, {5, 9}, 5));
+
+        using A = LongListCore::Alignment;
+        QVERIFY(core.beginViewportLock(3, A::Center, 0, 250, 200));
+        const auto anchor = core.captureAnchor(25, false);
+        QVERIFY(core.beginSeek(12));
+        const auto seek = core.planSync({9, 15}, 5);
+        QVERIFY(seek.seek);
+        QCOMPARE(seek.generation, core.seekGeneration());
+        QCOMPARE(seek.preferredCenter, 12);
+        QCOMPARE(seek.desired.first, 10);
+        QCOMPARE(seek.desired.last, 14);
+        bool recapture = true;
+        QCOMPARE(core.restoreViewportOffset(anchor, 25, 200, true, recapture), qint64(1150));
+        QVERIFY(!recapture);
+        QCOMPARE(core.restoreViewportOffset(anchor, 25, 200, false, recapture), qint64(250));
+        QVERIFY(!recapture);
+        core.setValue(3, 300);
+        QCOMPARE(core.restoreViewportOffset(anchor, 250, 200, false, recapture), qint64(300));
+        QVERIFY(recapture);
+        core.clearViewportLock();
+        core.clearSeek();
+        QCOMPARE(core.restoreViewportOffset(anchor, 250, 200, true, recapture), qint64(25));
+        QVERIFY(!recapture);
+    }
+
+    void actualGeometryVisibilityAndScrollMapping()
+    {
+        using C = LongListCore;
+        QCOMPARE(C::visibility(-10, 10, 100), 0u);
+        QCOMPARE(C::visibility(100, 10, 100), 0u);
+        QCOMPARE(C::visibility(0, 100, 100), unsigned(C::Body | C::Top | C::Bottom));
+        QCOMPARE(C::visibility(-10, 110, 100), unsigned(C::Body | C::Bottom));
+        QCOMPARE(C::visibility(0, 101, 100), unsigned(C::Body | C::Top));
+        QCOMPARE(C::visibility(-1, 102, 100), unsigned(C::Body));
+        QCOMPARE(C::visibility(0, 100, 0), 0u);
+
+        QCOMPARE(C::scrollValue(123, 1000, 1000), 123);
+        QCOMPARE(C::offsetForScrollValue(123, 1000, 1000), qint64(123));
+        QCOMPARE(C::scrollValue(-1, 1000, 1000), 0);
+        QCOMPARE(C::scrollValue(1001, 1000, 1000), 1000);
+        constexpr qint64 extent = 10000000000LL;
+        QCOMPARE(C::scrollValue(extent, extent, INT_MAX), INT_MAX);
+        QCOMPARE(C::offsetForScrollValue(INT_MAX, extent, INT_MAX), extent);
+        const qint64 offset = 3571234567LL;
+        const int value = C::scrollValue(offset, extent, INT_MAX);
+        QVERIFY(qAbs(C::offsetForScrollValue(value, extent, INT_MAX) - offset) <= 3);
+        QCOMPARE(C::scrollValue(offset, 0, 0), 0);
+        QCOMPARE(C::offsetForScrollValue(value, 0, 0), qint64(0));
+    }
+
     void normalizedLockAndBoundaryAlignment()
     {
         using A = LongListCore::Alignment;

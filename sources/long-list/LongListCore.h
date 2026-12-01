@@ -44,6 +44,9 @@ public:
 
         bool isValid() const { return first >= 0 && last >= first; }
         int count() const { return isValid() ? last - first + 1 : 0; }
+        int center() const { return isValid() ? first + (last - first) / 2 : -1; }
+        bool operator==(const Range& other) const { return first == other.first && last == other.last; }
+        bool operator!=(const Range& other) const { return !(*this == other); }
         bool contains(int index) const
         {
             return isValid() && index >= first && index <= last;
@@ -98,6 +101,25 @@ public:
                                      const Range& keepRange, int preferredCenter,
                                      int budget);
 
+    struct SyncPlan {
+        Range desired;
+        int preferredCenter = -1;
+        quint64 generation = 0; // ordinary viewport demand uses zero
+        bool seek = false;
+    };
+    SyncPlan planSync(const Range& desired, int budget) const;
+    bool needsSyncAfterMeasurement(const SyncPlan& plan, const Range& measuredDesired,
+                                   int budget) const;
+
+    // Visibility is classified from actual delegate geometry, never estimates.
+    enum ItemVisibility : unsigned { Body = 1, Top = 2, Bottom = 4 };
+    static unsigned visibility(qint64 top, qint64 height, int viewportHeight);
+
+    // Integer scroll adapter mapping. The supplied maximum reflects the
+    // adapter's current range, including during a structural transaction.
+    static int scrollValue(qint64 offset, qint64 maximumOffset, int barMaximum);
+    static qint64 offsetForScrollValue(int value, qint64 maximumOffset, int barMaximum);
+
     qint64 maximumOffset(int viewportHeight) const;
     Range visibleRange(qint64 top, int viewportHeight) const;
     Range desiredRange(qint64 top, int viewportHeight, int bufferScreens) const;
@@ -147,6 +169,10 @@ public:
     ViewAnchor captureViewportAnchor(qint64 offset, bool atEnd, bool scrollable) const;
     qint64 restoreViewportAnchor(const ViewAnchor& anchor, qint64 currentOffset,
                                  int viewportHeight);
+    // A materialized seek wins when allowed by the transaction, then the
+    // persistent lock, then the ordinary captured anchor.
+    qint64 restoreViewportOffset(const ViewAnchor& anchor, qint64 currentOffset,
+                                 int viewportHeight, bool centerSeek, bool& recapture);
 
     ViewAnchor captureAnchor(qint64 offset, bool stickyEnd) const;
     qint64 restoreAnchor(const ViewAnchor& anchor, qint64 currentOffset,

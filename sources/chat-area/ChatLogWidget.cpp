@@ -61,14 +61,6 @@ const char* sourceName(const AbstractPostSource* source)
     return source ? source->metaObject()->className() : "none";
 }
 
-bool isAfter(const BackendPost& lhs, const BackendPost& rhs)
-{
-    if (lhs.create_at != rhs.create_at) {
-        return lhs.create_at > rhs.create_at;
-    }
-    return lhs.id > rhs.id;
-}
-
 } // namespace
 
 ChatLogWidget::ChatLogWidget(QWidget* parent)
@@ -271,9 +263,6 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     // A reused list must not accept a late completion from its old source.
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     manualUnreadGate_.clear();
-    manualUnreadHighWaterPostId_.clear();
-    manualUnreadHighWaterCreateAt_ = 0;
-    manualUnreadExitedViewport_ = false;
     manualUnreadTail_ = false;
     autoUnreadHeadConsumed_ = false;
     pendingUnreadIndex_ = -1;
@@ -296,10 +285,12 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     }
 
     reconnectSource();
-    for (int index = 0; index < postSource->itemCount(); ++index) {
-        if (postSource->isAvailable(index)) {
-            setRangeAvailable(index, index, true);
-        }
+    for (int first = 0; postSource && first < postSource->itemCount();) {
+        const auto run = postSource->nextAvailableRun(first, postSource->itemCount() - 1);
+        if (run.first < 0)
+            break;
+        setRangeAvailable(run.first, run.second, true);
+        first = run.second + 1;
     }
     scheduleAuthorRunRefresh();
     scheduleReadCursorUpdate();
@@ -671,18 +662,7 @@ uint64_t ChatLogWidget::unreadEdgeCount() const
         : ConversationsManager::instance(*backend).channelUnreadMessageCount(
               chatArea->getChannel(), true);
 
-    // Local viewport progress wins over a server count that has not yet been
-    // sent/acknowledged. Source rows represent real server posts except for
-    // transient outbox items, excluded by authoritativeItemCount().
-    if (count && !observedReadPostId_.isEmpty()) {
-        const int index = postSource->indexOfPost(observedReadPostId_);
-        if (index >= 0 && postSource->isAuthoritativeRow(index)) {
-            const int remaining = std::max(0,
-                postSource->authoritativeItemCount() - index - 1);
-            count = std::min(count, static_cast<uint64_t>(remaining));
-        }
-    }
-    return count;
+    return postSource->unreadCountAfter(count, observedReadPostId_);
 }
 
 void ChatLogWidget::refreshUnreadEdgeBadge()
@@ -696,35 +676,17 @@ void ChatLogWidget::refreshUnreadEdgeBadge()
 
 int ChatLogWidget::firstUnreadEdgeIndex() const
 {
-    if (!postSource) {
+    if (!postSource)
         return -1;
-    }
-    const uint64_t unreadCount = unreadEdgeCount();
-    const int count = postSource->authoritativeItemCount();
-    if (!unreadCount || !count) {
-        return -1;
-    }
-    if (!observedReadPostId_.isEmpty()) {
-        const int index = postSource->indexOfPost(observedReadPostId_);
-        if (index >= 0 && index + 1 < count) {
-            return index + 1;
-        }
-    }
-    const QString threadId = chatArea && chatArea->isThread
-        ? chatArea->root_id : QString();
+    QString firstUnreadPostId;
     if (chatArea && backend) {
+        const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
         if (const auto* entry = FollowingModel::instance(*backend).findEntry(
                 chatArea->getChannel().id, threadId)) {
-            if (!entry->firstUnreadPostId.isEmpty()) {
-                const int index = postSource->indexOfPost(entry->firstUnreadPostId);
-                if (index >= 0 && postSource->isAuthoritativeRow(index)) {
-                    return index;
-                }
-            }
+            firstUnreadPostId = entry->firstUnreadPostId;
         }
     }
-    return static_cast<int>(
-        count - std::min(static_cast<uint64_t>(count), unreadCount));
+    return postSource->firstUnreadIndex(unreadEdgeCount(), observedReadPostId_, firstUnreadPostId);
 }
 
 bool ChatLogWidget::navigateToUnreadEdge()
@@ -875,42 +837,17 @@ void ChatLogWidget::scheduleNavigationFinalize()
     });
 }
 
-bool ChatLogWidget::shouldContinueAuthorRun(int index) const
-{
-    if (!postSource || index <= 0 || index >= postSource->itemCount()) {
-        return false;
-    }
-
-    // Sparse/paged history must be conservative. If the immediately preceding
-    // presented row is not available yet, the current post is temporarily the
-    // start of a run. range/body availability will schedule a re-evaluation.
-    if (!postSource->isAvailable(index)
-        || !postSource->isAvailable(index - 1)) {
-        return false;
-    }
-
-    BackendPost* current = postSource->postAt(index);
-    BackendPost* previous = postSource->postAt(index - 1);
-    return current && previous
-        && PostAuthorRunPolicy::continues(*previous, *current);
-}
-
 void ChatLogWidget::applyAuthorRunPresentation(int index, PostWidget& widget)
 {
-    // All conversation timelines, including threads, show the first post of
-    // each local calendar day with a date divider. Timestamp presentation is
-    // independent: threads continue to show their relative post times.
+    const BackendPost* previous = postSource ? postSource->previousAvailablePost(index) : nullptr;
     QDate boundary;
-    if (chatArea && postSource
-        && index >= 0 && index < postSource->itemCount()
+    if (chatArea && postSource && index >= 0 && index < postSource->itemCount()
         && postSource->isAvailable(index)) {
-        const BackendPost* previous = index > 0 && postSource->isAvailable(index - 1)
-            ? postSource->postAt(index - 1) : nullptr;
-        boundary = PostDateBoundaryPresentation::boundaryDate(
-            widget.post, previous, index == 0);
+        boundary = PostDateBoundaryPresentation::boundaryDate(widget.post, previous, index == 0);
     }
     widget.setDayBoundary(boundary);
-    widget.setAuthorRunContinuation(shouldContinueAuthorRun(index));
+    const auto* current = previous ? postSource->postAt(index) : nullptr;
+    widget.setAuthorRunContinuation(current && PostAuthorRunPolicy::continues(*previous, *current));
 }
 
 void ChatLogWidget::refreshMaterializedAuthorRuns()
@@ -967,23 +904,10 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     // whose Bottom edge is visible, advance through the newest semantic
     // (create_at, id) boundary.
     int readIndex = -1;
-    BackendPost* readPost = nullptr;
-    for (int index : materializedIndices()) {
-        if (isLocalPresentationIndex(index)) {
-            continue;
-        }
-        if (!itemVisibility(index).testFlag(ItemVisibility::Bottom)) {
-            continue;
-        }
-        BackendPost* post = postSource->postAt(index);
-        if (!post || post->id.isEmpty()) {
-            continue;
-        }
-        if (!readPost || isAfter(*post, *readPost)) {
-            readIndex = index;
-            readPost = post;
-        }
-    }
+    BackendPost* readPost = postSource->newestAuthoritativePost(
+        materializedIndices(), [this](int index) {
+            return itemVisibility(index).testFlag(ItemVisibility::Bottom);
+        }, readIndex);
 
     if (manualUnreadGate_.active()) {
         const QString gatedPostId = manualUnreadGate_.postId();
@@ -991,53 +915,32 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         if (gatedIndex < 0) {
             manualUnreadGate_.clear();
             manualUnreadTail_ = false;
-            manualUnreadHighWaterPostId_.clear();
-            manualUnreadHighWaterCreateAt_ = 0;
-            manualUnreadExitedViewport_ = false;
         } else {
-            const auto phaseBefore = manualUnreadGate_.phase();
+            const auto position = [](const BackendPost* post) -> ManualUnreadVisibilityGate::Position {
+                return post ? ManualUnreadVisibilityGate::Position{post->id, post->create_at}
+                            : ManualUnreadVisibilityGate::Position{};
+            };
             const bool lowerEdgeVisible = isPostLowerEdgeVisible(gatedPostId);
-            const bool blocked = manualUnreadGate_.update(lowerEdgeVisible);
-            if (phaseBefore == ManualUnreadVisibilityGate::Phase::WaitForExit
-                && manualUnreadGate_.phase()
-                    == ManualUnreadVisibilityGate::Phase::WaitForEntry) {
-                manualUnreadExitedViewport_ = true;
-            }
-
-            if (blocked) {
-                BackendPost* gatedPost = postSource->postAt(gatedIndex);
-                if (manualUnreadExitedViewport_ && readPost && gatedPost
-                    && isAfter(*readPost, *gatedPost)) {
-                    const bool afterHighWater = manualUnreadHighWaterPostId_.isEmpty()
-                        || readPost->create_at > manualUnreadHighWaterCreateAt_
-                        || (readPost->create_at == manualUnreadHighWaterCreateAt_
-                            && readPost->id > manualUnreadHighWaterPostId_);
-                    if (afterHighWater) {
-                        manualUnreadHighWaterPostId_ = readPost->id;
-                        manualUnreadHighWaterCreateAt_ = readPost->create_at;
-                    }
-                }
-
+            const auto observation = manualUnreadGate_.observe(lowerEdgeVisible,
+                position(postSource->postAt(gatedIndex)), position(readPost));
+            if (observation.blocked) {
                 qCDebug(lcTimelineTrace).nospace()
                     << "READ_CURSOR_MANUAL_UNREAD_BLOCK list="
                     << static_cast<const void*>(this)
                     << " post=" << gatedPostId
                     << " lowerEdgeVisible=" << lowerEdgeVisible
-                    << " highWater=" << manualUnreadHighWaterPostId_;
+                    << " highWater=" << observation.highWaterPostId;
                 return;
             }
 
-            // Mark-as-unread intentionally suppresses cursor updates while its
-            // visible marker is being moved out and back into the viewport. Do
-            // not throw away the newer posts that were genuinely read during
-            // that excursion: once the marker is re-entered, resume from the
-            // newest lower edge observed after it left the viewport.
-            if (!manualUnreadHighWaterPostId_.isEmpty()) {
-                const int highWaterIndex =
-                    postSource->indexOfPost(manualUnreadHighWaterPostId_);
+            // Resume from the newest real lower edge observed during the
+            // excursion, resolving its current source index by semantic ID.
+            if (!observation.highWaterPostId.isEmpty()) {
+                const int highWaterIndex = postSource->indexOfPost(observation.highWaterPostId);
                 BackendPost* highWaterPost = highWaterIndex >= 0
+                    && postSource->isAuthoritativeRow(highWaterIndex)
                     ? postSource->postAt(highWaterIndex) : nullptr;
-                if (highWaterPost && (!readPost || isAfter(*highWaterPost, *readPost))) {
+                if (highWaterPost && (!readPost || AbstractPostSource::isPostChronologicallyAfter(*highWaterPost, *readPost))) {
                     readIndex = highWaterIndex;
                     readPost = highWaterPost;
                 }
@@ -1045,16 +948,9 @@ void ChatLogWidget::updateReadCursorFromVisibility()
                     << "READ_CURSOR_MANUAL_UNREAD_RELEASE list="
                     << static_cast<const void*>(this)
                     << " marker=" << gatedPostId
-                    << " highWater=" << manualUnreadHighWaterPostId_
+                    << " highWater=" << observation.highWaterPostId
                     << " effective=" << (readPost ? readPost->id : QString());
             }
-            manualUnreadHighWaterPostId_.clear();
-            manualUnreadHighWaterCreateAt_ = 0;
-            manualUnreadExitedViewport_ = false;
-            // The server represents an explicit unread marker as the start of
-            // the same continuous unread suffix. Once the visibility gate
-            // releases the marker, subsequent navigation uses the ordinary
-            // automatic-head rule rather than a separate unread island.
             manualUnreadTail_ = false;
         }
     }
@@ -1217,9 +1113,6 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     const QString channelId = chatArea->getChannel().id;
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const uint64_t createAt = post->create_at;
-    manualUnreadHighWaterPostId_.clear();
-    manualUnreadHighWaterCreateAt_ = 0;
-    manualUnreadExitedViewport_ = false;
     manualUnreadTail_ = true;
     autoUnreadHeadConsumed_ = false;
     pendingUnreadIndex_ = -1;
@@ -1227,6 +1120,9 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
     ++readProgressGeneration_;
+    // The superseded completion is generation-fenced; it will no longer clear
+    // this flag. A new marker (including in a thread) must allow future reads.
+    readProgressInFlight_ = false;
     readProgressTimer_->stop();
     manualUnreadGate_.markUnread(postId, isPostLowerEdgeVisible(postId));
 
@@ -1239,9 +1135,6 @@ void ChatLogWidget::markPostUnread(const QString& postId)
             if (!success) {
                 if (guard->manualUnreadGate_.postId() == postId) {
                     guard->manualUnreadGate_.clear();
-                    guard->manualUnreadHighWaterPostId_.clear();
-                    guard->manualUnreadHighWaterCreateAt_ = 0;
-                    guard->manualUnreadExitedViewport_ = false;
                     guard->scheduleReadCursorUpdate();
                 }
                 return;
@@ -1725,37 +1618,18 @@ void ChatLogWidget::reconnectSource()
         // request reaches the source. A source is then allowed to finish without
         // another network operation, but the view still needs the availability
         // transition that caused the request to become unnecessary.
-        if (postSource && itemCount() > 0) {
-            const int boundedFirst = std::max(0, first);
-            const int boundedLast = std::min(itemCount() - 1, last);
-            int availableRunFirst = -1;
-            for (int index = boundedFirst; index <= boundedLast; ++index) {
-                const bool reconcile = postSource->isAvailable(index)
-                    && !isItemAvailable(index);
-                if (reconcile) {
-                    if (availableRunFirst < 0) {
-                        availableRunFirst = index;
-                    }
-                    continue;
-                }
-                if (availableRunFirst >= 0) {
-                    qCDebug(lcTimelineTrace).nospace()
-                        << "SOURCE_RECONCILE_AVAILABLE list="
-                        << static_cast<const void*>(this)
-                        << " source=" << sourceName(postSource)
-                        << " range=[" << availableRunFirst << ',' << (index - 1) << ']';
-                    setRangeAvailable(availableRunFirst, index - 1, true);
-                    availableRunFirst = -1;
-                }
-            }
-            if (availableRunFirst >= 0) {
-                qCDebug(lcTimelineTrace).nospace()
-                    << "SOURCE_RECONCILE_AVAILABLE list="
-                    << static_cast<const void*>(this)
-                    << " source=" << sourceName(postSource)
-                    << " range=[" << availableRunFirst << ',' << boundedLast << ']';
-                setRangeAvailable(availableRunFirst, boundedLast, true);
-            }
+        for (int next = std::max(0, first); postSource && next <= std::min(itemCount() - 1, last);) {
+            const auto run = postSource->nextAvailableRun(next, std::min(itemCount() - 1, last),
+                [this](int index) { return !isItemAvailable(index); });
+            if (run.first < 0)
+                break;
+            qCDebug(lcTimelineTrace).nospace()
+                << "SOURCE_RECONCILE_AVAILABLE list="
+                << static_cast<const void*>(this)
+                << " source=" << sourceName(postSource)
+                << " range=[" << run.first << ',' << run.second << ']';
+            setRangeAvailable(run.first, run.second, true);
+            next = run.second + 1;
         }
 
         finishRangeRequest(first, last);

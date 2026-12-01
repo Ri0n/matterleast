@@ -1,6 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <QObject>
+#include <QVector>
+#include <QPair>
 #include <QSet>
 #include <QString>
 
@@ -106,6 +109,20 @@ public:
 
     /** Number of authoritative rows in the view-facing sequence. */
     virtual int authoritativeItemCount() const { return itemCount(); }
+
+    // Shared semantic queries for frontends. No requests, view state or pixels.
+    quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId) const;
+    int firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
+                         const QString& firstUnreadPostId) const;
+    BackendPost* newestAuthoritativePost(const QVector<int>& indices,
+        const std::function<bool(int)>& eligible, int& index) const;
+    const BackendPost* previousAvailablePost(int index) const;
+    static bool isPostChronologicallyAfter(const BackendPost& lhs, const BackendPost& rhs);
+    // A source may already have a body when a range request is completed.
+    // Iterate contiguous available runs, optionally excluding rows the view
+    // already knows. No new request or secondary availability store.
+    QPair<int, int> nextAvailableRun(int first, int last,
+        const std::function<bool(int)>& eligible = {}) const;
 
     /**
      * Whether the semantic post already has a server-confirmed logical
