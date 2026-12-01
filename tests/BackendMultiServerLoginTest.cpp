@@ -1081,11 +1081,38 @@ private slots:
         QVERIFY(post);
         QPointer<BackendChannel> cachedChannel(channel);
         QPointer<Backend> retiredBackend(backend);
+        // Real Account routing: channel and thread receive independent
+        // typing signals, even with no QWidget or Backend view registration.
+        QObject timelineOwner;
+        bool restored = false;
+        auto* channelSource = account->acquirePostSource(*channel, {}, timelineOwner, restored)
+                                  ->authoritativeSource();
+        auto* threadSource = account->acquirePostSource(*channel, postId, timelineOwner, restored)
+                                 ->authoritativeSource();
+        channelSource->setTypingRequested(true);
+        threadSource->setTypingRequested(true);
+        const auto peerId = QStringLiteral("typing-peer");
+        backend->noteUserTyping(channelId, {}, peerId);
+        QCOMPARE(channelSource->typingUsers(), (QStringList{peerId}));
+        QVERIFY(threadSource->typingUsers().isEmpty());
+        backend->noteUserTyping(channelId, postId, peerId);
+        QCOMPARE(threadSource->typingUsers(), (QStringList{peerId}));
+        backend->noteUserPosted(channelId, {}, peerId);
+        QVERIFY(channelSource->typingUsers().isEmpty());
+        QCOMPARE(threadSource->typingUsers(), (QStringList{peerId}));
+        threadSource->setTypingRequested(false);
+        backend->noteUserTyping(channelId, postId, peerId);
+        QVERIFY(threadSource->typingUsers().isEmpty());
+        backend->noteUserTyping(channelId, {}, userId);
+        QVERIFY(channelSource->typingUsers().isEmpty());
+        backend->noteUserTyping(channelId, {}, peerId);
         QSignalSpy suspended(&sessions, &AccountManager::sessionRetirementRequested);
         const int logoutBaseline = server.logoutRequests;
         QVERIFY(sessions.disconnectAccount(account->id()));
         QCOMPARE(suspended.count(), 1);
         QCOMPARE(account->state(), AccountConnectionState::Disconnected);
+        QVERIFY(channelSource->typingUsers().isEmpty());
+        QVERIFY(threadSource->typingUsers().isEmpty());
         QVERIFY(!sessions.disconnectAccount(account->id()));
         QCOMPARE(server.logoutRequests, logoutBaseline);
         sessions.finishSessionRetirement(account, backend);
