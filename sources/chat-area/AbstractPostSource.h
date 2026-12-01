@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <QObject>
+#include <QVector>
 #include <QSet>
 #include <QString>
 
@@ -106,6 +108,15 @@ public:
 
     /** Number of authoritative rows in the view-facing sequence. */
     virtual int authoritativeItemCount() const { return itemCount(); }
+
+    // Shared semantic queries for frontends. No requests, view state or pixels.
+    quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId) const;
+    int firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
+                         const QString& firstUnreadPostId) const;
+    BackendPost* newestAuthoritativePost(const QVector<int>& indices,
+        const std::function<bool(int)>& eligible, int& index) const;
+    const BackendPost* previousAvailablePost(int index) const;
+    static bool isAfter(const BackendPost& lhs, const BackendPost& rhs);
 
     /**
      * Whether the semantic post already has a server-confirmed logical

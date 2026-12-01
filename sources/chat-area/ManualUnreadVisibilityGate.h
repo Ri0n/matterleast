@@ -18,8 +18,23 @@ public:
         WaitForEntry,
     };
 
+    struct Position {
+        QString postId;
+        quint64 createAt = 0;
+        bool isAfter(const Position& other) const
+        {
+            return createAt != other.createAt ? createAt > other.createAt : postId > other.postId;
+        }
+    };
+
+    struct Observation {
+        bool blocked = false;
+        QString highWaterPostId;
+    };
+
     void markUnread(QString postId, bool lowerEdgeVisible)
     {
+        clear();
         postId_ = std::move(postId);
         phase_ = postId_.isEmpty()
             ? Phase::Idle
@@ -29,26 +44,40 @@ public:
     /** Returns true while the current read-progress pass must be blocked. */
     bool update(bool lowerEdgeVisible)
     {
-        if (phase_ == Phase::Idle) {
-            return false;
+        return observe(lowerEdgeVisible, {}, {}).blocked;
+    }
+
+    // Only real lower-edge observations made after a visible marker exits
+    // can advance the high-water while the marker is blocked. Return its ID
+    // on release so the source can resolve the current row by identity.
+    Observation observe(bool lowerEdgeVisible, const Position& marker,
+                        const Position& candidate)
+    {
+        if (phase_ == Phase::Idle)
+            return {};
+        if (phase_ == Phase::WaitForEntry && lowerEdgeVisible) {
+            Observation result{false, highWater_.postId};
+            clear();
+            return result;
         }
-        if (phase_ == Phase::WaitForExit) {
-            if (!lowerEdgeVisible) {
-                phase_ = Phase::WaitForEntry;
-            }
-            return true;
+        if (phase_ == Phase::WaitForExit && !lowerEdgeVisible) {
+            phase_ = Phase::WaitForEntry;
+            exited_ = true;
         }
-        if (!lowerEdgeVisible) {
-            return true;
+        if (exited_ && !marker.postId.isEmpty() && !candidate.postId.isEmpty()
+            && candidate.isAfter(marker)
+            && (highWater_.postId.isEmpty() || candidate.isAfter(highWater_))) {
+            highWater_ = candidate;
         }
-        clear();
-        return false;
+        return {true, highWater_.postId};
     }
 
     void clear()
     {
         postId_.clear();
         phase_ = Phase::Idle;
+        highWater_ = {};
+        exited_ = false;
     }
 
     bool active() const { return phase_ != Phase::Idle; }
@@ -58,6 +87,8 @@ public:
 private:
     QString postId_;
     Phase phase_ = Phase::Idle;
+    Position highWater_;
+    bool exited_ = false;
 };
 
 } // namespace Mattermost

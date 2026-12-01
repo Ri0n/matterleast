@@ -135,7 +135,6 @@ private:
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
     void acknowledgeVisibleLiveThreadPost(const BackendPost& post);
-    bool shouldContinueAuthorRun(int index) const;
     void applyAuthorRunPresentation(int index, PostWidget& widget);
     void refreshMaterializedAuthorRuns();
     void scheduleAuthorRunRefresh();
@@ -179,9 +178,6 @@ private:
     bool authorRunRefreshPending_ = false;
     bool _initialScrollBarPulsePending = true;
     ManualUnreadVisibilityGate manualUnreadGate_;
-    QString manualUnreadHighWaterPostId_;
-    uint64_t manualUnreadHighWaterCreateAt_ = 0;
-    bool manualUnreadExitedViewport_ = false;
 
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
