@@ -293,6 +293,14 @@ bool LongListCore::takeAvailabilityProgress()
     return progress;
 }
 
+bool LongListCore::shouldSyncAfterCompletion(const Range& visible)
+{
+    // Consume progress even when the current window is complete. A failed
+    // request with no new availability must not cause another request.
+    const bool progress = takeAvailabilityProgress();
+    return progress && hasMissingItems(visible);
+}
+
 bool LongListCore::needsViewportSync(const Range& desired) const
 {
     return desired.first != lastSynchronizedViewportRange.first

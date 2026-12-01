@@ -45,7 +45,7 @@ namespace Mattermost {
  *
  * LongListWidget owns all scroll geometry, materialization and viewport anchoring.
  * There are no placeholder/gap widgets: unavailable or unmaterialized items are
- * represented only by their estimated core in the internal height index.
+ * represented only by their estimated heights in the internal height index.
  *
  * Subclasses provide concrete item widgets through createItemWidget(). Data
  * availability is reported independently with setRangeAvailable(). When a range
@@ -345,7 +345,6 @@ private:
 
     Range desiredRangeForViewport(int scrollValue = -1) const;
     Range desiredRangeForSeek() const;
-    Range boundedAround(int center, int count) const;
     Range clampToBudget(const Range& range, int preferredCenter) const;
 
     void materializeAvailable(const Range& range);
@@ -370,7 +369,6 @@ private:
     void requestMissing(const Range& desired,
                         RequestReason reason,
                         quint64 generation);
-    bool hasMissingVisibleItems() const;
 
     ViewAnchor captureAnchor() const;
     void restoreAnchor(const ViewAnchor& anchor);

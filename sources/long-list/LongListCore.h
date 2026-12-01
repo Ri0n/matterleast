@@ -87,6 +87,7 @@ public:
     void clearPendingRequest(int first, int last);
     void clearPendingRequests();
     bool takeAvailabilityProgress();
+    bool shouldSyncAfterCompletion(const Range& visible);
 
     bool needsViewportSync(const Range& desired) const;
     void noteViewportSync(const Range& desired);

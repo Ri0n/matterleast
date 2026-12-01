@@ -129,6 +129,130 @@ private slots:
         QCOMPARE(core.seekOffset(2, 200), qint64(250));
     }
 
+    void missingRunsAndCompletionProgress()
+    {
+        LongListCore core;
+        core.reset(12, 100);
+        core.setAvailable(0, true);
+        core.setAvailable(3, true);
+        core.setAvailable(7, true);
+        QVERIFY(core.takeAvailabilityProgress());
+        const auto first = core.takeMissingRange({0, 8});
+        QCOMPARE(first.first, 1);
+        QCOMPARE(first.last, 2);
+
+        // Source may synchronously fill more than the requested run.
+        core.setAvailable(1, true);
+        core.setAvailable(2, true);
+        core.setAvailable(4, true);
+        core.clearPendingRequest(first.first, first.last);
+        const auto next = core.takeMissingRange({first.last + 1, 8});
+        QCOMPARE(next.first, 5);
+        QCOMPARE(next.last, 6);
+        const auto tail = core.takeMissingRange({0, 8});
+        QCOMPARE(tail.first, 8);
+        QCOMPARE(tail.last, 8);
+        QVERIFY(!core.takeMissingRange({0, 8}).isValid());
+        QVERIFY(core.hasMissingItems({5, 6}));
+
+        // Concrete off-target progress wakes a missing viewport once.
+        QVERIFY(core.shouldSyncAfterCompletion({5, 6}));
+        core.clearPendingRequest(5, 6);
+        QVERIFY(!core.shouldSyncAfterCompletion({5, 6}));
+        const auto retry = core.takeMissingRange({0, 8});
+        QCOMPARE(retry.first, 5);
+        QCOMPARE(retry.last, 6);
+        core.clearPendingRequest(5, 6);
+        QVERIFY(!core.shouldSyncAfterCompletion({5, 6}));
+
+        // A silent identity remap is not transport progress.
+        core.setAvailable(5, true, false);
+        QVERIFY(!core.shouldSyncAfterCompletion({5, 6}));
+        core.setAvailable(6, true);
+        QVERIFY(!core.shouldSyncAfterCompletion({5, 6}));
+        QVERIFY(!core.takeAvailabilityProgress());
+        core.setAvailable(6, true);
+        QVERIFY(!core.takeAvailabilityProgress());
+    }
+
+    void structuralDemandAndMeasurementLifetime()
+    {
+        LongListCore core;
+        core.reset(6, 20);
+        QVERIFY(core.measureHeight(2, 80));
+        QVERIFY(!core.measureHeight(2, 80));
+        QVERIFY(core.measureHeight(4, 50));
+        core.setAvailable(2, true);
+        const auto pending = core.takeMissingRange({3, 5});
+        QCOMPARE(pending.first, 3);
+        QCOMPARE(pending.last, 5);
+        core.noteViewportSync({2, 5});
+        QVERIFY(!core.needsViewportSync({2, 5}));
+        QVERIFY(core.needsViewportSync({2, 6}));
+
+        // Tail resize preserves in-flight coordinates and row measurements.
+        core.resize(8, 20);
+        QVERIFY(core.needsViewportSync({2, 5}));
+        QVERIFY(!core.takeMissingRange({3, 5}).isValid());
+        QVERIFY(core.isMeasured(2));
+        QVERIFY(core.isAvailable(2));
+        QVERIFY(!core.isAvailable(7));
+        QVERIFY(!core.isMeasured(7));
+
+        // Prepend changes coordinates: discard suppression, shift known state.
+        core.insert(0, 2, 30);
+        QVERIFY(core.isMeasured(4));
+        QCOMPARE(core.value(4), 80);
+        QVERIFY(core.isAvailable(4));
+        QVERIFY(core.isMeasured(6));
+        QCOMPARE(core.value(6), 50);
+        QVERIFY(!core.isMeasured(2));
+        QVERIFY(!core.isAvailable(2));
+        const auto shifted = core.takeMissingRange({5, 7});
+        QCOMPARE(shifted.first, 5);
+        QCOMPARE(shifted.last, 7);
+        core.remove(0, 2);
+        QVERIFY(core.isMeasured(2));
+        QVERIFY(core.isAvailable(2));
+        QCOMPARE(core.value(2), 80);
+        const auto removed = core.takeMissingRange({3, 5});
+        QCOMPARE(removed.first, 3);
+        QCOMPARE(removed.last, 5);
+
+        // Eviction does not touch the measured height; identity replacement does.
+        QVERIFY(core.forgetMeasurement(2));
+        QVERIFY(!core.forgetMeasurement(2));
+        core.setValue(2, 20);
+        QVERIFY(!core.isMeasured(2));
+        QCOMPARE(core.value(2), 20);
+        core.setAvailable(2, false);
+        QVERIFY(core.hasMissingItems({2, 2}));
+        core.reset(3, 20);
+        QVERIFY(!core.isAvailable(2));
+        QVERIFY(!core.isMeasured(2));
+        QVERIFY(!core.takeAvailabilityProgress());
+        const auto reset = core.takeMissingRange({0, 2});
+        QCOMPARE(reset.first, 0);
+        QCOMPARE(reset.last, 2);
+    }
+
+    void residentBudgetAndViewportProtection()
+    {
+        const QVector<int> resident{0, 1, 2, 3, 4, 5, 6, 7, 8};
+        QVERIFY(LongListCore::evictionPlan(resident, {3, 5}, 4, 9).isEmpty());
+        const auto victims = LongListCore::evictionPlan(resident, {3, 5}, 4, 5);
+        QCOMPARE(victims.size(), 4);
+        QVERIFY(victims.contains(0));
+        QVERIFY(victims.contains(8));
+        QVERIFY(victims.contains(1));
+        QVERIFY(victims.contains(7));
+        // Protected rows may exceed the budget; never evict from keepRange.
+        const auto overBudget = LongListCore::evictionPlan(resident, {2, 6}, 4, 2);
+        QCOMPARE(overBudget.size(), 4);
+        for (int index : overBudget)
+            QVERIFY(index < 2 || index > 6);
+    }
+
     void anchorsSurviveStructuralAndHeightChanges()
     {
         LongListCore core;

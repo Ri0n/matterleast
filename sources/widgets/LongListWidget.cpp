@@ -742,11 +742,7 @@ void LongListWidget::finishRangeRequest(int first, int last)
     core.clearPendingRequest(first, last);
     emit rangeRequestFinished(first, last);
 
-    const bool progress = core.takeAvailabilityProgress();
-    if (!hasMissingVisibleItems())
-        return;
-
-    if (progress) {
+    if (core.shouldSyncAfterCompletion(visibleRange())) {
         // Concrete off-target progress can establish a better semantic anchor.
         // Re-evaluate once after pending suppression is released. A completion
         // with no progress deliberately does not schedule another transport
@@ -1290,11 +1286,6 @@ LongListWidget::Range LongListWidget::desiredRangeForSeek() const
     return core.seekRange(seekTarget, blockSize, ready, top, viewport()->height(), bufferScreens);
 }
 
-LongListWidget::Range LongListWidget::boundedAround(int center, int count) const
-{
-    return core.boundedAround(center, count);
-}
-
 LongListWidget::Range LongListWidget::clampToBudget(const Range& range, int preferredCenter) const
 {
     return core.clampToBudget(range, preferredCenter, maxMaterializedItems);
@@ -1485,11 +1476,6 @@ void LongListWidget::requestMissing(const Range& desired,
         emit rangeRequested(next.first, next.last, reason, generation);
         remaining.first = next.last + 1;
     }
-}
-
-bool LongListWidget::hasMissingVisibleItems() const
-{
-    return core.hasMissingItems(visibleRange());
 }
 
 
