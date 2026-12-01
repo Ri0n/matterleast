@@ -98,8 +98,7 @@ EmojiRegistry& ChatArea::emojiRegistry() const
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
     : QWidget(nullptr)
     , parentArea(nullptr)
-    , sidebarTeamId(teamContextId.isEmpty() && account->backend()
-          ? account->backend()->getCurrentTeamContextId() : std::move(teamContextId))
+    , sidebarTeamId(std::move(teamContextId))
     , account_(*account)
     , ui(new Ui::ChatArea)
     , channel(channel)
@@ -144,12 +143,13 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     }
 }
 
-ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
+ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
+                   QString teamContextId)
     : QWidget(nullptr)
     , parentArea(parentArea)
-    , sidebarTeamId(parentArea && !parentArea->teamContextId().isEmpty()
-          ? parentArea->teamContextId()
-          : account->backend() ? account->backend()->getCurrentTeamContextId() : QString())
+    , sidebarTeamId(parentArea && &parentArea->getChannel() == &channel
+          && !parentArea->teamContextId().isEmpty()
+          ? parentArea->teamContextId() : std::move(teamContextId))
     , parentPostId(rootId)
     , account_(*account)
     , ui(new Ui::ChatArea)
@@ -949,7 +949,8 @@ QString ChatArea::teamContextId() const
     if (!sidebarTeamId.isEmpty() && channel.storage.getTeamById(sidebarTeamId)) {
         return sidebarTeamId;
     }
-    return parentArea ? parentArea->teamContextId() : QString();
+    return parentArea && &parentArea->getChannel() == &channel
+        ? parentArea->teamContextId() : QString();
 }
 
 void ChatArea::setSplitterEdgeGutters(bool suppressLeft, bool suppressRight)

@@ -73,7 +73,8 @@ class ChatArea: public QWidget {
 public:
     // The Account and its channel data must outlive this view.
     explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
-    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
+    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
+                      QString teamContextId = {});
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();

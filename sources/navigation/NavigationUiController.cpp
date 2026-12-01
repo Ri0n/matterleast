@@ -1055,7 +1055,8 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             }
             auto* account = window.navigationAccount(location.accountId);
             if (account && account->backend() == sourceBackend) {
-                area = new ChatArea(account, *channel, location.rootId, parent);
+                area = new ChatArea(account, *channel, location.rootId, parent,
+                    channelTree ? channelTree->teamContextFor(*channel) : QString());
                 if (parent)
                     parent->threadsAreas.insert(area);
             }
@@ -1651,7 +1652,8 @@ void NavigationUiController::navigateTo(const Location& location)
             }
             auto* account = window.navigationAccount(location.accountId);
             if (account && account->backend() == sourceBackend) {
-                area = new ChatArea(account, *channel, location.rootId, parent);
+                area = new ChatArea(account, *channel, location.rootId, parent,
+                    channelTree ? channelTree->teamContextFor(*channel) : QString());
                 if (parent)
                     parent->threadsAreas.insert(area);
             }

@@ -1393,7 +1393,7 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
 
     auto* account = accountForId(key.first);
     if (account && account->backend() == owner
-        && _channelPages->activate(*account, *channel, teamId))
+        && _channelPages->activate(*account, *channel, teamContextFor(*channel, teamId)))
         emit channelActivated();
 }
 
@@ -1626,6 +1626,39 @@ bool ChannelTree::hasChannelPage(const QString& accountId, const QString& channe
 ChatArea* ChannelTree::getCurrentPage ()
 {
     return _channelPages ? _channelPages->currentPage() : nullptr;
+}
+
+QString ChannelTree::teamContextFor(const BackendChannel& channel, const QString& preferred) const
+{
+    if (channel.team)
+        return channel.team->id;
+    const auto& storage = channel.storage;
+    if (!preferred.isEmpty() && storage.getTeamById(preferred))
+        return preferred;
+    // The root is scoped to a specific account, even when remote IDs collide.
+    if (auto* root = itemFromIndex(rootIndex())) {
+        auto* owner = backendForRow(root);
+        const QString teamId = root->data(0, ItemTeamIdRole).toString();
+        if (owner && &owner->getStorage() == &storage && storage.getTeamById(teamId))
+            return teamId;
+    }
+    if (_channelPages) {
+        if (auto* page = _channelPages->pageFor(channel)) {
+            const QString teamId = page->teamContextId();
+            if (!teamId.isEmpty())
+                return teamId;
+        }
+        if (auto* page = _channelPages->currentPage()) {
+            if (page->account()->storage() == &storage) {
+                const QString teamId = page->teamContextId();
+                if (!teamId.isEmpty())
+                    return teamId;
+            }
+        }
+    }
+    // A merged DM/GM row has no team of its own. Choose a team from its
+    // own account when no more specific navigation context exists.
+    return storage.teams.empty() ? QString() : storage.teams.begin()->second.id;
 }
 
 const BackendChannel* ChannelTree::currentChannelFor(const Storage& storage)

@@ -821,7 +821,6 @@ void Backend::resetSession(bool clearStorage)
         _attachments->clearSessionState();
     }
     webSocketConnector.close();
-    currentTeamContextId.clear();
     _lastTypingSentMs.clear();
     if (clearStorage) {
         // Account-owned projections are cleared by their owner. Only the
@@ -1866,13 +1865,14 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
     httpConnector.del(request);
 }
 
-void Backend::sendPostAction (const BackendPost& post, const QString& action)
+void Backend::sendPostAction (const BackendPost& post, const QString& action,
+                              const QString& teamContextId)
 {
     // Capture the action's semantic destination before HTTP/WS completion.
     const QString channelId = post.channel_id;
     const auto* channel = storage.getChannelById(channelId);
     const QString teamId = channel && channel->team
-        ? channel->team->id : getCurrentTeamContextId();
+        ? channel->team->id : teamContextId;
     NetworkRequest request (_networkSession, "posts/" + post.id + "/actions/" + action);
 
     httpConnector.post (request, QByteArray(), HttpResponseCallback ([this, channelId, teamId](const QJsonDocument& doc) {

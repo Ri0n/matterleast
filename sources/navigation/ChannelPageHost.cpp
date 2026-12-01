@@ -44,9 +44,7 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
     ChatArea* previous = currentPage();
     ChatArea* page = pageFor(channel);
     if (!page) {
-        const QString context = teamId.isEmpty() ? backend->getCurrentTeamContextId()
-                                                 : teamId;
-        page = new ChatArea(&account, channel, context, false);
+        page = new ChatArea(&account, channel, teamId, false);
         _pages.insert(&channel, page);
         // Storage may free the channel immediately after onLeave. Retire
         // the page synchronously even if every sidebar is absent or dragging.

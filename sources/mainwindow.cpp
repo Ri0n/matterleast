@@ -1181,8 +1181,7 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     QString preferredTeamId;
     QString presetTerms;
     if (channel) {
-        preferredTeamId = channel->team
-            ? channel->team->id : source.getCurrentTeamContextId();
+        preferredTeamId = ui->channelList->teamContextFor(*channel);
         if (scopedSearch) {
             presetTerms = ConversationReference::searchTerms(*channel);
         }

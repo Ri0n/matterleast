@@ -283,7 +283,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
             auto* account = navigationAccount(accountId);
             if (!account || account->backend() != &source)
                 return;
-            threadArea = new ChatArea(account, *channel, rootId, parentArea);
+            threadArea = new ChatArea(account, *channel, rootId, parentArea,
+                                      ui->channelList->teamContextFor(*channel));
             if (parentArea) {
                 parentArea->threadsAreas.insert(threadArea);
             }

@@ -246,7 +246,7 @@ public:
 	void removePostReaction(const QString& postID, const QString& emojiName);
 
 	//send a post action (/posts/{post_id}/actions/{action})
-	void sendPostAction (const BackendPost& post, const QString& action);
+	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(
@@ -339,12 +339,6 @@ public:
                         const QString& userId);
     void publishUserTyping(const QString& channelId, const QString& parentId,
                            int channelMemberCount);
-
-	// A DM/GM has no intrinsic team, but actions and slash commands on older
-	// Mattermost servers still require the team from which the conversation was
-	// opened. Keep that UI execution context separate from BackendChannel::team.
-	void setCurrentTeamContextId(const QString& teamId) { currentTeamContextId = teamId; }
-	const QString& getCurrentTeamContextId() const { return currentTeamContextId; }
 
 	Storage& getStorage ();
 
@@ -506,7 +500,6 @@ private:
     WebSocketConnector				webSocketConnector;
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
-    QString                             currentTeamContextId;
     QSet<QString> _flaggedPostIds;
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
