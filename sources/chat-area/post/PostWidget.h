@@ -154,7 +154,7 @@ public:
             }
         }
 
-        const QPointer<AttachmentService> attachmentService(&AttachmentService::instance(backend_));
+        const QPointer<AttachmentService> attachmentService(&this->attachmentService());
         messageContent->setInlineAttachmentContext(
             imageFileIds,
             [attachmentService](
@@ -245,6 +245,7 @@ private:
                        bool notifyGeometry = true);
     QString mentionTeamId() const;
     Storage& storage() const;
+    AttachmentService& attachmentService() const;
 
     QPointer<Account>                  _account;
     Backend&                            backend_;

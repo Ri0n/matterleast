@@ -167,7 +167,7 @@ void PostWidget::refreshPermalinkPreviews()
                             hasAttachments);
         if (!previewFiles.empty()) {
             preview->setInteractiveAttachments(
-                AttachmentService::instance(backend_), previewFiles, authorName);
+                attachmentService(), previewFiles, authorName);
         }
         connect(preview.get(),
                 &QuotedPostPreview::dimensionsChanged,

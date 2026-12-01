@@ -654,7 +654,7 @@ PostWidget::PostWidget(Backend& backend,
 	}
 
 	if (!post.isDeleted && !post.files.empty()) {
-		attachments = std::make_unique<PostAttachmentList>(AttachmentService::instance(backend), this);
+		attachments = std::make_unique<PostAttachmentList>(attachmentService(), this);
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
@@ -1271,7 +1271,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                        this, [this, target] {
             if (target) {
                 AttachedImageFile::copyFileImageToClipboard(
-                    AttachmentService::instance(backend_), target->imageFileId(), target->displayedImage());
+                    attachmentService(), target->imageFileId(), target->displayedImage());
             }
         });
         menu.addAction(tr("Save image as..."),
@@ -1295,7 +1295,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         menu.addAction(icon(QStringLiteral(":/icons/copy")), tr("Copy image"),
                        this, [this, inlineImage] {
             AttachedImageFile::copyFileImageToClipboard(
-                AttachmentService::instance(backend_), inlineImage.fileId, inlineImage.rendered);
+                attachmentService(), inlineImage.fileId, inlineImage.rendered);
         });
         menu.addSeparator();
     }
@@ -1308,7 +1308,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             tr("Save all attachments to…"),
             this, [this] {
                 AttachmentBatchSave::chooseFolderAndSave(
-                    AttachmentService::instance(backend_), post.files, this);
+                    attachmentService(), post.files, this);
             });
         menu.addSeparator();
     }
@@ -1898,6 +1898,11 @@ void PostWidget::setEdited(const QString& message)
 		ui->verticalLayout->replaceWidget(poll.get(), newPoll.get());
 		poll = std::move(newPoll);
 	}
+}
+
+AttachmentService& PostWidget::attachmentService() const
+{
+    return _account ? _account->attachments() : AttachmentService::instance(backend_);
 }
 
 Storage& PostWidget::storage() const
