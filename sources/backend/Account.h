@@ -119,12 +119,8 @@ private:
     std::unique_ptr<DraftService> _drafts;
     std::unique_ptr<AppNavigationService> _navigation;
     std::unique_ptr<AttachmentService> _attachments;
-    // Connecting hides the unverified session; retirement keeps a published
-    // session accessible until all consumers acknowledge teardown.
+    // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
-    // Keep ownership until DeferredDelete has actually destroyed the object.
-    bool _retiringSession = false;
-    std::function<void()> _deferredConnection;
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;

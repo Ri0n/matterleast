@@ -82,6 +82,8 @@ public:
             AttachmentService* attachments = nullptr);
     // End the session while preserving the externally supplied data store.
     void suspendSession();
+    // Terminal shutdown: the object may await deleteLater but cannot start work.
+    void retire();
     ~Backend() override;
 
 	bool autoLoginEnabled ();

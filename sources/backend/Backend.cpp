@@ -499,7 +499,8 @@ Backend::~Backend()
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
     // cannot reference an already-destroyed NetworkSessionContext.
-    HTTPConnector::resetSessionTransports(&_networkSession);
+    if (!_networkSession.retired())
+        HTTPConnector::resetSessionTransports(&_networkSession);
     const auto ownedChildren = children();
     for (QObject* child : ownedChildren) {
         delete child;
@@ -629,6 +630,10 @@ void Backend::stopSavedLoginRetry()
 void Backend::loginAttempt(const BackendLoginData& credentials,
                            std::function<void(const QString&)> callback)
 {
+    if (_networkSession.retired()) {
+        if (callback) callback({});
+        return;
+    }
     _sessionEndingNotified = false;
     const bool restartingAfterFailure = _lastLoginFailureTransient;
     _lastLoginFailureTransient = false;
@@ -866,6 +871,18 @@ void Backend::reset ()
 void Backend::suspendSession()
 {
     resetSession(false);
+    storage.detachSession(&_networkSession);
+}
+
+void Backend::retire()
+{
+    if (_networkSession.retired())
+        return;
+    _networkSession.retire();
+    // Revoke all request generations and session subscriptions while the
+    // retained application services still exist. Never clear the catalog.
+    resetSession(false);
+    timeoutTimer.stop();
     storage.detachSession(&_networkSession);
 }
 

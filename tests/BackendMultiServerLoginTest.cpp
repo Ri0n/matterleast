@@ -919,10 +919,13 @@ private slots:
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
-        // The old session is still queued for DeferredDelete. A new login
-        // must not construct a second Backend borrowing the same services.
+        // The old object may await DeferredDelete but is already inert and
+        // detached from the account. A replacement can start immediately.
         const QPointer<Backend> retiring(oldBackend);
-        QCOMPARE(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
+        QVERIFY(retiring);
+        QVERIFY(retiring->networkSession().retired());
+        QVERIFY(!retiring->parent());
+        QVERIFY(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).isEmpty());
         // A successful HTTP login for a different user must not touch the cache.
         server.id = QByteArrayLiteral("wrong-user");
         bool rejected = false;
@@ -1080,9 +1083,9 @@ private slots:
         sessions.finishSessionRetirement(account, backend);
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
-        // A Connect immediately followed by Disconnect while the old object
-        // awaits deletion must cancel the queued replacement entirely.
-        const int requestsBeforeDeferredConnect = server.identityRequests;
+        // Connect immediately creates a replacement. Disconnect cancels it
+        // even while the old object still awaits deletion.
+        const int requestsBeforeReconnect = server.identityRequests;
         sessions.restoreAccount(account->id());
         QVERIFY(!account->backend());
         QVERIFY(account->loginInProgress());
@@ -1091,7 +1094,7 @@ private slots:
         QVERIFY(retiredBackend.isNull());
         QCoreApplication::processEvents();
         QVERIFY(!account->backend());
-        QCOMPARE(server.identityRequests, requestsBeforeDeferredConnect);
+        QCOMPARE(server.identityRequests, requestsBeforeReconnect);
         QCOMPARE(account->storage(), storage);
         QVERIFY(cachedUser);
         QCOMPARE(storage->getUserById(userId), cachedUser.data());
@@ -1587,9 +1590,11 @@ private slots:
         manager.finishSessionRetirement(firstAccount, first);
         QVERIFY(!firstAccount->backend());
         QVERIFY(firstAccount->loginInProgress());
-        // Connecting is an intent, not permission to overlap two sessions.
+        // The replacement exists before the old object's DeferredDelete.
         QCOMPARE(firstAccount->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
-        QCOMPARE(firstAccount->findChild<Backend*>(), first);
+        QVERIFY(firstAccount->findChild<Backend*>() != first);
+        QVERIFY(first->networkSession().retired());
+        QVERIFY(!first->parent());
         QVERIFY(!thirdAccount->loginInProgress());
         QCOMPARE(sharedAccount->backend(), shared);
         QCOMPARE(modelResets.count(), 0);

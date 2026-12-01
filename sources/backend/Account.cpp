@@ -53,9 +53,8 @@ Account::Account(const QString& id, AccountManager& manager)
 Account::~Account()
 {
     _retryTimer.stop();
-    _deferredConnection = {};
-    // The sole Backend, including a retiring one, must die before retained
-    // services. QObject parent ownership alone would destroy it too late.
+    // Destroy the owned Backend before retained services. Previously released
+    // sessions are already inert and no longer children of this Account.
     if (auto* session = _session.data()) {
         disconnect(session, nullptr, this, nullptr);
         delete session;
@@ -166,12 +165,12 @@ bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) c
 
 Backend* Account::backend() const
 {
-    return loginInProgress() || _retiringSession ? nullptr : _session.data();
+    return loginInProgress() ? nullptr : _session.data();
 }
 
 Backend* Account::pendingBackend() const
 {
-    return loginInProgress() && !_retiringSession ? _session.data() : nullptr;
+    return loginInProgress() ? _session.data() : nullptr;
 }
 
 void Account::setState(AccountConnectionState state)
@@ -184,7 +183,7 @@ void Account::setState(AccountConnectionState state)
 
 Backend* Account::createPendingBackend()
 {
-    if (_session || _retiringSession)
+    if (_session)
         return nullptr;
     const auto* configuration = record();
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
@@ -222,19 +221,6 @@ void Account::login(BackendLoginData credentials, QString displayName,
 {
     if (validateCredentials(credentials) != CredentialError::None) {
         if (done) done(false, {});
-        return;
-    }
-    if (_retiringSession) {
-        if (_deferredConnection) {
-            if (done) done(false, {});
-            return;
-        }
-        _deferredConnection = [this, credentials = std::move(credentials),
-                               displayName = std::move(displayName),
-                               done = std::move(done), persistence]() mutable {
-            login(std::move(credentials), std::move(displayName), std::move(done), persistence);
-        };
-        setState(AccountConnectionState::Connecting);
         return;
     }
     auto* session = createPendingBackend();
@@ -299,17 +285,6 @@ void Account::login(BackendLoginData credentials, QString displayName,
 
 void Account::restoreSavedSession()
 {
-    if (_retiringSession) {
-        if (!_deferredConnection) {
-            _deferredConnection = [this] {
-                // Recheck profile admission and explicit disconnect intent.
-                if (!_manuallyDisconnected)
-                    _manager.restoreAccount(id());
-            };
-            setState(AccountConnectionState::Connecting);
-        }
-        return;
-    }
     const auto* configuration = record();
     if (!configuration || !configuration->hasConnectionIdentity())
         return;
@@ -450,15 +425,8 @@ void Account::cancelPending(AccountConnectionState nextState)
 {
     if (backend())
         return;
-    _deferredConnection = {};
-    if (auto* discarded = pendingBackend()) {
-        _retiringSession = true;
-        if (discarded->loggedIn())
-            discarded->suspendSession();
-        else
-            discarded->cancelPendingLogin();
+    if (pendingBackend())
         retireSession();
-    }
     setState(nextState);
 }
 
@@ -548,7 +516,6 @@ void Account::releaseBackend()
 {
     if (!backend())
         return;
-    _retiringSession = true;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(nullptr);
 #endif
@@ -558,18 +525,15 @@ void Account::releaseBackend()
 
 void Account::retireSession()
 {
-    Q_ASSERT(_session && _retiringSession);
-    connect(_session.data(), &QObject::destroyed, this, [this] {
-        // destroyed() is emitted during QObject teardown. Do not run another
-        // login on that destructor's stack, even though QPointer is cleared.
-        QMetaObject::invokeMethod(this, [this] {
-            _retiringSession = false;
-            auto connectNext = std::exchange(_deferredConnection, {});
-            if (connectNext)
-                connectNext();
-        }, Qt::QueuedConnection);
-    });
-    _session->deleteLater();
+    auto* session = _session.data();
+    Q_ASSERT(session);
+    _session.clear();
+    disconnect(session, nullptr, this, nullptr);
+    disconnect(this, nullptr, session, nullptr);
+    // End all protocol work and detach from shared Storage synchronously.
+    // QObject destruction is only memory reclamation, not a connection gate.
+    session->retire();
+    session->setParent(nullptr);
+    session->deleteLater();
 }
-
 } // namespace Mattermost
