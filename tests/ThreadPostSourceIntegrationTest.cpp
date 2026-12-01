@@ -215,7 +215,10 @@ private slots:
         // The server got three more replies while the websocket was down.
         // Recovered threads must resolve their new logical tail in place.
         server.replyCount = 5;
+        source.setRecoveryDemand(false);
         emit backend.onRealtimeRecovered();
+        QCOMPARE(source.itemCount(), 3);
+        source.setRecoveryDemand(true);
         QTRY_VERIFY(server.requests.size() >= 1);
         QTRY_COMPARE(source.itemCount(), 6);
         QTRY_COMPARE(source.indexOfPost(id(5)), 5);

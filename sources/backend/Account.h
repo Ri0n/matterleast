@@ -107,6 +107,7 @@ private:
     void releaseBackend();
     void retireSession();
     void clearSessionServices();
+    void clearRetainedPostSources();
 
     const QString _accountId;
     AccountManager& _manager;

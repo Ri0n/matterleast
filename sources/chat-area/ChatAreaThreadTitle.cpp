@@ -66,7 +66,6 @@ void ChatArea::showEvent(QShowEvent* event)
     setSessionViewVisible(session(), true);
     updateTypingOverlay();
     focusComposer();
-    if (timelineRecoveryPending) requestTimelineRecovery();
 
     if (!isThread) {
         return;

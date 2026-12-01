@@ -209,10 +209,8 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
 
     QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
 
-    connect(this, &AbstractPostSource::recoveryRequested,
-            this, &ThreadPostSource::resyncAfterReconnect);
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
-            this, &AbstractPostSource::recoveryRequested);
+            this, &AbstractPostSource::requestRecovery);
 }
 
 bool ThreadPostSource::isAvailable(int index) const

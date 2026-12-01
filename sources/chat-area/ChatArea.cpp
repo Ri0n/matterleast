@@ -689,15 +689,15 @@ void ChatArea::retainTimelineForReconnect()
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        postSource = account_.acquirePostSource(channel, root_id, *this,
-                                                timelineRecoveryPending);
+        bool restored = false;
+        postSource = account_.acquirePostSource(channel, root_id, *this, restored);
         if (!postSource)
             return;
-        connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
-                this, &ChatArea::requestTimelineRecovery);
-        connect(postSource->authoritativeSource(), &AbstractPostSource::typingChanged,
+        auto* source = postSource->authoritativeSource();
+        connect(source, &AbstractPostSource::typingChanged,
                 this, &ChatArea::updateTypingOverlay);
-        postSource->authoritativeSource()->setTypingRequested(session() && isVisible());
+        source->setTypingRequested(session() && isVisible());
+        source->setRecoveryDemand(session() && isVisible());
     }
     ui->listWidget->setSource(postSource);
 
@@ -1006,28 +1006,13 @@ void ChatArea::updatePinnedPostsButton()
     ui->pinnedPostsButton->show();
 }
 
-void ChatArea::requestTimelineRecovery()
-{
-    timelineRecoveryPending = true;
-    if (timelineRecoveryScheduled) return;
-    timelineRecoveryScheduled = true;
-
-    // Coalesce repeated WebSocket recovery signals.
-    // Inactive tabs retain a dirty flag rather than issuing HTTP requests.
-    QTimer::singleShot(0, this, [this] {
-        timelineRecoveryScheduled = false;
-        if (!timelineRecoveryPending || !initialized || !isVisible()) return;
-
-        timelineRecoveryPending = false;
-        if (postSource)
-            postSource->authoritativeSource()->resyncAfterReconnect();
-    });
-}
-
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
-    if (postSource)
-        postSource->authoritativeSource()->setTypingRequested(transport && visible);
+    if (postSource) {
+        auto* source = postSource->authoritativeSource();
+        source->setTypingRequested(transport && visible);
+        source->setRecoveryDemand(transport && visible);
+    }
     if (transport)
         transport->setChannelUpdatesRequested(*this, channel, visible);
 }
@@ -1046,7 +1031,6 @@ void ChatArea::onActivate()
         setSessionViewVisible(session(), true);
     }
     updateTypingOverlay();
-    if (timelineRecoveryPending) requestTimelineRecovery();
 }
 
 void ChatArea::onDeactivate()

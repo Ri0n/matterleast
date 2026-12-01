@@ -153,7 +153,13 @@ private slots:
         server.requests.clear();
 
         server.latest = 4;
+        source.setRecoveryDemand(false);
         emit backend.onRealtimeRecovered();
+        emit backend.onRealtimeRecovered();
+        QTest::qWait(30);
+        QVERIFY(server.requests.isEmpty());
+        QCOMPARE(source.itemCount(), 1);
+        source.setRecoveryDemand(true);
         QTRY_COMPARE(source.itemCount(), 4);
         for (int i = 1; i <= 4; ++i) {
             QCOMPARE(source.postIdAt(i - 1), postId(i));

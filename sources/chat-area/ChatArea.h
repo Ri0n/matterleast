@@ -147,8 +147,6 @@ public:
 
 	/** Re-evaluate read progress from the current concrete timeline viewport. */
 	void refreshReadState ();
-    /** Queue server tail reconciliation; hidden tabs defer it until shown. */
-    void requestTimelineRecovery();
     // Preserve the source chain of an open semantic destination.
     void retainTimelineForReconnect();
 
@@ -220,8 +218,6 @@ private:
 	QStackedWidget* contentStack = nullptr;
 	PostCollectionView* pinnedPostsView = nullptr;
 	int pendingMessageLoads = 0;
-    bool timelineRecoveryPending = false;
-    bool timelineRecoveryScheduled = false;
     int channelMemberCount = -1;
     int defaultOuterLeftMargin = 0;
     int defaultOuterRightMargin = 0;

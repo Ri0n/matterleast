@@ -53,6 +53,7 @@ Account::Account(const QString& id, AccountManager& manager)
 Account::~Account()
 {
     _retryTimer.stop();
+    clearRetainedPostSources();
     // Destroy the owned Backend before retained services. Previously released
     // sessions are already inert and no longer children of this Account.
     if (auto* session = _session.data()) {
@@ -121,9 +122,10 @@ AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QS
     restored = false;
     if (storage() != &channel.storage)
         return nullptr;
-    for (auto* retained : channel.findChildren<OutboxPostSource*>(
+    for (auto* retained : findChildren<OutboxPostSource*>(
              QString(), Qt::FindDirectChildrenOnly)) {
-        if (retained->rootPostId() == rootId) {
+        if (retained->conversationChannelId() == channel.id
+            && retained->rootPostId() == rootId) {
             disconnect(this, &Account::openTimelinesChanged, retained, nullptr);
             retained->setParent(&owner);
             restored = true;
@@ -131,6 +133,15 @@ AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QS
         }
     }
     auto* source = OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
+    source->authoritativeSource()->setRecoveryDemand(false);
+    // Active views handle channel removal themselves. A parked source has no
+    // view, so retire it before its channel disappears.
+    const auto removeParkedSource = [this, source] {
+        if (source->parent() == this)
+            delete source;
+    };
+    connect(&channel, &BackendChannel::onLeave, source, removeParkedSource);
+    connect(&channel, &QObject::destroyed, source, removeParkedSource);
     connect(this, &Account::typingReset, source->authoritativeSource(),
             &AbstractPostSource::clearTyping);
     return source;
@@ -142,14 +153,17 @@ void Account::retainPostSource(BackendChannel& channel, const QString& rootId,
     if (storage() != &channel.storage || source.parent() != &owner
         || !hasOpenTimeline(channel.id, rootId))
         return;
-    source.setParent(&channel);
+    source.authoritativeSource()->setRecoveryDemand(false);
+    source.authoritativeSource()->setTypingRequested(false);
+    source.authoritativeSource()->requestRecovery();
+    source.setParent(this);
     const QPointer<Account> accountGuard(this);
     const QPointer<BackendChannel> channelGuard(&channel);
     const QPointer<AbstractPostSource> sourceGuard(&source);
     connect(this, &Account::openTimelinesChanged, &source,
         [accountGuard, channelGuard, sourceGuard, rootId] {
             if (accountGuard && channelGuard && sourceGuard
-                && sourceGuard->parent() == channelGuard.data()
+                && sourceGuard->parent() == accountGuard.data()
                 && !accountGuard->hasOpenTimeline(channelGuard->id, rootId))
                 delete sourceGuard.data();
         }, Qt::QueuedConnection);
@@ -513,8 +527,16 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     return true;
 }
 
+void Account::clearRetainedPostSources()
+{
+    const auto retained = findChildren<OutboxPostSource*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* source : retained)
+        delete source;
+}
+
 void Account::clearSessionServices()
 {
+    clearRetainedPostSources();
     if (_attachments)
         _attachments->clearSessionState();
     _emojiRegistry->clearCustomEmojis();

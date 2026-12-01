@@ -966,7 +966,7 @@ private slots:
         page.reset();
         QVERIFY(persistentSource);
         QVERIFY(presentationSource);
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(account));
         QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
         manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->conversations(), sidebar.data());
@@ -994,7 +994,7 @@ private slots:
             QCOMPARE(attached->postAt(0), post);
             account->retainPostSource(*cachedChannel, {}, *attached, offlinePresentation);
         }
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(account));
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
