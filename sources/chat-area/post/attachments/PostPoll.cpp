@@ -53,17 +53,14 @@ QString pollActionTeamContextId(QWidget* origin, Backend& backend, const Backend
 		break;
 	}
 
-	return backend.getCurrentTeamContextId();
+	const auto& teams = backend.getStorage().teams;
+	return teams.empty() ? QString() : teams.begin()->second.id;
 }
 
 void sendPollAction(Backend& backend, QWidget* origin,
                     const BackendPost& post, const QString& actionId)
 {
-	const QString teamId = pollActionTeamContextId(origin, backend, post);
-	if (!teamId.isEmpty()) {
-		backend.setCurrentTeamContextId(teamId);
-	}
-	backend.sendPostAction(post, actionId);
+	backend.sendPostAction(post, actionId, pollActionTeamContextId(origin, backend, post));
 }
 
 bool isAddOptionAction(const QString& actionId)
