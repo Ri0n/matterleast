@@ -175,7 +175,7 @@ void ConversationsManager::setBackend(Backend* session)
         synchronizeChannelActivity();
     });
     connect(session, &Backend::accountDataStarting, sessionConnections.data(),
-            &ConversationsManager::startSessionProjection);
+            [this] { startSessionProjection(); });
     if (session->accountDataStarted())
         startSessionProjection();
     QTimer::singleShot(0, sessionConnections.data(), [this] {
@@ -214,7 +214,7 @@ void ConversationsManager::startSessionProjection()
             retrieveCategories(team.second);
     });
     connect(backend.data(), &Backend::onRealtimeRecovered, context,
-            &ConversationsManager::refreshAccountSnapshot);
+            [this] { refreshAccountSnapshot(); });
     retrieveChannelMemberships();
 }
 

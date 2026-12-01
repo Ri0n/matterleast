@@ -397,6 +397,10 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
                 // Until authoritative in-place reconciliation is implemented,
                 // this session cannot prove a consistent event stream.
                 emit realtimeRecoveryFailed();
+                // Standalone clients might not have a retirement consumer.
+                // Never leave an unverified session running in that case.
+                if (isLoggedIn)
+                    prepareForLogout();
                 return;
             }
             reconcileAfterReliableReplay();

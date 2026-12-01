@@ -406,6 +406,9 @@ void AccountManager::reconcileActiveProfile()
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
         item->cancelRetry();
+        // A queued replacement must not escape the active profile policy.
+        if (item->_retiringSession)
+            item->_deferredConnection = {};
         if (!item->backend() && !item->pendingBackend()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);

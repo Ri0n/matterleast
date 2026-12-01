@@ -478,10 +478,11 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     posts().setBackend(session);
     navigation().setBackend(session);
     attachments().setBackend(session);
+    // Outbox startup may recover unsent messages into the draft store.
+    drafts().setBackend(session);
     outbox().setBackend(session);
     conversations().setBackend(session);
     following().setBackend(session);
-    drafts().setBackend(session);
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(session);
 #endif

@@ -1087,8 +1087,17 @@ private slots:
         sessions.finishSessionRetirement(account, backend);
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
+        // A Connect immediately followed by Disconnect while the old object
+        // awaits deletion must cancel the queued replacement entirely.
+        const int requestsBeforeDeferredConnect = server.identityRequests;
+        sessions.restoreAccount(account->id());
+        QVERIFY(!account->backend());
+        QVERIFY(sessions.disconnectAccount(account->id()));
         QCoreApplication::sendPostedEvents(backend, QEvent::DeferredDelete);
         QVERIFY(retiredBackend.isNull());
+        QCoreApplication::processEvents();
+        QVERIFY(!account->backend());
+        QCOMPARE(server.identityRequests, requestsBeforeDeferredConnect);
         QCOMPARE(account->storage(), storage);
         QVERIFY(cachedUser);
         QCOMPARE(storage->getUserById(userId), cachedUser.data());
