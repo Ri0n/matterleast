@@ -185,6 +185,7 @@ target_include_directories(long-list-widget-test
 
 target_link_libraries(long-list-widget-test
     PRIVATE
+        matterleast-models
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
 )
@@ -204,6 +205,7 @@ target_include_directories(long-list-widget-removal-test
 
 target_link_libraries(long-list-widget-removal-test
     PRIVATE
+        matterleast-models
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
 )

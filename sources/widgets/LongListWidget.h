@@ -35,6 +35,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include "long-list/LongListCore.h"
 
 class QPaintEvent;
 
@@ -101,17 +102,7 @@ public:
     };
     Q_ENUM(VisibilityChangeReason)
 
-    struct Range {
-        int first = -1;
-        int last = -1;
-
-        bool isValid() const { return first >= 0 && last >= first; }
-        int count() const { return isValid() ? last - first + 1 : 0; }
-        bool contains(int index) const
-        {
-            return isValid() && index >= first && index <= last;
-        }
-    };
+    using Range = LongListCore::Range;
 
     explicit LongListWidget(QWidget* parent = nullptr);
     ~LongListWidget() override;
@@ -332,37 +323,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    class HeightIndex
-    {
-    public:
-        void reset(int count, int height);
-        void resize(int count, int height);
-        void insert(int first, int count, int height);
-        void remove(int first, int count);
-        int size() const { return static_cast<int>(values.size()); }
-        int value(int index) const;
-        void setValue(int index, int value);
-        qint64 prefixHeight(int count) const;
-        qint64 totalHeight() const { return prefixHeight(static_cast<int>(values.size())); }
-        int indexAtPixel(qint64 pixel) const;
-
-    private:
-        void add(int index, qint64 delta);
-        void rebuildFenwick();
-
-        QVector<int> values;
-        QVector<qint64> fenwick;
-    };
-
-    struct ViewAnchor {
-        enum Kind {
-            Invalid,
-            Item,
-            Bottom,
-        } kind = Invalid;
-        int index = -1;
-        qint64 offsetInsideItem = 0;
-    };
+    using ViewAnchor = LongListCore::ViewAnchor;
 
     struct ViewportLock {
         int index = -1;
@@ -447,7 +408,7 @@ private:
     int bufferScreens = 0;
     int seekDebounceInterval = 100;
 
-    HeightIndex heights;
+    LongListCore heights;
     QBitArray measured;
     QBitArray available;
     QBitArray pendingRequest;

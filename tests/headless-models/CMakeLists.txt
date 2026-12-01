@@ -13,6 +13,7 @@ function(matterleast_add_headless_model_test target source)
     set_tests_properties(${target} PROPERTIES LABELS "headless-models")
 endfunction()
 
+matterleast_add_headless_model_test(long-list-core-test LongListCoreTest.cpp)
 matterleast_add_headless_model_test(view-navigation-session-test ViewNavigationSessionTest.cpp)
 matterleast_add_headless_model_test(workspace-tree-model-test WorkspaceTreeModelTest.cpp)
 matterleast_add_headless_model_test(account-list-model-test AccountListModelTest.cpp)

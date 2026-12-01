@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026 Sergei Ilinykh
+ * SPDX-License-Identifier: MIT
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ */
+
+#pragma once
+#include <QVector>
+#include <QtGlobal>
+
+namespace Mattermost {
+
+// Numeric geometry of a virtual list in integer logical pixels.
+// One instance per viewport; no QWidget, scrollbar, source or item objects.
+class LongListCore
+{
+public:
+    enum class Alignment { EnsureVisible, Top, Center, Bottom };
+    enum class SemanticAnchorPoint { ItemCenter, ItemBottom };
+    struct Range {
+        int first = -1;
+        int last = -1;
+
+        bool isValid() const { return first >= 0 && last >= first; }
+        int count() const { return isValid() ? last - first + 1 : 0; }
+        bool contains(int index) const
+        {
+            return isValid() && index >= first && index <= last;
+        }
+    };
+
+    struct ViewAnchor {
+        enum Kind {
+            Invalid,
+            Item,
+            Bottom,
+        } kind = Invalid;
+        int index = -1;
+        qint64 offsetInsideItem = 0;
+    };
+
+    void reset(int count, int height);
+    void resize(int count, int height);
+    void insert(int first, int count, int height);
+    void remove(int first, int count);
+    int size() const { return static_cast<int>(values.size()); }
+    int value(int index) const;
+    void setValue(int index, int height);
+    qint64 prefixHeight(int count) const;
+    qint64 totalHeight() const { return prefixHeight(size()); }
+    int indexAtPixel(qint64 pixel) const;
+
+    qint64 maximumOffset(int viewportHeight) const;
+    Range visibleRange(qint64 top, int viewportHeight) const;
+    Range desiredRange(qint64 top, int viewportHeight, int bufferScreens) const;
+    Range seekRange(int target, int seedCount, bool targetMaterialized,
+                    qint64 effectiveTop, int viewportHeight, int bufferScreens) const;
+    Range boundedAround(int center, int count) const;
+    Range clampToBudget(const Range& range, int preferredCenter, int budget) const;
+    qint64 alignedOffset(int index, Alignment alignment, qint64 currentTop,
+                         int viewportHeight) const;
+    // Random seek centers the estimated row even if it is oversized.
+    qint64 seekOffset(int index, int viewportHeight) const;
+    int logicalTarget(qint64 top, int viewportHeight) const;
+
+    ViewAnchor captureAnchor(qint64 offset, bool stickyEnd) const;
+    qint64 restoreAnchor(const ViewAnchor& anchor, qint64 currentOffset,
+                         int viewportHeight) const;
+    bool captureSemanticAnchorFraction(int index, SemanticAnchorPoint point,
+                                       qint64 offset, int viewportHeight, qreal& fraction) const;
+    long double itemTopFraction(int index, qint64 offset, int viewportHeight) const;
+    qint64 lockedOffset(int index, int viewportHeight, long double topFraction,
+                        bool explicitAnchor, SemanticAnchorPoint point,
+                        long double semanticFraction) const;
+
+private:
+    void add(int index, qint64 delta);
+    void rebuildFenwick();
+    QVector<int> values;
+    QVector<qint64> fenwick;
+};
+
+} // namespace Mattermost

@@ -4,6 +4,7 @@
 # First extracted production subset. Keep the sources explicit so the desktop
 # target and the QtCore-only test configuration share precisely one implementation.
 set(MATTERLEAST_MODEL_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/sources/long-list/LongListCore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/backend/AccountIdentity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/migrations/NavigationSnapshotMigration.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/navigation/ViewNavigationSession.cpp"
