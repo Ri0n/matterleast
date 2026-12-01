@@ -43,7 +43,8 @@ namespace Mattermost {
 /**
  * A virtualized widget list for very long, partially available sequences.
  *
- * LongListWidget owns all scroll geometry, materialization and viewport anchoring.
+ * LongListWidget applies the shared LongListCore geometry and navigation policy
+ * to the actual viewport and owns concrete widget materialization.
  * There are no placeholder/gap widgets: unavailable or unmaterialized items are
  * represented only by their estimated heights in the internal height index.
  *

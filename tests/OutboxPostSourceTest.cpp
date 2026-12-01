@@ -239,6 +239,9 @@ private slots:
     void sharedTimelineQueriesExcludeOptimisticRowsAndSparseBodies()
     {
         Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("me-timeline-query")},
+            {QStringLiteral("username"), QStringLiteral("me-timeline-query")}}, true);
         BackendChannel channel(backend.getStorage(), channelJson());
         FakePostSource raw(backend.getStorage());
         raw.appendCoarse(QStringLiteral("server-a"), 1000);
