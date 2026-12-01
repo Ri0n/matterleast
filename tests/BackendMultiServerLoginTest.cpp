@@ -926,12 +926,19 @@ private slots:
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
+        // The old session is still queued for DeferredDelete. A new login
+        // must not construct a second Backend borrowing the same services.
+        const QPointer<Backend> retiring(oldBackend);
+        QCOMPARE(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
         // A successful HTTP login for a different user must not touch the cache.
         server.id = QByteArrayLiteral("wrong-user");
         bool rejected = false;
         account->login(login, {}, [&](bool ok, const QString&) { rejected = !ok; },
                        Account::TokenPersistence::AlreadyStored);
+        QVERIFY(!account->backend());
+        QCOMPARE(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
         QTRY_VERIFY(rejected);
+        QVERIFY(retiring.isNull());
         QCOMPARE(storage->loginUser, cachedUser.data());
         QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
         QCOMPARE(account->storage(), storage);

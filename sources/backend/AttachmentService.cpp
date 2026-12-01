@@ -39,9 +39,13 @@ AttachmentService::~AttachmentService()
 void AttachmentService::setBackend(Backend* session)
 {
     if (backend == session) return;
+    disconnect(sessionEndingConnection);
     backend.clear();
     cancelRequests();
     backend = session;
+    if (session)
+        sessionEndingConnection = connect(session, &Backend::sessionEnding, this,
+            [this, session] { detachBackend(*session); });
     emit sessionChanged();
 }
 

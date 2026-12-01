@@ -38,11 +38,13 @@ RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
             this, &RealtimeFallbackService::startPolling);
     connect(&backend, &Backend::onWebSocketConnect,
             this, &RealtimeFallbackService::stopPolling);
+    connect(&backend, &Backend::sessionEnding,
+            this, &RealtimeFallbackService::stopPolling);
 }
 
 void RealtimeFallbackService::startPolling()
 {
-    if (polling) {
+    if (polling || !backend.loggedIn()) {
         return;
     }
 

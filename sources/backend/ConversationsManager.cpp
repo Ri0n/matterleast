@@ -174,6 +174,10 @@ void ConversationsManager::setBackend(Backend* session)
         rebuildMutedCategoryIndex();
         synchronizeChannelActivity();
     });
+    connect(session, &Backend::accountDataStarting, sessionConnections.data(),
+            &ConversationsManager::startSessionProjection);
+    if (session->accountDataStarted())
+        startSessionProjection();
     QTimer::singleShot(0, sessionConnections.data(), [this] {
         if (currentUserId().isEmpty())
             return;
@@ -182,11 +186,44 @@ void ConversationsManager::setBackend(Backend* session)
     });
 }
 
+void ConversationsManager::startSessionProjection()
+{
+    if (!backend || !sessionConnections || sessionProjectionStarted)
+        return;
+    sessionProjectionStarted = true;
+    invalidateCachedReads();
+    auto* context = sessionConnections.data();
+    connect(&storage_.directChannels, &BackendDirectChannelsTeam::onNewChannel,
+            context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
+    connect(&storage_.groupChannels, &BackendDirectChannelsTeam::onNewChannel,
+            context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
+    connect(backend.data(), &Backend::onNewPost, context,
+            [this](BackendChannel& channel, const BackendPost& post) {
+        if (channel.type != BackendChannel::directChannel
+            && channel.type != BackendChannel::groupChannel)
+            return;
+        resurfaceDirectConversation(channel, post.create_at);
+        admitStoredConversation(channel);
+    });
+    connect(backend.data(), &Backend::onChannelViewed, context,
+            [this](const BackendChannel& channel) {
+        setChannelMentioned(channel.id, false);
+    });
+    connect(backend.data(), &Backend::onAllTeamChannelsPopulated, context, [this] {
+        for (auto& team : storage_.teams)
+            retrieveCategories(team.second);
+    });
+    connect(backend.data(), &Backend::onRealtimeRecovered, context,
+            &ConversationsManager::refreshAccountSnapshot);
+    retrieveChannelMemberships();
+}
+
 void ConversationsManager::detachBackend(Backend& session)
 {
     if (backend != &session)
         return;
     backend.clear();
+    sessionProjectionStarted = false;
     delete sessionConnections.data();
     if (httpConnector) {
         httpConnector->reset();

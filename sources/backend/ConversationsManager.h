@@ -63,6 +63,8 @@ public:
     ~ConversationsManager() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
+    // Start once per session, when the protocol begins loading its catalog.
+    void startSessionProjection();
     void clear();
 
     bool isChannelMuted(const BackendChannel& channel) const;
@@ -197,6 +199,7 @@ private:
     Storage& storage_;
     QPointer<Backend> backend;
     QPointer<QObject> sessionConnections;
+    bool sessionProjectionStarted = false;
     QPointer<HTTPConnector> httpConnector;
     QSet<QString> mutedChannelIds;
     QSet<QString> mutedCategoryChannelIds;

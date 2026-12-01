@@ -419,6 +419,8 @@ signals:
      */
     void onAllTeamChannelsPopulated ();
     void ownTeamDiscovered(BackendTeam& team);
+    // Initial protocol catalog loading is about to start.
+    void accountDataStarting();
 
     /**
      * Called when the logged-in user was added to a team.
@@ -456,6 +458,7 @@ signals:
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
     void resetSession(bool clearStorage);
+    void notifySessionEnding();
     void scheduleWebSocketRetry();
     void stopWebSocketRetry(bool resetFailures = true);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -511,6 +514,7 @@ private:
     bool _lastLoginFailureTransient = false;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
+    bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;
 };

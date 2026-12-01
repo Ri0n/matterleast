@@ -473,7 +473,15 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
         return false;
 
-    // The Backend has belonged to this Account since its construction.
+    // The owner binds retained application services to the verified session.
+    // Backend only publishes protocol events; it never attaches these services.
+    posts().setBackend(session);
+    navigation().setBackend(session);
+    attachments().setBackend(session);
+    outbox().setBackend(session);
+    conversations().setBackend(session);
+    following().setBackend(session);
+    drafts().setBackend(session);
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(session);
 #endif

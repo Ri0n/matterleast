@@ -61,6 +61,7 @@ private:
     void retrieveChecked(const QString& requestPath, DownloadCallback callback);
 
     QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection;
     quint64 sessionGeneration = 0;
     quint64 accountGeneration = 0;
     QNetworkAccessManager downloadManager;
