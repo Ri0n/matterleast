@@ -367,6 +367,12 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,autoLoginEnabledFlag (true)
 ,avatarsLoaded(0)
 {
+    _webSocketRetryTimer.setSingleShot(true);
+    connect(&_webSocketRetryTimer, &QTimer::timeout, this, [this] {
+        if (isLoggedIn && webSocketConnectionState()
+                == WebSocketConnector::ConnectionState::WaitingForReconnect)
+            retryWebSocketConnectionNow();
+    });
     _typingClock.start();
     _typingExpiryTimer.setSingleShot(true);
     connect(&_typingExpiryTimer, &QTimer::timeout, this, [this] {
@@ -382,11 +388,21 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             [this](bool isReconnect, bool needsHttpResync) {
         if (!isLoggedIn)
             return;
-        // Tell the controller first. Unverified replay may synchronously
-        // terminate the session, so never announce it online prematurely.
+        stopWebSocketRetry();
         emit realtimeStreamConfirmed(isReconnect, !needsHttpResync);
         if (!isLoggedIn)
             return;
+        if (isReconnect) {
+            if (needsHttpResync) {
+                // Until authoritative in-place reconciliation is implemented,
+                // this session cannot prove a consistent event stream.
+                emit realtimeRecoveryFailed();
+                return;
+            }
+            reconcileAfterReliableReplay();
+            if (!isLoggedIn)
+                return;
+        }
         CustomEmojiService::instance(*this).resetSession();
         emit onWebSocketConnect();
     });
@@ -408,6 +424,14 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
         if (state != WebSocketConnector::ConnectionState::Connected) {
             clearTypingActivity();
         }
+        if (!isLoggedIn)
+            return;
+        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
+            scheduleWebSocketRetry();
+        else if (state == WebSocketConnector::ConnectionState::Connecting)
+            stopWebSocketRetry(false);
+        else if (state == WebSocketConnector::ConnectionState::Disconnected)
+            stopWebSocketRetry();
     });
 	connect (&httpConnector, &HTTPConnector::onNetworkError, this, &Backend::onNetworkError);
 
@@ -461,6 +485,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 
 Backend::~Backend()
 {
+    stopWebSocketRetry();
     if (_attachments)
         _attachments->detachBackend(*this);
     if (_navigation)
@@ -619,6 +644,7 @@ void Backend::login (const BackendLoginData& credentials, std::function<void(con
 
 void Backend::cancelPendingLogin()
 {
+    stopWebSocketRetry();
     if (isLoggedIn) return;
     if (_navigation)
         _navigation->detachBackend(*this);
@@ -645,8 +671,39 @@ WebSocketConnector::ConnectionState Backend::webSocketConnectionState() const
     return webSocketConnector.connectionState();
 }
 
+void Backend::scheduleWebSocketRetry()
+{
+    if (!isLoggedIn || _webSocketRetryTimer.isActive())
+        return;
+    const int failures = ++_webSocketRetryFailures;
+    const int delay = failures == 1 ? 1500 : failures == 2 ? 4000
+        : qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+    _webSocketRetryTimer.start(delay);
+}
+
+void Backend::stopWebSocketRetry(bool resetFailures)
+{
+    _webSocketRetryTimer.stop();
+    if (resetFailures)
+        _webSocketRetryFailures = 0;
+}
+
+void Backend::onNetworkChanged()
+{
+    if (!isLoggedIn)
+        return;
+    const auto state = webSocketConnectionState();
+    if (state == WebSocketConnector::ConnectionState::Connected)
+        probeWebSocketConnection();
+    else if (state == WebSocketConnector::ConnectionState::WaitingForReconnect) {
+        HTTPConnector::restartSessionTransports(&_networkSession);
+        retryWebSocketConnectionNow();
+    }
+}
+
 void Backend::retryWebSocketConnectionNow()
 {
+    stopWebSocketRetry(false);
     webSocketConnector.reconnectNow();
 }
 
@@ -715,9 +772,9 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         _networkSession.setToken(QString::fromUtf8(issuedToken));
     }
 
-	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     _authExpiryNotified = false;
 	isLoggedIn = true;
+	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     if (_attachments) {
         _attachments->setBackend(this);
     }
@@ -749,6 +806,7 @@ void Backend::suspendSession()
 
 void Backend::resetSession(bool clearStorage)
 {
+    stopWebSocketRetry();
     if (_navigation)
         _navigation->detachBackend(*this);
     serverDialogsMap.clear();
@@ -819,6 +877,7 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
+    stopWebSocketRetry();
     if (_navigation)
         _navigation->detachBackend(*this);
     CustomEmojiService::instance(*this).setRegistryActive(false);
@@ -845,6 +904,7 @@ void Backend::prepareForLogout()
 
 void Backend::logout(std::function<void()> callback)
 {
+    stopWebSocketRetry();
     serverDialogsMap.clear();
     NetworkRequest request(_networkSession, QStringLiteral("users/logout"));
     if (isLoggedIn) {

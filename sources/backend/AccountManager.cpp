@@ -73,7 +73,7 @@ void AccountManager::reloadSessionAfterReplayGap(const QString& id)
     if (!item || !item->backend() || _retirements.contains(id))
         return;
     Backend* backend = item->backend();
-    qCWarning(accountRestoreLog) << "Unverified WebSocket replay; rebuilding session" << id;
+    qCWarning(accountRestoreLog) << "Protocol recovery failed; retiring session" << id;
     item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
     _retirements.insert(id, RetirementPhase::Preparing);
@@ -725,7 +725,16 @@ bool AccountManager::disconnectAccount(const QString& id)
     if (!item || _retirements.contains(id))
         return false;
     Backend* backend = item->backend();
-    if (!backend || item->state() != AccountConnectionState::Connected)
+    if (!backend) {
+        if (!item->pendingBackend() && !item->_retiringSession
+            && item->state() != AccountConnectionState::Unavailable)
+            return false;
+        item->_manuallyDisconnected = true;
+        item->cancelRetry();
+        item->cancelPending(AccountConnectionState::Disconnected);
+        return true;
+    }
+    if (item->state() != AccountConnectionState::Connected)
         return false;
 
     // Mark the account before stopping the transport: WebSocket callbacks

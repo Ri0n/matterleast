@@ -320,6 +320,8 @@ public:
     WebSocketConnector::ConnectionState webSocketConnectionState() const;
     void retryWebSocketConnectionNow();
     void probeWebSocketConnection();
+    // Platform connectivity hints are not proof that the server is reachable.
+    void onNetworkChanged();
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
@@ -435,10 +437,10 @@ signals:
     void authenticationExpired();
 
     void onWebSocketConnect ();
-    // Transport reports authenticated hello + validated sequence continuity.
-    // The owning account connection controller decides whether to preserve or
-    // rebuild the session; no Backend is rebuilt by the protocol transport.
+    // Authenticated hello and replay verification are protocol observations.
     void realtimeStreamConfirmed(bool isReconnect, bool continuityVerified);
+    // This session cannot guarantee continuity; the owner may retire it.
+    void realtimeRecoveryFailed();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
     void onWebSocketDisconnect ();
@@ -454,6 +456,8 @@ signals:
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
     void resetSession(bool clearStorage);
+    void scheduleWebSocketRetry();
+    void stopWebSocketRetry(bool resetFailures = true);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
@@ -497,6 +501,8 @@ private:
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
     QTimer _typingExpiryTimer;
+    QTimer _webSocketRetryTimer;
+    int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;
     bool							isLoggedIn;
     bool							autoLoginEnabledFlag;

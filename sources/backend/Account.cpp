@@ -52,12 +52,11 @@ Account::Account(const QString& id, AccountManager& manager)
 
 Account::~Account()
 {
-    // Sessions (including retired sessions awaiting deleteLater) must die
-    // while the account-owned services they borrow still exist.
     _retryTimer.stop();
-    _session.clear();
-    const auto sessions = findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly);
-    for (auto* session : sessions) {
+    _deferredConnection = {};
+    // The sole Backend, including a retiring one, must die before retained
+    // services. QObject parent ownership alone would destroy it too late.
+    if (auto* session = _session.data()) {
         disconnect(session, nullptr, this, nullptr);
         delete session;
     }
@@ -167,12 +166,12 @@ bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) c
 
 Backend* Account::backend() const
 {
-    return loginInProgress() ? nullptr : _session.data();
+    return loginInProgress() || _retiringSession ? nullptr : _session.data();
 }
 
 Backend* Account::pendingBackend() const
 {
-    return loginInProgress() ? _session.data() : nullptr;
+    return loginInProgress() && !_retiringSession ? _session.data() : nullptr;
 }
 
 void Account::setState(AccountConnectionState state)
@@ -185,7 +184,7 @@ void Account::setState(AccountConnectionState state)
 
 Backend* Account::createPendingBackend()
 {
-    if (_session)
+    if (_session || _retiringSession)
         return nullptr;
     const auto* configuration = record();
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
@@ -223,6 +222,18 @@ void Account::login(BackendLoginData credentials, QString displayName,
 {
     if (validateCredentials(credentials) != CredentialError::None) {
         if (done) done(false, {});
+        return;
+    }
+    if (_retiringSession) {
+        if (_deferredConnection) {
+            if (done) done(false, {});
+            return;
+        }
+        _deferredConnection = [this, credentials = std::move(credentials),
+                               displayName = std::move(displayName),
+                               done = std::move(done), persistence]() mutable {
+            login(std::move(credentials), std::move(displayName), std::move(done), persistence);
+        };
         return;
     }
     auto* session = createPendingBackend();
@@ -287,6 +298,15 @@ void Account::login(BackendLoginData credentials, QString displayName,
 
 void Account::restoreSavedSession()
 {
+    if (_retiringSession) {
+        if (!_deferredConnection)
+            _deferredConnection = [this] {
+                // Recheck profile admission and explicit disconnect intent.
+                if (!_manuallyDisconnected)
+                    _manager.restoreAccount(id());
+            };
+        return;
+    }
     const auto* configuration = record();
     if (!configuration || !configuration->hasConnectionIdentity())
         return;
@@ -361,19 +381,17 @@ void Account::restoreFailed(bool retryable)
     // State observers may have changed the profile synchronously.
     if (retryable && _manager.activeProfileAccountIds().contains(id())
         && _manager._suspendingProfileAccounts.isEmpty())
-        scheduleRetry(RetryKind::SavedSession);
+        scheduleRetry();
     else
         cancelRetry();
 }
 
-void Account::scheduleRetry(RetryKind kind)
+void Account::scheduleRetry()
 {
     if (_manuallyDisconnected || _retryTimer.isActive())
         return;
-    _retryKind = kind;
     const int delay = retryDelayMs(++_retryFailures);
-    qCInfo(accountRestoreLog) << "Account retry" << id()
-                              << "kind" << int(kind) << "in" << delay << "ms";
+    qCInfo(accountRestoreLog) << "Saved-session admission retry" << id() << "in" << delay << "ms";
     _retryTimer.start(delay);
 }
 
@@ -390,38 +408,19 @@ void Account::retryNow()
     if (_manager._invalidCatalog || _manuallyDisconnected
         || !_manager.activeProfileAccountIds().contains(id()))
         return;
-    if (_retryKind == RetryKind::SavedSession) {
-        if (_session || (state() != AccountConnectionState::Unavailable
-                         && state() != AccountConnectionState::Disconnected))
-            return;
-        if (!_manager._suspendingProfileAccounts.isEmpty())
-            scheduleRetry(_retryKind);
-        else
-            _manager.restoreAccount(id());
-    } else {
-        auto* session = backend();
-        if (!session || state() != AccountConnectionState::Connected
-            || session->webSocketConnectionState()
-                != WebSocketConnector::ConnectionState::WaitingForReconnect)
-            return;
-        if (!_manager._suspendingProfileAccounts.isEmpty())
-            scheduleRetry(_retryKind);
-        else
-            session->retryWebSocketConnectionNow();
-    }
+    if (backend() || pendingBackend() || (state() != AccountConnectionState::Unavailable
+                     && state() != AccountConnectionState::Disconnected))
+        return;
+    if (!_manager._suspendingProfileAccounts.isEmpty())
+        scheduleRetry();
+    else
+        _manager.restoreAccount(id());
 }
 
 void Account::onNetworkChanged()
 {
-    // Probe healthy sockets without interrupting active HTTP uploads.
-    if (auto* session = backend(); session && session->loggedIn()
-        && state() == AccountConnectionState::Connected) {
-        const auto socketState = session->webSocketConnectionState();
-        if (socketState == WebSocketConnector::ConnectionState::Connected)
-            session->probeWebSocketConnection();
-        else if (socketState == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            HTTPConnector::restartSessionTransports(&session->networkSession());
-    }
+    if (auto* session = backend())
+        session->onNetworkChanged();
     if (_retryTimer.isActive())
         retryNow();
 }
@@ -436,47 +435,24 @@ void Account::observeBackend(Backend* session)
         if (backend() == session)
             _manager.rebuildModel();
     });
-    connect(session, &Backend::onWebSocketConnectionStateChanged, this,
-        [this, session](WebSocketConnector::ConnectionState state) {
-        if (backend() != session)
-            return;
-        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            scheduleRetry(RetryKind::WebSocket);
-        else if (state == WebSocketConnector::ConnectionState::Connecting)
-            cancelRetry(false);
-        else if (state == WebSocketConnector::ConnectionState::Disconnected)
-            cancelRetry();
-    });
-    connect(session, &Backend::realtimeStreamConfirmed, this,
-        [this, session](bool isReconnect, bool continuityVerified) {
-        if (backend() != session)
-            return;
-        cancelRetry();
-        if (!isReconnect || !_manager.activeProfileAccountIds().contains(id()))
-            return;
-        if (continuityVerified)
-            session->reconcileAfterReliableReplay();
-        else
+    connect(session, &Backend::realtimeRecoveryFailed, this, [this, session] {
+        if (backend() == session && _manager.activeProfileAccountIds().contains(id()))
             _manager.reloadSessionAfterReplayGap(id());
     });
-    if (session->webSocketConnectionState()
-        == WebSocketConnector::ConnectionState::WaitingForReconnect)
-        scheduleRetry(RetryKind::WebSocket);
 }
 
 void Account::cancelPending(AccountConnectionState nextState)
 {
     if (backend())
         return;
-    const QPointer<Backend> discarded = _session;
-    _session.clear();
-    if (discarded) {
+    _deferredConnection = {};
+    if (auto* discarded = pendingBackend()) {
+        _retiringSession = true;
         if (discarded->loggedIn())
             discarded->suspendSession();
         else
             discarded->cancelPendingLogin();
-        // The login callback may still be on the current stack.
-        discarded->deleteLater();
+        retireSession(*discarded);
     }
     setState(nextState);
 }
@@ -556,14 +532,31 @@ void Account::suspendBackend()
 
 void Account::releaseBackend()
 {
+    auto* released = backend();
+    if (!released)
+        return;
+    _retiringSession = true;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(nullptr);
 #endif
-    const QPointer<Backend> released = _session;
-    _session.clear();
-    if (released) emit sessionChanged(nullptr);
-    if (released)
-        released->deleteLater();
+    retireSession(*released);
+    emit sessionChanged(nullptr);
+}
+
+void Account::retireSession(Backend& session)
+{
+    _retiringSession = true;
+    connect(&session, &QObject::destroyed, this, [this] {
+        // destroyed() is emitted during QObject teardown. Do not run another
+        // login on that destructor's stack, even though QPointer is cleared.
+        QMetaObject::invokeMethod(this, [this] {
+            _retiringSession = false;
+            auto connectNext = std::exchange(_deferredConnection, {});
+            if (connectNext)
+                connectNext();
+        }, Qt::QueuedConnection);
+    });
+    session.deleteLater();
 }
 
 } // namespace Mattermost

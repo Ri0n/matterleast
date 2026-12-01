@@ -94,8 +94,9 @@ private:
     bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
-    enum class RetryKind { SavedSession, WebSocket };
-    void scheduleRetry(RetryKind kind);
+    // Only retry credential-store / initial admission failures here. Socket
+    // recovery belongs to the protocol client.
+    void scheduleRetry();
     void cancelRetry(bool resetFailures = true);
     void retryNow();
     void onNetworkChanged();
@@ -103,6 +104,7 @@ private:
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
     void releaseBackend();
+    void retireSession(Backend& session);
     void clearSessionServices();
 
     const QString _accountId;
@@ -120,8 +122,10 @@ private:
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;
+    // Keep ownership until DeferredDelete has actually destroyed the object.
+    bool _retiringSession = false;
+    std::function<void()> _deferredConnection;
     QTimer _retryTimer;
-    RetryKind _retryKind = RetryKind::SavedSession;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
