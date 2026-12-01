@@ -68,9 +68,9 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
     const QString anchorIdentity = oldAnchor.kind == ViewAnchor::Item
         ? identityAtIndex(oldAnchor.index) : QString();
     const QString lockIdentity = hasViewportLock()
-        ? identityAtIndex(viewportLock.index) : QString();
-    const QString seekIdentity = seekActive && seekTarget >= 0
-        ? identityAtIndex(seekTarget) : QString();
+        ? identityAtIndex(core.lockedIndex()) : QString();
+    const QString seekIdentity = core.hasSeek()
+        ? identityAtIndex(core.seekTarget()) : QString();
 
     QVector<WidgetState> states;
     states.reserve(materialized.size());
@@ -161,7 +161,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
     if (!lockIdentity.isEmpty()) {
         const int newLockIndex = indexOfItemIdentity(lockIdentity);
         if (newLockIndex >= 0 && newLockIndex < core.size()) {
-            viewportLock.index = newLockIndex;
+            core.remapViewportLock(newLockIndex, false);
         } else {
             // A structural remap is not a user gesture. Drop only the physical
             // lock and let a semantic owner decide whether to reacquire it.
@@ -172,15 +172,15 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
     if (!seekIdentity.isEmpty()) {
         const int newSeekIndex = indexOfItemIdentity(seekIdentity);
         if (newSeekIndex >= 0 && newSeekIndex < core.size()) {
-            seekTarget = newSeekIndex;
+            core.remapSeek(newSeekIndex);
         } else {
             clearSeek();
         }
     }
-    if (viewportLock.index >= core.size()) {
+    if (core.lockedIndex() >= core.size()) {
         releaseViewportLock(false);
     }
-    if (seekTarget >= core.size()) {
+    if (core.seekTarget() >= core.size()) {
         clearSeek();
     }
 
@@ -204,7 +204,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
 
     lastVisibleRange = {};
     lastMaterializedRange = {};
-    scheduleSync(seekActive ? RequestReason::Seek : RequestReason::Scroll);
+    scheduleSync(core.hasSeek() ? RequestReason::Seek : RequestReason::Scroll);
     emitRangeChanges();
 }
 

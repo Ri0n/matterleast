@@ -56,7 +56,7 @@ Presentation decorators are optional and composable. The current channel path is
 path is `ThreadPostSource -> OutboxPostSource -> ChatLogWidget`. They do not own pixels or viewport
 intent.
 
-`LongListWidget` owns scrolling, geometry transactions and persistent logical-item viewport locks. Its single `LongListCore` member owns numeric height storage, logical row count, measurement/availability/pending bits, range and eviction planning, demand completion policy and anchor arithmetic. The core does not know about widgets, posts, source requests or scrollbar values. `ChatLogWidget` owns post-specific presentation, actions and semantic post-ID identity.
+`LongListWidget` owns event delivery, scrolling and geometry transactions; `LongListCore` owns persistent logical-item viewport locks, sticky-end intent and seek target/generation. Its single `LongListCore` member owns numeric height storage, logical row count, measurement/availability/pending bits, range and eviction planning, demand completion policy and anchor arithmetic. The core does not know about widgets, posts, source requests or scrollbar values. `ChatLogWidget` owns post-specific presentation, actions and semantic post-ID identity.
 `AbstractPostSource` is the view/source interface; `FilteredPostSource` may expose a second
 view-facing logical coordinate system without modifying the wrapped source; `IndexedPostSource` owns
 the raw transport-agnostic logical ID slot map, exact-window mutation and structural source signals

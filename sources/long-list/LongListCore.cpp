@@ -74,6 +74,9 @@ void LongListCore::reset(int count, int height)
     available.fill(false, count);
     pendingRequest.fill(false, count);
     availabilityProgress = false;
+    clearSeek();
+    clearViewportLock();
+    endIntent = false;
     invalidateViewportSync();
     rebuildFenwick();
 }
@@ -468,6 +471,176 @@ bool LongListCore::captureSemanticAnchorFraction(int index, SemanticAnchorPoint 
     fraction = static_cast<qreal>(itemAnchor - viewportAnchor)
         / static_cast<qreal>(viewportHeight);
     return true;
+}
+
+bool LongListCore::beginSeek(int index)
+{
+    if (index < 0 || index >= size())
+        return false;
+    if (seekIndex != index) {
+        ++generation;
+        seekIndex = index;
+        clearPendingRequests();
+        takeAvailabilityProgress();
+    }
+    return true;
+}
+
+bool LongListCore::resolveSeek(int index, quint64 requestGeneration)
+{
+    return requestGeneration == generation && remapSeek(index);
+}
+
+bool LongListCore::remapSeek(int index)
+{
+    if (!hasSeek() || index < 0 || index >= size())
+        return false;
+    seekIndex = index;
+    return true;
+}
+
+void LongListCore::clearSeek()
+{
+    if (hasSeek())
+        ++generation;
+    seekIndex = -1;
+}
+
+bool LongListCore::beginViewportLock(int index, Alignment alignment, int quietPeriodMs,
+                                     qint64 effectiveOffset, int viewportHeight)
+{
+    if (index < 0 || index >= size())
+        return false;
+    lock = {};
+    lock.index = index;
+    lock.itemHeight = value(index);
+    lock.alignment = alignment;
+    lock.quietPeriodMs = std::max(0, quietPeriodMs);
+    captureLockFraction(effectiveOffset, viewportHeight);
+    return true;
+}
+
+bool LongListCore::setSemanticAnchor(SemanticAnchorPoint point, qreal fraction)
+{
+    if (!hasViewportLock() || !std::isfinite(static_cast<double>(fraction)))
+        return false;
+    lock.explicitSemanticAnchor = true;
+    lock.semanticPoint = point;
+    lock.semanticFraction = static_cast<long double>(fraction);
+    return true;
+}
+
+bool LongListCore::remapViewportLock(int index, bool adoptHeight)
+{
+    if (!hasViewportLock() || index < 0 || index >= size())
+        return false;
+    lock.index = index;
+    if (adoptHeight)
+        lock.itemHeight = value(index);
+    return true;
+}
+
+bool LongListCore::clearViewportLock()
+{
+    const bool wasLocked = hasViewportLock();
+    lock = {};
+    return wasLocked;
+}
+
+void LongListCore::captureLockFraction(qint64 effectiveOffset, int viewportHeight)
+{
+    if (hasViewportLock() && lock.index < size())
+        lock.itemTopFraction = itemTopFraction(lock.index, effectiveOffset, viewportHeight);
+}
+
+qint64 LongListCore::restoreLockOffset(qint64 currentOffset, int viewportHeight, bool& recapture)
+{
+    recapture = false;
+    if (!hasViewportLock() || lock.index >= size())
+        return currentOffset;
+
+    const int currentHeight = value(lock.index);
+    recapture = currentHeight != lock.itemHeight && !lock.explicitSemanticAnchor;
+    lock.itemHeight = currentHeight;
+    if (recapture)
+        return alignedOffset(lock.index, lock.alignment, currentOffset, viewportHeight);
+
+    return lockedOffset(lock.index, viewportHeight, lock.itemTopFraction,
+                        lock.explicitSemanticAnchor, lock.semanticPoint, lock.semanticFraction);
+}
+
+void LongListCore::shiftNavigationForInsert(int first, int count)
+{
+    if (count <= 0)
+        return;
+    if (lock.index >= first)
+        lock.index += count;
+    if (seekIndex >= first) {
+        seekIndex += count;
+        ++generation;
+    }
+}
+
+bool LongListCore::shiftNavigationForRemoval(int first, int count)
+{
+    if (count <= 0)
+        return false;
+    const int last = first + count - 1;
+    bool released = false;
+    if (lock.index > last)
+        lock.index -= count;
+    else if (lock.index >= first)
+        released = clearViewportLock();
+    if (seekIndex > last) {
+        seekIndex -= count;
+        ++generation;
+    } else if (seekIndex >= first) {
+        clearSeek();
+    }
+    return released;
+}
+
+LongListCore::ViewAnchor LongListCore::captureViewportAnchor(qint64 offset, bool atEnd,
+                                                            bool scrollable) const
+{
+    return captureAnchor(offset, atEnd && (scrollable || endIntent));
+}
+
+qint64 LongListCore::restoreViewportAnchor(const ViewAnchor& anchor, qint64 currentOffset,
+                                           int viewportHeight)
+{
+    endIntent = anchor.kind == ViewAnchor::Bottom;
+    return restoreAnchor(anchor, currentOffset, viewportHeight);
+}
+
+LongListCore::ViewAnchor LongListCore::anchorForInsert(qint64 offset, bool atEnd, bool scrollable,
+                                                      int first, int count, bool preserveVisibleContent) const
+{
+    auto anchor = captureViewportAnchor(offset, atEnd, scrollable);
+    if (preserveVisibleContent && anchor.kind == ViewAnchor::Bottom)
+        anchor = captureAnchor(offset, false);
+    if (anchor.kind == ViewAnchor::Item && anchor.index >= first)
+        anchor.index += count;
+    return anchor;
+}
+
+LongListCore::ViewAnchor LongListCore::anchorForRemoval(qint64 offset, bool atEnd, bool scrollable,
+                                                       int first, int count) const
+{
+    auto anchor = captureViewportAnchor(offset, atEnd, scrollable);
+    if (anchor.kind != ViewAnchor::Item)
+        return anchor;
+    const int newCount = size() - count;
+    const int last = first + count - 1;
+    if (anchor.index > last)
+        anchor.index -= count;
+    else if (anchor.index >= first) {
+        if (newCount <= 0)
+            return {};
+        anchor.index = std::min(first, newCount - 1);
+        anchor.offsetInsideItem = 0;
+    }
+    return anchor;
 }
 
 LongListCore::ViewAnchor LongListCore::captureAnchor(qint64 offset, bool stickyEnd) const

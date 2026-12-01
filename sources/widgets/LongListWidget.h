@@ -239,7 +239,7 @@ public:
     bool remapViewportLockedItem(int index);
 
     void clearViewportLock();
-    bool hasViewportLock() const { return viewportLock.index >= 0; }
+    bool hasViewportLock() const { return core.hasViewportLock(); }
 
 signals:
     /**
@@ -323,17 +323,6 @@ protected:
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
-
-    struct ViewportLock {
-        int index = -1;
-        long double itemTopFraction = 0.0L;
-        int itemHeight = 0;
-        Alignment alignment = Alignment::EnsureVisible;
-        bool explicitSemanticAnchor = false;
-        SemanticAnchorPoint semanticPoint = SemanticAnchorPoint::ItemCenter;
-        long double semanticFraction = 0.0L;
-        int quietPeriodMs = 0;
-    };
 
     void scheduleSync(RequestReason reason);
     void scheduleViewportSyncIfNeeded(RequestReason reason, int scrollValue = -1);
@@ -420,19 +409,14 @@ private:
     bool synchronizing = false;
     bool committingGeometry = false;
     bool internalScrollChange = false;
-    bool endIntentWhenUnscrollable = false;
     bool wheelInProgress = false;
     bool userScrollActionPending = false;
     bool scrollAnimationApplying = false;
     bool hoverHighlightEnabled = true;
 
-    quint64 seekGeneration = 0;
-    int seekTarget = -1;
-    bool seekActive = false;
     int scrollAnimationStartValue = 0;
 
 
-    ViewportLock viewportLock;
 
     Range lastVisibleRange;
     Range lastMaterializedRange;
