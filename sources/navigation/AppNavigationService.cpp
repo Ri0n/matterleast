@@ -39,12 +39,13 @@ class NavigationPostResolver final : public QObject
 public:
     using Callback = std::function<void(BackendChannel*)>;
 
-    NavigationPostResolver(Backend& sourceBackend,
+    NavigationPostResolver(Backend& sourceBackend, PostRepository& sourceRepository,
                            QString targetPostId,
                            Callback completed,
                            QObject* parent)
         : QObject(parent)
         , backend(sourceBackend)
+        , repository(sourceRepository)
         , postId(std::move(targetPostId))
         , callback(std::move(completed))
         , httpConnector(sourceBackend.httpTransport())
@@ -236,7 +237,7 @@ private:
             return;
         }
 
-        if (!PostRepository::instance(backend).ingestFetchedPost(postObject)) {
+        if (!repository.ingestFetchedPost(postObject)) {
             qCWarning(lcNavigationResolve)
                 << "Could not ingest resolved post" << postId
                 << "into channel" << channel->id;
@@ -257,6 +258,7 @@ private:
     }
 
     Backend& backend;
+    PostRepository& repository;
     QString postId;
     QString channelId;
     QJsonObject postObject;
@@ -609,7 +611,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
         return;
     QPointer<AppNavigationService> guard(this);
     auto* resolver = new NavigationPostResolver(
-        *backend,
+        *backend, repository,
         postId,
         [guard, postId, navigationGeneration, inTab](BackendChannel* channel) {
             if (!guard || !guard->navigationRequests.isCurrent(navigationGeneration)) {

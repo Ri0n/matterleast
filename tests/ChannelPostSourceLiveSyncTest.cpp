@@ -11,6 +11,7 @@
 
 
 #include "backend/Backend.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
@@ -143,7 +144,7 @@ private slots:
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         QVERIFY(channel.addPost(rootPost(1)));
-        ChannelPostSource source(backend, channel);
+        ChannelPostSource source(backend.postRepository(), channel);
         QCOMPARE(source.itemCount(), 1);
         // Let initial cache-tail validation finish against the old server
         // snapshot before simulating messages that arrived during sleep.

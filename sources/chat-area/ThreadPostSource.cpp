@@ -110,8 +110,6 @@ ThreadPostSource::ThreadPostSource(Backend& backendInstance,
     : ThreadPostSource(PostRepository::instance(backendInstance), channelInstance,
                        std::move(sourceRootId), parent)
 {
-    connect(this, &AbstractPostSource::recoveryRequested,
-            this, &ThreadPostSource::resyncAfterReconnect);
 }
 
 ThreadPostSource::ThreadPostSource(PostRepository& repository,
@@ -211,6 +209,8 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
 
     QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
 
+    connect(this, &AbstractPostSource::recoveryRequested,
+            this, &ThreadPostSource::resyncAfterReconnect);
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
             this, &AbstractPostSource::recoveryRequested);
 }

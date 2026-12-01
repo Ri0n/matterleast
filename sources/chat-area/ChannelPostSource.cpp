@@ -68,8 +68,6 @@ ChannelPostSource::ChannelPostSource(Backend& backendInstance,
                                      QObject* parent)
     : ChannelPostSource(PostRepository::instance(backendInstance), channelInstance, parent)
 {
-    connect(this, &AbstractPostSource::recoveryRequested,
-            this, &ChannelPostSource::resyncAfterReconnect);
 }
 
 ChannelPostSource::ChannelPostSource(PostRepository& repository,
@@ -157,6 +155,8 @@ ChannelPostSource::ChannelPostSource(PostRepository& repository,
     // The source knows the current logical viewport and already has
     // a safe, bounded page-zero reconciliation path; reuse it without opening
     // inactive channels or shifting the user's scroll position.
+    connect(this, &AbstractPostSource::recoveryRequested,
+            this, &ChannelPostSource::resyncAfterReconnect);
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
             this, &AbstractPostSource::recoveryRequested);
 }

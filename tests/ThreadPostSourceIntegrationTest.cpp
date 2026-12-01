@@ -12,6 +12,7 @@
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ThreadTimelineSizing.h"
@@ -208,7 +209,7 @@ private slots:
         channel.addPost(oldRoot);
         channel.addPost(post(1));
         channel.addPost(post(2));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(backend.postRepository(), channel, id(0));
         QCOMPARE(source.itemCount(), 3);
 
         // The server got three more replies while the websocket was down.
