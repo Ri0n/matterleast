@@ -157,8 +157,24 @@ void ConversationsManager::setBackend(Backend* session)
             session, &Backend::onNetworkError);
     connect(httpConnector.data(), &HTTPConnector::onHttpError,
             session, &Backend::onHttpError);
-    connect(session, &Backend::sessionEnding, sessionConnections.data(),
+    auto* context = sessionConnections.data();
+    connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::serverChannelViewed, context,
+            [this](const BackendChannel& channel, uint64_t viewedAt) {
+        applyServerChannelViewed(channel, viewedAt);
+    });
+    connect(session, &Backend::serverPostUnread, context,
+            [this](const QString& channelId, const QJsonObject& data) {
+        applyServerPostUnread(channelId, data);
+    });
+    connect(session, &Backend::serverPostDeleted, context,
+            [this](const QString& channelId, uint64_t createdAt,
+                   const QString& authorId, bool threadReply) {
+        reconcileDeletedUnreadPost(channelId, createdAt, authorId, threadReply);
+    });
+    connect(session, &Backend::groupChannelConverted, context,
+            [this] { refreshAccountSnapshot(); });
     connect(session, &Backend::onNewPost, sessionConnections.data(),
             [this](BackendChannel& channel, const BackendPost& post) {
         recordChannelPost(channel, post);

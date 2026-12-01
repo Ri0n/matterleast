@@ -405,6 +405,15 @@ signals:
 	 * @param channel channel
 	 */
 	void onChannelViewed (const BackendChannel& channel);
+    // Server-originated state changes. Application models decide how to
+    // project these into unread queues, drafts and conversation ordering.
+    void serverChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
+    void serverPostUnread(const QString& channelId, const QJsonObject& data);
+    void serverDraftChanged(const QJsonObject& data, bool deleted);
+    void serverThreadStateChanged();
+    void serverPostDeleted(const QString& channelId, uint64_t createdAt,
+                           const QString& authorId, bool threadReply);
+    void groupChannelConverted();
 
 	/**
 	 * Called when new post arrives. Same notification as Channel::onNewPost

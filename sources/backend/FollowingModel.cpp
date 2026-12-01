@@ -95,6 +95,8 @@ void FollowingModel::setBackend(Backend* backend)
             [this] { reconcileCatalog(); });
     connect(backend, &Backend::onRealtimeRecovered, context,
             [this] { noteThreadUpdated(); });
+    connect(backend, &Backend::serverThreadStateChanged, context,
+            [this] { noteThreadUpdated(); });
 
     auto& sidebar = ConversationsManager::instance(*backend_);
     connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
