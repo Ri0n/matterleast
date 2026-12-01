@@ -850,8 +850,11 @@ void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
     const auto generation = sessionGeneration_;
     const auto finish = [guard, generation, channelId = channel.id, rootId,
                          postId, createAt, completed](bool success) {
-        if (!guard || guard->sessionGeneration_ != generation)
+        if (!guard || guard->sessionGeneration_ != generation) {
+            if (completed)
+                completed(false);
             return;
+        }
         if (success) {
             guard->markPostUnread(channelId, rootId, postId, createAt);
             if (!rootId.isEmpty())

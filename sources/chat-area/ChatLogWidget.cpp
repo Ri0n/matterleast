@@ -214,14 +214,14 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 
     // Both the badge and semantic bottom-action are generic overlay hooks.
     // ChatLogWidget supplies the meaning, not OverlayScrollBarManager.
-    connect(conversations_, &ConversationsManager::channelActivityChanged, this,
+    connect(conversations_.data(), &ConversationsManager::channelActivityChanged, this,
             [this](const QString& id) {
         if (!chatArea || chatArea->getChannel().id != id) {
             return;
         }
         refreshUnreadEdgeBadge();
     });
-    connect(conversations_, &ConversationsManager::channelUnreadRewound, this,
+    connect(conversations_.data(), &ConversationsManager::channelUnreadRewound, this,
             [this](const QString& channelId, const QString& postId) {
         if (!chatArea || chatArea->isThread
             || chatArea->getChannel().id != channelId) {
@@ -237,10 +237,12 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
         readProgressTimer_->stop();
         manualUnreadTail_ = true;
         autoUnreadHeadConsumed_ = false;
+        pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
         manualUnreadGate_.markUnread(
             postId, isPostLowerEdgeVisible(postId));
     });
-    connect(following_,
+    connect(following_.data(),
             &FollowingModel::changed, this,
             &ChatLogWidget::refreshUnreadEdgeBadge);
     refreshUnreadEdgeBadge();
@@ -458,6 +460,8 @@ bool ChatLogWidget::ensurePostVisible(const QString& postId, Alignment alignment
         return true;
     }
 
+    pendingUnreadIndex_ = -1;
+    pendingUnreadPostId_.clear();
     scrollToIndex(index, alignment);
     return true;
 }
@@ -735,7 +739,8 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
     const int index = pendingUnreadIndex_;
     auto* widget = qobject_cast<PostWidget*>(itemWidget(index));
     BackendPost* post = postSource->postAt(index);
-    if (!widget || !post || !postSource->isAuthoritativeRow(index)) {
+    if (!widget || !post || widget->post.id != post->id
+        || !postSource->isAuthoritativeRow(index)) {
         return;
     }
     const Alignment alignment = widget->height() > viewport()->height()
@@ -1150,18 +1155,6 @@ void ChatLogWidget::markPostUnread(const QString& postId)
         });
 }
 
-            auto& following = (*guard->following_);
-            following.markPostUnread(channelId, threadId, postId, createAt);
-            if (!threadId.isEmpty()) {
-                following.refreshThreads();
-            }
-            guard->scheduleReadCursorUpdate();
-        };
-
-    following_->requestMarkUnread(
-        (*conversations_), chatArea->getChannel(), threadId,
-        postId, backend->getCurrentTeamContextId(), completed);
-}
 
 void ChatLogWidget::clearNavigationLock()
 {
@@ -1318,6 +1311,11 @@ QWidget* ChatLogWidget::createItemWidget(int index)
         }
     }
 
+    // Filling an interior gap need not change materializedRangeChanged.
+    if (postId == pendingHighlightPostId || postId == navigationPostId)
+        scheduleNavigationFinalize();
+    if (index == pendingUnreadIndex_)
+        QTimer::singleShot(0, this, &ChatLogWidget::finalizeUnreadEdgeTarget);
     return widget;
 }
 
@@ -1717,6 +1715,7 @@ bool ChatLogWidget::restoreNavigationTarget()
     }
 
     if (navigationLockPending || !hasViewportLock()) {
+        navigationLockPending = true;
         if (index != navigationLogicalIndex) {
             navigationLogicalIndex = index;
             scrollToIndex(index, navigationAlignment);

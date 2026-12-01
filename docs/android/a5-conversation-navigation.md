@@ -16,3 +16,7 @@ AppNavigationService remains a session-owned route/resolve/cancel service. MainW
 ### Shared timeline orchestration
 
 `Account` acquires and retains account-qualified sources; `OutboxPostSource::create` composes the existing chain, and the authoritative source handles recovery through its virtual method. It requires a QObject owner, not a widget or a live Backend for account attachment. Desktop still owns its visibility/activation and positioning; no additional cache or source is introduced. See A6 for semantic read extraction. The remaining view state and frontend retirement are not complete.
+
+### Stable presentation service binding
+
+ChatLogWidget binds the account-retained read and outbox services once; OutgoingPostCreator binds the retained repository and outbox alongside its draft service. Ephemeral events, edit/poll transport, upload and concrete PostWidgets still use the active session; no claim is made that a ChatArea already survives full session retirement. Capture the team context at presentation construction (inherit parent context for a thread, otherwise the selected team fallback), and use canonical channel storage for team lookup, header links, autocomplete group scope and typing-name resolution instead of querying the mutable current Backend team at the time of each action. The user search's DM/GM scope stays unchanged.

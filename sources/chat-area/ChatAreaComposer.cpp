@@ -350,7 +350,7 @@ void ChatArea::setupComposerUi()
         // user autocomplete keeps its existing DM/GM behavior and does not send
         // an invalid in_team/in_channel pair for a direct channel.
         const QString groupTeamId = channelTeamId.isEmpty()
-            ? backend.getCurrentTeamContextId() : channelTeamId;
+            ? teamContextId() : channelTeamId;
         const QString userChannelId =
             channelTeamId.isEmpty() ? QString() : channel.id;
         QPointer<ChatArea> areaGuard(this);
@@ -423,8 +423,7 @@ void ChatArea::setupComposerUi()
             appendSpecial(QStringLiteral("here"), tr("Notify online members in this channel"));
         }
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
+        const QString teamId = teamContextId();
         if (!teamId.isEmpty()) {
             auto& groupService = MentionGroupService::instance(backend);
             QVector<const MentionGroup*> groups;
@@ -587,8 +586,7 @@ void ChatArea::setupComposerUi()
             return;
         }
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
+        const QString teamId = teamContextId();
         if (teamId.isEmpty()) {
             return;
         }
@@ -659,11 +657,10 @@ void ChatArea::setupComposerUi()
             candidates.push_back(std::move(candidate));
         };
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
+        const QString teamId = teamContextId();
         const BackendTeam* team = channel.team;
         if (!team && !teamId.isEmpty()) {
-            team = backend.getStorage().getTeamById(teamId);
+            team = channel.storage.getTeamById(teamId);
         }
 
         if (team) {
@@ -712,8 +709,7 @@ void ChatArea::setupComposerUi()
     ui->outgoingPostCreator->setCompletionRules(
         {std::move(mentionRule), std::move(channelRule)});
 
-    const QString teamId = channel.team
-        ? channel.team->id : backend.getCurrentTeamContextId();
+    const QString teamId = teamContextId();
     if (!teamId.isEmpty()) {
         auto& groupService = MentionGroupService::instance(backend);
         auto* editor = ui->outgoingPostCreator;

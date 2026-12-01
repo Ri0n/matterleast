@@ -138,7 +138,7 @@ void ChatArea::updateTypingOverlay()
 
     QStringList names;
     for (const QString& id : ids) {
-        const BackendUser* user = backend.getStorage().getUserById(id);
+        const BackendUser* user = channel.storage.getUserById(id);
         names.append(user ? user->getDisplayName() : id.left(8));
     }
 
