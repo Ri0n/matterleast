@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <QCoreApplication>
+#include <QEvent>
 
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
@@ -41,8 +43,13 @@ public:
 
     static std::unique_ptr<Backend> create(Account& account)
     {
+        // A replacement is allowed only after the retirement continuation,
+        // even if this fixture has synchronously deleted the old Backend.
+        if (account._retiringSession && !account._session)
+            QCoreApplication::sendPostedEvents(&account, QEvent::MetaCall);
         auto session = std::unique_ptr<Backend>(account.createPendingBackend());
-        Q_ASSERT(session);
+        if (!session)
+            qFatal("AccountTestSession requires a fully retired previous session");
         account.setState(AccountConnectionState::Connected);
         account.storage()->attachSession(&session->networkSession());
         account.posts().setBackend(session.get());

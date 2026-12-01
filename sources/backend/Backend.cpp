@@ -772,9 +772,10 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     _authExpiryNotified = false;
 	isLoggedIn = true;
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
-    if (_attachments && _attachments->parent() == this)
+    if (_attachments && _attachments->parent() == this) {
         _attachments->setBackend(this);
-	retrieveUserPreferences ();
+    }
+    retrieveUserPreferences();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
     // Prewarm only the small reaction working set. Built-in names resolve
@@ -833,9 +834,10 @@ void Backend::resetSession(bool clearStorage)
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (clearStorage && _attachments && _attachments->parent() == this)
+    if (clearStorage && _attachments && _attachments->parent() == this) {
         _attachments->clearSessionState();
-	webSocketConnector.close ();
+    }
+    webSocketConnector.close();
     // Session projections must not retain pointers into the old Storage after
     // logout. Previously currentChannel could still point to a deleted
     // BackendChannel, even once the MainWindow was destroyed.
