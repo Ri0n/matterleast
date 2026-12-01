@@ -44,20 +44,14 @@ void ChatArea::setupTypingOverlay()
     connect(ui->listWidget, &LongListWidget::userScrollStarted,
             this, [this] { updateTypingOverlay(); });
 
-    connect(&backend, &Backend::typingChanged, this,
-            [this](const QString& channelId, const QString& parentId) {
-        if (channelId == channel.id && parentId == root_id) {
-            updateTypingOverlay();
-        }
-    });
-
     // Paste and IME commits also change the QTextEdit. Programmatic draft
     // restoration and message editing must not announce a new post.
     connect(ui->outgoingPostCreator, &QTextEdit::textChanged, this, [this] {
         auto* editor = ui->outgoingPostCreator;
         if (editor->hasFocus() && !editor->editingPost()
             && !editor->toPlainText().trimmed().isEmpty()) {
-            backend.publishUserTyping(channel.id, root_id, channel.member_count);
+            if (auto* transport = session())
+                transport->publishUserTyping(channel.id, root_id, channel.member_count);
         }
     });
     positionTypingOverlay();
@@ -129,7 +123,7 @@ void ChatArea::updateTypingOverlay()
         return;
     }
 
-    const QStringList ids = backend.typingUsers(channel.id, root_id);
+    const QStringList ids = session() ? session()->typingUsers(channel.id, root_id) : QStringList();
     if (ids.isEmpty()) {
         // Keep the last label in place during the short fade-out.
         setTypingOverlayVisible(false);

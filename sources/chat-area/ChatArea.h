@@ -37,6 +37,7 @@ namespace Ui {
 class ChatArea;
 }
 
+class QAction;
 class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
@@ -70,14 +71,15 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
-    // The Account must outlive this view; its current session is required until
-    // the remaining transport-bound widget operations have been migrated.
+    // The Account and its channel data must outlive this view.
     explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
     explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
     Account* account() const;
+    Backend* session() const;
+    // Temporary accessor for navigation callers that still require a live session.
 	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
@@ -172,6 +174,10 @@ private:
     AppNavigationService& navigation() const;
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
+    void rebuildHeaderActions();
+    void bindSession(Backend* session);
+    void bindComposerSession(QObject& context);
+    void setThreadFollowing(bool following);
     void refreshCallButton();
 	void refreshHeaderActionIcons();
 	void requestChannelMemberCount();
@@ -222,10 +228,12 @@ private:
     bool _typingVisibleDesired = false;
 
     Account& account_;
+    QPointer<Backend> session_;
+    QObject* sessionConnections_ = nullptr;
+    QAction* composerKTalkAction_ = nullptr;
 
 public:
 	Ui::ChatArea* ui;
-	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;
 	void init();
