@@ -15,6 +15,7 @@
 #include <QWidget>
 
 #include "backend/Backend.h"
+#include "backend/Storage.h"
 #include "chat-area/post/PostWidget.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/RankedEmojiPresentation.h"
@@ -230,7 +231,7 @@ private:
         const QStringList quickNames =
             RankedEmojiPresentation::renderableNames(
                 post.emojiRegistry(),
-                ReactionUsageTracker::instance(post.getBackend().networkSession().host()).topNames(10)).mid(0, 8);
+                ReactionUsageTracker::instance(post.storage().serverEndpoint()).topNames(10)).mid(0, 8);
         if (quickNames.isEmpty()) {
             clearQuickBar();
             return;

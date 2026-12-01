@@ -61,6 +61,8 @@
 #include "VoiceRecordingPolicy.h"
 #endif
 #include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/DraftService.h"
 #include "backend/PostCreateService.h"
@@ -370,16 +372,19 @@ void OutgoingPostCreator::init(Backend& backendInstance,
     draftService = &backendInstance.drafts();
     repository_ = &backendInstance.postRepository();
     outbox_ = &backendInstance.pendingPosts();
+    channel = &channelInstance;
+    _emojiRegistry = &backendInstance.emojiRegistry();
     if (_emojiAddedConnection) {
         disconnect(_emojiAddedConnection);
     }
     _emojiAddedConnection = connect(
-        &backendInstance.emojiRegistry(),
+        _emojiRegistry.data(),
         &EmojiRegistry::customEmojiAdded,
         this,
         [this](const QString& name) {
             if (!rankedEmojiPopup || !rankedEmojiPopup->isVisible()
-                || !backend || !ReactionUsageTracker::instance(backend->networkSession().host())
+                || !_emojiRegistry || !channel
+                || !ReactionUsageTracker::instance(channel->storage.serverEndpoint())
                         .topNames(RankedEmojiCapacity)
                         .contains(name)) {
                 return;
@@ -393,7 +398,6 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                 positionRankedEmojiPopup();
             });
         });
-	channel = &channelInstance;
 	chatLogWidget = &chatLogWidgetInstance;
 
     auto& attachmentUploads =
@@ -651,6 +655,12 @@ static QString getStringInsideQuotes(const QString& str, int& nextPos)
 
 void OutgoingPostCreator::sendPostButtonAction()
 {
+    // Sending still requires a session. Leave the draft and any retry
+    // snapshot intact when the transport is absent.
+    if (!backend || !channel) {
+        setStatusLabelText(tr("Account is disconnected"));
+        return;
+    }
 #ifdef MATTERLEAST_VOICE_RECORDING
     if (voiceRecorder_ && (voiceRecorder_->active() || voiceRecorder_->finishing())) {
         return;
@@ -741,6 +751,11 @@ void OutgoingPostCreator::sendPostButtonAction()
 		return;
 	}
 
+    if (!postToEdit && !channel->storage.loginUser) {
+        setStatusLabelText(tr("Account is disconnected"));
+        return;
+    }
+
 	outgoingPostData = std::make_unique<OutgoingPostData>();
 	outgoingPostData->message = message;
 	outgoingPostData->postToEdit = postToEdit;
@@ -749,7 +764,7 @@ void OutgoingPostCreator::sendPostButtonAction()
 		outgoingPostData->replyToPostId = replyToPostId;
         if (root_id.isEmpty())
             outgoingPostData->metadata = currentPostMetadata();
-		outgoingPostData->pendingPostId = backend->getLoginUser().id
+		outgoingPostData->pendingPostId = channel->storage.loginUser->id
 			+ QLatin1Char(':') + QString::number(QDateTime::currentMSecsSinceEpoch());
 	}
 	postToEdit = nullptr;
@@ -1636,15 +1651,15 @@ void OutgoingPostCreator::rebuildRankedEmojiButtons()
         static_cast<RankedEmojiFlowHost*>(rankedEmojiFlowHost.data());
     FlowLayout* layout = flowHost->flowLayout();
 
-    if (!backend) {
+    if (!_emojiRegistry || !channel) {
         return;
     }
 
     const QStringList rankedNames =
-        ReactionUsageTracker::instance(backend->networkSession().host()).topNames(RankedEmojiCapacity);
+        ReactionUsageTracker::instance(channel->storage.serverEndpoint()).topNames(RankedEmojiCapacity);
     const QStringList names =
         RankedEmojiPresentation::renderableNames(
-            backend->emojiRegistry(), rankedNames)
+            *_emojiRegistry, rankedNames)
             .mid(0, RankedEmojiCapacity);
 
     // Custom emoji can become available asynchronously just after startup.
@@ -1676,7 +1691,7 @@ void OutgoingPostCreator::rebuildRankedEmojiButtons()
         emojiButton->setCursor(Qt::PointingHandCursor);
 
         if (!RankedEmojiPresentation::configureButton(
-                backend->emojiRegistry(), *emojiButton, name)) {
+                *_emojiRegistry, *emojiButton, name)) {
             delete emojiButton;
             continue;
         }

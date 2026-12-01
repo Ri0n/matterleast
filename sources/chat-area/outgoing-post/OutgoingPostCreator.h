@@ -58,6 +58,7 @@ class DraftService;
 class PostRepository;
 class PendingPostService;
 class EmojiPickerWidget;
+class EmojiRegistry;
 class VoiceMessageRecorder;
 
 class OutgoingPostCreator: public MessageTextEditWidget {
@@ -193,6 +194,7 @@ private:
     QPointer<DraftService>               draftService;
     QPointer<PostRepository>             repository_;
     QPointer<PendingPostService>         outbox_;
+    QPointer<EmojiRegistry>             _emojiRegistry;
     QMetaObject::Connection              _emojiAddedConnection;
 	BackendChannel*						channel = nullptr;
 	ChatLogWidget*						chatLogWidget = nullptr;

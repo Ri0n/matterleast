@@ -644,7 +644,7 @@ PostWidget::PostWidget(Backend& backend,
         }
 	} else if (!post.isDeleted && post.rootPost && post.rootPost != lastRootPost) {
 		quoteFrame = std::make_unique<PostQuoteFrame>(*post.rootPost,
-		                                              backend.getStorage(), this);
+		                                              storage(), this);
 		ui->verticalLayout->insertWidget(1, quoteFrame.get(), 0, Qt::AlignLeft);
         const QString rootPostId = post.rootPost->id;
 		connect(quoteFrame.get(), &PostQuoteFrame::postClicked, this,
