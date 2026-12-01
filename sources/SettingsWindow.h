@@ -71,6 +71,8 @@ private:
     QComboBox* threadTimestampFormat_ = nullptr;
     QHash<QString, QString> originalFonts;
     QString _originalCodeFontFamily;
+    QSpinBox* fallbackPostSeconds_ = nullptr;
+    QSpinBox* fallbackActivitySeconds_ = nullptr;
     QSpinBox* attachmentCacheSizeMB = nullptr;
     QSpinBox* diskChannelIdleHours = nullptr;
     QSpinBox* diskMaxMB = nullptr;

@@ -63,8 +63,8 @@ RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
 {
     const auto configure = [this](QTimer& timer, const char* key, int defaultSeconds) {
         auto* option = MLOptions::instance()->optionObject<int>(QString::fromLatin1(key), defaultSeconds);
-        const auto apply = [&timer](const QVariant& value) {
-            timer.setInterval(std::max(1, std::min(86400, value.toInt())) * 1000);
+        const auto apply = [target = &timer](const QVariant& value) {
+            target->setInterval(std::max(1, std::min(86400, value.toInt())) * 1000);
         };
         apply(option->value());
         connect(option, &MLOptionObject::changed, this, apply);
