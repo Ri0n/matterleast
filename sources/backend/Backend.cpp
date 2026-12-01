@@ -718,8 +718,9 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     _authExpiryNotified = false;
 	isLoggedIn = true;
-    if (_attachments)
+    if (_attachments) {
         _attachments->setBackend(this);
+    }
 	retrieveUserPreferences ();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
