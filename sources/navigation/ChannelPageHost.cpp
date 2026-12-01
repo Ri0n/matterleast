@@ -58,7 +58,7 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
         });
         _stack.addWidget(page);
     } else if (!teamId.isEmpty()) {
-        page->sidebarTeamId = teamId;
+        page->setTeamContextId(teamId);
     }
 
     if (previous && previous != page)

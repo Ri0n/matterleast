@@ -1510,6 +1510,17 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
 
     if (it != channelToItemMap.end() && !it.value().isEmpty()) {
         item = it.value().front();
+        if (owner) {
+            if (auto* root = itemFromIndex(rootIndex()); root && backendForRow(root) == owner) {
+                const QString teamId = root->data(0, ItemTeamIdRole).toString();
+                for (auto* candidate : it.value()) {
+                    if (candidate && candidate->data(0, ItemTeamIdRole).toString() == teamId) {
+                        item = candidate;
+                        break;
+                    }
+                }
+            }
+        }
         if (_sharedConversationsRoot) {
             for (QTreeWidgetItem* candidate : it.value()) {
                 if (candidate && candidate->parent() == _sharedConversationsRoot) {

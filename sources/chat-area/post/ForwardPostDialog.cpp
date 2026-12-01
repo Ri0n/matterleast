@@ -111,8 +111,8 @@ ForwardPostDialog::ForwardPostDialog(
     sourceType_ = source ? source->type : BackendChannel::unknown;
     const auto* context = backend_.getStorage().getTeamById(teamContextId);
     sourceTeamSlug_ = PostPermalinkService::teamSlugForPost(backend_, post, teamContextId);
-    sourceTeamId_ = context ? context->id
-        : source && source->team ? source->team->id : QString();
+    sourceTeamId_ = source && source->team ? source->team->id : QString();
+    executionTeamId_ = context ? context->id : QString();
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(10);
@@ -609,8 +609,8 @@ void ForwardPostDialog::sendToChannel(const QString& channelId)
     if (!usePermalink_) {
         // Capture the originating context when the dialog opens; navigation
         // while it is open must not change the forwarded-copy metadata.
-        const QString teamId = !sourceTeamId_.isEmpty() ? sourceTeamId_
-            : target->team ? target->team->id : QString();
+        const QString teamId = !executionTeamId_.isEmpty() ? executionTeamId_
+            : target->team ? target->team->id : sourceTeamId_;
         props = forwardedCopyProps(sourcePostId_, sourceAuthorId_, teamId);
     }
     const bool publicSource = sourceType_ == BackendChannel::publicChannel;

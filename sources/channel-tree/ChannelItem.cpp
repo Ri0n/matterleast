@@ -143,7 +143,7 @@ void ChannelItem::showContextMenu(const QPoint& globalPos)
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
     ConversationActionsMenu::populate(
         menu, *session, channel->id,
-        data(0, SidebarItem::TeamIdRole).toString(), treeWidget());
+        tree->teamContextFor(*channel, data(0, SidebarItem::TeamIdRole).toString()), treeWidget());
     menu.exec(globalPos);
 }
 

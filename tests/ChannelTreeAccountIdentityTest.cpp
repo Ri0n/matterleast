@@ -120,6 +120,32 @@ private slots:
             QStringLiteral("a"), QStringLiteral("same-id"), false}));
     }
 
+    void teamExecutionContextDoesNotLeakAcrossAccounts()
+    {
+        Backend first;
+        Backend second;
+        ChannelTree tree;
+        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
+        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        auto& a = first.getStorage();
+        auto& b = second.getStorage();
+        QVERIFY(a.addTeam({{"id", "same-team"}}));
+        QVERIFY(b.addTeam({{"id", "same-team"}}));
+        QVERIFY(b.addTeam({{"id", "first-team"}}));
+        auto* dmA = a.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
+        auto* dmB = b.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
+        QVERIFY(dmA && dmB);
+        auto* root = new QTreeWidgetItem(&tree);
+        root->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
+        root->setData(0, SidebarItem::TeamIdRole, QStringLiteral("same-team"));
+        tree.setRootIndex(tree.indexFromItem(root));
+        QCOMPARE(tree.teamContextFor(*dmA), QStringLiteral("same-team"));
+        // Identical remote team ID is not evidence of a shared selection.
+        QCOMPARE(tree.teamContextFor(*dmB), QStringLiteral("first-team"));
+        QCOMPARE(tree.teamContextFor(*dmB, QStringLiteral("same-team")), QStringLiteral("same-team"));
+        QCOMPARE(tree.teamContextFor(*dmB, QStringLiteral("unknown-team")), QStringLiteral("first-team"));
+    }
+
     void backendBindingsAreAccountQualified()
     {
         Backend first;

@@ -45,6 +45,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
+#include "backend/MentionGroupService.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -939,6 +940,18 @@ Backend& ChatArea::getBackend()
 BackendChannel& ChatArea::getChannel()
 {
     return channel;
+}
+
+void ChatArea::setTeamContextId(const QString& teamId)
+{
+    if (channel.team || sidebarTeamId == teamId || !channel.storage.getTeamById(teamId))
+        return;
+    sidebarTeamId = teamId;
+    ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamId));
+    rebuildHeaderActions();
+    if (auto* transport = session())
+        MentionGroupService::instance(*transport).ensureTeamGroups(teamId);
+    ui->outgoingPostCreator->refreshCompletions();
 }
 
 QString ChatArea::teamContextId() const

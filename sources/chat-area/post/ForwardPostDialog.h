@@ -57,6 +57,7 @@ private:
     QString sourcePostId_;
     QString sourceTeamSlug_;
     QString sourceTeamId_;
+    QString executionTeamId_;
     QString sourceMessage_;
     QString sourceAuthorId_;
     QString permalink_;

@@ -176,6 +176,7 @@ private:
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
     void rebuildHeaderActions();
+    void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);
     void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
