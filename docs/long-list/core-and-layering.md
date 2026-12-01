@@ -160,3 +160,7 @@ still represents all 10,000 items.
 
 This removes the old failure mode where giant `QListWidgetItem` gap placeholders participated in
 Qt layout and then changed size when real `PostWidget`s were inserted.
+
+## Test boundary
+
+Use `LongListCoreTest` for the numeric and logical-state test matrix without a display or event-loop waits. Keep `LongListWidgetTest` and `LongListWidgetRemovalTest` focused on real adapter behavior: signal delivery and scheduling, measured row geometry, scrollbar conversion/clamping, delegate identity/lifetime, resize and replacement. A representative integration trace is enough where only a numerical parameter varies. Domain-specific post/thread/member policies belong in their own suites.
