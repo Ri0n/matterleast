@@ -291,7 +291,7 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 
 ChatArea::~ChatArea()
 {
-    // Stop backend typing callbacks before deleting ui/viewport children.
+    // Release live data demand before deleting ui/viewport children.
     setSessionViewVisible(session(), false);
     delete sessionConnections_;
     sessionConnections_ = nullptr;
@@ -483,11 +483,6 @@ void ChatArea::bindSession(Backend* transport)
     auto* context = sessionConnections_;
     connect(transport, &Backend::sessionEnding, context, [this] { bindSession(nullptr); });
     connect(transport, &QObject::destroyed, context, [this] { bindSession(nullptr); });
-    connect(transport, &Backend::typingChanged, context,
-            [this](const QString& channelId, const QString& parentId) {
-        if (channelId == channel.id && parentId == root_id)
-            updateTypingOverlay();
-    });
     bindComposerSession(*context);
     if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
@@ -699,6 +694,9 @@ void ChatArea::setupPostSource()
             return;
         connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
                 this, &ChatArea::requestTimelineRecovery);
+        connect(postSource->authoritativeSource(), &AbstractPostSource::typingChanged,
+                this, &ChatArea::updateTypingOverlay);
+        postSource->authoritativeSource()->setTypingRequested(session() && isVisible());
     }
     ui->listWidget->setSource(postSource);
 
@@ -1014,9 +1012,10 @@ void ChatArea::requestTimelineRecovery()
 
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
-    if (!transport) return;
-    transport->setTypingViewVisible(this, channel.id, root_id, visible);
-    transport->setChannelUpdatesRequested(*this, channel, visible);
+    if (postSource)
+        postSource->authoritativeSource()->setTypingRequested(transport && visible);
+    if (transport)
+        transport->setChannelUpdatesRequested(*this, channel, visible);
 }
 
 void ChatArea::onActivate()

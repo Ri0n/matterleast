@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QHash>
 #include <QPointer>
 #include <QSet>
@@ -7,6 +9,7 @@
 #include <QVector>
 
 #include "AbstractPostSource.h"
+#include "backend/TypingActivityState.h"
 
 namespace Mattermost {
 
@@ -31,8 +34,13 @@ public:
     BackendPost* postAt(int index) const override;
     QString postIdAt(int index) const override;
     int indexOfPost(const QString& postId) const override;
+    void setTypingRequested(bool requested) override;
+    void clearTyping() override;
+    QStringList typingUsers() const override;
 
 protected:
+    void bindTypingContext(const QString& rootId);
+
     struct ExactWindowMutation {
         int first = -1;
         int last = -1;
@@ -72,6 +80,14 @@ protected:
     BackendChannel& channel;
     QVector<QString> postIds;
     QHash<QString, int> postIndexes;
+
+private:
+    void scheduleTypingExpiration();
+    TypingActivityState typingActivity_;
+    QElapsedTimer typingClock_;
+    QTimer typingTimer_;
+    QString typingRootId_;
+    bool typingRequested_ = false;
 };
 
 } // namespace Mattermost

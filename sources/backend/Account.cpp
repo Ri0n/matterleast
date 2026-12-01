@@ -130,7 +130,10 @@ AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QS
             return retained;
         }
     }
-    return OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
+    auto* source = OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
+    connect(this, &Account::typingReset, source->authoritativeSource(),
+            &AbstractPostSource::clearTyping);
+    return source;
 }
 
 void Account::retainPostSource(BackendChannel& channel, const QString& rootId,
@@ -407,6 +410,30 @@ void Account::onNetworkChanged()
 
 void Account::observeBackend(Backend* session)
 {
+    connect(session, &Backend::userTyping, this,
+            [this, session](const QString& channelId, const QString& rootId,
+                            const QString& userId, int lifetimeMs) {
+        if (backend() != session)
+            return;
+        if (auto* channel = _storage->getChannelById(channelId))
+            emit channel->typingObserved(rootId, userId, lifetimeMs);
+    });
+    connect(session, &Backend::userPosted, this,
+            [this, session](const QString& channelId, const QString& rootId,
+                            const QString& userId) {
+        if (backend() != session)
+            return;
+        if (auto* channel = _storage->getChannelById(channelId))
+            emit channel->typingEnded(rootId, userId);
+    });
+    connect(session, &Backend::onWebSocketDisconnect, this, [this, session] {
+        if (backend() == session)
+            emit typingReset();
+    });
+    connect(session, &Backend::sessionEnding, this, [this, session] {
+        if (backend() == session)
+            emit typingReset();
+    });
     connect(session, &Backend::authenticationExpired, this, [this, session] {
         if (backend() == session)
             _manager.requestLogout(*session, true);
@@ -530,6 +557,7 @@ void Account::retireSession()
     auto* session = _session.data();
     Q_ASSERT(session);
     _session.clear();
+    emit typingReset();
     disconnect(session, nullptr, this, nullptr);
     disconnect(this, nullptr, session, nullptr);
     // End all protocol work and detach from shared Storage synchronously.

@@ -79,6 +79,7 @@ ChannelPostSource::ChannelPostSource(PostRepository& repository,
     , repository_(repository)
     , hasRootCountEstimate(channelInstance.has_total_msg_count_root)
 {
+    bindTypingContext({});
     if (hasRootCountEstimate) {
         // A zero message counter is still only an estimate: a channel may
         // contain count-excluded system roots. Keep one unavailable bootstrap

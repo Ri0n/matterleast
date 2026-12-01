@@ -1,4 +1,5 @@
 #include "ChatArea.h"
+#include "AbstractPostSource.h"
 #include "ChatLogWidget.h"
 #include "TypingIndicatorToast.h"
 
@@ -48,7 +49,7 @@ void ChatArea::setupTypingOverlay()
     // restoration and message editing must not announce a new post.
     connect(ui->outgoingPostCreator, &QTextEdit::textChanged, this, [this] {
         auto* editor = ui->outgoingPostCreator;
-        if (editor->hasFocus() && !editor->editingPost()
+        if (isVisible() && editor->hasFocus() && !editor->editingPost()
             && !editor->toPlainText().trimmed().isEmpty()) {
             if (auto* transport = session())
                 transport->publishUserTyping(channel.id, root_id, channel.member_count);
@@ -123,7 +124,8 @@ void ChatArea::updateTypingOverlay()
         return;
     }
 
-    const QStringList ids = session() ? session()->typingUsers(channel.id, root_id) : QStringList();
+    const QStringList ids = session() && postSource
+        ? postSource->authoritativeSource()->typingUsers() : QStringList();
     if (ids.isEmpty()) {
         // Keep the last label in place during the short fade-out.
         setTypingOverlayVisible(false);
