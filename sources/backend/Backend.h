@@ -63,6 +63,7 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
+class AppNavigationService;
 class AttachmentUploadService;
 class PostCreateService;
 
@@ -343,13 +344,15 @@ public:
     ConversationsManager& conversations();
     PendingPostService& pendingPosts();
     DraftService& drafts();
+    AppNavigationService& appNavigation();
+    AppNavigationService* existingAppNavigation() const;
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
     ConversationsManager* existingConversations() const;
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
-    EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
-    const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
+    EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
+    const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     const QString& serverDomain() const { return loginData.domain; }
     QString callsConnectionId() const { return webSocketConnector.connectionId(); }
     QString serverVersion() const { return webSocketConnector.serverVersion(); }
@@ -443,7 +446,8 @@ private:
     friend class Account;
     Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
-            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr);
+            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
     void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
@@ -469,7 +473,9 @@ private:
     QPointer<DraftService>            _drafts;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
-    EmojiRegistry                   _emojiRegistry;
+    // Lease the account registry until deferred session destruction completes.
+    const std::shared_ptr<EmojiRegistry> _emojiRegistry;
+    QPointer<AppNavigationService> _navigation;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;

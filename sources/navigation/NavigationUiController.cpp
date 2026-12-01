@@ -467,8 +467,7 @@ void NavigationUiController::cancelOtherNavigationRequests(const Backend* source
 {
     for (Backend* owner : attachedBackends) {
         if (owner != source) {
-            if (auto* service = owner->findChild<AppNavigationService*>(
-                    QStringLiteral("appNavigationService"), Qt::FindDirectChildrenOnly))
+            if (auto* service = owner->existingAppNavigation())
                 service->cancelPendingNavigation();
         }
     }

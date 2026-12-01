@@ -5,7 +5,7 @@ storage.
 
 Mattermost `emoji_name` is the application/wire identity. Generated built-ins
 are immutable process-wide data in `EmojiInfo`; runtime custom emoji are
-backend-scoped cache entries in `EmojiRegistry`. There is no numeric runtime
+account-scoped cache entries in `EmojiRegistry`. There is no numeric runtime
 emoji identity.
 
 ## Lazy custom emoji sources
@@ -23,7 +23,7 @@ reason to need it:
    and caches its image.
 3. **Picker search.** The picker filters already-known emoji immediately and
    also calls `POST /emoji/search` after its debounce. Matching custom emoji
-   use the same backend-scoped registry and disk cache.
+   use the same account-scoped registry and disk cache.
 4. **Explicit Custom-tab browsing.** Opening the Custom category loads only the
    first browse page on demand.
 
@@ -32,17 +32,24 @@ emoji catalog.
 
 ## Ownership and synchronization
 
-Each `Backend` owns one `EmojiRegistry`, and `CustomEmojiService` is a direct
-child of the same backend. A registry miss emits
-`EmojiRegistry::customEmojiRequested` only to that backend's resolver.
-Completion emits `customEmojiAdded` only to UI bound to the same backend.
+Each managed `Account` owns one `EmojiRegistry`. Backend keeps a lease until
+deferred session destruction finishes; standalone Backend fixtures keep a private
+registry. `CustomEmojiService` remains a direct child of Backend: only the
+verified current session subscribes to registry misses. Retirement disconnects
+that resolver and cancels its requests before a replacement can subscribe.
+Completion emits `customEmojiAdded` only to UI bound to the same registry.
 
 Consumers that retain presentation/search state refresh on
 `EmojiRegistry::customEmojiAdded`. The picker updates its searchable/custom
 views and post widgets re-render matching unresolved reaction names.
 
-Resetting a backend clears runtime registry and resolver state. Generated
-built-ins remain immutable and shared.
+Suspension preserves the bounded registry and its cache-directory classification,
+so existing rendered documents keep their registry identity. Resolver transient
+and negative-cache state is discarded, and missing disk files are dropped on
+activation. Like ordinary WebSocket reconnect, this does not eagerly enumerate
+or refresh every known custom name; browse/search can discover changed images.
+Identity removal/full reset clears the registry. Generated built-ins remain
+immutable and shared.
 
 Reaction identity is never owned by presentation storage. `BackendPost` keeps
 the exact Mattermost `emoji_name` received from REST/WebSocket state, including
@@ -58,7 +65,7 @@ sequence number.
 
 Runtime custom emoji never enter generated maps or vectors. `EmojiRegistry`
 stores only a bounded LRU working set of up to 1024 `name -> cached image path`
-entries per backend. Presentation HTML is constructed on demand, so the registry
+entries per account. Presentation HTML is constructed on demand, so the registry
 does not retain one HTML string or decoded image per custom emoji.
 
 Eviction is safe because the Mattermost name remains the identity. A later

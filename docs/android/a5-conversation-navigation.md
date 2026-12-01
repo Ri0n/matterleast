@@ -11,7 +11,11 @@ A5.1 inventory methods, signals and owner/lifetime graph; characterize navigatio
 
 ### First presentation boundary
 
-AppNavigationService remains a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Full account-scoped navigation/controller lifetime and target linkage remain pending.
+AppNavigationService initially remained a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Account-scoped navigation is implemented as described below; full frontend retirement and target linkage remain pending.
+
+### Account-owned navigation
+
+AppNavigationService now belongs to Account and operates on its existing Storage and PostRepository. Known channel/thread destinations and cached root targets no longer require a live transport. Cold permalink resolution stays in a Backend-owned request object; a retired session invalidates pending navigation and unbinds presentation callbacks capturing that session before cancellation. Frontends rebind when they attach the replacement session. Standalone Backend fixtures keep their own service. This does not yet keep desktop ChatAreas alive across retirement: the frontend currently still requires an attached Backend to present those destinations.
 
 ### Shared timeline orchestration
 

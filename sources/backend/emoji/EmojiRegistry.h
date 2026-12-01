@@ -13,11 +13,11 @@
 namespace Mattermost {
 
 /**
- * Backend-scoped emoji presentation registry.
+ * Account-scoped emoji presentation registry.
  *
  * Generated built-ins remain immutable in EmojiInfo. Runtime custom emoji are
- * stored here by Mattermost name so their lifetime follows the backend/session
- * and no process-global custom state can leak across servers.
+ * stored by Mattermost name and retained across replacement network sessions
+ * of the same account. Standalone backends own a private registry.
  */
 class EmojiRegistry final : public QObject
 {

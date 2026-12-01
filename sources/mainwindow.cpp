@@ -264,10 +264,11 @@ bool MainWindow::attachNavigationBackend(Backend& source)
     auto& navigation = NavigationUiController::instance(*this);
     navigation.attachBackend(source);
     auto& service = AppNavigationService::instance(source);
+    const QPointer<Backend> sessionGuard(&source);
     if (service.bindPresentation(*this,
-            [this, &source](const QString& channelId, const QString& rootId, bool restoreBookmark) {
-                return NavigationUiController::instance(*this).activateExistingTab(
-                    source, channelId, rootId, restoreBookmark);
+            [this, sessionGuard](const QString& channelId, const QString& rootId, bool restoreBookmark) {
+                return sessionGuard && NavigationUiController::instance(*this).activateExistingTab(
+                    *sessionGuard, channelId, rootId, restoreBookmark);
             })) {
         connect(&service, &AppNavigationService::navigationStarted, this,
                 [this, &source] { beginSemanticNavigationFrom(&source); });

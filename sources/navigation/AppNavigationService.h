@@ -14,6 +14,8 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class Storage;
+class PostRepository;
 
 /** Semantic application navigation. Post retrieval belongs to PostRepository. */
 class AppNavigationService final : public QObject
@@ -23,9 +25,12 @@ public:
     using NavigationCallback = std::function<void(bool)>;
 
     static AppNavigationService& instance(Backend& backend);
+    AppNavigationService(Storage& storage, PostRepository& repository, QObject* parent = nullptr);
+    void setBackend(Backend* session);
+    void detachBackend(Backend& session);
     using ExistingDestinationActivator =
         std::function<bool(const QString&, const QString&, bool)>;
-    // One optional frontend binding per session; the owner is weakly held.
+    // One optional frontend binding per account; the owner is weakly held.
     bool bindPresentation(QObject& owner, ExistingDestinationActivator activate);
     void unbindPresentation(QObject& owner);
     void cancelPendingNavigation() { navigationRequests.begin(); }
@@ -67,8 +72,6 @@ signals:
                       bool reachedNewest);
 
 private:
-    explicit AppNavigationService(Backend& backend);
-
     void openUrlImpl(const QUrl& url, bool inTab);
     void openPostImpl(const QString& postId, bool inTab);
     bool activateExistingDestination(const QString& channelId,
@@ -87,7 +90,9 @@ private:
                      bool reachedNewest,
                      bool inTab);
 
-    Backend& backend;
+    Storage& storage;
+    PostRepository& repository;
+    QPointer<Backend> backend;
     QPointer<QObject> presentationOwner;
     ExistingDestinationActivator existingDestinationActivator;
     QMetaObject::Connection presentationDestroyed;
