@@ -94,6 +94,7 @@
 #include "post-collection/PostCollectionView.h"
 #include "ui/IconUtils.h"
 #include "ui/EmojiPresentation.h"
+#include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
 #include "ui/ThinSplitter.h"
 
@@ -337,6 +338,10 @@ bool MainWindow::synchronizeAccountSession(Account& account)
         return false;
     if (presentation.session == session)
         return true;
+    // Prewarm the graphical reaction working set only when a presentation
+    // actually attaches to this authenticated account.
+    for (const QString& name : ReactionUsageTracker::instance(session->networkSession().host()).topNames(10))
+        (void)account.emojiRegistry().resolveByName(name);
     // AccountManager retires the old session before publishing a replacement.
     if (presentation.session || presentation.sessionSubscriptions)
         return false;

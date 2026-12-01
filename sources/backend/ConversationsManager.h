@@ -190,6 +190,7 @@ private:
     void recordChannelViewed(const BackendChannel& channel);
     void updateCollapsedThreadsMode();
     bool isDirectChannelManuallyHidden(const BackendChannel& channel) const;
+    void applyChannelMemberships(const QJsonArray& memberships);
     void finishMembershipLoad();
     void finishPreferenceLoad();
     void storeCategories(QString teamId, SidebarTeamState state,

@@ -42,7 +42,6 @@ const QString sidebarSettingsCategory = QStringLiteral("sidebar_settings");
 const QString visibleDirectMessagesName = QStringLiteral("limit_visible_dms_gms");
 const QString directChannelShowCategory = QStringLiteral("direct_channel_show");
 const QString groupChannelShowCategory = QStringLiteral("group_channel_show");
-constexpr int channelMembershipsPerPage = 200;
 constexpr int defaultVisibleDirectMessages = 40;
 
 } // namespace
@@ -1313,77 +1312,59 @@ void ConversationsManager::retrieveChannelMemberships(std::function<void()> call
         return;
     }
 
-    const auto memberships = std::make_shared<QJsonArray>();
-    const auto fetchPage = std::make_shared<std::function<void(int)>>();
+    const QPointer<QObject> context(sessionConnections);
+    backend->fetchChannelMemberships([this, context](bool success, const QJsonArray& memberships) {
+        if (!context)
+            return;
+        if (!success) {
+            membershipsLoading = false;
+            QTimer::singleShot(5000, context.data(), [this] { retrieveChannelMemberships(); });
+            return;
+        }
+        applyChannelMemberships(memberships);
+        finishMembershipLoad();
+    });
+}
 
-    *fetchPage = [this, memberships, fetchPage](int page) {
-        NetworkRequest request(backend->networkSession(), 
-            QStringLiteral("users/") + currentUserId()
-            + QStringLiteral("/channel_members?page=") + QString::number(page)
-            + QStringLiteral("&per_page=") + QString::number(channelMembershipsPerPage));
+void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships)
+{
+    mutedChannelIds.clear();
+    for (const auto& value : memberships) {
+        const auto object = value.toObject();
+        const QString channelId = object.value(QStringLiteral("channel_id")).toString();
+        const auto notifyProps = object.value(QStringLiteral("notify_props")).toObject();
+        const bool muted = notifyProps.value(QStringLiteral("mark_unread")).toString()
+            == QStringLiteral("mention");
+        const uint64_t readMessageCount = object.value(QStringLiteral("msg_count"))
+            .toVariant().toULongLong();
+        const bool hasReadRootMessageCount = object.contains(QStringLiteral("msg_count_root"));
+        const uint64_t readRootMessageCount = hasReadRootMessageCount
+            ? object.value(QStringLiteral("msg_count_root")).toVariant().toULongLong()
+            : 0;
+        const uint64_t mentionCount = object.value(QStringLiteral("mention_count"))
+            .toVariant().toULongLong();
+        const bool hasRootMentionCount = object.contains(QStringLiteral("mention_count_root"));
+        const uint64_t rootMentionCount = hasRootMentionCount
+            ? object.value(QStringLiteral("mention_count_root")).toVariant().toULongLong()
+            : 0;
 
-        httpConnector->get(request, HttpResponseCallback(
-            [this, memberships, fetchPage, page](QVariant status,
-                                                  const QJsonDocument& doc) {
-                if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
-                    membershipsLoading = false;
-                    QTimer::singleShot(5000, sessionConnections.data(), [this] {
-                        retrieveChannelMemberships();
-                    });
-                    return;
-                }
-                const QJsonArray pageMemberships = doc.array();
-                for (const auto& value : pageMemberships) {
-                    memberships->push_back(value);
-                }
+        if (muted) {
+            mutedChannelIds.insert(channelId);
+        }
 
-                if (pageMemberships.size() == channelMembershipsPerPage) {
-                    (*fetchPage)(page + 1);
-                    return;
-                }
+        activityTracker.setMembership(
+            channelId,
+            object.value(QStringLiteral("last_viewed_at")).toVariant().toULongLong(),
+            readMessageCount,
+            readRootMessageCount,
+            hasReadRootMessageCount,
+            mentionCount,
+            rootMentionCount,
+            hasRootMentionCount,
+            muted);
+    }
 
-                mutedChannelIds.clear();
-                for (const auto& value : *memberships) {
-                    const auto object = value.toObject();
-                    const QString channelId = object.value(QStringLiteral("channel_id")).toString();
-                    const auto notifyProps = object.value(QStringLiteral("notify_props")).toObject();
-                    const bool muted = notifyProps.value(QStringLiteral("mark_unread")).toString()
-                        == QStringLiteral("mention");
-                    const uint64_t readMessageCount = object.value(QStringLiteral("msg_count"))
-                        .toVariant().toULongLong();
-                    const bool hasReadRootMessageCount = object.contains(QStringLiteral("msg_count_root"));
-                    const uint64_t readRootMessageCount = hasReadRootMessageCount
-                        ? object.value(QStringLiteral("msg_count_root")).toVariant().toULongLong()
-                        : 0;
-                    const uint64_t mentionCount = object.value(QStringLiteral("mention_count"))
-                        .toVariant().toULongLong();
-                    const bool hasRootMentionCount = object.contains(QStringLiteral("mention_count_root"));
-                    const uint64_t rootMentionCount = hasRootMentionCount
-                        ? object.value(QStringLiteral("mention_count_root")).toVariant().toULongLong()
-                        : 0;
-
-                    if (muted) {
-                        mutedChannelIds.insert(channelId);
-                    }
-
-                    activityTracker.setMembership(
-                        channelId,
-                        object.value(QStringLiteral("last_viewed_at")).toVariant().toULongLong(),
-                        readMessageCount,
-                        readRootMessageCount,
-                        hasReadRootMessageCount,
-                        mentionCount,
-                        rootMentionCount,
-                        hasRootMentionCount,
-                        muted);
-                }
-
-                synchronizeChannelActivity();
-                finishMembershipLoad();
-            }));
-    };
-
-    (*fetchPage)(0);
+    synchronizeChannelActivity();
 }
 
 void ConversationsManager::finishPreferenceLoad()

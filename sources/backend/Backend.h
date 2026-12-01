@@ -179,6 +179,9 @@ public:
 
     // The account-wide catalog includes team channels and canonical DM/GM.
     void retrieveOwnChannelMemberships();
+    // Fetch the authenticated user's per-channel member/read metadata.
+    // Consumers own interpretation; a partial page never escapes.
+    void fetchChannelMemberships(std::function<void(bool, const QJsonArray&)> callback);
 
 	//get multiple team members (/teams/{teamID}/members)
 	void retrieveTeamMembers (BackendTeam& team, int page = 0);
@@ -465,6 +468,8 @@ signals:
 private:
     void resetSession(bool clearStorage);
     void notifySessionEnding();
+    void fetchChannelMembershipPage(const QString& userId, int page, QJsonArray accumulated,
+                                    std::function<void(bool, const QJsonArray&)> callback);
     void scheduleWebSocketRetry();
     void stopWebSocketRetry(bool resetFailures = true);
     void loginAttempt(const BackendLoginData& credentials,

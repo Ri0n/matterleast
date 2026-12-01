@@ -397,10 +397,6 @@ void MentionGroupService::invalidateCachesAfterMutation()
             affectedTeams.insert(teamId);
         }
     }
-    const QString currentTeamId = backend.getCurrentTeamContextId();
-    if (!currentTeamId.isEmpty()) {
-        affectedTeams.insert(currentTeamId);
-    }
 
     ++cacheGeneration;
     groupsByTeamAndId.clear();

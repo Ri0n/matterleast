@@ -71,7 +71,6 @@
 #include "PublicChannelPaging.h"
 #include "types/BackendPoll.h"
 #include "types/BackendNewPollData.h"
-#include "reactions/ReactionUsageTracker.h"
 #include "log.h"
 
 namespace Mattermost {
@@ -736,13 +735,6 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     retrieveUserPreferences();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
-    // Prewarm only the small reaction working set. Built-in names resolve
-    // locally; unknown names trigger CustomEmojiService's lazy lookup and disk
-    // cache. Do not enumerate/download the server's custom-emoji catalog.
-    for (const QString& emojiName :
-         ReactionUsageTracker::instance(_networkSession.host()).topNames(10)) {
-        (void)_emojiRegistry->resolveByName(emojiName);
-    }
 
 	//retrieveAllPublicTeams ();
 	if (callback) callback(_networkSession.token());
@@ -1293,6 +1285,44 @@ void Backend::retrieveNewTeamChannels(BackendTeam& team)
                     emit storage.groupChannels.onNewChannel(*channel);
                 else
                     emit teamGuard->onNewChannel(*channel);
+            }
+        }));
+}
+
+void Backend::fetchChannelMemberships(std::function<void(bool, const QJsonArray&)> callback)
+{
+    const QString userId = storage.loginUser ? storage.loginUser->id : QString();
+    if (userId.isEmpty() || _sessionEndingNotified || _networkSession.retired()) {
+        if (callback) callback(false, {});
+        return;
+    }
+    fetchChannelMembershipPage(userId, 0, {}, std::move(callback));
+}
+
+void Backend::fetchChannelMembershipPage(const QString& userId, int page, QJsonArray accumulated,
+                                         std::function<void(bool, const QJsonArray&)> callback)
+{
+    constexpr int perPage = 200;
+    NetworkRequest request(_networkSession, QStringLiteral("users/") + userId
+        + QStringLiteral("/channel_members?page=") + QString::number(page)
+        + QStringLiteral("&per_page=") + QString::number(perPage));
+    httpConnector.get(request, HttpResponseCallback(
+        [this, userId, page, accumulated = std::move(accumulated), callback = std::move(callback)]
+        (const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+                || storage.loginUser->id != userId || reply.error() != QNetworkReply::NoError
+                || !doc.isArray()) {
+                if (callback) callback(false, {});
+                return;
+            }
+            const QJsonArray members = doc.array();
+            for (const auto& value : members)
+                accumulated.append(value);
+            if (members.size() == perPage) {
+                fetchChannelMembershipPage(userId, page + 1, std::move(accumulated),
+                                           std::move(callback));
+            } else if (callback) {
+                callback(true, accumulated);
             }
         }));
 }
