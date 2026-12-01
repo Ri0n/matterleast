@@ -232,8 +232,8 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     // admits and retires account presentations.
     connect(&runtime.accounts(), &AccountManager::accountConnected, this,
             [this](Account* account, Backend* backend) {
-        trayBadges.watch(*backend);
-        accountNotifications.watch(*backend);
+        trayBadges.watch(*account);
+        accountNotifications.watch(*account);
         ensureMainWindow();
         // The window synchronizes the catalog and selection from the manager.
         // Raise it only after its account-connected observer has run.

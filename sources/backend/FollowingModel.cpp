@@ -35,11 +35,6 @@ QString manualUnreadKey(const QString& channelId, const QString& threadId)
 
 } // namespace
 
-FollowingModel& FollowingModel::instance(Backend& backend)
-{
-    return backend.followingModel();
-}
-
 FollowingModel::FollowingModel(Storage& storage, ConversationsManager& conversations, QObject* parent)
     : QObject(parent), storage_(storage), conversations_(conversations)
 {
@@ -120,9 +115,9 @@ void FollowingModel::setBackend(Backend* backend)
         scheduleThreadRefresh();
     });
 
-    // Standalone Backend fixtures retain synchronous initialization. Managed
-    // accounts keep their previous projection until the new catalog is loaded.
-    if (parent() == backend || backend->accountCatalogReady())
+    // Local snapshots need no membership request. Authenticated sessions
+    // keep their previous projection until the new catalog is loaded.
+    if (!backend->loggedIn() || backend->accountCatalogReady())
         reconcileCatalog();
 }
 
@@ -171,7 +166,7 @@ void FollowingModel::reconcileCatalog()
         emit guard->changed();
         guard->scheduleThreadRefresh();
     };
-    if (parent() == backend_.data())
+    if (!backend_->loggedIn())
         apply();
     else
         conversations_.retrieveChannelMemberships(apply);

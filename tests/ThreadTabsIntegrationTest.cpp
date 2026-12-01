@@ -1410,7 +1410,7 @@ private slots:
                                                             {"display_name", "Test chat"}});
         auto* root = channel->addPost(post(101));
         auto* sibling = channel->addPost(post(102));
-        auto& model = FollowingModel::instance(backend);
+        auto& model = account.following();
         model.markPostUnread(channel->id, root->id, root->id, root->create_at);
         model.observeReadThrough(channel->id, root->id, *root, true);
         model.markThreadRead(team->id, root->id);
@@ -2558,8 +2558,12 @@ private slots:
     {
         ApplicationRuntime runtime;
         auto& plugins = runtime.plugins();
-        Backend first;
-        Backend second;
+        auto& accountA = AccountTestSession::createAccount(runtime.accounts(), QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(runtime.accounts(), QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (auto* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2576,9 +2580,9 @@ private slots:
                     queried.append(&owner);
                 return true; // No actual desktop popup required by the test.
             }, {});
-        notifications.watch(first);
-        notifications.watch(first); // Repeated registration is idempotent.
-        notifications.watch(second);
+        notifications.watch(accountA);
+        notifications.watch(accountA); // Repeated registration is idempotent.
+        notifications.watch(accountB);
         const auto send = [](Backend& owner) {
             const double now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
             BackendPost post(QJsonObject {{"id", "same-post"}, {"channel_id", "channel"},
@@ -2615,8 +2619,8 @@ private slots:
         }
         QSystemTrayIcon tray;
         AccountTrayBadgeMonitor monitor(tray);
-        monitor.watch(first);
-        monitor.watch(second);
+        monitor.watch(accountA);
+        monitor.watch(accountB);
         accountA.following().markPostUnread("channel", "same-thread", "first-post", 1000);
         accountB.following().markPostUnread("channel", "same-thread", "second-post", 2000);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);

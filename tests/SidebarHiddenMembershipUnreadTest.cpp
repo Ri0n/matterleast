@@ -214,7 +214,8 @@ private slots:
         Backend backend;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& following = FollowingModel::instance(backend);
+        FollowingModel following(backend.getStorage(), ConversationsManager::instance(backend));
+        following.setBackend(&backend);
 
         // Exercise the actual posted WebSocket event -> BackendPost ->
         // Following/Attention path, not a separately implemented parser.

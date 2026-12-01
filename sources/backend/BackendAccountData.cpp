@@ -4,7 +4,6 @@
 #include <QNetworkReply>
 #include <QDebug>
 
-#include "FollowingModel.h"
 #include "ConversationsManager.h"
 #include "UserProfileService.h"
 #include "WebappPluginService.h"
@@ -22,7 +21,6 @@ void Backend::startAccountData()
     // services. Managed sessions have already been composed by Account.
     if (!_conversations || _conversations->parent() == this) {
         conversations();
-        followingModel();
         postRepository();
     }
     UserProfileService::instance(*this).clear();

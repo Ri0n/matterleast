@@ -57,7 +57,6 @@ namespace Mattermost {
 struct BackendNewPollData;
 
 class PostRepository;
-class FollowingModel;
 class ConversationsManager;
 class AttachmentService;
 class AttachmentUploadService;
@@ -71,7 +70,7 @@ public:
     // The composing owner supplies retained data and services; Backend has
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
+            PostRepository* repository = nullptr, ConversationsManager* conversations = nullptr,
             std::shared_ptr<EmojiRegistry> emojiRegistry = {},
             AttachmentService* attachments = nullptr);
     // End the session while preserving the externally supplied data store.
@@ -343,7 +342,6 @@ public:
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
     AttachmentService& attachments();
-    FollowingModel& followingModel();
     ConversationsManager& conversations();
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
@@ -483,7 +481,6 @@ private:
     const QString                    _expectedIdentity;
     Storage&                         storage;
     QPointer<PostRepository>        _posts;
-    QPointer<FollowingModel>         _following;
     QPointer<ConversationsManager>          _conversations;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;

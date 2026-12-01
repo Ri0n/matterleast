@@ -9,6 +9,7 @@ class QSystemTrayIcon;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 
 // Application-owned projection of live account activity onto the tray.
@@ -17,12 +18,12 @@ class AccountTrayBadgeMonitor final : public QObject
 {
 public:
     explicit AccountTrayBadgeMonitor(QSystemTrayIcon& tray);
-    void watch(Backend& owner);
+    void watch(Account& owner);
     void unwatch(const Backend* owner);
     AggregateTrayBadge aggregate() const { return badges_.aggregate(); }
 
 private:
-    void refresh(Backend& owner);
+    void refresh(Account& account, Backend& owner);
     void updateIcon();
 
     QSystemTrayIcon& tray_;

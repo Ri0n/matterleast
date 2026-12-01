@@ -173,7 +173,8 @@ private slots:
         QVERIFY(second);
         QVERIFY(last);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        FollowingModel model(backend.getStorage(), ConversationsManager::instance(backend));
+        model.setBackend(&backend);
         model.markPostUnread(channel->id, QString(), first->id, first->create_at);
 
         const FollowingModel::Entry* marked = model.findEntry(channel->id);
@@ -206,7 +207,8 @@ private slots:
         QVERIFY(firstReply);
         QVERIFY(secondReply);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        FollowingModel model(backend.getStorage(), ConversationsManager::instance(backend));
+        model.setBackend(&backend);
         model.markPostUnread(channel->id, root->id,
                              firstReply->id, firstReply->create_at);
 
@@ -255,7 +257,8 @@ private slots:
         QVERIFY(root);
         QVERIFY(reply);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        FollowingModel model(backend.getStorage(), ConversationsManager::instance(backend));
+        model.setBackend(&backend);
         model.markPostUnread(channel->id, QString(), root->id, root->create_at);
         model.markPostUnread(channel->id, root->id, reply->id, reply->create_at);
 

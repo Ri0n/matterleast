@@ -965,7 +965,6 @@ private slots:
         QPointer<ConversationsManager> sidebar(&account->conversations());
         QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
-        QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
         QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
@@ -1097,7 +1096,7 @@ private slots:
         QCOMPARE(account->storage(), storage);
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
-        QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
+        QCOMPARE(&account->following(), following.data());
         QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(&account->drafts(), drafts.data());

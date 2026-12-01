@@ -57,7 +57,6 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
-#include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
@@ -232,7 +231,7 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
+                 PostRepository* repository, ConversationsManager* conversations,
                  std::shared_ptr<EmojiRegistry> emojiRegistry,
                  AttachmentService* attachments)
 :QObject (parent)
@@ -240,7 +239,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
 ,_posts(repository)
-,_following(following)
 ,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_attachments(attachments)
@@ -782,7 +780,6 @@ void Backend::resetSession(bool clearStorage)
         // Account-owned projections are cleared by their owner. Only the
         // legacy services owned by a standalone Backend are local resources.
         if (_conversations && _conversations->parent() == this) _conversations->clear();
-        if (_following && _following->parent() == this) _following->clear();
         if (_posts && _posts->parent() == this) _posts->clear();
         storage.reset();
     } else
@@ -2405,15 +2402,6 @@ ConversationsManager& Backend::conversations()
     if (_conversations->parent() == this && !_sessionEndingNotified)
         _conversations->setBackend(this);
     return *_conversations;
-}
-
-FollowingModel& Backend::followingModel()
-{
-    if (!_following)
-        _following = new FollowingModel(storage, conversations(), this);
-    if (_following->parent() == this && !_sessionEndingNotified)
-        _following->setBackend(this);
-    return *_following;
 }
 
 AttachmentService& Backend::attachments()

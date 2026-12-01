@@ -207,7 +207,7 @@ Backend* Account::createPendingBackend()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
-        &posts(), &following(), &conversations(),
+        &posts(), &conversations(),
         _emojiRegistry, &attachments()));
     _session = created;
     setState(AccountConnectionState::Connecting);

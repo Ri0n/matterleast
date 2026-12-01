@@ -84,7 +84,6 @@ public:
         bool hasLocalProgress() const { return !readThroughPostId.isEmpty(); }
     };
 
-    static FollowingModel& instance(Backend& backend);
     explicit FollowingModel(Storage& storage, ConversationsManager& conversations,
                             QObject* parent = nullptr);
     void setBackend(Backend* backend);
