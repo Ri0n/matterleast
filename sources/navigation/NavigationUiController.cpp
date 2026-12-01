@@ -747,9 +747,8 @@ NavigationUiController::tabLocation(const NavigationTabsModel::Entry& entry) con
 QString NavigationUiController::tabTitle(const Location& location) const
 {
     QString title = location.channelId;
-    if (Backend* sourceBackend = backendForAccount(location.accountId)) {
-        if (BackendChannel* channel =
-                sourceBackend->getStorage().getChannelById(location.channelId)) {
+    if (auto* account = window.navigationAccount(location.accountId)) {
+        if (auto* channel = account->storage()->getChannelById(location.channelId)) {
             title = channel->display_name.trimmed();
             if (title.isEmpty()) {
                 title = channel->name.trimmed();
@@ -810,16 +809,12 @@ void NavigationUiController::refreshTabUnreadVisual(const QString& accountId,
         return;
     }
 
-    Backend* sourceBackend = backendForAccount(accountId);
-    BackendChannel* channel = sourceBackend
-        ? sourceBackend->getStorage().getChannelById(channelId)
-        : nullptr;
-    if (!sourceBackend || !channel) {
-        return;
-    }
+    auto* account = window.navigationAccount(accountId);
+    auto* channel = account ? account->storage()->getChannelById(channelId) : nullptr;
+    if (!channel) return;
 
-    auto& sidebar = ConversationsManager::instance(*sourceBackend);
-    auto& following = FollowingModel::instance(*sourceBackend);
+    auto& sidebar = account->conversations();
+    auto& following = account->following();
     const bool channelMarked =
         sidebar.isChannelUnread(*channel)
         || sidebar.hasUnreadMention(channelId);

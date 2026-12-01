@@ -20,6 +20,7 @@
 #include "mainwindow.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QAction>
 #include <QApplication>
@@ -371,8 +372,8 @@ void MainWindow::releaseSessionViews(Account& account, Backend& source)
     binding->sessionSubscriptions = nullptr;
     if (_profileBackend == &source) setProfileBackend(nullptr);
     NavigationUiController::instance(*this).releaseSessionViews(account, source);
-    ui->channelList->unregisterAccountBackend(account.id(), &source);
     binding->session.clear();
+    ui->channelList->unregisterAccountBackend(account.id(), &source);
     if (_backend == &source)
         selectPresentationBackend(nullptr);
     refreshQueueAccounts();
@@ -484,10 +485,36 @@ void MainWindow::installServersSidebar(AccountManager& manager)
             if (account->backend() && !manager.isRetiring(account->backend()))
                 synchronizeAccountSession(*account);
         }
+        QStringList ids;
+        QHash<QString, QString> labels;
+        QString sorting = QStringLiteral("recent");
+        for (const auto& view : manager.layout().views) {
+            if (view.id != manager.activeViewId()) continue;
+            ids = view.accountIds;
+            sorting = view.directMessagesSorting;
+            break;
+        }
+        for (const QString& id : ids) {
+            const auto* record = manager.layout().account(id);
+            labels.insert(id, record ? record->name : id);
+        }
+        auto* selected = manager.activeBackend();
+        if (selected && (manager.isRetiring(selected) || !admitsNavigationBackend(*selected)))
+            selected = nullptr;
+        selectPresentationBackend(selected);
+        setVisibleAccounts(ids, labels, sorting);
+        if (auto* view = manager.viewSession(manager.activeViewId()))
+            bindViewNavigation(view);
+        else
+            unbindViewNavigation();
     };
     connect(&manager, &AccountManager::layoutChanged, this, synchronizeCatalog);
-    connect(&manager, &AccountManager::accountConnected, this,
-            [this](Account* account, Backend*) { synchronizeAccountSession(*account); });
+    connect(&manager, &AccountManager::accountConnected, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::activeBackendChanged, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::activeViewChanged, this, [synchronizeCatalog, &manager] {
+        synchronizeCatalog();
+        manager.persistViewSessions();
+    });
     synchronizeCatalog();
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager

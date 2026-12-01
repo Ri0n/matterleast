@@ -2865,6 +2865,26 @@ private slots:
         QCOMPARE(window.findChildren<QSplitter*>(), splitters);
         QCOMPARE(serverA.accountChannelLookups.size(), 1);
         QCOMPARE(serverB.accountChannelLookups.size(), 1);
+
+        // Reuse the same account-owned navigation binding after the session
+        // has actually been destroyed, not merely disconnected from Widgets.
+        auto* retainedNavigation = &accountB.navigation();
+        const auto generation = retainedNavigation->beginNavigation();
+        secondSession.reset();
+        QVERIFY(!accountB.backend());
+        QVERIFY(!retainedNavigation->isNavigationCurrent(generation));
+        QVERIFY(window.navigationAccounts().contains(&accountB));
+        secondSession = AccountTestSession::create(accountB);
+        auto& replacement = *secondSession;
+        replacement.networkSession().setHost(serverBaseUrl(serverB));
+        QVERIFY(AccountTestSession::present(window, accountB));
+        QCOMPARE(&accountB.navigation(), retainedNavigation);
+        retainedNavigation->openChannelInTab("channel");
+        QTRY_VERIFY(tree->getCurrentPage()
+            && tree->getCurrentPage()->account() == &accountB
+            && &tree->getCurrentPage()->getBackend() == &replacement);
+        QVERIFY(firstPage);
+        QCOMPARE(combined.tabs().count(), 2);
     }
 
     void oneCentralSurfaceAdmitsTwoAccountsWithCollidingIds()

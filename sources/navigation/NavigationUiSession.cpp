@@ -113,7 +113,7 @@ ViewNavigationSession::Location NavigationUiController::semanticLocation(
     if (!source.valid()) return {};
     if (hasBoundView())
         return viewNavigationSession->allowsAccount(source.accountId) ? source : Location{};
-    return backendForAccount(source.accountId) ? source : Location{};
+    return window.navigationAccount(source.accountId) ? source : Location{};
 }
 
 bool NavigationUiController::presentationLocation(

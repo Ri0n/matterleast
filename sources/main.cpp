@@ -98,8 +98,6 @@ private:
     void retireAccountPresentation(Account* account, Backend* backend);
     void populateAccountMenu(QMenu& menu);
     void selectAccount(const QString& accountId, bool presentWindow = false);
-    void bindActiveNavigationView();
-    void syncViewSidebar();
 
     // Application services outlive the frontend's dependent presentations.
     ApplicationRuntime runtime;
@@ -237,11 +235,9 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         trayBadges.watch(*backend);
         accountNotifications.watch(*backend);
         ensureMainWindow();
-        // The window observes the manager's catalog and connection signals.
-        // Run selection after all account-connected observers have finished.
+        // The window synchronizes the catalog and selection from the manager.
+        // Raise it only after its account-connected observer has run.
         QMetaObject::invokeMethod(this, [this, id = account->id()] {
-            syncViewSidebar();
-            bindActiveNavigationView();
             if (id == runtime.accounts().selectedAccountId() && mainWindow->backendOrNull()) {
                 mainWindow->showChannelsSidebar();
                 mainWindow->show();
@@ -255,17 +251,6 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     });
     connect(&runtime.accounts(), &AccountManager::sessionRetirementRequested,
             this, &MattermostApplication::retireAccountPresentation);
-    connect(&runtime.accounts(), &AccountManager::activeViewChanged, this,
-            [this](const QString&) {
-        syncViewSidebar();
-        bindActiveNavigationView();
-        runtime.accounts().persistViewSessions();
-    });
-    connect(&runtime.accounts(), &AccountManager::layoutChanged, this,
-            [this] {
-        syncViewSidebar();
-        bindActiveNavigationView();
-    });
 	trayIconMenu->addAction (tr("Quit"), qApp, &QApplication::quit);
 	qApp->setQuitOnLastWindowClosed(false);
 }
@@ -336,8 +321,6 @@ void MattermostApplication::ensureMainWindow()
     connect(mainWindow.get(), &MainWindow::viewOpenRequested, this,
             [this](const QString& id) {
         if (!runtime.accounts().activateView(id)) return;
-        syncViewSidebar();
-        bindActiveNavigationView();
         if (mainWindow->backendOrNull()) mainWindow->showChannelsSidebar();
         else mainWindow->showServersSidebar();
     });
@@ -354,53 +337,13 @@ void MattermostApplication::ensureMainWindow()
     connect(mainWindow.get(), &MainWindow::logoutRequested, this, [this] {
         if (auto* source = mainWindow->backendOrNull()) runtime.accounts().requestLogout(*source);
     });
-    connect(&runtime.accounts(), &AccountManager::activeBackendChanged, mainWindow.get(),
-            [this](Backend*) { syncViewSidebar(); });
-    syncViewSidebar();
-    bindActiveNavigationView();
     trayWindow.setWindow(mainWindow.get());
-}
-
-void MattermostApplication::bindActiveNavigationView()
-{
-    if (!mainWindow) return;
-    if (auto* session = runtime.accounts().viewSession(runtime.accounts().activeViewId()))
-        mainWindow->bindViewNavigation(session);
-    else
-        mainWindow->unbindViewNavigation();
-}
-
-void MattermostApplication::syncViewSidebar()
-{
-    if (!mainWindow) return;
-    QStringList ids;
-    QHash<QString, QString> labels;
-    QString sorting = QStringLiteral("recent");
-    for (const auto& view : runtime.accounts().layout().views) {
-        if (view.id != runtime.accounts().activeViewId()) continue;
-        ids = view.accountIds;
-        sorting = view.directMessagesSorting;
-        break;
-    }
-    for (const QString& id : ids) {
-        const auto* owner = runtime.accounts().account(id);
-        const auto* record = owner ? owner->record() : nullptr;
-        labels.insert(id, record ? record->name : id);
-    }
-    Backend* selected = runtime.accounts().activeBackend();
-    if (selected && (runtime.accounts().isRetiring(selected)
-                    || !mainWindow->admitsNavigationBackend(*selected)))
-        selected = nullptr;
-    mainWindow->selectPresentationBackend(selected);
-    mainWindow->setVisibleAccounts(ids, labels, sorting);
 }
 
 void MattermostApplication::selectAccount(const QString& id, bool presentWindow)
 {
     if (!runtime.accounts().selectAccount(id)) return;
     if (mainWindow) {
-        syncViewSidebar();
-        bindActiveNavigationView();
         if (mainWindow->backendOrNull())
             mainWindow->showChannelsSidebar();
         else
@@ -516,7 +459,6 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
         if (!backendGuard || !itemGuard) return;
         if (mainWindow) mainWindow->releaseSessionViews(*itemGuard, *backendGuard);
         runtime.accounts().finishSessionRetirement(itemGuard.data(), backendGuard.data());
-        syncViewSidebar();
     }, Qt::QueuedConnection);
 }
 

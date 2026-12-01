@@ -447,10 +447,10 @@ bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& back
         });
         connect(&backend.getStorage().directChannels,
                 &BackendDirectChannelsTeam::onNewChannel,
-                this, &ChannelTree::refreshMergedConversations);
+                this, &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
         connect(&backend.getStorage().groupChannels,
                 &BackendDirectChannelsTeam::onNewChannel,
-                this, &ChannelTree::refreshMergedConversations);
+                this, &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
     }
     return true;
 }
