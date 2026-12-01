@@ -25,6 +25,7 @@ class QTimer;
 namespace Mattermost {
 
 class AccountManager;
+class Account;
 class Backend;
 class BackendUser;
 
@@ -34,7 +35,7 @@ class AttentionList : public QTreeWidget
 public:
     explicit AttentionList(QWidget* parent = nullptr);
 
-    void initialize(Backend& backend);
+    void initialize(Account& account);
     void setAccountManager(AccountManager& manager);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
@@ -68,7 +69,7 @@ private:
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     void activateItem(QTreeWidgetItem* item);
     void retainSelection(QTreeWidgetItem* item);
-    void openThread(Backend& owner, const FollowingModel::Entry& entry);
+    void openThread(Account& owner, const FollowingModel::Entry& entry);
     QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
 
     SidebarQueueSources sources_;

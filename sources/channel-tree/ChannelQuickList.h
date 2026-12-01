@@ -21,6 +21,7 @@ class QShowEvent;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendUser;
@@ -35,7 +36,7 @@ public:
 
     explicit ChannelQuickList(QWidget* parent = nullptr);
 
-    void initialize(Backend& backend, Mode mode = Following);
+    void initialize(Account& account, Mode mode = Following);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
     void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
     void refresh();
@@ -56,7 +57,7 @@ protected:
 
 private:
     void activateItem(QTreeWidgetItem* item);
-    void openThread(Backend& owner, const FollowingModel::Entry& entry);
+    void openThread(Account& owner, const FollowingModel::Entry& entry);
     QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;

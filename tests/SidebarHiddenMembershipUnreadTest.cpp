@@ -11,6 +11,7 @@
 
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -304,7 +305,10 @@ private slots:
 
     void unknownMentionCountDoesNotInventAttentionNavigation()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& sidebar = ConversationsManager::instance(backend);
@@ -328,9 +332,9 @@ private slots:
         QVERIFY(sidebar.hasUnreadMention(channel->id));
 
         AttentionList attention;
-        attention.initialize(backend);
+        attention.initialize(account);
         ChannelQuickList unread;
-        unread.initialize(backend);
+        unread.initialize(account);
 
         auto countRows = [channel](const QTreeWidget& list, int kind) {
             int count = 0;
@@ -361,7 +365,7 @@ private slots:
         // Once the mention is acknowledged, no mention-specific Attention
         // entry remains, but a separate unread channel post still exists.
         sidebar.setChannelMentioned(channel->id, false);
-        FollowingModel::instance(backend).acknowledgeVisibleSyntheticMention(
+        account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
         QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
         QCOMPARE(countRows(attention, SidebarItem::Thread), 0);
@@ -370,7 +374,10 @@ private slots:
 
     void mentionedChannelRemainsInUnreadProjectionWhileUnread()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -386,7 +393,7 @@ private slots:
         sidebar.applyLocalTeamState(category.teamId, state);
 
         ChannelQuickList unread;
-        unread.initialize(backend);
+        unread.initialize(account);
         auto countRows = [&unread, channel](bool thread) {
             int count = 0;
             for (int i = 0; i < unread.topLevelItemCount(); ++i) {
@@ -419,7 +426,7 @@ private slots:
 
         // Clicking/acknowledging that particular mention removes its
         // Following post, not the unrelated unread channel conversation.
-        FollowingModel::instance(backend).acknowledgeVisibleSyntheticMention(
+        account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
         QCOMPARE(countRows(true), 0);
         QCOMPARE(countRows(false), 1);

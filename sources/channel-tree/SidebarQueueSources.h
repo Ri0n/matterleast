@@ -8,6 +8,7 @@
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendUser;
@@ -18,15 +19,15 @@ class ChannelPageHost;
 class SidebarQueueSources final : public QObject
 {
 public:
-    using Accounts = QMap<QString, Backend*>;
+    using Accounts = QMap<QString, Account*>;
     using UserChanged = std::function<void(const QString&, const BackendUser&)>;
 
     SidebarQueueSources(QObject* parent, std::function<void()> changed,
                         UserChanged userChanged);
     ~SidebarQueueSources() override;
 
-    static QString accountId(const Backend& backend);
     static QString key(const QString& accountId, const QString& destination);
+    Account* account(const QString& accountId) const;
     Backend* backend(const QString& accountId) const;
     Accounts accounts() const;
     void setPageHost(ChannelPageHost& host);
@@ -37,6 +38,7 @@ public:
 
 private:
     struct Source {
+        QPointer<Account> account;
         QPointer<Backend> backend;
         QObject* context = nullptr;
         QSet<const BackendUser*> users;

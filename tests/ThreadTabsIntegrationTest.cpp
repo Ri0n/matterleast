@@ -2600,8 +2600,13 @@ private slots:
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& accountA = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2612,44 +2617,49 @@ private slots:
         AccountTrayBadgeMonitor monitor(tray);
         monitor.watch(first);
         monitor.watch(second);
-        FollowingModel::instance(first).markPostUnread("channel", "same-thread", "first-post", 1000);
-        FollowingModel::instance(second).markPostUnread("channel", "same-thread", "second-post", 2000);
+        accountA.following().markPostUnread("channel", "same-thread", "first-post", 1000);
+        accountB.following().markPostUnread("channel", "same-thread", "second-post", 2000);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
 
         AttentionList visible;
-        visible.setAccounts({{"a", &first}});
+        visible.setAccounts({{"a", &accountA}});
         QCOMPARE(visible.topLevelItemCount(), 1);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
-        FollowingModel::instance(second).markPostUnread("channel", "other-thread", "other-post", 3000);
+        accountB.following().markPostUnread("channel", "other-thread", "other-post", 3000);
         QCOMPARE(monitor.aggregate().attentionCount, 3u);
         QCOMPARE(visible.topLevelItemCount(), 1);
         monitor.unwatch(&second);
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
-        FollowingModel::instance(second).markPostUnread("channel", "hidden-thread", "hidden-post", 4000);
+        accountB.following().markPostUnread("channel", "hidden-thread", "hidden-post", 4000);
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
     }
 
     void queueProjectionsPreserveAccountQualifiedRows()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& accountA = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
-        auto& firstModel = FollowingModel::instance(first);
-        auto& secondModel = FollowingModel::instance(second);
+        auto& firstModel = accountA.following();
+        auto& secondModel = accountB.following();
         firstModel.markPostUnread("channel", "same-thread", "first-post", 1000);
         secondModel.markPostUnread("channel", "same-thread", "second-post", 2000);
         ChannelQuickList list;
         list.setUnreadFilters({true, false, false});
-        list.setAccounts({{"a", &first}, {"b", &second}});
+        list.setAccounts({{"a", &accountA}, {"b", &accountB}});
         AttentionList attention;
         qRegisterMetaType<uint32_t>("uint32_t");
         QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
-        attention.setAccounts({{"a", &first}, {"b", &second}});
+        attention.setAccounts({{"a", &accountA}, {"b", &accountB}});
         QCOMPARE(list.topLevelItemCount(), 2);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
@@ -2674,8 +2684,8 @@ private slots:
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
-        list.setAccounts({{"a", &first}});
-        attention.setAccounts({{"a", &first}});
+        list.setAccounts({{"a", &accountA}});
+        attention.setAccounts({{"a", &accountA}});
         QCOMPARE(attention.topLevelItemCount(), 1);
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(counts.last().at(0).toUInt(), 1u);

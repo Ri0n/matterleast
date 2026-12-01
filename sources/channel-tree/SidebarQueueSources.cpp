@@ -22,15 +22,14 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, std::function<void()> 
 
 SidebarQueueSources::~SidebarQueueSources() = default;
 
-QString SidebarQueueSources::accountId(const Backend& backend)
-{
-    const auto* account = qobject_cast<const Account*>(backend.parent());
-    return account ? account->id() : QString();
-}
-
 QString SidebarQueueSources::key(const QString& accountId, const QString& destination)
 {
     return accountId + QChar(0x1f) + destination;
+}
+
+Account* SidebarQueueSources::account(const QString& accountId) const
+{
+    return sources_.value(accountId).account.data();
 }
 
 Backend* SidebarQueueSources::backend(const QString& accountId) const
@@ -43,7 +42,7 @@ SidebarQueueSources::Accounts SidebarQueueSources::accounts() const
 {
     Accounts result;
     for (auto it = sources_.cbegin(); it != sources_.cend(); ++it)
-        if (it->backend) result.insert(it.key(), it->backend.data());
+        if (it->account && it->backend) result.insert(it.key(), it->account.data());
     return result;
 }
 
@@ -62,14 +61,17 @@ const BackendChannel* SidebarQueueSources::currentChannel(Backend& owner) const
 void SidebarQueueSources::setAccounts(const Accounts& accounts)
 {
     for (const QString& id : sources_.keys()) {
-        if (backend(id) != accounts.value(id) || !backend(id))
+        auto* next = accounts.value(id);
+        if (!next || account(id) != next || backend(id) != next->backend() || !backend(id))
             remove(id);
     }
     for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
-        if (!it.value() || backend(it.key()) == it.value()) continue;
+        auto* account = it.value();
+        if (!account || !account->backend() || sources_.contains(it.key())) continue;
         const QString id = it.key();
-        Backend* owner = it.value();
+        Backend* owner = account->backend();
         Source source;
+        source.account = account;
         source.backend = owner;
         source.context = new QObject(this);
         sources_.insert(id, source);
@@ -79,7 +81,7 @@ void SidebarQueueSources::setAccounts(const Accounts& accounts)
             remove(id);
             changed_();
         });
-        auto& model = FollowingModel::instance(*owner);
+        auto& model = account->following();
         connect(&model, &FollowingModel::changed, context, [this] { changed_(); });
         connect(&UserProfileService::instance(*owner), &UserProfileService::profileResolved,
                 context, [this, guard, id](const QString& userId) {
@@ -87,7 +89,7 @@ void SidebarQueueSources::setAccounts(const Accounts& accounts)
             if (auto* user = guard->getStorage().getUserById(userId))
                 userChanged_(id, *user);
         });
-        connect(&owner->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
+        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                 context, [this, guard, id](const QString& name) {
             if (!guard) return;
             const auto users = sources_.value(id).users;
@@ -118,7 +120,7 @@ void SidebarQueueSources::observeUser(const QString& id, BackendUser& user)
 void SidebarQueueSources::refreshThreads()
 {
     for (auto* owner : accounts())
-        FollowingModel::instance(*owner).ensureThreadsFresh();
+        owner->following().ensureThreadsFresh();
 }
 
 

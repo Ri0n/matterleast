@@ -471,8 +471,11 @@ void MainWindow::unbindViewNavigation()
 void MainWindow::refreshQueueAccounts()
 {
     SidebarQueueSources::Accounts sources;
-    for (auto* owner : NavigationUiController::instance(*this).visibleBackends())
-        sources.insert(ui->channelList->accountIdForBackend(owner), owner);
+    for (auto* owner : NavigationUiController::instance(*this).visibleBackends()) {
+        const auto id = ui->channelList->accountIdForBackend(owner);
+        if (auto* account = navigationAccount(id))
+            sources.insert(id, account);
+    }
     recentChannels->setAccounts(sources);
     attentionList->setAccounts(sources);
     applySidebarTextFilter(recentChannels);
