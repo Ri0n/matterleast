@@ -69,7 +69,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
         ? identityAtIndex(oldAnchor.index) : QString();
     const QString lockIdentity = hasViewportLock()
         ? identityAtIndex(core.lockedIndex()) : QString();
-    const QString seekIdentity = core.hasSeek() && core.seekTarget() >= 0
+    const QString seekIdentity = core.hasSeek()
         ? identityAtIndex(core.seekTarget()) : QString();
 
     QVector<WidgetState> states;

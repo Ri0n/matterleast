@@ -253,6 +253,136 @@ private slots:
             QVERIFY(index < 2 || index > 6);
     }
 
+    void seekGenerationsFollowLogicalIdentity()
+    {
+        LongListCore core;
+        core.reset(20, 100);
+        QVERIFY(!core.hasSeek());
+        QVERIFY(!core.beginSeek(-1));
+        QVERIFY(core.beginSeek(8));
+        const auto first = core.seekGeneration();
+        QVERIFY(first != 0);
+        QCOMPARE(core.seekTarget(), 8);
+        const auto pending = core.takeMissingRange({6, 10});
+        QCOMPARE(pending.first, 6);
+        QCOMPARE(pending.last, 10);
+        QVERIFY(core.beginSeek(8));
+        QCOMPARE(core.seekGeneration(), first);
+        QVERIFY(!core.takeMissingRange({6, 10}).isValid());
+
+        QVERIFY(core.beginSeek(12));
+        const auto second = core.seekGeneration();
+        QVERIFY(second != first);
+        QVERIFY(core.takeMissingRange({6, 10}).isValid());
+        QVERIFY(!core.resolveSeek(7, first));
+        QCOMPARE(core.seekTarget(), 12);
+        QVERIFY(core.resolveSeek(13, second));
+        QCOMPARE(core.seekTarget(), 13);
+        QVERIFY(core.remapSeek(14));
+        QCOMPARE(core.seekGeneration(), second);
+
+        core.shiftNavigationForInsert(0, 2);
+        core.insert(0, 2, 100);
+        QCOMPARE(core.seekTarget(), 16);
+        const auto shifted = core.seekGeneration();
+        QVERIFY(shifted != second);
+        QVERIFY(!core.resolveSeek(5, second));
+        QVERIFY(!core.shiftNavigationForRemoval(0, 1));
+        core.remove(0, 1);
+        QCOMPARE(core.seekTarget(), 15);
+        QVERIFY(core.seekGeneration() != shifted);
+        const auto beforeRemoval = core.seekGeneration();
+        QVERIFY(!core.shiftNavigationForRemoval(15, 1));
+        core.remove(15, 1);
+        QVERIFY(!core.hasSeek());
+        QVERIFY(!core.resolveSeek(5, beforeRemoval));
+        QVERIFY(core.beginSeek(5));
+        const auto beforeClear = core.seekGeneration();
+        core.clearSeek();
+        QVERIFY(!core.resolveSeek(5, beforeClear));
+    }
+
+    void viewportLockReflowAndRemapping()
+    {
+        using A = LongListCore::Alignment;
+        using P = LongListCore::SemanticAnchorPoint;
+        LongListCore core;
+        core.reset(10, 100);
+        QVERIFY(core.beginViewportLock(3, A::Center, 2000, 250, 200));
+        QCOMPARE(core.lockQuietPeriodMs(), 2000);
+        QCOMPARE(core.lockedIndex(), 3);
+        bool recapture = true;
+        core.setValue(0, 150);
+        QCOMPARE(core.restoreLockOffset(250, 200, recapture), qint64(300));
+        QVERIFY(!recapture);
+
+        // Only reflow of the target changes ordinary semantic alignment.
+        core.setValue(3, 300);
+        QCOMPARE(core.restoreLockOffset(300, 200, recapture), qint64(350));
+        QVERIFY(recapture);
+        core.captureLockFraction(350, 200);
+        core.setValue(1, 150);
+        QCOMPARE(core.restoreLockOffset(350, 200, recapture), qint64(400));
+        QVERIFY(!recapture);
+
+        // A provisional-to-authoritative remap adopts the new height before
+        // restoring the existing screen position, rather than centering again.
+        QVERIFY(core.remapViewportLock(4, true));
+        QCOMPARE(core.restoreLockOffset(400, 200, recapture), qint64(700));
+        QVERIFY(!recapture);
+
+        QVERIFY(core.setSemanticAnchor(P::ItemBottom, qreal(-0.25)));
+        QCOMPARE(core.restoreLockOffset(700, 200, recapture), qint64(650));
+        core.setValue(4, 400);
+        QCOMPARE(core.restoreLockOffset(650, 200, recapture), qint64(950));
+        QVERIFY(!recapture);
+
+        core.shiftNavigationForInsert(0, 2);
+        core.insert(0, 2, 40);
+        QCOMPARE(core.lockedIndex(), 6);
+        QCOMPARE(core.restoreLockOffset(950, 200, recapture), qint64(1030));
+        QVERIFY(!core.shiftNavigationForRemoval(0, 2));
+        core.remove(0, 2);
+        QCOMPARE(core.lockedIndex(), 4);
+        QVERIFY(core.shiftNavigationForRemoval(4, 1));
+        core.remove(4, 1);
+        QVERIFY(!core.hasViewportLock());
+        QVERIFY(!core.clearViewportLock());
+    }
+
+    void explicitEndIntentAndStructuralAnchors()
+    {
+        using Anchor = LongListCore::ViewAnchor;
+        LongListCore core;
+        core.reset(2, 100);
+        QCOMPARE(core.captureViewportAnchor(0, true, false).kind, Anchor::Item);
+        core.setEndIntent(true);
+        const auto bottom = core.captureViewportAnchor(0, true, false);
+        QCOMPARE(bottom.kind, Anchor::Bottom);
+        core.setValue(1, 400);
+        QCOMPARE(core.restoreViewportAnchor(bottom, 0, 200), qint64(300));
+        QCOMPARE(core.captureViewportAnchor(299, false, true).kind, Anchor::Item);
+
+        const auto preserve = core.anchorForInsert(300, true, true, 2, 1, true);
+        QCOMPARE(preserve.kind, Anchor::Item);
+        QCOMPARE(preserve.index, 1);
+        QCOMPARE(preserve.offsetInsideItem, qint64(200));
+        const auto follow = core.anchorForInsert(300, true, true, 2, 1, false);
+        QCOMPARE(follow.kind, Anchor::Bottom);
+        core.insert(2, 1, 100);
+        QCOMPARE(core.restoreViewportAnchor(preserve, 300, 200), qint64(300));
+        QCOMPARE(core.restoreViewportAnchor(follow, 300, 200), qint64(400));
+
+        const auto removed = core.anchorForRemoval(350, false, true, 1, 1);
+        QCOMPARE(removed.kind, Anchor::Item);
+        QCOMPARE(removed.index, 1);
+        QCOMPARE(removed.offsetInsideItem, qint64(0));
+        core.remove(1, 1);
+        QCOMPARE(core.restoreViewportAnchor(removed, 350, 100), qint64(100));
+        const auto empty = core.anchorForRemoval(0, false, true, 0, 2);
+        QCOMPARE(empty.kind, Anchor::Invalid);
+    }
+
     void anchorsSurviveStructuralAndHeightChanges()
     {
         LongListCore core;

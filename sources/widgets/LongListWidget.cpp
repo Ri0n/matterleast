@@ -245,9 +245,8 @@ void LongListWidget::removeItems(int first, int count)
     }
 
     const int removedLast = first + count - 1;
-    const qint64 oldOffset = contentOffset();
     const auto* bar = verticalScrollBar();
-    const ViewAnchor anchor = core.anchorForRemoval(oldOffset, bar->value() == bar->maximum(),
+    const ViewAnchor anchor = core.anchorForRemoval(contentOffset(), bar->value() == bar->maximum(),
         bar->maximum() > bar->minimum(), first, count);
     const bool wasSeeking = core.hasSeek();
     if (core.shiftNavigationForRemoval(first, count)) {
@@ -257,6 +256,7 @@ void LongListWidget::removeItems(int first, int count)
     if (wasSeeking && !core.hasSeek())
         seekTimer.stop();
 
+    const qint64 oldOffset = contentOffset();
     QHash<int, QWidget*> shiftedMaterialized;
     shiftedMaterialized.reserve(materialized.size());
     for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
@@ -670,7 +670,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
         viewport()->setUpdatesEnabled(false);
         committingGeometry = true;
         updateScrollBarRange(oldOffset);
-        if (core.hasSeek() && core.seekTarget() >= 0 && materialized.contains(core.seekTarget())) {
+        if (core.hasSeek() && materialized.contains(core.seekTarget())) {
             restoreSeekTarget();
         } else if (hasViewportLock()) {
             restoreViewportLock();
@@ -750,7 +750,7 @@ void LongListWidget::commitItemGeometryNow(int index)
 
     if (geometryChanged) {
         updateScrollBarRange(oldOffset);
-        if (core.hasSeek() && core.seekTarget() >= 0 && materialized.contains(core.seekTarget())) {
+        if (core.hasSeek() && materialized.contains(core.seekTarget())) {
             restoreSeekTarget();
         } else if (hasViewportLock()) {
             restoreViewportLock();
@@ -1170,7 +1170,7 @@ void LongListWidget::synchronize()
     const RequestReason reason = core.hasSeek() ? RequestReason::Seek : pendingSyncReason;
     pendingSyncReason = RequestReason::Scroll;
     Range desired = core.hasSeek() ? desiredRangeForSeek() : desiredRangeForViewport();
-    const int preferredCenter = core.hasSeek() && core.seekTarget() >= 0
+    const int preferredCenter = core.hasSeek()
         ? core.seekTarget()
         : (desired.isValid() ? (desired.first + desired.last) / 2 : -1);
     desired = clampToBudget(desired, preferredCenter);
@@ -1237,7 +1237,7 @@ LongListWidget::Range LongListWidget::desiredRangeForViewport(int scrollValue) c
 
 LongListWidget::Range LongListWidget::desiredRangeForSeek() const
 {
-    if (!core.hasSeek() || core.seekTarget() < 0 || core.size() <= 0)
+    if (!core.hasSeek() || core.size() <= 0)
         return {};
     const bool ready = materialized.contains(core.seekTarget());
     const qint64 top = ready ? contentOffsetForScrollValue(scrollValueForContentOffset(
@@ -1388,7 +1388,7 @@ void LongListWidget::commitGeometry(bool heightIndexChanged)
 
     if (geometryChanged) {
         updateScrollBarRange(oldOffset);
-        if (core.hasSeek() && core.seekTarget() >= 0 && materialized.contains(core.seekTarget())) {
+        if (core.hasSeek() && materialized.contains(core.seekTarget())) {
             restoreSeekTarget();
         } else if (hasViewportLock()) {
             restoreViewportLock();
@@ -1454,7 +1454,7 @@ void LongListWidget::restoreAnchor(const ViewAnchor& anchor)
 
 void LongListWidget::restoreSeekTarget()
 {
-    if (!core.hasSeek() || core.seekTarget() < 0 || core.seekTarget() >= core.size()) {
+    if (!core.hasSeek() || core.seekTarget() >= core.size()) {
         return;
     }
     const qint64 offset = core.seekOffset(core.seekTarget(), viewport()->height());
@@ -1631,7 +1631,7 @@ void LongListWidget::onSliderMoved(int value)
 
 void LongListWidget::activateSeekTarget()
 {
-    if (!core.hasSeek() || core.seekTarget() < 0) {
+    if (!core.hasSeek()) {
         return;
     }
     scheduleSync(RequestReason::Seek);
