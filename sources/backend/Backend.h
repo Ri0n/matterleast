@@ -63,6 +63,7 @@ class ConversationsManager;
 class PendingPostService;
 class DraftService;
 class AppNavigationService;
+class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
 
@@ -76,7 +77,8 @@ public:
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
             PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr,
+            AttachmentService* attachments = nullptr);
     // End the session while preserving the externally supplied data store.
     void suspendSession();
     ~Backend() override;
@@ -347,6 +349,7 @@ public:
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
+    AttachmentService& attachments();
     FollowingModel& followingModel();
     ConversationsManager& conversations();
     PendingPostService& pendingPosts();
@@ -477,6 +480,7 @@ private:
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     QPointer<AppNavigationService> _navigation;
+    QPointer<AttachmentService> _attachments;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;

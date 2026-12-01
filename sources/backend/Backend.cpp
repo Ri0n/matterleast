@@ -344,7 +344,8 @@ Backend::Backend(QObject *parent)
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
                  PendingPostService* outbox, DraftService* drafts,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation)
+                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation,
+                 AttachmentService* attachments)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -356,6 +357,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_drafts(drafts)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_navigation(navigation)
+,_attachments(attachments)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -459,6 +461,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 
 Backend::~Backend()
 {
+    if (_attachments)
+        _attachments->detachBackend(*this);
     if (_navigation)
         _navigation->detachBackend(*this);
     if (_posts)
@@ -714,6 +718,8 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     _authExpiryNotified = false;
 	isLoggedIn = true;
+    if (_attachments)
+        _attachments->setBackend(this);
 	retrieveUserPreferences ();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
@@ -781,9 +787,11 @@ void Backend::resetSession(bool clearStorage)
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (auto* attachments = findChild<AttachmentService*>(
-            QString(), Qt::FindDirectChildrenOnly)) {
-        attachments->clearSessionState();
+    if (_attachments) {
+        if (clearStorage)
+            _attachments->clearSessionState();
+        else
+            _attachments->detachBackend(*this);
     }
 	webSocketConnector.close ();
     // Session projections must not retain pointers into the old Storage after
@@ -830,10 +838,8 @@ void Backend::prepareForLogout()
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (auto* attachments = findChild<AttachmentService*>(
-            QString(), Qt::FindDirectChildrenOnly)) {
-        attachments->clearSessionState();
-    }
+    if (_attachments)
+        _attachments->detachBackend(*this);
 }
 
 void Backend::logout(std::function<void()> callback)
@@ -2440,6 +2446,15 @@ FollowingModel& Backend::followingModel()
     if (loggedIn() || _following->parent() == this)
         _following->setBackend(this);
     return *_following;
+}
+
+AttachmentService& Backend::attachments()
+{
+    if (!_attachments) {
+        _attachments = new AttachmentService(this);
+        _attachments->setBackend(this);
+    }
+    return *_attachments;
 }
 
 PostRepository& Backend::postRepository()

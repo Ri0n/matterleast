@@ -14,6 +14,7 @@
 #include "build-config.h"
 #include "backend/Backend.h"
 #include "backend/AttachmentService.h"
+#include "AccountTestSession.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/post/attachments/PostAttachmentList.h"
 #include "chat-area/post/attachments/AttachmentSaveFile.h"
@@ -110,7 +111,9 @@ private slots:
 
     void savedFileLookupFallsBackToOlderValidCopy()
     {
-        Backend backend;
+        Account account(QStringLiteral("attachment-test"), nullptr);
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         auto& service = AttachmentService::instance(backend);
@@ -129,6 +132,14 @@ private slots:
         QVERIFY(QFile::remove(second));
         QCOMPARE(service.localFilePath(id, data.size()), first);
         QCOMPARE(service.localFilePath(QStringLiteral("different-id")), QString());
+        session.reset();
+        QVERIFY(!service.online());
+        QCOMPARE(service.localFilePath(id, data.size()), first);
+        session = AccountTestSession::create(account);
+        QCOMPARE(&session->attachments(), &service);
+        QCOMPARE(service.localFilePath(id, data.size()), first);
+        service.clearSessionState();
+        QCOMPARE(service.localFilePath(id), QString());
     }
 
     void fourAttachmentsUseCollapsedRowsWithoutPreviews()

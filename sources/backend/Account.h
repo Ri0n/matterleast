@@ -22,6 +22,7 @@ class PendingPostService;
 class DraftService;
 class EmojiRegistry;
 class AppNavigationService;
+class AttachmentService;
 class AccountManager;
 class BackendChannel;
 class AbstractPostSource;
@@ -55,6 +56,7 @@ public:
     PendingPostService& outbox();
     DraftService& drafts();
     AppNavigationService& navigation();
+    AttachmentService& attachments();
     EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
     const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     // Acquire the existing retained source, or create a new presentation chain.
@@ -112,6 +114,7 @@ private:
     std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<DraftService> _drafts;
     std::unique_ptr<AppNavigationService> _navigation;
+    std::unique_ptr<AttachmentService> _attachments;
     // Connecting hides the unverified session; retirement keeps a published
     // session accessible until all consumers acknowledge teardown.
     QPointer<Backend> _session;

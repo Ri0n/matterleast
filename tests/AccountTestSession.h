@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "backend/Account.h"
+#include "backend/AttachmentService.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
@@ -38,6 +39,7 @@ public:
         account.outbox().setBackend(session.get());
         account.drafts().setBackend(session.get());
         account.navigation().setBackend(session.get());
+        account.attachments().setBackend(session.get());
         return session;
     }
 };

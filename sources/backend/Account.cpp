@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
@@ -100,6 +101,13 @@ AppNavigationService& Account::navigation()
     return *_navigation;
 }
 
+AttachmentService& Account::attachments()
+{
+    if (!_attachments)
+        _attachments = std::make_unique<AttachmentService>();
+    return *_attachments;
+}
+
 AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QString& rootId,
                                              QObject& owner, bool& restored)
 {
@@ -176,7 +184,7 @@ Backend* Account::createPendingBackend()
         : QString();
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
         &posts(), &following(), &conversations(), &outbox(), &drafts(),
-        _emojiRegistry, &navigation()));
+        _emojiRegistry, &navigation(), &attachments()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -510,6 +518,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    if (_attachments)
+        _attachments->clearSessionState();
     _emojiRegistry->clearCustomEmojis();
     if (_navigation)
         _navigation->cancelPendingNavigation();
