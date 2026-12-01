@@ -20,6 +20,7 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
+class EmojiRegistry;
 class AccountManager;
 class BackendChannel;
 class AbstractPostSource;
@@ -52,6 +53,7 @@ public:
     ConversationsManager& conversations();
     PendingPostService& outbox();
     DraftService& drafts();
+    EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     // Acquire the existing retained source, or create a new presentation chain.
     AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
                                           QObject& owner, bool& restored);
@@ -99,6 +101,7 @@ private:
     AccountManager* const _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
+    const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     std::unique_ptr<PostRepository> _posts;
     std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<ConversationsManager> _conversations;

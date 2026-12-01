@@ -187,10 +187,24 @@ CustomEmojiService::CustomEmojiService(Backend& backend)
 {
     removeLegacyUnscopedEmojiCache();
     pruneCustomEmojiDiskCache();
-    connect(&_backend.emojiRegistry(),
+}
+
+void CustomEmojiService::setRegistryActive(bool active)
+{
+    if (_registryActive == active)
+        return;
+    _registryActive = active;
+    auto& registry = _backend.emojiRegistry();
+    if (!active) {
+        disconnect(&registry, nullptr, this, nullptr);
+        resetSession();
+        return;
+    }
+    registry.dropMissingCustomEmojiFiles();
+    connect(&registry,
             &EmojiRegistry::customEmojiRequested,
             this, &CustomEmojiService::ensureEmoji);
-    connect(&_backend.emojiRegistry(),
+    connect(&registry,
             &EmojiRegistry::customEmojiAdded,
             this, [this](const QString& name) {
         // Search, on-demand browsing and lazy per-name resolution can race.
@@ -232,7 +246,7 @@ void CustomEmojiService::ensureEmoji(const QString& name)
 {
     // EmojiRegistry emits customEmojiRequested only after its local lookup misses,
     // so looking it up again here would recurse back into this slot.
-    if (!isValidCustomEmojiName(name)
+    if (!_registryActive || !isValidCustomEmojiName(name)
         || _pendingNames.contains(name)
         || _inFlightNames.contains(name)
         || _missingNames.contains(name)) {
@@ -253,7 +267,7 @@ void CustomEmojiService::ensureEmoji(const QString& name)
 void CustomEmojiService::searchEmojis(const QString& term)
 {
     const QString search = term.trimmed();
-    if (search.isEmpty() || _searchesInFlight.contains(search)) {
+    if (!_registryActive || search.isEmpty() || _searchesInFlight.contains(search)) {
         return;
     }
 
@@ -294,7 +308,7 @@ void CustomEmojiService::searchEmojis(const QString& term)
 
 void CustomEmojiService::ensureBrowsePageLoaded()
 {
-    if (_browsePageRequested) {
+    if (!_registryActive || _browsePageRequested) {
         return;
     }
     _browsePageRequested = true;
@@ -331,7 +345,7 @@ void CustomEmojiService::ensureBrowsePageLoaded()
 void CustomEmojiService::flushPendingNames()
 {
     _flushScheduled = false;
-    if (_pendingNames.isEmpty()) {
+    if (!_registryActive || _pendingNames.isEmpty()) {
         return;
     }
 

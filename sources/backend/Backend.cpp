@@ -342,7 +342,8 @@ Backend::Backend(QObject *parent)
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
-                 PendingPostService* outbox, DraftService* drafts)
+                 PendingPostService* outbox, DraftService* drafts,
+                 std::shared_ptr<EmojiRegistry> emojiRegistry)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -352,7 +353,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_conversations(conversations)
 ,_outbox(outbox)
 ,_drafts(drafts)
-,_emojiRegistry()
+,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -448,9 +449,9 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             }));
     });
 
-    // Keep the backend-scoped lazy custom resolver connected before
-    // login/post loading so registry misses can never be lost.
-    (void)CustomEmojiService::instance(*this);
+    // Standalone sessions retain the original local resolver behavior. An
+    // account's shared registry is bound only after identity verification.
+    CustomEmojiService::instance(*this).setRegistryActive(!emojiRegistry);
 	(void)RealtimeFallbackService::instance(*this);
 }
 
@@ -616,6 +617,7 @@ void Backend::cancelPendingLogin()
     HTTPConnector::resetSessionTransports(&_networkSession);
     _networkSession.clearToken();
     _lastLoginFailureTransient = false;
+    CustomEmojiService::instance(*this).setRegistryActive(false);
 }
 
 void Backend::setCurrentChannel (BackendChannel& channel)
@@ -706,12 +708,13 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	isLoggedIn = true;
 	retrieveUserPreferences ();
 
+    CustomEmojiService::instance(*this).setRegistryActive(true);
     // Prewarm only the small reaction working set. Built-in names resolve
     // locally; unknown names trigger CustomEmojiService's lazy lookup and disk
     // cache. Do not enumerate/download the server's custom-emoji catalog.
     for (const QString& emojiName :
          ReactionUsageTracker::instance(_networkSession.host()).topNames(10)) {
-        (void)_emojiRegistry.resolveByName(emojiName);
+        (void)_emojiRegistry->resolveByName(emojiName);
     }
 
 	//retrieveAllPublicTeams ();
@@ -742,8 +745,9 @@ void Backend::resetSession(bool clearStorage)
     _accountCatalogReady = false;
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
-    CustomEmojiService::instance(*this).resetSession();
-    _emojiRegistry.clearCustomEmojis();
+    CustomEmojiService::instance(*this).setRegistryActive(false);
+    if (clearStorage)
+        _emojiRegistry->clearCustomEmojis();
 
 	/*
 	 * This is important. Disconnect all signals. Added lambda functions are not removed when
@@ -795,6 +799,7 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
+    CustomEmojiService::instance(*this).setRegistryActive(false);
     serverDialogsMap.clear();
     if (isLoggedIn) {
         emit sessionEnding();

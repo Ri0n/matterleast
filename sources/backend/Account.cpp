@@ -35,6 +35,7 @@ Account::Account(const QString& id, AccountManager* manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
+    , _emojiRegistry(std::make_shared<EmojiRegistry>())
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     , _avatars(std::make_unique<AvatarService>(*_storage))
 #endif
@@ -165,7 +166,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts(), _emojiRegistry));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -499,6 +500,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    _emojiRegistry->clearCustomEmojis();
     if (_outbox)
         _outbox->clear();
     if (_drafts)

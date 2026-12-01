@@ -31,6 +31,7 @@ public:
 
     void ensureEmoji(const QString& name);
     void resetSession();
+    void setRegistryActive(bool active);
     /** Search the server-side custom-emoji catalog and cache matching images. */
     void searchEmojis(const QString& term);
 
@@ -54,6 +55,7 @@ private:
     QSet<QString> _inFlightNames;
     QCache<QString, char> _missingNames;
     QSet<QString> _searchesInFlight;
+    bool _registryActive = false;
     bool _flushScheduled = false;
     bool _batchLookupSupported = true;
     bool _browsePageRequested = false;
