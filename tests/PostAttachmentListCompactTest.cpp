@@ -57,7 +57,8 @@ private slots:
 
     void savedAttachmentsOpenWithoutAnotherDownload()
     {
-        Account account(QStringLiteral("attachment-widget-test"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-widget-test"));
         auto session = AccountTestSession::create(account);
         Backend& backend = *session;
         QTemporaryDir folder;
@@ -115,7 +116,8 @@ private slots:
 
     void savedFileLookupFallsBackToOlderValidCopy()
     {
-        Account account(QStringLiteral("attachment-test"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-test"));
         auto session = AccountTestSession::create(account);
         Backend& backend = *session;
         QTemporaryDir folder;

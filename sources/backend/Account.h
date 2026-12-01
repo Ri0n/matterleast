@@ -38,7 +38,6 @@ class Account final : public QObject
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(int connectionState READ connectionStateInt NOTIFY stateChanged)
 public:
-    Account(const QString& id, AccountManager* manager);
     ~Account() override;
 
 #ifdef MATTERLEAST_HAVE_GRAPHICS
@@ -88,6 +87,7 @@ signals:
 private:
     friend class AccountManager;
     friend class AccountTestSession;
+    Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
     Backend* createPendingBackend();
@@ -106,7 +106,7 @@ private:
     void clearSessionServices();
 
     const QString _accountId;
-    AccountManager* const _manager;
+    AccountManager& _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;

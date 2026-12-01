@@ -385,7 +385,8 @@ private slots:
 
     void directChatSubscribesToLatePeerPresence()
     {
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         auto& storage = backend.getStorage();

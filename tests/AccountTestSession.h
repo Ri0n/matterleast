@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -22,6 +23,11 @@ namespace Mattermost {
 class AccountTestSession
 {
 public:
+    static Account& createAccount(AccountManager& manager, const QString& id)
+    {
+        return *manager.ensureAccount(id);
+    }
+
     static bool present(MainWindow& window, Account& account)
     {
         return window.synchronizeAccountSession(account);

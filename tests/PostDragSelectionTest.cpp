@@ -158,7 +158,8 @@ bool hasPixmap(const QLabel* label)
 
 struct Thread {
     std::unique_ptr<Server> server;
-    std::unique_ptr<Account> account;
+    std::unique_ptr<AccountManager> manager;
+    Account* account = nullptr;
     std::unique_ptr<Backend> backend;
     std::unique_ptr<ChatArea> area;
     ChatLogWidget* log = nullptr;
@@ -172,7 +173,8 @@ void openThread(Thread& thread, const QString& secondMessage, bool secondHasImag
     thread.server->secondMessage = secondMessage;
     thread.server->secondHasImage = secondHasImage;
     QVERIFY(thread.server->listen(QHostAddress::LocalHost));
-    thread.account = std::make_unique<Account>(QStringLiteral("fixture-account"), nullptr);
+    thread.manager = std::make_unique<AccountManager>();
+    thread.account = &AccountTestSession::createAccount(*thread.manager, QStringLiteral("fixture-account"));
     thread.backend = AccountTestSession::create(*thread.account);
     thread.backend->networkSession().setHost(
         QStringLiteral("http://127.0.0.1:%1/").arg(thread.server->serverPort()));
@@ -186,7 +188,7 @@ void openThread(Thread& thread, const QString& secondMessage, bool secondHasImag
         {"display_name", "Chan"}, {"team_id", "team"}});
     QVERIFY(channel);
 
-    thread.area = std::make_unique<ChatArea>(thread.account.get(), *channel, RootId, nullptr);
+    thread.area = std::make_unique<ChatArea>(thread.account, *channel, RootId, nullptr);
     thread.area->resize(900, 700);
     thread.area->show();
     QVERIFY(QTest::qWaitForWindowExposed(thread.area.get()));

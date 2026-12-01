@@ -368,8 +368,9 @@ private slots:
 
     void retainedNavigationResolvesCachedChannelsWithoutBackend()
     {
-        Account account(QStringLiteral("cached"), nullptr);
-        Account other(QStringLiteral("other"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("cached"));
+        Account& other = AccountTestSession::createAccount(accountManager, QStringLiteral("other"));
         // A retained group channel belongs to an already identified account.
         // Storage needs the login user to normalize the group display name.
         QVERIFY(account.storage()->addUser(
@@ -445,7 +446,8 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -484,7 +486,8 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -587,7 +590,8 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -648,7 +652,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -739,7 +744,8 @@ private slots:
         MLOptions::instance()->setValue(key, QByteArray());
         QSystemTrayIcon tray;
         {
-            Account account(QStringLiteral("fixture-account"), nullptr);
+            AccountManager accountManager;
+            Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
             auto backendSession = AccountTestSession::create(account);
             Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -792,7 +798,8 @@ private slots:
             delete detached;
         }
         {
-            Account account(QStringLiteral("fixture-account"), nullptr);
+            AccountManager accountManager;
+            Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
             auto backendSession = AccountTestSession::create(account);
             Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -837,7 +844,8 @@ private slots:
         // fixture. saveSession() otherwise intentionally refuses to write
         // before the one-time restoreSession() readiness gate has run.
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -891,7 +899,8 @@ private slots:
         MLOptions::instance()->setValue(
             sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -944,7 +953,8 @@ private slots:
                 {"active_tab", destination}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1012,7 +1022,8 @@ private slots:
                 {"active_tab", destination}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1104,7 +1115,8 @@ private slots:
                 {"focused_window", detached}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1237,7 +1249,8 @@ private slots:
         const QJsonObject snapshot {{"version", 1}, {"tabs", QJsonArray {destination}},
                                     {"active_tab", destination}};
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1270,7 +1283,8 @@ private slots:
         const QByteArray original = QJsonDocument(QJsonObject {{"version", 1},
             {"tabs", QJsonArray {destination}}, {"active_tab", destination}}).toJson();
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), original);
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1331,7 +1345,8 @@ private slots:
         server.crtMentionFixture = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1381,7 +1396,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1451,7 +1467,8 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, false);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1530,7 +1547,8 @@ private slots:
         // Fully measured compact replies must still exceed the viewport.
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1643,7 +1661,8 @@ private slots:
         QFETCH(int, height);
         server.replyCount = replies;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1750,7 +1769,8 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -1901,7 +1921,8 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2030,7 +2051,8 @@ private slots:
         } restore {originalPolicy};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2113,7 +2135,8 @@ private slots:
         // Fully measured compact replies must still exceed the viewport.
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2188,7 +2211,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2332,7 +2356,8 @@ private slots:
         const bool originalFormat = formatOption->value().toBool();
         formatOption->setValue(true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         auto& storage = backend.getStorage();
@@ -2477,7 +2502,8 @@ private slots:
         server.delayMs = 20;
         server.replyCount = 731;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2691,7 +2717,8 @@ private slots:
         server.startupChannels = true;
         server.secondChannel = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account("a", nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, "a");
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2747,7 +2774,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("a"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("a"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
@@ -2802,8 +2830,9 @@ private slots:
         serverB.startupChannels = true;
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
-        Account accountA("a", nullptr);
-        Account accountB("b", nullptr);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, "a");
+        Account& accountB = AccountTestSession::createAccount(accountManager, "b");
         auto firstSession = AccountTestSession::create(accountA);
         Backend& first = *firstSession;
         auto secondSession = AccountTestSession::create(accountB);
@@ -2910,8 +2939,9 @@ private slots:
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
 
-        Account accountA(QStringLiteral("a"), nullptr);
-        Account accountB(QStringLiteral("b"), nullptr);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, QStringLiteral("a"));
+        Account& accountB = AccountTestSession::createAccount(accountManager, QStringLiteral("b"));
         auto backendASession = AccountTestSession::create(accountA);
         Backend& backendA = *backendASession;
         auto backendBSession = AccountTestSession::create(accountB);
@@ -3004,8 +3034,9 @@ private slots:
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
 
-        Account accountA(QStringLiteral("a"), nullptr);
-        Account accountB(QStringLiteral("b"), nullptr);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, QStringLiteral("a"));
+        Account& accountB = AccountTestSession::createAccount(accountManager, QStringLiteral("b"));
         auto backendASession = AccountTestSession::create(accountA);
         Backend& backendA = *backendASession;
         auto backendBSession = AccountTestSession::create(accountB);

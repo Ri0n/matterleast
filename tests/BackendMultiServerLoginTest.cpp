@@ -2101,7 +2101,8 @@ private slots:
         // navigation controller immediately synchronized using that dead widget.
         FakeMattermostServer server(QByteArrayLiteral("exit-account"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("exit-account-local"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("exit-account-local"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         bool ready = false;

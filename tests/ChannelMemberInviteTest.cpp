@@ -761,7 +761,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         // Tests without login explicitly supply this Backend's server origin.
@@ -850,7 +851,8 @@ private slots:
 
     void rawEphemeralDispatchReportsRealConsumption()
     {
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         auto* channel = makeChannel(backend);
@@ -996,7 +998,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         // Tests without login explicitly supply this Backend's server origin.
@@ -1050,7 +1053,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         // Tests without login explicitly supply this Backend's server origin.
@@ -1101,7 +1105,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         // Tests without login explicitly supply this Backend's server origin.
@@ -1150,7 +1155,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Account account(QStringLiteral("fixture-account"), nullptr);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
         auto backendSession = AccountTestSession::create(account);
         Backend& backend = *backendSession;
         // Tests without login explicitly supply this Backend's server origin.

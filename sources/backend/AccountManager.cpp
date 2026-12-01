@@ -48,7 +48,18 @@ AccountManager::AccountManager(QObject* parent)
 #endif
 }
 
-AccountManager::~AccountManager() = default;
+AccountManager::~AccountManager()
+{
+    // QObject would otherwise delete children after our members (including
+    // the catalog and view sessions' registry) have been destroyed.
+    // Include discarded provisional accounts awaiting deleteLater.
+    const auto accounts = findChildren<Account*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* item : accounts) {
+        disconnect(item, nullptr, this, nullptr);
+        _byId.remove(item->id());
+        delete item;
+    }
+}
 
 void AccountManager::onNetworkChanged()
 {
@@ -207,7 +218,7 @@ Account* AccountManager::ensureAccount(const QString& id)
 {
     if (Account* existing = account(id))
         return existing;
-    auto* added = new Account(id, this);
+    auto* added = new Account(id, *this);
     _byId.insert(id, added);
     connect(added, &Account::stateChanged, this,
             [this] { rebuildModel(); });
