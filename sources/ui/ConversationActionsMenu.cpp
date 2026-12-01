@@ -258,10 +258,10 @@ void ConversationActionsMenu::populate(
 {
     // The caller owns the menu. Never capture a sidebar row or ChatArea:
     // reconciliation or tab changes can destroy them while a menu is open.
-    Backend* backendPtr = &backend;
+    const QPointer<Backend> backendPtr(&backend);
     const QPointer<QWidget> parentGuard(dialogParent);
     const auto activeChannel = [backendPtr, channelId] {
-        return getChannel(*backendPtr, channelId);
+        return backendPtr ? getChannel(*backendPtr, channelId) : nullptr;
     };
     const auto resolveTeam = [backendPtr, activeChannel, teamId] {
         const BackendChannel* channel = activeChannel();
@@ -274,7 +274,7 @@ void ConversationActionsMenu::populate(
         addAction(menu, QStringLiteral("openConversationInTabAction"),
                   QObject::tr("Open in new tab"), QStringLiteral(":/icons/open-in-new-tab"),
                   [backendPtr, channelId] {
-            AppNavigationService::instance(*backendPtr).openChannelInTab(channelId);
+            if (backendPtr) AppNavigationService::instance(*backendPtr).openChannelInTab(channelId);
         });
     }
 
@@ -282,10 +282,11 @@ void ConversationActionsMenu::populate(
               QObject::tr("Search in conversation"), QStringLiteral(":/icons/search"),
               [backendPtr, channelId] {
         // Both the header and the sidebar route through the same search page.
+        if (!backendPtr) return;
         for (QWidget* widget : QApplication::topLevelWidgets()) {
             auto* window = qobject_cast<MainWindow*>(widget);
-            if (window && &window->backendInstance() == backendPtr) {
-                window->openMessageSearchInChannel(channelId);
+            if (window && window->admitsNavigationBackend(*backendPtr)) {
+                window->openMessageSearchForBackend(*backendPtr, channelId);
                 break;
             }
         }
@@ -336,6 +337,7 @@ void ConversationActionsMenu::populate(
         menu, QStringLiteral("toggleConversationFavoriteAction"),
         QObject::tr("Add to Favorites"), QStringLiteral(":/icons/heart-outline"),
         [backendPtr, channelId, resolveTeam, parentGuard] {
+        if (!backendPtr) return;
         BackendChannel* channel = getChannel(*backendPtr, channelId);
         if (!channel) {
             return;
@@ -394,6 +396,7 @@ void ConversationActionsMenu::populate(
     QObject::connect(categories, &QMenu::aboutToShow, categories,
                      [categories, backendPtr, channelId, resolveTeam, parentGuard] {
         categories->clear();
+        if (!backendPtr) return;
         auto& sidebar = ConversationsManager::instance(*backendPtr);
         const QString currentTeam = resolveTeam();
         const SidebarTeamState* state = sidebar.teamState(currentTeam);
@@ -417,6 +420,7 @@ void ConversationActionsMenu::populate(
                 QObject::connect(action, &QAction::triggered, categories,
                                  [backendPtr, currentTeam, channelId,
                                   destinationId = id, parentGuard] {
+                    if (!backendPtr) return;
                     auto& service = ConversationsManager::instance(*backendPtr);
                     if (const SidebarTeamState* snapshot =
                             service.teamState(currentTeam)) {
@@ -455,7 +459,7 @@ void ConversationActionsMenu::populate(
                 parentGuard, QObject::tr("Create category"),
                 QObject::tr("Category name:"), QLineEdit::Normal,
                 QString(), &accepted).trimmed();
-            if (!accepted || name.isEmpty()) {
+            if (!backendPtr || !accepted || name.isEmpty()) {
                 return;
             }
             auto& service = ConversationsManager::instance(*backendPtr);
@@ -466,6 +470,7 @@ void ConversationActionsMenu::populate(
                 currentTeam, name,
                 [backendPtr, channelId, currentTeam, parentGuard](
                     const SidebarCategory& newCategory) {
+                if (!backendPtr) return;
                 ConversationsManager::instance(*backendPtr).moveChannelToCategory(
                     currentTeam, channelId, newCategory.id,
                     [parentGuard](bool ok) {
@@ -483,6 +488,7 @@ void ConversationActionsMenu::populate(
         menu, QStringLiteral("removeConversationFromCategoryAction"),
         QObject::tr("Remove from category"), QStringLiteral(":/icons/menu-folder"),
         [backendPtr, channelId, resolveTeam, parentGuard] {
+        if (!backendPtr) return;
         ConversationsManager::instance(*backendPtr).removeChannelFromCustomCategory(
             resolveTeam(), channelId, [parentGuard](bool ok) {
             warnIfFailed(parentGuard, QObject::tr("Remove from category"),
@@ -491,8 +497,8 @@ void ConversationActionsMenu::populate(
     });
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
                      [removeCategory, categories, backendPtr, channelId, resolveTeam] {
-        const SidebarTeamState* state =
-            ConversationsManager::instance(*backendPtr).teamState(resolveTeam());
+        const SidebarTeamState* state = backendPtr
+            ? ConversationsManager::instance(*backendPtr).teamState(resolveTeam()) : nullptr;
         categories->menuAction()->setEnabled(state != nullptr);
         const SidebarCategory* source = state
             ? state->category(sourceCategoryId(*state, channelId)) : nullptr;
@@ -597,7 +603,7 @@ void ConversationActionsMenu::populate(
                 const QPointer<BackendChannel> liveChannel(channel);
                 QObject::connect(dialog, &QDialog::accepted, dialog,
                                  [backendPtr, liveChannel, dialog] {
-                    if (liveChannel) {
+                    if (backendPtr && liveChannel) {
                         backendPtr->editChannelProperties(
                             *liveChannel, dialog->getNewProperties());
                     }
@@ -609,11 +615,11 @@ void ConversationActionsMenu::populate(
         addAction(menu, QStringLiteral("leaveConversationAction"),
                   QObject::tr("Leave channel"), QStringLiteral(":/icons/menu-logout"),
                   [backendPtr, activeChannel, parentGuard] {
-            BackendChannel* channel = activeChannel();
+            const QPointer<BackendChannel> channel(activeChannel());
             if (channel && QMessageBox::question(
                     parentGuard, QObject::tr("Leave channel"),
                     QObject::tr("Leave the channel “%1”?")
-                        .arg(channel->display_name)) == QMessageBox::Yes) {
+                        .arg(channel->display_name)) == QMessageBox::Yes && backendPtr && channel) {
                 backendPtr->leaveChannel(*channel);
             }
         });

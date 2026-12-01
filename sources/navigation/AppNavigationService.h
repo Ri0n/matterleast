@@ -93,6 +93,7 @@ private:
     Storage& storage;
     PostRepository& repository;
     QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection;
     QPointer<QObject> presentationOwner;
     ExistingDestinationActivator existingDestinationActivator;
     QMetaObject::Connection presentationDestroyed;

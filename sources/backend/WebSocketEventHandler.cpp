@@ -31,9 +31,6 @@
 #include <QTimer>
 #include "Backend.h"
 #include "PostRepository.h"
-#include "DraftService.h"
-#include "ConversationsManager.h"
-#include "FollowingModel.h"
 #include "ThreadFollowService.h"
 #include "Storage.h"
 #include "types/BackendTeam.h"
@@ -76,9 +73,7 @@ void WebSocketEventHandler::handleEvent (const ChannelViewedEvent& event)
 	QString channelName = channel ? channel->name : event.channelId;
 
 	if (channel) {
-		PostRepository::instance(backend).recordChannelOpened(channel->id);
-        ConversationsManager::instance(backend).applyServerChannelViewed(
-            *channel, channel->last_post_at);
+        emit backend.serverChannelViewed(*channel, channel->last_post_at);
 		emit channel->onViewed ();
 		emit backend.onChannelViewed (*channel);
 	}
@@ -90,14 +85,13 @@ void WebSocketEventHandler::handleEvent(const MultipleChannelsViewedEvent& event
         return;
     }
 
-    auto& sidebar = ConversationsManager::instance(backend);
     for (auto it = event.channelTimes.cbegin(); it != event.channelTimes.cend(); ++it) {
         BackendChannel* channel = storage.getChannelById(it.key());
         if (!channel) {
             continue;
         }
 
-        sidebar.applyServerChannelViewed(*channel, it.value());
+        emit backend.serverChannelViewed(*channel, it.value());
 
         // Keep the existing semantic fan-out used by FollowingModel and other
         // consumers. Do not call recordChannelOpened(): a read action performed
@@ -123,15 +117,14 @@ void WebSocketEventHandler::handlePostUnreadEvent(
     if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
         return;
     }
-    ConversationsManager::instance(backend).applyServerPostUnread(channelId, data);
-    FollowingModel::instance(backend).refresh();
+    emit backend.serverPostUnread(channelId, data);
 }
 
 void WebSocketEventHandler::handleDraftEvent(
     const QJsonObject& data,
     bool deleted)
 {
-    DraftService::instance(backend).applyRemoteDraftEvent(data, deleted);
+    emit backend.serverDraftChanged(data, deleted);
 }
 
 void WebSocketEventHandler::handleEvent(const ThreadUpdatedEvent& event)
@@ -144,10 +137,7 @@ void WebSocketEventHandler::handleEvent(const ThreadUpdatedEvent& event)
         return;
     }
 
-    // FollowingModel owns the canonical CRT snapshot/reconciliation logic.
-    // Coalesce server thread-state invalidations rather than duplicating that
-    // state machine in the websocket layer.
-    FollowingModel::instance(backend).noteThreadUpdated();
+    emit backend.serverThreadStateChanged();
 }
 
 void WebSocketEventHandler::handleEvent(const ThreadFollowChangedEvent& event)
@@ -174,11 +164,8 @@ void WebSocketEventHandler::handleEvent(const ThreadReadChangedEvent& event)
         return;
     }
 
-    // Mattermost emits this event for one thread, all threads in a channel,
-    // or all threads in a team. FollowingModel owns the canonical CRT snapshot
-    // and local manual-unread gating, so treat every form as one coalesced
-    // server-state invalidation instead of duplicating counter mutations here.
-    FollowingModel::instance(backend).noteThreadUpdated();
+    // A read change may cover one thread, a channel or a team.
+    emit backend.serverThreadStateChanged();
 }
 
 void WebSocketEventHandler::handleEvent (const PostEvent& event)
@@ -302,7 +289,7 @@ void WebSocketEventHandler::deliverPost(const QString& channelId,
     }
 
 	// A detached/docked thread can remain visible while its parent channel is no
-	// longer Backend::currentChannel and its channel-open horizon has expired.
+	// longer requested for timely updates and its channel-open horizon has expired.
 	// ThreadPostSource already leases its root post for exactly that lifetime.
 	// Admit replies to such a leased root without turning the entire cold channel
 	// into a resident working set.
@@ -407,8 +394,8 @@ void WebSocketEventHandler::handleEvent (const PostDeletedEvent& event)
 
 	if (channel) {
 		channel->deletePost(event.postId);
-        ConversationsManager::instance(backend).reconcileDeletedUnreadPost(
-            channel->id, event.createAt, event.authorId, !event.rootId.isEmpty());
+        emit backend.serverPostDeleted(
+            event.channelId, event.createAt, event.authorId, !event.rootId.isEmpty());
 	}
 }
 

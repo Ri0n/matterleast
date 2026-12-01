@@ -61,7 +61,7 @@ void PostWidget::refreshForwardedInfo()
     }
 
     const BackendUser* originalAuthor = info.originalAuthorId.isEmpty()
-        ? nullptr : backend_.getStorage().getUserById(info.originalAuthorId);
+        ? nullptr : storage().getUserById(info.originalAuthorId);
     const QString name = originalAuthor
         ? originalAuthor->getDisplayName() : QString();
     const QString text = name.isEmpty()
@@ -131,7 +131,7 @@ void PostWidget::refreshPermalinkPreviews()
 
         const QString userId = previewPost.value(QStringLiteral("user_id")).toString();
         QString authorName;
-        if (const BackendUser* author = backend_.getStorage().getUserById(userId)) {
+        if (const BackendUser* author = storage().getUserById(userId)) {
             authorName = author->getDisplayName();
         }
         if (authorName.isEmpty()) {
@@ -167,17 +167,17 @@ void PostWidget::refreshPermalinkPreviews()
                             hasAttachments);
         if (!previewFiles.empty()) {
             preview->setInteractiveAttachments(
-                backend_, previewFiles, authorName);
+                AttachmentService::instance(backend_), previewFiles, authorName);
         }
         connect(preview.get(),
                 &QuotedPostPreview::dimensionsChanged,
                 this,
                 &PostWidget::dimensionsChanged);
         preview->setActivatedCallback([this, postId] {
-            AppNavigationService::instance(backend_).openPost(postId);
+            navigation().openPost(postId);
         });
         preview->setLinkActivatedCallback([this](const QUrl& url) {
-            AppNavigationService::instance(backend_).openUrl(url);
+            navigation().openUrl(url);
         });
 
         ui->verticalLayout->insertWidget(insertIndex++, preview.get());

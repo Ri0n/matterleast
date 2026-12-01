@@ -511,8 +511,8 @@ private slots:
         ChannelTree tree;
         QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
         QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
-        auto* a = new DirectChannelItem(first, nullptr);
-        auto* b = new DirectChannelItem(second, nullptr);
+        auto* a = new DirectChannelItem(first.getStorage(), nullptr);
+        auto* b = new DirectChannelItem(second.getStorage(), nullptr);
         for (const auto& entry : {qMakePair(static_cast<QTreeWidgetItem*>(a), QStringLiteral("a")),
                                   qMakePair(static_cast<QTreeWidgetItem*>(b), QStringLiteral("b"))}) {
             entry.first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));

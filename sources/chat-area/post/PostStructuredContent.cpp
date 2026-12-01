@@ -164,7 +164,7 @@ void wireLinks(MessageContentWidget& content, PostWidget& postWidget)
         QObject::connect(browser, &QTextBrowser::anchorClicked,
                          browser, [guard](const QUrl& url) {
             if (guard) {
-                AppNavigationService::instance(guard->getBackend()).openUrl(url);
+                guard->navigation().openUrl(url);
             }
         });
     }

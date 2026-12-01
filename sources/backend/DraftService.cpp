@@ -148,6 +148,10 @@ void DraftService::setBackend(Backend* session)
 
     connect(session, &Backend::sessionEnding, sessionConnections.data(),
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::serverDraftChanged, sessionConnections.data(),
+            [this](const QJsonObject& data, bool deleted) {
+        applyRemoteDraftEvent(data, deleted);
+    });
     connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
             [this] { syncAllTeams(); });
     connect(session, &Backend::onWebSocketConnect, sessionConnections.data(),

@@ -48,7 +48,18 @@ AccountManager::AccountManager(QObject* parent)
 #endif
 }
 
-AccountManager::~AccountManager() = default;
+AccountManager::~AccountManager()
+{
+    // QObject would otherwise delete children after our members (including
+    // the catalog and view sessions' registry) have been destroyed.
+    // Include discarded provisional accounts awaiting deleteLater.
+    const auto accounts = findChildren<Account*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* item : accounts) {
+        disconnect(item, nullptr, this, nullptr);
+        _byId.remove(item->id());
+        delete item;
+    }
+}
 
 void AccountManager::onNetworkChanged()
 {
@@ -62,7 +73,7 @@ void AccountManager::reloadSessionAfterReplayGap(const QString& id)
     if (!item || !item->backend() || _retirements.contains(id))
         return;
     Backend* backend = item->backend();
-    qCWarning(accountRestoreLog) << "Unverified WebSocket replay; rebuilding session" << id;
+    qCWarning(accountRestoreLog) << "Protocol recovery failed; retiring session" << id;
     item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
     _retirements.insert(id, RetirementPhase::Preparing);
@@ -207,7 +218,7 @@ Account* AccountManager::ensureAccount(const QString& id)
 {
     if (Account* existing = account(id))
         return existing;
-    auto* added = new Account(id, this);
+    auto* added = new Account(id, *this);
     _byId.insert(id, added);
     connect(added, &Account::stateChanged, this,
             [this] { rebuildModel(); });
@@ -428,7 +439,8 @@ void AccountManager::reconcileActiveProfile()
     // objects synchronously. Every outgoing Backend is already fenced by
     // _suspendingProfileAccounts before any of those callbacks are delivered.
     for (Account* item : accounts) {
-        if (!admitted.contains(item->id()) && item->pendingBackend())
+        // Connecting includes a queued intent that has no Backend yet.
+        if (!admitted.contains(item->id()) && item->loginInProgress())
             item->cancelPending(AccountConnectionState::Disconnected);
     }
     for (const auto& entry : outgoing) {
@@ -455,6 +467,12 @@ bool AccountManager::isRetiring(const Backend* backend) const
 {
     const Account* item = accountForBackend(backend);
     return item && item->backend() == backend && _retirements.contains(item->id());
+}
+
+bool AccountManager::retainsAccountData(const Account& account) const
+{
+    const auto it = _retirements.constFind(account.id());
+    return it != _retirements.cend() && it.value() == RetirementPhase::Suspension;
 }
 
 bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
@@ -708,7 +726,16 @@ bool AccountManager::disconnectAccount(const QString& id)
     if (!item || _retirements.contains(id))
         return false;
     Backend* backend = item->backend();
-    if (!backend || item->state() != AccountConnectionState::Connected)
+    if (!backend) {
+        if (!item->loginInProgress()
+            && item->state() != AccountConnectionState::Unavailable)
+            return false;
+        item->_manuallyDisconnected = true;
+        item->cancelRetry();
+        item->cancelPending(AccountConnectionState::Disconnected);
+        return true;
+    }
+    if (item->state() != AccountConnectionState::Connected)
         return false;
 
     // Mark the account before stopping the transport: WebSocket callbacks

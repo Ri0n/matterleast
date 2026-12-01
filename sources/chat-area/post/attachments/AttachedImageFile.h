@@ -32,7 +32,7 @@ class AttachedImageFile;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 class FilePreview;
 
@@ -40,7 +40,7 @@ class AttachedImageFile: public QWidget {
     Q_OBJECT
 
 public:
-    explicit AttachedImageFile (Backend& backend, const BackendFile& file, const QString& authorName, QWidget *parent = nullptr);
+    explicit AttachedImageFile (AttachmentService& attachments, const BackendFile& file, const QString& authorName, QWidget *parent = nullptr);
     ~AttachedImageFile();
 
     const QString& imageFileId() const { return fileId; }
@@ -49,7 +49,7 @@ public:
 
     // Copies the original file, falling back to an already rendered image when
     // the original cannot be downloaded or decoded.
-    static void copyFileImageToClipboard(Backend& backend,
+    static void copyFileImageToClipboard(AttachmentService& attachments,
                                          const QString& fileId,
                                          const QImage& fallback);
 private:
@@ -72,7 +72,7 @@ private:
     QPixmap                     sourcePixmap;
     bool                        fullPreviewDecodePending = false;
     QPoint                      _pressPosition;
-    Backend&		backend;
+    AttachmentService& attachments;
 };
 
 } /* namespace Mattermost */

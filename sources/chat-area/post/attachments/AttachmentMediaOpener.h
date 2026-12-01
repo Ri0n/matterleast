@@ -16,17 +16,16 @@
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 
-// Backend-scoped source provider. A detached qite player may outlive the post
-// and its ChatArea, so neither the media cache nor its source can belong to a
-// message widget. The opener is destroyed when the backend/session closes.
+// Account-scoped source provider. A detached qite player and its cache may
+// outlive the originating post and a replaced network session.
 class AttachmentMediaOpener final : public ITEMediaOpener
 {
     Q_OBJECT
 public:
-    static AttachmentMediaOpener& instance(Backend& backend);
+    static AttachmentMediaOpener& instance(AttachmentService& attachments);
     static QUrl sourceFor(const BackendFile& file);
     // Returns only a completed, private cached file. The caller may read it
     // concurrently with playback; writing a user destination remains the
@@ -44,11 +43,11 @@ public:
 private:
     struct Waiter;
     struct Entry;
-    explicit AttachmentMediaOpener(Backend& backend);
+    explicit AttachmentMediaOpener(AttachmentService& attachments);
     std::shared_ptr<Entry> ensureEntry(const QUrl& url);
     void cancelUnused(const QString& key);
 
-    Backend& _backend;
+    AttachmentService& _attachments;
     QTemporaryDir _directory;
     QHash<QString, std::shared_ptr<Entry>> _entries;
 };

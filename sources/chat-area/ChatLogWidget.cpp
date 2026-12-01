@@ -19,6 +19,7 @@
 #include "ChatArea.h"
 #include "channel-tree/AttentionActivationPolicy.h"
 #include "OutboxPostSource.h"
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/ServerUiService.h"
 #include "backend/FollowingModel.h"
@@ -191,20 +192,14 @@ ChatLogWidget::~ChatLogWidget()
     }
 }
 
-void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstance)
+void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
 {
-    backend = &backendInstance;
     chatArea = &chatAreaInstance;
-    // The Backend accessors return the retained account services for managed
-    // accounts and session-owned services for standalone fixtures.
-    following_ = &backendInstance.followingModel();
-    conversations_ = &backendInstance.conversations();
-    outbox_ = &backendInstance.pendingPosts();
-
-    ServerUiService::instance(backendInstance).registerEphemeralPostHandler(
-        this, [this](const QJsonObject& post) {
-            return receiveEphemeralMention(post);
-        });
+    following_ = &account.following();
+    conversations_ = &account.conversations();
+    outbox_ = &account.outbox();
+    connect(&account, &Account::sessionChanged, this, &ChatLogWidget::bindSession);
+    bindSession(account.backend());
 
     // A main conversation's oldest edge is not a useful permanent destination:
     // channel history keeps extending backwards as it is loaded. Threads are
@@ -246,6 +241,32 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
             &FollowingModel::changed, this,
             &ChatLogWidget::refreshUnreadEdgeBadge);
     refreshUnreadEdgeBadge();
+}
+
+void ChatLogWidget::bindSession(Backend* session)
+{
+    if (backend == session && (session || !sessionEndingConnection_)) return;
+    if (backend)
+        ServerUiService::instance(*backend).unregisterEphemeralPostHandler(this);
+    disconnect(sessionEndingConnection_);
+    disconnect(sessionDestroyedConnection_);
+    sessionEndingConnection_ = {};
+    sessionDestroyedConnection_ = {};
+    ++readProgressGeneration_;
+    readProgressInFlight_ = false;
+    readProgressTimer_->stop();
+    backend = session;
+    if (!session) {
+        ephemeralMentions_.clear();
+        return;
+    }
+    sessionEndingConnection_ = connect(session, &Backend::sessionEnding, this,
+                                      [this] { bindSession(nullptr); });
+    sessionDestroyedConnection_ = connect(session, &QObject::destroyed, this,
+                                         [this] { bindSession(nullptr); });
+    ServerUiService::instance(*session).registerEphemeralPostHandler(
+        this, [this](const QJsonObject& post) { return receiveEphemeralMention(post); });
+    scheduleReadCursorUpdate();
 }
 
 void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
@@ -1060,7 +1081,7 @@ void ChatLogWidget::queueReadProgress(const BackendPost& post, int index)
 
 void ChatLogWidget::flushReadProgress()
 {
-    if (!following_ || !conversations_ || !chatArea || !postSource
+    if (!backend || !following_ || !conversations_ || !chatArea || !postSource
         || readProgressInFlight_ || manualUnreadGate_.active()
         || observedReadPostId_.isEmpty() || observedReadAt_ <= readProgressSentAt_)
         return;

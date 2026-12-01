@@ -37,6 +37,7 @@ namespace Ui {
 class ChatArea;
 }
 
+class QAction;
 class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
@@ -55,6 +56,8 @@ namespace Mattermost {
 
 class AbstractPostSource;
 class Account;
+class AppNavigationService;
+class EmojiRegistry;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -68,15 +71,15 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
+    // The Account and its channel data must outlive this view.
     explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
     explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
-    // Transitional standalone construction for backend-only widget fixtures.
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize);
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea); //for thread window
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
     Account* account() const;
+    Backend* session() const;
+    // Temporary accessor for navigation callers that still require a live session.
 	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
@@ -159,10 +162,6 @@ private slots:
 private:
     friend class ChannelTree;
     friend class ChannelPageHost;
-    ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
-             QWidget* parent, bool initialize, Account* account);
-    ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
-             ChatArea* parentArea, Account* account);
     bool eventFilter(QObject* watched, QEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;
@@ -172,7 +171,14 @@ private:
 	void dragMoveEvent (QDragMoveEvent* event) override;
 	void dropEvent (QDropEvent* event) override;
 
+    AppNavigationService& navigation() const;
+    EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
+    void rebuildHeaderActions();
+    void bindSession(Backend* session);
+    void setSessionViewVisible(Backend* session, bool visible);
+    void bindComposerSession(QObject& context);
+    void setThreadFollowing(bool following);
     void refreshCallButton();
 	void refreshHeaderActionIcons();
 	void requestChannelMemberCount();
@@ -222,10 +228,13 @@ private:
     QPropertyAnimation* _typingFade = nullptr;
     bool _typingVisibleDesired = false;
 
+    Account& account_;
+    QPointer<Backend> session_;
+    QObject* sessionConnections_ = nullptr;
+    QAction* composerKTalkAction_ = nullptr;
+
 public:
 	Ui::ChatArea* ui;
-    QPointer<Account> _account;
-	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;
 	void init();

@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
@@ -31,8 +32,8 @@ int retryDelayMs(int failures)
 }
 }
 
-Account::Account(const QString& id, AccountManager* manager)
-    : QObject(manager)
+Account::Account(const QString& id, AccountManager& manager)
+    : QObject(&manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
@@ -43,19 +44,26 @@ Account::Account(const QString& id, AccountManager* manager)
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
-    if (manager) {
-        connect(manager, &AccountManager::viewDestinationsChanged,
-                this, &Account::openTimelinesChanged);
-        connect(manager, &AccountManager::layoutChanged,
-                this, &Account::openTimelinesChanged);
+    connect(&manager, &AccountManager::viewDestinationsChanged,
+            this, &Account::openTimelinesChanged);
+    connect(&manager, &AccountManager::layoutChanged,
+            this, &Account::openTimelinesChanged);
+}
+
+Account::~Account()
+{
+    _retryTimer.stop();
+    // Destroy the owned Backend before retained services. Previously released
+    // sessions are already inert and no longer children of this Account.
+    if (auto* session = _session.data()) {
+        disconnect(session, nullptr, this, nullptr);
+        delete session;
     }
 }
 
-Account::~Account() = default;
-
 const WorkspaceLayout::Account* Account::record() const
 {
-    return _manager->layout().account(_accountId);
+    return _manager.layout().account(_accountId);
 }
 
 PostRepository& Account::posts()
@@ -100,6 +108,13 @@ AppNavigationService& Account::navigation()
     return *_navigation;
 }
 
+AttachmentService& Account::attachments()
+{
+    if (!_attachments)
+        _attachments = std::make_unique<AttachmentService>();
+    return *_attachments;
+}
+
 AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QString& rootId,
                                              QObject& owner, bool& restored)
 {
@@ -139,9 +154,9 @@ void Account::retainPostSource(BackendChannel& channel, const QString& rootId,
 
 bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
 {
-    if (!_manager || channelId.isEmpty())
+    if (channelId.isEmpty())
         return false;
-    for (auto* view : _manager->_viewSessions) {
+    for (auto* view : _manager._viewSessions) {
         if (view->hasOpenTimeline(id(), channelId, rootId))
             return true;
     }
@@ -176,7 +191,7 @@ Backend* Account::createPendingBackend()
         : QString();
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
         &posts(), &following(), &conversations(), &outbox(), &drafts(),
-        _emojiRegistry, &navigation()));
+        _emojiRegistry, &navigation(), &attachments()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -236,7 +251,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
             return;
         }
         const QString server = pending->networkSession().host();
-        const auto* duplicate = guard->_manager->findIdentity(server, pending->getLoginUser().id);
+        const auto* duplicate = guard->_manager.findIdentity(server, pending->getLoginUser().id);
         if (duplicate && duplicate != guard.data()) {
             const QString duplicateId = duplicate->id();
             guard->cancelPending(AccountConnectionState::AuthenticationRequired);
@@ -304,15 +319,15 @@ void Account::restoreSavedSession()
         credentials.username = login;
         credentials.token = token;
         qCInfo(accountRestoreLog) << "Verifying saved session for account" << guard->id();
-        session->login(credentials, [guard, session](const QString& token) {
+        session->restoreLogin(credentials, [guard, session](const QString& token) {
             if (!guard || !session || guard->pendingBackend() != session.data())
                 return;
             if (token.isEmpty()) {
-                const bool transient = session->lastLoginFailureTransient();
                 qCWarning(accountRestoreLog)
                     << "Saved session verification did not succeed for account"
-                    << guard->id() << "transient" << transient;
-                guard->restoreFailed(transient);
+                    << guard->id();
+                // The protocol client already handles transient network errors.
+                guard->restoreFailed(false);
                 return;
             }
             const auto* configuration = guard->record();
@@ -342,21 +357,19 @@ void Account::restoreFailed(bool retryable)
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
-    if (retryable && _manager->activeProfileAccountIds().contains(id())
-        && _manager->_suspendingProfileAccounts.isEmpty())
-        scheduleRetry(RetryKind::SavedSession);
+    if (retryable && _manager.activeProfileAccountIds().contains(id())
+        && _manager._suspendingProfileAccounts.isEmpty())
+        scheduleRetry();
     else
         cancelRetry();
 }
 
-void Account::scheduleRetry(RetryKind kind)
+void Account::scheduleRetry()
 {
     if (_manuallyDisconnected || _retryTimer.isActive())
         return;
-    _retryKind = kind;
     const int delay = retryDelayMs(++_retryFailures);
-    qCInfo(accountRestoreLog) << "Account retry" << id()
-                              << "kind" << int(kind) << "in" << delay << "ms";
+    qCInfo(accountRestoreLog) << "Credential-store retry" << id() << "in" << delay << "ms";
     _retryTimer.start(delay);
 }
 
@@ -370,41 +383,24 @@ void Account::cancelRetry(bool resetFailures)
 void Account::retryNow()
 {
     _retryTimer.stop();
-    if (_manager->_invalidCatalog || _manuallyDisconnected
-        || !_manager->activeProfileAccountIds().contains(id()))
+    if (_manager._invalidCatalog || _manuallyDisconnected
+        || !_manager.activeProfileAccountIds().contains(id()))
         return;
-    if (_retryKind == RetryKind::SavedSession) {
-        if (_session || (state() != AccountConnectionState::Unavailable
-                         && state() != AccountConnectionState::Disconnected))
-            return;
-        if (!_manager->_suspendingProfileAccounts.isEmpty())
-            scheduleRetry(_retryKind);
-        else
-            _manager->restoreAccount(id());
-    } else {
-        auto* session = backend();
-        if (!session || state() != AccountConnectionState::Connected
-            || session->webSocketConnectionState()
-                != WebSocketConnector::ConnectionState::WaitingForReconnect)
-            return;
-        if (!_manager->_suspendingProfileAccounts.isEmpty())
-            scheduleRetry(_retryKind);
-        else
-            session->retryWebSocketConnectionNow();
-    }
+    if (backend() || pendingBackend() || (state() != AccountConnectionState::Unavailable
+                     && state() != AccountConnectionState::Disconnected))
+        return;
+    if (!_manager._suspendingProfileAccounts.isEmpty())
+        scheduleRetry();
+    else
+        _manager.restoreAccount(id());
 }
 
 void Account::onNetworkChanged()
 {
-    // Probe healthy sockets without interrupting active HTTP uploads.
-    if (auto* session = backend(); session && session->loggedIn()
-        && state() == AccountConnectionState::Connected) {
-        const auto socketState = session->webSocketConnectionState();
-        if (socketState == WebSocketConnector::ConnectionState::Connected)
-            session->probeWebSocketConnection();
-        else if (socketState == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            HTTPConnector::restartSessionTransports(&session->networkSession());
-    }
+    if (auto* session = backend())
+        session->onNetworkChanged();
+    else if (auto* candidate = pendingBackend())
+        candidate->onNetworkChanged();
     if (_retryTimer.isActive())
         retryNow();
 }
@@ -413,54 +409,24 @@ void Account::observeBackend(Backend* session)
 {
     connect(session, &Backend::authenticationExpired, this, [this, session] {
         if (backend() == session)
-            _manager->requestLogout(*session, true);
+            _manager.requestLogout(*session, true);
     });
     connect(session, &Backend::serverVersionChanged, this, [this, session] {
         if (backend() == session)
-            _manager->rebuildModel();
+            _manager.rebuildModel();
     });
-    connect(session, &Backend::onWebSocketConnectionStateChanged, this,
-        [this, session](WebSocketConnector::ConnectionState state) {
-        if (backend() != session)
-            return;
-        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            scheduleRetry(RetryKind::WebSocket);
-        else if (state == WebSocketConnector::ConnectionState::Connecting)
-            cancelRetry(false);
-        else if (state == WebSocketConnector::ConnectionState::Disconnected)
-            cancelRetry();
+    connect(session, &Backend::realtimeRecoveryFailed, this, [this, session] {
+        if (backend() == session && _manager.activeProfileAccountIds().contains(id()))
+            _manager.reloadSessionAfterReplayGap(id());
     });
-    connect(session, &Backend::realtimeStreamConfirmed, this,
-        [this, session](bool isReconnect, bool continuityVerified) {
-        if (backend() != session)
-            return;
-        cancelRetry();
-        if (!isReconnect || !_manager->activeProfileAccountIds().contains(id()))
-            return;
-        if (continuityVerified)
-            session->reconcileAfterReliableReplay();
-        else
-            _manager->reloadSessionAfterReplayGap(id());
-    });
-    if (session->webSocketConnectionState()
-        == WebSocketConnector::ConnectionState::WaitingForReconnect)
-        scheduleRetry(RetryKind::WebSocket);
 }
 
 void Account::cancelPending(AccountConnectionState nextState)
 {
     if (backend())
         return;
-    const QPointer<Backend> discarded = _session;
-    _session.clear();
-    if (discarded) {
-        if (discarded->loggedIn())
-            discarded->suspendSession();
-        else
-            discarded->cancelPendingLogin();
-        // The login callback may still be on the current stack.
-        discarded->deleteLater();
-    }
+    if (pendingBackend())
+        retireSession();
     setState(nextState);
 }
 
@@ -474,13 +440,22 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     const auto* previous = record();
     const QString previousServer = previous ? previous->serverBaseUrl : QString();
     const QString previousLogin = previous ? previous->loginName : QString();
-    const QString previousViewId = _manager->layout().activeViewId;
+    const QString previousViewId = _manager.layout().activeViewId;
     if (displayName.isEmpty())
         displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
-    if (!_manager->confirmIdentity(this, server, userId, loginName, displayName))
+    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
         return false;
 
-    // The Backend has belonged to this Account since its construction.
+    // The owner binds retained application services to the verified session.
+    // Backend only publishes protocol events; it never attaches these services.
+    posts().setBackend(session);
+    navigation().setBackend(session);
+    attachments().setBackend(session);
+    // Outbox startup may recover unsent messages into the draft store.
+    drafts().setBackend(session);
+    outbox().setBackend(session);
+    conversations().setBackend(session);
+    following().setBackend(session);
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(session);
 #endif
@@ -496,20 +471,25 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
                 (bool success) {
                 if (!success || !guard)
                     return;
-                emit guard->_manager->credentialsStored(server, loginName);
+                emit guard->_manager.credentialsStored(server, loginName);
                 if (!previousLogin.isEmpty()
                     && (previousServer != server || previousLogin != loginName))
                     SessionTokenStore::remove(guard.data(), previousServer, previousLogin);
             });
         }
     }
+    if (backend() != session || session->networkSession().retired())
+        return false;
     session->startAccountData();
-    _manager->sessionStarted(this, previousViewId);
+    emit sessionChanged(session);
+    _manager.sessionStarted(this, previousViewId);
     return true;
 }
 
 void Account::clearSessionServices()
 {
+    if (_attachments)
+        _attachments->clearSessionState();
     _emojiRegistry->clearCustomEmojis();
     if (_navigation)
         _navigation->cancelPendingNavigation();
@@ -536,13 +516,26 @@ void Account::suspendBackend()
 
 void Account::releaseBackend()
 {
+    if (!backend())
+        return;
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     _avatars->setBackend(nullptr);
 #endif
-    const QPointer<Backend> released = _session;
-    _session.clear();
-    if (released)
-        released->deleteLater();
+    retireSession();
+    emit sessionChanged(nullptr);
 }
 
+void Account::retireSession()
+{
+    auto* session = _session.data();
+    Q_ASSERT(session);
+    _session.clear();
+    disconnect(session, nullptr, this, nullptr);
+    disconnect(this, nullptr, session, nullptr);
+    // End all protocol work and detach from shared Storage synchronously.
+    // QObject destruction is only memory reclamation, not a connection gate.
+    session->retire();
+    session->setParent(nullptr);
+    session->deleteLater();
+}
 } // namespace Mattermost

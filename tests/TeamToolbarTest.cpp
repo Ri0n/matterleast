@@ -104,7 +104,7 @@ private slots:
             QVERIFY(team);
             // The real tree contains TeamItem-derived roots; generic
             // QTreeWidgetItem stubs violate its navigation assumptions.
-            auto* root = new GroupTeamItem(*tree, backend, display, id);
+            auto* root = new GroupTeamItem(*tree, backend.getStorage(), display, id);
             root->setText(0, display);
             root->setData(0, ChannelTree::ItemKindRole,
                           ChannelTree::TeamItemKind);

@@ -25,6 +25,7 @@
 #include "DirectTeamItem.h"
 
 #include <QMenu>
+#include <QPointer>
 
 #include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
@@ -34,19 +35,20 @@
 
 namespace Mattermost {
 
-ChannelItem* DirectTeamItem::createChannelItem (Backend& backendRef, ChannelItemWidget* itemWidget)
+ChannelItem* DirectTeamItem::createChannelItem (ChannelItemWidget* itemWidget)
 {
-	return new DirectChannelItem (backendRef, itemWidget);
+	return new DirectChannelItem (storage, itemWidget);
 }
 
 void DirectTeamItem::showContextMenu (const QPoint& pos)
 {
 	QMenu myMenu;
-
-	myMenu.addAction ("Start conversation", [this] {
-		UserSearchDialog::showConversationPicker(backend, treeWidget());
-
-	});
+    if (!session()) return;
+    const QPointer<DirectTeamItem> row(this);
+    myMenu.addAction("Start conversation", [row] {
+        if (auto* backend = row ? row->session() : nullptr)
+            UserSearchDialog::showConversationPicker(*backend, row->treeWidget());
+    });
 
 	myMenu.exec (pos);
 }

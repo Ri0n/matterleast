@@ -265,7 +265,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         return;
     }
 
-    const BackendChannel* currentChannel = owner->getCurrentChannel();
+    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,

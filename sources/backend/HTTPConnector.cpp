@@ -157,7 +157,7 @@ void HTTPConnector::reset ()
 	replayedReplies.clear();
 	activeRequests = 0;
 	restartingTransport = false;
-    if (postDeleteTracker)
+    if (postDeleteTracker && (!sessionContext || !sessionContext->retired()))
         postDeleteTracker->clear();
 
     // Destroy the old network manager while multipart request bodies are still
@@ -225,6 +225,8 @@ void HTTPConnector::resetSessionTransports(const NetworkSessionContext* session)
 
 void HTTPConnector::restartTransport ()
 {
+    if (sessionContext && sessionContext->retired())
+        return;
     // Unused account services have no network manager to restart.
     if (!qnetworkManager && highPriorityRequests.isEmpty()
         && lowPriorityRequests.isEmpty()) {
@@ -381,7 +383,7 @@ void HTTPConnector::del(QNetworkRequest& request,
     // initiated here and the same post_deleted event received from another
     // client. Only exact DELETE /posts/{id} requests are recorded; unrelated
     // DELETE endpoints (thread unfollow, channel membership, etc.) are ignored.
-    if (postDeleteTracker) {
+    if (postDeleteTracker && (!sessionContext || !sessionContext->retired())) {
         postDeleteTracker->noteRequest(request.url());
     }
 
@@ -398,6 +400,9 @@ void HTTPConnector::del(QNetworkRequest& request,
 
 void HTTPConnector::enqueue(PendingRequest request)
 {
+    // A terminally retired transport cannot restart from a late queued slot.
+    if (sessionContext && sessionContext->retired())
+        return;
     if (sessionContext) {
         // Discard caller-supplied credentials and bind to the owning account.
         request.request.setRawHeader("Cookie", QByteArray());

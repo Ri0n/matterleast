@@ -26,9 +26,10 @@
 
 namespace Mattermost {
 
-PostReactionList::PostReactionList(Backend& backend, QWidget* parent)
+PostReactionList::PostReactionList(Storage& storage, EmojiRegistry& registry, QWidget* parent)
     : QWidget(parent)
-    , backend_(backend)
+    , storage_(storage)
+    , registry_(registry)
     , ui_(new Ui::PostReactionList)
 {
     ui_->setupUi(this);
@@ -41,10 +42,11 @@ PostReactionList::~PostReactionList()
 
 void PostReactionList::addReaction(const QString& emojiName,
                                    const QString& emojiValue,
-                                   const BackendPostReaction& reactionData)
+                                   const BackendPostReaction& reactionData,
+                                   UserProfileService* profiles)
 {
     auto* reaction = new PostReaction(
-        backend_, emojiName, emojiValue, reactionData, this);
+        storage_, registry_, emojiName, emojiValue, reactionData, this, profiles);
     reaction->setPresentationFont(font());
     connect(reaction, &PostReaction::clicked,
             this, &PostReactionList::reactionClicked);

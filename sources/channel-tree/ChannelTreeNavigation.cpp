@@ -102,7 +102,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         if (teamIt.key().first != key.first)
             continue;
         TeamItem* teamItem = teamIt.value();
-        if (!teamItem || &teamItem->backend != owner)
+        if (!teamItem || &teamItem->storage != &owner->getStorage())
             continue;
         const SidebarTeamState* state = sidebar.teamState(teamIt.key().second);
         if (!teamItem || !state) {
@@ -253,7 +253,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    ChannelItem* item = createChannelItem(*owner,
+    ChannelItem* item = createChannelItem(key.first,
                                           fallback.teamItem,
                                           *fallback.categoryItem,
                                           *channel);

@@ -100,6 +100,7 @@ public:
     // only after releasing every dependent view of its Storage.
     bool requestLogout(Backend& backend, bool authenticationExpired = false);
     bool isRetiring(const Backend* backend) const;
+    bool retainsAccountData(const Account& account) const;
     bool hasRetiringSessions() const { return !_retirements.isEmpty(); }
     void finishSessionRetirement(Account* account, Backend* backend);
 
@@ -121,6 +122,7 @@ signals:
 
 private:
     friend class Account;
+    friend class AccountTestSession;
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,

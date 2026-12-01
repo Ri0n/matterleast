@@ -22,6 +22,7 @@ class PendingPostService;
 class DraftService;
 class EmojiRegistry;
 class AppNavigationService;
+class AttachmentService;
 class AccountManager;
 class BackendChannel;
 class AbstractPostSource;
@@ -37,7 +38,6 @@ class Account final : public QObject
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(int connectionState READ connectionStateInt NOTIFY stateChanged)
 public:
-    Account(const QString& id, AccountManager* manager);
     ~Account() override;
 
 #ifdef MATTERLEAST_HAVE_GRAPHICS
@@ -55,6 +55,7 @@ public:
     PendingPostService& outbox();
     DraftService& drafts();
     AppNavigationService& navigation();
+    AttachmentService& attachments();
     EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
     const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     // Acquire the existing retained source, or create a new presentation chain.
@@ -77,20 +78,25 @@ public:
 
 signals:
     void stateChanged();
+    // Published only for authenticated sessions, and cleared on retirement.
+    void sessionChanged(Backend* session);
     void openTimelinesChanged();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;
+    friend class AccountTestSession;
+    Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
     Backend* createPendingBackend();
     bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
-    enum class RetryKind { SavedSession, WebSocket };
-    void scheduleRetry(RetryKind kind);
+    // Credential-store availability is not a network retry. Backend owns
+    // all retries after saved credentials have been obtained.
+    void scheduleRetry();
     void cancelRetry(bool resetFailures = true);
     void retryNow();
     void onNetworkChanged();
@@ -98,10 +104,11 @@ private:
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
     void releaseBackend();
+    void retireSession();
     void clearSessionServices();
 
     const QString _accountId;
-    AccountManager* const _manager;
+    AccountManager& _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
@@ -111,11 +118,10 @@ private:
     std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<DraftService> _drafts;
     std::unique_ptr<AppNavigationService> _navigation;
-    // Connecting hides the unverified session; retirement keeps a published
-    // session accessible until all consumers acknowledge teardown.
+    std::unique_ptr<AttachmentService> _attachments;
+    // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
     QTimer _retryTimer;
-    RetryKind _retryKind = RetryKind::SavedSession;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
 #ifdef MATTERLEAST_HAVE_GRAPHICS

@@ -181,7 +181,7 @@ PostWidget::PostWidget(Backend& backend,
     , _account(account ? account : (chatArea ? chatArea->account() : nullptr))
     , backend_(backend)
     , postLease_(std::move(postLease))
-    , residencyLease(PostRepository::instance(backend).leasePost(post))
+    , residencyLease((_account ? _account->posts() : backend.postRepository()).leasePost(post))
     , ui(new Ui::PostWidget)
     , messageContent(nullptr)
     , parentChatArea(chatArea)
@@ -217,7 +217,7 @@ PostWidget::PostWidget(Backend& backend,
         CHAT_FONT, font().toString());
     applyChatFont(chatFontOption->value().toString(), false);
 
-    connect(&backend_.emojiRegistry(),
+    connect(&emojiRegistry(),
             &EmojiRegistry::customEmojiAdded,
             this, [this](const QString& name) {
         // Reaction identity is already complete in BackendPost. Registry changes
@@ -432,7 +432,7 @@ PostWidget::PostWidget(Backend& backend,
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
 
 	messageContent = new MessageContentWidget(this);
-    messageContent->setEmojiRegistry(&backend_.emojiRegistry());
+    messageContent->setEmojiRegistry(&emojiRegistry());
 	const int messageIndex = ui->verticalLayout->indexOf(ui->message);
 	ui->verticalLayout->removeWidget(ui->message);
 	ui->message->hide();
@@ -574,7 +574,7 @@ PostWidget::PostWidget(Backend& backend,
         if (userId != this->post.user_id) {
             return;
         }
-        const BackendUser* author = backend_.getStorage().getUserById(userId);
+        const BackendUser* author = storage().getUserById(userId);
         if (!author) {
             return;
         }
@@ -606,12 +606,12 @@ PostWidget::PostWidget(Backend& backend,
             connect(quotedReplyPreview.get(), &QuotedPostPreview::dimensionsChanged,
                     this, &PostWidget::dimensionsChanged);
             quotedReplyPreview->setActivatedCallback([this, replyPostId] {
-                AppNavigationService::instance(backend_).openPost(replyPostId);
+                navigation().openPost(replyPostId);
             });
             ui->verticalLayout->insertWidget(1, quotedReplyPreview.get());
         } else {
             QPointer<PostWidget> guard(this);
-            PostRepository::instance(backend).loadPost(
+            (_account ? _account->posts() : backend.postRepository()).loadPost(
                 replyPostId,
                 [guard, replyPostId](const PostRepository::PostResult& result) {
                     if (!guard || !result.success || !guard->parentChatArea
@@ -633,7 +633,7 @@ PostWidget::PostWidget(Backend& backend,
                     guard->quotedReplyPreview->setActivatedCallback(
                         [guard, replyPostId] {
                             if (guard) {
-                                AppNavigationService::instance(guard->backend_)
+                                guard->navigation()
                                     .openPost(replyPostId);
                             }
                         });
@@ -644,17 +644,17 @@ PostWidget::PostWidget(Backend& backend,
         }
 	} else if (!post.isDeleted && post.rootPost && post.rootPost != lastRootPost) {
 		quoteFrame = std::make_unique<PostQuoteFrame>(*post.rootPost,
-		                                              backend.getStorage(), this);
+		                                              storage(), this);
 		ui->verticalLayout->insertWidget(1, quoteFrame.get(), 0, Qt::AlignLeft);
         const QString rootPostId = post.rootPost->id;
 		connect(quoteFrame.get(), &PostQuoteFrame::postClicked, this,
                 [this, rootPostId] {
-            AppNavigationService::instance(backend_).openPost(rootPostId);
+            navigation().openPost(rootPostId);
         });
 	}
 
 	if (!post.isDeleted && !post.files.empty()) {
-		attachments = std::make_unique<PostAttachmentList>(backend, this);
+		attachments = std::make_unique<PostAttachmentList>(AttachmentService::instance(backend), this);
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
@@ -762,7 +762,7 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
                         url.scheme() == QStringLiteral("mattermost-user")
                         || url.scheme() == QStringLiteral("mattermost-group");
                     if (!profileLink) {
-                        AppNavigationService::instance(backend_).openUrlInTab(url);
+                        navigation().openUrlInTab(url);
                         event->accept();
                         return true;
                     }
@@ -1271,7 +1271,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                        this, [this, target] {
             if (target) {
                 AttachedImageFile::copyFileImageToClipboard(
-                    backend_, target->imageFileId(), target->displayedImage());
+                    AttachmentService::instance(backend_), target->imageFileId(), target->displayedImage());
             }
         });
         menu.addAction(tr("Save image as..."),
@@ -1295,7 +1295,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         menu.addAction(icon(QStringLiteral(":/icons/copy")), tr("Copy image"),
                        this, [this, inlineImage] {
             AttachedImageFile::copyFileImageToClipboard(
-                backend_, inlineImage.fileId, inlineImage.rendered);
+                AttachmentService::instance(backend_), inlineImage.fileId, inlineImage.rendered);
         });
         menu.addSeparator();
     }
@@ -1308,7 +1308,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             tr("Save all attachments to…"),
             this, [this] {
                 AttachmentBatchSave::chooseFolderAndSave(
-                    backend_, post.files, this);
+                    AttachmentService::instance(backend_), post.files, this);
             });
         menu.addSeparator();
     }
@@ -1861,7 +1861,7 @@ void PostWidget::updateAuthorStatusEmoji()
     }
     const int size = qBound(14, QFontMetrics(ui->authorName->font()).height(), 22);
     const QPixmap image = UserStatusEmoji::pixmap(
-        backend_.emojiRegistry(), *post.author, size, ui->authorName->font());
+        emojiRegistry(), *post.author, size, ui->authorName->font());
     statusEmojiLabel_->setPixmap(image);
     statusEmojiLabel_->setToolTip(UserStatusEmoji::text(*post.author));
     statusEmojiLabel_->setVisible(!image.isNull());
@@ -1899,6 +1899,21 @@ void PostWidget::setEdited(const QString& message)
 	}
 }
 
+Storage& PostWidget::storage() const
+{
+    return _account ? *_account->storage() : backend_.getStorage();
+}
+
+EmojiRegistry& PostWidget::emojiRegistry() const
+{
+    return _account ? _account->emojiRegistry() : backend_.emojiRegistry();
+}
+
+AppNavigationService& PostWidget::navigation() const
+{
+    return _account ? _account->navigation() : backend_.appNavigation();
+}
+
 QString PostWidget::mentionTeamId() const
 {
     return parentChatArea && parentChatArea->channel.team
@@ -1930,10 +1945,11 @@ void PostWidget::connectMessageLinks()
         QString teamName = parentChatArea && parentChatArea->channel.team
             ? parentChatArea->channel.team->name : QString();
         if (teamName.isEmpty()) {
-            const QString currentTeamId = backend_.getCurrentTeamContextId();
+            const QString currentTeamId = parentChatArea
+                ? parentChatArea->teamContextId() : backend_.getCurrentTeamContextId();
             if (!currentTeamId.isEmpty()) {
                 if (const BackendTeam* team =
-                        backend_.getStorage().getTeamById(currentTeamId)) {
+                        storage().getTeamById(currentTeamId)) {
                     teamName = team->name;
                 }
             }
@@ -1972,7 +1988,7 @@ void PostWidget::connectMessageLinks()
                 }
                 return;
             }
-			AppNavigationService::instance(backend_).openUrl(url);
+			navigation().openUrl(url);
 		});
 
 	}
@@ -2184,13 +2200,14 @@ void PostWidget::createReactionList()
         return;
     }
 
-    reactions = std::make_unique<PostReactionList>(backend_, this);
+    reactions = std::make_unique<PostReactionList>(storage(), emojiRegistry(), this);
     if (!chatFont_.family().isEmpty()) {
         reactions->setFont(chatFont_);
     }
 
+    auto& profiles = UserProfileService::instance(backend_);
     for (const auto& [emojiName, users] : post.reactions) {
-        const auto presentation = backend_.emojiRegistry().resolveByName(emojiName);
+        const auto presentation = emojiRegistry().resolveByName(emojiName);
         if (!presentation) {
             // Keep the exact wire identity visible while CustomEmojiService
             // resolves only its presentation. resolveByName() above schedules
@@ -2198,12 +2215,12 @@ void PostWidget::createReactionList()
             reactions->addReaction(
                 emojiName,
                 QStringLiteral(":") + emojiName + QLatin1Char(':'),
-                users);
+                users, &profiles);
             continue;
         }
 
         reactions->addReaction(
-            emojiName, presentation->unicodeString, users);
+            emojiName, presentation->unicodeString, users, &profiles);
     }
 
     connectReactionActions();
@@ -2332,7 +2349,7 @@ void PostWidget::activateDefault()
         if (post.root_id.isEmpty()) {
             openThreadWindow();
         } else {
-            AppNavigationService::instance(backend_).openThread(
+            navigation().openThread(
                 parentChatArea->getChannel().id, post.root_id);
         }
     }
@@ -2344,7 +2361,7 @@ void PostWidget::openThreadWindow()
         return;
     }
 
-    AppNavigationService::instance(backend_).openThread(
+    navigation().openThread(
         parentChatArea->getChannel().id, post.id);
 }
 
@@ -2396,7 +2413,7 @@ QString PostWidget::getSelectedText()
 
 QString PostWidget::formatMessageText(const QString& str) const
 {
-	return MessageFormatter::formatMessageText(str, &backend_.emojiRegistry());
+	return MessageFormatter::formatMessageText(str, &emojiRegistry());
 }
 
 QString PostWidget::getMessageTimeString(uint64_t timestamp) const

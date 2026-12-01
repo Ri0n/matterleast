@@ -280,10 +280,10 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 parentArea = nullptr;
             }
 
-            if (auto* account = navigationAccount(accountId))
-                threadArea = new ChatArea(account, *channel, rootId, parentArea);
-            else
-                threadArea = new ChatArea(source, *channel, rootId, parentArea);
+            auto* account = navigationAccount(accountId);
+            if (!account || account->backend() != &source)
+                return;
+            threadArea = new ChatArea(account, *channel, rootId, parentArea);
             if (parentArea) {
                 parentArea->threadsAreas.insert(threadArea);
             }

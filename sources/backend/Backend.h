@@ -57,21 +57,33 @@ namespace Mattermost {
 
 struct BackendNewPollData;
 
-class Account;
 class PostRepository;
 class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
 class AppNavigationService;
+class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
+class RealtimeFallbackService;
 
 class Backend: public QObject
 {
     Q_OBJECT
 public:
 	explicit Backend (QObject *parent = nullptr);
+    // The composing owner supplies retained data and services; Backend has
+    // no dependency on the type or lifetime policy of that owner.
+    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
+            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
+            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr,
+            AttachmentService* attachments = nullptr);
+    // End the session while preserving the externally supplied data store.
+    void suspendSession();
+    // Terminal shutdown: the object may await deleteLater but cannot start work.
+    void retire();
     ~Backend() override;
 
 	bool autoLoginEnabled ();
@@ -87,6 +99,10 @@ public:
 
 	//login to server (/users/login)
 	void login (const BackendLoginData& loginData, std::function<void(const QString&)> callback);
+    // Retry transient failures of a previously saved session token. Explicit
+    // credential submission uses the one-shot login API above.
+    void restoreLogin(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
 
     // Cancel an unfinished startup login without affecting stored credentials.
     void cancelPendingLogin();
@@ -304,13 +320,15 @@ public:
 
 	const BackendUser& getLoginUser () const;
 
-	void setCurrentChannel (BackendChannel& channel);
-
-	BackendChannel* getCurrentChannel () const;
-
     WebSocketConnector::ConnectionState webSocketConnectionState() const;
     void retryWebSocketConnectionNow();
     void probeWebSocketConnection();
+    // Platform connectivity hints are not proof that the server is reachable.
+    void onNetworkChanged();
+    // Raise/lower the demand for timely channel data. This is independent
+    // of transport: neither operation enables or disables WebSocket/fallback.
+    void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
+    bool channelUpdatesRequested(const QString& channelId) const;
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
@@ -340,6 +358,7 @@ public:
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
     PostRepository& postRepository();
+    AttachmentService& attachments();
     FollowingModel& followingModel();
     ConversationsManager& conversations();
     PendingPostService& pendingPosts();
@@ -393,6 +412,15 @@ signals:
 	 * @param channel channel
 	 */
 	void onChannelViewed (const BackendChannel& channel);
+    // Server-originated state changes. Application models decide how to
+    // project these into unread queues, drafts and conversation ordering.
+    void serverChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
+    void serverPostUnread(const QString& channelId, const QJsonObject& data);
+    void serverDraftChanged(const QJsonObject& data, bool deleted);
+    void serverThreadStateChanged();
+    void serverPostDeleted(const QString& channelId, uint64_t createdAt,
+                           const QString& authorId, bool threadReply);
+    void groupChannelConverted();
 
 	/**
 	 * Called when new post arrives. Same notification as Channel::onNewPost
@@ -407,6 +435,8 @@ signals:
      */
     void onAllTeamChannelsPopulated ();
     void ownTeamDiscovered(BackendTeam& team);
+    // Initial protocol catalog loading is about to start.
+    void accountDataStarting();
 
     /**
      * Called when the logged-in user was added to a team.
@@ -425,10 +455,10 @@ signals:
     void authenticationExpired();
 
     void onWebSocketConnect ();
-    // Transport reports authenticated hello + validated sequence continuity.
-    // The owning account connection controller decides whether to preserve or
-    // rebuild the session; no Backend is rebuilt by the protocol transport.
+    // Authenticated hello and replay verification are protocol observations.
     void realtimeStreamConfirmed(bool isReconnect, bool continuityVerified);
+    // This session cannot guarantee continuity; the owner may retire it.
+    void realtimeRecoveryFailed();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
     void onWebSocketDisconnect ();
@@ -443,13 +473,14 @@ signals:
     void serverVersionChanged();
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
-    friend class Account;
-    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
-            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
-    void suspendSession();
     void resetSession(bool clearStorage);
+    void notifySessionEnding();
+    void scheduleWebSocketRetry();
+    void stopWebSocketRetry(bool resetFailures = true);
+    void loginAttempt(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
+    void retrySavedLogin();
+    void stopSavedLoginRetry();
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
@@ -473,9 +504,11 @@ private:
     QPointer<DraftService>            _drafts;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
+    RealtimeFallbackService* _realtimeFallback = nullptr;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     QPointer<AppNavigationService> _navigation;
+    QPointer<AttachmentService> _attachments;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;
@@ -483,7 +516,6 @@ private:
     WebSocketConnector				webSocketConnector;
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
-    QPointer<BackendChannel>            currentChannel;
     QString                             currentTeamContextId;
     QSet<QString> _flaggedPostIds;
     TypingActivityState _typingActivity;
@@ -492,6 +524,13 @@ private:
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
     QTimer _typingExpiryTimer;
+    QTimer _savedLoginRetryTimer;
+    std::function<void(const QString&)> _savedLoginCompletion;
+    bool _restoringLogin = false;
+    quint64 _savedLoginGeneration = 0;
+    int _savedLoginFailures = 0;
+    QTimer _webSocketRetryTimer;
+    int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;
     bool							isLoggedIn;
     bool							autoLoginEnabledFlag;
@@ -500,6 +539,7 @@ private:
     bool _lastLoginFailureTransient = false;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
+    bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;
 };

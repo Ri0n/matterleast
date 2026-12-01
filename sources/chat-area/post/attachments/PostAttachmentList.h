@@ -33,14 +33,14 @@ class QToolButton;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 
 class PostAttachmentList: public QWidget
 {
     Q_OBJECT
 public:
-    explicit PostAttachmentList (Backend& backend, QWidget *parent = nullptr);
+    explicit PostAttachmentList (AttachmentService& attachments, QWidget *parent = nullptr);
     ~PostAttachmentList();
 public:
     // Determine the final mode before constructing any preview widgets.
@@ -63,7 +63,7 @@ private:
     bool _compact = false;
     bool _expanded = false;
     QToolButton* _expandButton = nullptr;
-    Backend& 						backend;
+    AttachmentService& attachments;
     Ui::PostAttachmentList*			ui;
 };
 

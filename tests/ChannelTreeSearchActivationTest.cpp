@@ -6,6 +6,7 @@
 
 #include "AvatarTestData.h"
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -153,16 +154,17 @@ private slots:
 
         // This test deliberately has no ChatArea stack: it checks the real
         // QTreeWidget selection model without initializing chat/network UI.
-        // Simulate ChatArea::onActivate() setting the backend's active channel
-        // before clearing search, which must admit the currently opened GM.
-        backend.setCurrentChannel(*group);
+        // Clearing search must admit the selected GM in this standalone sidebar.
         tree.setConversationSearchTerm(QString());
         QVERIFY(category->channelIds.contains(groupId));
     }
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
     {
-        Backend backend;
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         Storage& storage = backend.getStorage();
         QVERIFY(storage.addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("self-user")},
@@ -205,6 +207,8 @@ private slots:
         QStackedWidget stack;
         ChannelTree tree;
         tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.bindSingleAccount(account.id()));
+        QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         // In the real window this is part of startup: it subscribes to
         // ConversationsManager::categoriesChanged. Without it the test's local
@@ -234,7 +238,8 @@ private slots:
         tree.setCurrentItem(selected, 0, QItemSelectionModel::ClearAndSelect);
         QPointer<ChatArea> activePage = tree.getCurrentPage();
         QVERIFY(activePage);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.currentItem(), selected);
         QVERIFY(selected->isSelected());
 
@@ -252,7 +257,8 @@ private slots:
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         QCOMPARE(selected->parent()->indexOfChild(selected), 0);
 
@@ -264,7 +270,8 @@ private slots:
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
 
         // Server-side category moves can reparent the selected item; they
         // are equally non-navigational and must retain its identity.
@@ -296,7 +303,8 @@ private slots:
         QCOMPARE(selectionNotifications, 1);
         QCOMPARE(tree.currentItem(), other);
         QCOMPARE(activations.count(), 1);
-        QCOMPARE(backend.getCurrentChannel(), second);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), second);
 
         // A DM/GM row is a projection. Keep it across search when it belongs
         // to the ordinary sidebar, and keep the live chat even if the server
@@ -326,15 +334,18 @@ private slots:
         QVERIFY(!tree.currentItem());
         QVERIFY(activePage);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(activePage->teamContextId(), team->id);
         QCOMPARE(activations.count(), 0);
 
         tree.openStoredChannel(second->id);
-        QCOMPARE(backend.getCurrentChannel(), second);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), second);
         tree.openStoredChannel(first->id);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(activations.count(), 2);
 
         sidebar.applyLocalTeamState(team->id, state);
@@ -349,6 +360,8 @@ private slots:
         {
             ChannelTree replacement;
             replacement.setChatAreaStackedWidget(&stack);
+            QVERIFY(replacement.bindSingleAccount(account.id()));
+            QVERIFY(replacement.registerAccount(account));
             replacement.addTeam(backend, *team);
             const int pagesBefore = stack.count();
             replacement.openStoredChannel(first->id);

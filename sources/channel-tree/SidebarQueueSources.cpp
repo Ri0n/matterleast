@@ -7,6 +7,9 @@
 #include "backend/FollowingModel.h"
 #include "backend/UserProfileService.h"
 #include "ui/UserStatusEmoji.h"
+#include "navigation/ChannelPageHost.h"
+#include "chat-area/ChatArea.h"
+#include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
 
@@ -42,6 +45,18 @@ SidebarQueueSources::Accounts SidebarQueueSources::accounts() const
     for (auto it = sources_.cbegin(); it != sources_.cend(); ++it)
         if (it->backend) result.insert(it.key(), it->backend.data());
     return result;
+}
+
+void SidebarQueueSources::setPageHost(ChannelPageHost& host)
+{
+    pageHost_ = &host;
+}
+
+const BackendChannel* SidebarQueueSources::currentChannel(Backend& owner) const
+{
+    auto* page = pageHost_ ? pageHost_->currentPage() : nullptr;
+    return page && page->account()->storage() == &owner.getStorage()
+        ? &page->getChannel() : nullptr;
 }
 
 void SidebarQueueSources::setAccounts(const Accounts& accounts)

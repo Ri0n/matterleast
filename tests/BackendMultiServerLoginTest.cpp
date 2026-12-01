@@ -24,6 +24,7 @@
 #include "backend/ServerUiService.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
+#include "AccountTestSession.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/NavigationUiController.h"
 #include "mainwindow.h"
@@ -453,8 +454,8 @@ private slots:
 
     void savedTokenVerificationClassifiesGatewayAndServerOutages()
     {
-        // Verify each Backend request is independent and transient gateway
-        // errors preserve credentials; the retry policy is owned by AccountManager.
+        // The protocol client retries transient gateway failures itself,
+        // retaining the saved token and completing only once.
         for (const QByteArray& status : {QByteArrayLiteral("503 Service Unavailable"),
                                         QByteArrayLiteral("403 Forbidden"),
                                         QByteArrayLiteral("404 Not Found")}) {
@@ -468,22 +469,15 @@ private slots:
                 server, QStringLiteral("saved-work-vpn-token"));
             bool completed = false;
             bool restored = false;
-            int attempts = 0;
-            std::function<void()> verify;
-            verify = [&] {
-                ++attempts;
-                backend.login(saved, [&](const QString& token) {
-                    restored = !token.isEmpty();
-                    if (restored || !backend.lastLoginFailureTransient())
-                        completed = true;
-                    else
-                        QTimer::singleShot(0, &backend, verify);
-                });
-            };
-            verify();
+            int completions = 0;
+            backend.restoreLogin(saved, [&](const QString& token) {
+                ++completions;
+                restored = !token.isEmpty();
+                completed = true;
+            });
             QTRY_VERIFY_WITH_TIMEOUT(completed, 7500);
             QVERIFY(restored);
-            QCOMPARE(attempts, 2);
+            QCOMPARE(completions, 1);
             QCOMPARE(server.identityRequests, 2);
             QVERIFY(backend.loggedIn());
             QCOMPARE(backend.getLoginUser().id, QStringLiteral("vpn-user"));
@@ -925,11 +919,29 @@ private slots:
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
+        // The old object may await DeferredDelete but is already inert and
+        // detached from the account. A replacement can start immediately.
+        const QPointer<Backend> retiring(oldBackend);
+        QVERIFY(retiring);
+        QVERIFY(retiring->networkSession().retired());
+        QVERIFY(!retiring->parent());
+        QVERIFY(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).isEmpty());
         // A successful HTTP login for a different user must not touch the cache.
         server.id = QByteArrayLiteral("wrong-user");
         bool rejected = false;
         account->login(login, {}, [&](bool ok, const QString&) { rejected = !ok; },
                        Account::TokenPersistence::AlreadyStored);
+        QVERIFY(!account->backend());
+        QCOMPARE(account->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
+        // Destroy the retired object while the replacement still owns its
+        // pending request. No destructor may reset shared account state.
+        storage->localPostDeleteTracker.noteRequest(QUrl(QStringLiteral("https://example.test/api/v4/posts/new-delete")));
+        retiring->reset();
+        QCOMPARE(storage->loginUser, cachedUser.data());
+        QCoreApplication::sendPostedEvents(retiring.data(), QEvent::DeferredDelete);
+        QVERIFY(retiring.isNull());
+        QVERIFY(storage->localPostDeleteTracker.take(QStringLiteral("new-delete")));
+        QVERIFY(account->loginInProgress());
         QTRY_VERIFY(rejected);
         QCOMPARE(storage->loginUser, cachedUser.data());
         QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
@@ -1079,8 +1091,18 @@ private slots:
         sessions.finishSessionRetirement(account, backend);
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
+        // Connect immediately creates a replacement. Disconnect cancels it
+        // even while the old object still awaits deletion.
+        const int requestsBeforeReconnect = server.identityRequests;
+        sessions.restoreAccount(account->id());
+        QVERIFY(!account->backend());
+        QVERIFY(account->loginInProgress());
+        QVERIFY(sessions.disconnectAccount(account->id()));
         QCoreApplication::sendPostedEvents(backend, QEvent::DeferredDelete);
         QVERIFY(retiredBackend.isNull());
+        QCoreApplication::processEvents();
+        QVERIFY(!account->backend());
+        QCOMPARE(server.identityRequests, requestsBeforeReconnect);
         QCOMPARE(account->storage(), storage);
         QVERIFY(cachedUser);
         QCOMPARE(storage->getUserById(userId), cachedUser.data());
@@ -1576,6 +1598,11 @@ private slots:
         manager.finishSessionRetirement(firstAccount, first);
         QVERIFY(!firstAccount->backend());
         QVERIFY(firstAccount->loginInProgress());
+        // The replacement exists before the old object's DeferredDelete.
+        QCOMPARE(firstAccount->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
+        QVERIFY(firstAccount->findChild<Backend*>() != first);
+        QVERIFY(first->networkSession().retired());
+        QVERIFY(!first->parent());
         QVERIFY(!thirdAccount->loginInProgress());
         QCOMPARE(sharedAccount->backend(), shared);
         QCOMPARE(modelResets.count(), 0);
@@ -2100,8 +2127,10 @@ private slots:
         // navigation controller immediately synchronized using that dead widget.
         FakeMattermostServer server(QByteArrayLiteral("exit-account"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("exit-account-local"), nullptr);
-        Backend backend(&account);
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("exit-account-local"));
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         bool ready = false;
         backend.login(credentials(server, QStringLiteral("saved-token")),
                       [&](const QString& token) { ready = !token.isEmpty(); });
@@ -2114,7 +2143,7 @@ private slots:
         window->setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window->bindViewNavigation(&view);
         backend.startAccountData();
-        QVERIFY(window->attachNavigationBackend(backend));
+        QVERIFY(AccountTestSession::present(*window, account));
         window->selectPresentationBackend(&backend);
         auto& navigation = NavigationUiController::instance(*window);
 

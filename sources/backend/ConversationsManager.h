@@ -63,6 +63,8 @@ public:
     ~ConversationsManager() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
+    // Start once per session, when the protocol begins loading its catalog.
+    void startSessionProjection();
     void clear();
 
     bool isChannelMuted(const BackendChannel& channel) const;
@@ -107,11 +109,12 @@ public:
     {
         return activityTracker.openTime(channelId);
     }
-    QStringList visibleChannelIds(const SidebarCategory& category, bool applySearch = true) const;
+    QStringList visibleChannelIds(const SidebarCategory& category, bool applySearch = true,
+                                  const BackendChannel* currentChannel = nullptr) const;
     // Account-wide DM/GM visibility, derived from canonical Storage channels.
     // No server team/category iteration; the one-account UI keeps its original
     // server category ordering via visibleChannelIds().
-    QStringList visibleDirectConversationIds() const;
+    QStringList visibleDirectConversationIds(const BackendChannel* current = nullptr) const;
     void setConversationSearchTerm(const QString& term);
     bool conversationSearchActive() const { return !_conversationSearchTerm.isEmpty(); }
     void acknowledgeChannelRead(BackendChannel& channel);
@@ -197,6 +200,7 @@ private:
     Storage& storage_;
     QPointer<Backend> backend;
     QPointer<QObject> sessionConnections;
+    bool sessionProjectionStarted = false;
     QPointer<HTTPConnector> httpConnector;
     QSet<QString> mutedChannelIds;
     QSet<QString> mutedCategoryChannelIds;

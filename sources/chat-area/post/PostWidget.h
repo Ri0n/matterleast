@@ -61,6 +61,9 @@ namespace Mattermost {
 class Account;
 class Backend;
 class BackendUser;
+class Storage;
+class EmojiRegistry;
+class AppNavigationService;
 class BusyIndicatorWidget;
 class PostQuoteFrame;
 class QuotedPostPreview;
@@ -134,6 +137,8 @@ public:
 
     void addThreadButton();
     Backend& getBackend() const { return backend_; }
+    EmojiRegistry& emojiRegistry() const;
+    AppNavigationService& navigation() const;
 
     void prepareInlineAttachmentContext()
     {
@@ -149,19 +154,19 @@ public:
             }
         }
 
-        Backend* sourceBackend = &backend_;
+        const QPointer<AttachmentService> attachmentService(&AttachmentService::instance(backend_));
         messageContent->setInlineAttachmentContext(
             imageFileIds,
-            [sourceBackend](
+            [attachmentService](
                 const QString& fileId,
                 bool thumbnail,
                 MessageContentWidget::InlineImageDataCallback callback) {
-                AttachmentService& service =
-                    AttachmentService::instance(*sourceBackend);
-                if (thumbnail) {
-                    service.retrieveThumbnail(fileId, callback);
+                if (!attachmentService) {
+                    if (callback) callback({});
+                } else if (thumbnail) {
+                    attachmentService->retrieveThumbnail(fileId, callback);
                 } else {
-                    service.retrievePreview(fileId, callback);
+                    attachmentService->retrievePreview(fileId, callback);
                 }
             });
 
@@ -239,6 +244,7 @@ private:
     void applyChatFont(const QString& serializedFont,
                        bool notifyGeometry = true);
     QString mentionTeamId() const;
+    Storage& storage() const;
 
     QPointer<Account>                  _account;
     Backend&                            backend_;

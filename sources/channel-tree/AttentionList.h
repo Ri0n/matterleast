@@ -37,6 +37,7 @@ public:
     void initialize(Backend& backend);
     void setAccountManager(AccountManager& manager);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
+    void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
     void refresh();
     void refreshThreads();
     void releaseSelectionRetention();

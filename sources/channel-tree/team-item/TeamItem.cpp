@@ -23,12 +23,14 @@
  */
 
 #include "TeamItem.h"
+#include "backend/Backend.h"
+#include "channel-tree/ChannelTree.h"
 
 namespace Mattermost {
 
-TeamItem::TeamItem (QTreeWidget& parent, Backend& backend, const QString& name, const QString& teamId)
+TeamItem::TeamItem (QTreeWidget& parent, Storage& storage, const QString& name, const QString& teamId)
 :ChannelTreeItem (&parent, QStringList() << name)
-,backend (backend)
+,storage (storage)
 ,teamId (teamId)
 {
 	QFont font;
@@ -39,6 +41,13 @@ TeamItem::TeamItem (QTreeWidget& parent, Backend& backend, const QString& name, 
 }
 
 TeamItem::~TeamItem () = default;
+
+Backend* TeamItem::session() const
+{
+    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* backend = tree ? tree->backendForRow(this) : nullptr;
+    return backend && &backend->getStorage() == &storage ? backend : nullptr;
+}
 
 } /* namespace Mattermost */
 

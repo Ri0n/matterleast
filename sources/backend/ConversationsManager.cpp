@@ -157,8 +157,24 @@ void ConversationsManager::setBackend(Backend* session)
             session, &Backend::onNetworkError);
     connect(httpConnector.data(), &HTTPConnector::onHttpError,
             session, &Backend::onHttpError);
-    connect(session, &Backend::sessionEnding, sessionConnections.data(),
+    auto* context = sessionConnections.data();
+    connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::serverChannelViewed, context,
+            [this](const BackendChannel& channel, uint64_t viewedAt) {
+        applyServerChannelViewed(channel, viewedAt);
+    });
+    connect(session, &Backend::serverPostUnread, context,
+            [this](const QString& channelId, const QJsonObject& data) {
+        applyServerPostUnread(channelId, data);
+    });
+    connect(session, &Backend::serverPostDeleted, context,
+            [this](const QString& channelId, uint64_t createdAt,
+                   const QString& authorId, bool threadReply) {
+        reconcileDeletedUnreadPost(channelId, createdAt, authorId, threadReply);
+    });
+    connect(session, &Backend::groupChannelConverted, context,
+            [this] { refreshAccountSnapshot(); });
     connect(session, &Backend::onNewPost, sessionConnections.data(),
             [this](BackendChannel& channel, const BackendPost& post) {
         recordChannelPost(channel, post);
@@ -174,6 +190,10 @@ void ConversationsManager::setBackend(Backend* session)
         rebuildMutedCategoryIndex();
         synchronizeChannelActivity();
     });
+    connect(session, &Backend::accountDataStarting, sessionConnections.data(),
+            [this] { startSessionProjection(); });
+    if (session->accountDataStarted())
+        startSessionProjection();
     QTimer::singleShot(0, sessionConnections.data(), [this] {
         if (currentUserId().isEmpty())
             return;
@@ -182,11 +202,44 @@ void ConversationsManager::setBackend(Backend* session)
     });
 }
 
+void ConversationsManager::startSessionProjection()
+{
+    if (!backend || !sessionConnections || sessionProjectionStarted)
+        return;
+    sessionProjectionStarted = true;
+    invalidateCachedReads();
+    auto* context = sessionConnections.data();
+    connect(&storage_.directChannels, &BackendDirectChannelsTeam::onNewChannel,
+            context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
+    connect(&storage_.groupChannels, &BackendDirectChannelsTeam::onNewChannel,
+            context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
+    connect(backend.data(), &Backend::onNewPost, context,
+            [this](BackendChannel& channel, const BackendPost& post) {
+        if (channel.type != BackendChannel::directChannel
+            && channel.type != BackendChannel::groupChannel)
+            return;
+        resurfaceDirectConversation(channel, post.create_at);
+        admitStoredConversation(channel);
+    });
+    connect(backend.data(), &Backend::onChannelViewed, context,
+            [this](const BackendChannel& channel) {
+        setChannelMentioned(channel.id, false);
+    });
+    connect(backend.data(), &Backend::onAllTeamChannelsPopulated, context, [this] {
+        for (auto& team : storage_.teams)
+            retrieveCategories(team.second);
+    });
+    connect(backend.data(), &Backend::onRealtimeRecovered, context,
+            [this] { refreshAccountSnapshot(); });
+    retrieveChannelMemberships();
+}
+
 void ConversationsManager::detachBackend(Backend& session)
 {
     if (backend != &session)
         return;
     backend.clear();
+    sessionProjectionStarted = false;
     delete sessionConnections.data();
     if (httpConnector) {
         httpConnector->reset();
@@ -578,7 +631,7 @@ void ConversationsManager::setConversationSearchTerm(const QString& term)
     emit conversationSearchChanged();
 }
 
-QStringList ConversationsManager::visibleDirectConversationIds() const
+QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current) const
 {
     struct Candidate {
         const BackendChannel* channel;
@@ -586,7 +639,8 @@ QStringList ConversationsManager::visibleDirectConversationIds() const
         bool pinned;
     };
     const auto& storage = storage_;
-    const BackendChannel* current = (backend ? backend->getCurrentChannel() : nullptr);
+    if (current && &current->storage != &storage_)
+        current = nullptr;
     const bool searching = conversationSearchActive();
 
     // Favorites can belong to any team but must survive a DM history limit.
@@ -668,7 +722,8 @@ QStringList ConversationsManager::visibleDirectConversationIds() const
     return result;
 }
 
-QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& category, bool applySearch) const
+QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& category, bool applySearch,
+                                                    const BackendChannel* currentChannel) const
 {
     struct Candidate {
         QString id;
@@ -678,7 +733,8 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
 
     QVector<Candidate> candidates;
     candidates.reserve(category.channelIds.size());
-    BackendChannel* currentChannel = (backend ? backend->getCurrentChannel() : nullptr);
+    if (currentChannel && &currentChannel->storage != &storage_)
+        currentChannel = nullptr;
     const bool directs = category.type == QLatin1String("direct_messages");
     const bool searchingDirects = directs && applySearch && conversationSearchActive();
 

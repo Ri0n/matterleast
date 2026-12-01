@@ -57,6 +57,7 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
+#include "RealtimeFallbackService.h"
 #include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "AttachmentUploadService.h"
@@ -69,7 +70,6 @@
 #include "navigation/AppNavigationService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
-#include "RealtimeFallbackService.h"
 #include "types/BackendPoll.h"
 #include "types/BackendNewPollData.h"
 #include "reactions/ReactionUsageTracker.h"
@@ -344,7 +344,8 @@ Backend::Backend(QObject *parent)
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
                  PendingPostService* outbox, DraftService* drafts,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation)
+                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation,
+                 AttachmentService* attachments)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
@@ -356,15 +357,23 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_drafts(drafts)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_navigation(navigation)
+,_attachments(attachments)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
 ,webSocketConnector (webSocketEventHandler)
-,currentChannel (nullptr)
 ,isLoggedIn (false)
 ,autoLoginEnabledFlag (true)
 ,avatarsLoaded(0)
 {
+    _savedLoginRetryTimer.setSingleShot(true);
+    connect(&_savedLoginRetryTimer, &QTimer::timeout, this, &Backend::retrySavedLogin);
+    _webSocketRetryTimer.setSingleShot(true);
+    connect(&_webSocketRetryTimer, &QTimer::timeout, this, [this] {
+        if (isLoggedIn && webSocketConnectionState()
+                == WebSocketConnector::ConnectionState::WaitingForReconnect)
+            retryWebSocketConnectionNow();
+    });
     _typingClock.start();
     _typingExpiryTimer.setSingleShot(true);
     connect(&_typingExpiryTimer, &QTimer::timeout, this, [this] {
@@ -380,11 +389,25 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             [this](bool isReconnect, bool needsHttpResync) {
         if (!isLoggedIn)
             return;
-        // Tell the controller first. Unverified replay may synchronously
-        // terminate the session, so never announce it online prematurely.
+        stopWebSocketRetry();
         emit realtimeStreamConfirmed(isReconnect, !needsHttpResync);
         if (!isLoggedIn)
             return;
+        if (isReconnect) {
+            if (needsHttpResync) {
+                // Until authoritative in-place reconciliation is implemented,
+                // this session cannot prove a consistent event stream.
+                emit realtimeRecoveryFailed();
+                // Standalone clients might not have a retirement consumer.
+                // Never leave an unverified session running in that case.
+                if (isLoggedIn)
+                    prepareForLogout();
+                return;
+            }
+            reconcileAfterReliableReplay();
+            if (!isLoggedIn)
+                return;
+        }
         CustomEmojiService::instance(*this).resetSession();
         emit onWebSocketConnect();
     });
@@ -394,6 +417,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
                 if (flagged) _flaggedPostIds.insert(postId);
                 else _flaggedPostIds.remove(postId);
             });
+    connect(this, &Backend::onAllTeamChannelsPopulated, this,
+            [this] { _accountCatalogReady = true; });
 
 	//these signals are proxied
 	connect (&webSocketConnector, &WebSocketConnector::onDisconnect, this, &Backend::onWebSocketDisconnect);
@@ -406,6 +431,14 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
         if (state != WebSocketConnector::ConnectionState::Connected) {
             clearTypingActivity();
         }
+        if (!isLoggedIn)
+            return;
+        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
+            scheduleWebSocketRetry();
+        else if (state == WebSocketConnector::ConnectionState::Connecting)
+            stopWebSocketRetry(false);
+        else if (state == WebSocketConnector::ConnectionState::Disconnected)
+            stopWebSocketRetry();
     });
 	connect (&httpConnector, &HTTPConnector::onNetworkError, this, &Backend::onNetworkError);
 
@@ -454,28 +487,20 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     // Standalone sessions retain the original local resolver behavior. An
     // account's shared registry is bound only after identity verification.
     CustomEmojiService::instance(*this).setRegistryActive(!emojiRegistry);
-	(void)RealtimeFallbackService::instance(*this);
 }
 
 Backend::~Backend()
 {
-    if (_navigation)
-        _navigation->detachBackend(*this);
-    if (_posts)
-        _posts->detachBackend(*this);
-    if (_following)
-        _following->detachBackend(*this);
-    if (_conversations)
-        _conversations->detachBackend(*this);
-    if (_outbox)
-        _outbox->detachBackend(*this);
-    if (_drafts)
-        _drafts->detachBackend(*this);
+    stopWebSocketRetry();
+    // Consumers revoke their scoped connections and callbacks themselves,
+    // before the transport and its QObject children are destroyed.
+    notifySessionEnding();
     // QObject children (account services) normally outlive Backend members
     // until QObject's base destructor. Destroy them while the session, Storage
     // and shared transport still exist, so their own transport destructors
     // cannot reference an already-destroyed NetworkSessionContext.
-    HTTPConnector::resetSessionTransports(&_networkSession);
+    if (!_networkSession.retired())
+        HTTPConnector::resetSessionTransports(&_networkSession);
     const auto ownedChildren = children();
     for (QObject* child : ownedChildren) {
         delete child;
@@ -551,6 +576,65 @@ QString replyHeadersForUploadTrace(const QNetworkReply& reply)
 
 void Backend::login (const BackendLoginData& credentials, std::function<void(const QString&)> callback)
 {
+    stopSavedLoginRetry();
+    loginAttempt(credentials, std::move(callback));
+}
+
+void Backend::restoreLogin(const BackendLoginData& credentials,
+                           std::function<void(const QString&)> callback)
+{
+    stopSavedLoginRetry();
+    if (credentials.token.isEmpty() || isLoggedIn || _networkSession.retired()) {
+        if (callback) callback({});
+        return;
+    }
+    loginData = credentials;
+    _savedLoginCompletion = std::move(callback);
+    _restoringLogin = true;
+    retrySavedLogin();
+}
+
+void Backend::retrySavedLogin()
+{
+    if (!_restoringLogin || isLoggedIn)
+        return;
+    _savedLoginRetryTimer.stop();
+    const auto credentials = loginData;
+    const auto generation = _savedLoginGeneration;
+    loginAttempt(credentials, [this, generation](const QString& token) {
+        if (!_restoringLogin || generation != _savedLoginGeneration)
+            return;
+        if (token.isEmpty() && lastLoginFailureTransient()) {
+            const int failures = ++_savedLoginFailures;
+            const int delay = failures == 1 ? 1500 : failures == 2 ? 4000
+                : qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+            _savedLoginRetryTimer.start(delay);
+            return;
+        }
+        // Move completion out before invoking user code, which may retire us.
+        auto completion = std::move(_savedLoginCompletion);
+        stopSavedLoginRetry();
+        if (completion) completion(token);
+    });
+}
+
+void Backend::stopSavedLoginRetry()
+{
+    _savedLoginRetryTimer.stop();
+    _restoringLogin = false;
+    _savedLoginCompletion = {};
+    _savedLoginFailures = 0;
+    ++_savedLoginGeneration;
+}
+
+void Backend::loginAttempt(const BackendLoginData& credentials,
+                           std::function<void(const QString&)> callback)
+{
+    if (_networkSession.retired()) {
+        if (callback) callback({});
+        return;
+    }
+    _sessionEndingNotified = false;
     const bool restartingAfterFailure = _lastLoginFailureTransient;
     _lastLoginFailureTransient = false;
     _authVerificationInFlight = false;
@@ -616,8 +700,8 @@ void Backend::login (const BackendLoginData& credentials, std::function<void(con
 void Backend::cancelPendingLogin()
 {
     if (isLoggedIn) return;
-    if (_navigation)
-        _navigation->detachBackend(*this);
+    stopWebSocketRetry();
+    notifySessionEnding();
     // Invalidate the HTTP generation before aborting replies so a late
     // /users/me response cannot initialize a session after cancellation.
     HTTPConnector::resetSessionTransports(&_networkSession);
@@ -626,23 +710,68 @@ void Backend::cancelPendingLogin()
     CustomEmojiService::instance(*this).setRegistryActive(false);
 }
 
-void Backend::setCurrentChannel (BackendChannel& channel)
-{
-	currentChannel = &channel;
-}
-
-BackendChannel* Backend::getCurrentChannel () const
-{
-	return currentChannel;
-}
-
 WebSocketConnector::ConnectionState Backend::webSocketConnectionState() const
 {
     return webSocketConnector.connectionState();
 }
 
+void Backend::scheduleWebSocketRetry()
+{
+    if (!isLoggedIn || _webSocketRetryTimer.isActive())
+        return;
+    const int failures = ++_webSocketRetryFailures;
+    const int delay = failures == 1 ? 1500 : failures == 2 ? 4000
+        : qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+    _webSocketRetryTimer.start(delay);
+}
+
+void Backend::stopWebSocketRetry(bool resetFailures)
+{
+    _webSocketRetryTimer.stop();
+    if (resetFailures)
+        _webSocketRetryFailures = 0;
+}
+
+void Backend::setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel,
+                                         bool requested)
+{
+    if (!requested) {
+        if (_realtimeFallback)
+            _realtimeFallback->unwatch(&consumer);
+        return;
+    }
+    if (!isLoggedIn || _sessionEndingNotified || &channel.storage != &storage)
+        return;
+    if (!_realtimeFallback)
+        _realtimeFallback = new RealtimeFallbackService(*this);
+    _realtimeFallback->watch(consumer, channel);
+}
+
+bool Backend::channelUpdatesRequested(const QString& channelId) const
+{
+    return _realtimeFallback && _realtimeFallback->hasDemand(channelId);
+}
+
+void Backend::onNetworkChanged()
+{
+    if (_savedLoginRetryTimer.isActive()) {
+        retrySavedLogin();
+        return;
+    }
+    if (!isLoggedIn)
+        return;
+    const auto state = webSocketConnectionState();
+    if (state == WebSocketConnector::ConnectionState::Connected)
+        probeWebSocketConnection();
+    else if (state == WebSocketConnector::ConnectionState::WaitingForReconnect) {
+        HTTPConnector::restartSessionTransports(&_networkSession);
+        retryWebSocketConnectionNow();
+    }
+}
+
 void Backend::retryWebSocketConnectionNow()
 {
+    stopWebSocketRetry(false);
     webSocketConnector.reconnectNow();
 }
 
@@ -700,9 +829,11 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         return;
     }
     storage.attachSession(&_networkSession);
-    if (_posts)
+    // Only legacy standalone services need a local binding here. Managed
+    // services are attached by their composing Account after adoption.
+    if (_posts && _posts->parent() == this)
         _posts->setBackend(this);
-    if (_navigation)
+    if (_navigation && _navigation->parent() == this)
         _navigation->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
@@ -711,10 +842,13 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         _networkSession.setToken(QString::fromUtf8(issuedToken));
     }
 
-	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     _authExpiryNotified = false;
 	isLoggedIn = true;
-	retrieveUserPreferences ();
+	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
+    if (_attachments && _attachments->parent() == this) {
+        _attachments->setBackend(this);
+    }
+    retrieveUserPreferences();
 
     CustomEmojiService::instance(*this).setRegistryActive(true);
     // Prewarm only the small reaction working set. Built-in names resolve
@@ -731,25 +865,44 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 
 void Backend::reset ()
 {
-    resetSession(true);
+    if (!_networkSession.retired())
+        resetSession(true);
 }
 
 void Backend::suspendSession()
 {
+    if (_networkSession.retired())
+        return;
     resetSession(false);
     storage.detachSession(&_networkSession);
 }
 
+void Backend::retire()
+{
+    if (_networkSession.retired())
+        return;
+    _networkSession.retire();
+    // Revoke all request generations and session subscriptions while the
+    // retained application services still exist. Never clear the catalog.
+    resetSession(false);
+    timeoutTimer.stop();
+    storage.detachSession(&_networkSession);
+}
+
+void Backend::notifySessionEnding()
+{
+    stopSavedLoginRetry();
+    if (_sessionEndingNotified)
+        return;
+    _sessionEndingNotified = true;
+    emit sessionEnding();
+}
+
 void Backend::resetSession(bool clearStorage)
 {
-    if (_navigation)
-        _navigation->detachBackend(*this);
+    stopWebSocketRetry();
     serverDialogsMap.clear();
-    if (isLoggedIn) {
-        // Account-scoped capabilities must be revoked before the blanket
-        // QObject::disconnect() below removes their lifecycle observers.
-        emit sessionEnding();
-    }
+    notifySessionEnding();
 	isLoggedIn = false;
     _accountDataStarted = false;
     _accountCatalogReady = false;
@@ -760,20 +913,9 @@ void Backend::resetSession(bool clearStorage)
         _emojiRegistry->clearCustomEmojis();
     }
 
-	/*
-	 * This is important. Disconnect all signals. Added lambda functions are not removed when
-	 * objects are destroyed
-	 */
-	disconnect ();
+    // Permanent protocol connections survive reset. Session consumers use
+    // sessionEnding and their own receiver contexts for cancellation.
     _flaggedPostIds.clear();
-    // Backend::reset() deliberately disconnects every connection, including
-    // the internal flagged-preference cache observer. Reinstall that observer
-    // for a subsequent login in the same process.
-    connect(this, &Backend::onFlaggedPostChanged, this,
-            [this](const QString& postId, bool flagged) {
-                if (flagged) _flaggedPostIds.insert(postId);
-                else _flaggedPostIds.remove(postId);
-            });
     _networkSession.clearToken();
 
 	//reinit all network connectors
@@ -781,28 +923,22 @@ void Backend::resetSession(bool clearStorage)
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (auto* attachments = findChild<AttachmentService*>(
-            QString(), Qt::FindDirectChildrenOnly)) {
-        attachments->clearSessionState();
+    if (clearStorage && _attachments && _attachments->parent() == this) {
+        _attachments->clearSessionState();
     }
-	webSocketConnector.close ();
-    // Session projections must not retain pointers into the old Storage after
-    // logout. Previously currentChannel could still point to a deleted
-    // BackendChannel, even once the MainWindow was destroyed.
-    currentChannel = nullptr;
+    webSocketConnector.close();
     currentTeamContextId.clear();
     clearTypingActivity();
     _typingViews.clear();
     _typingTrackedViews.clear();
     if (clearStorage) {
-        if (_outbox) _outbox->clear();
-        if (_drafts) _drafts->clear();
-        if (_conversations) {
-            _conversations->detachBackend(*this);
-            _conversations->clear();
-        }
-        if (_following) _following->clear();
-        if (_posts) _posts->clear();
+        // Account-owned projections are cleared by their owner. Only the
+        // legacy services owned by a standalone Backend are local resources.
+        if (_outbox && _outbox->parent() == this) _outbox->clear();
+        if (_drafts && _drafts->parent() == this) _drafts->clear();
+        if (_conversations && _conversations->parent() == this) _conversations->clear();
+        if (_following && _following->parent() == this) _following->clear();
+        if (_posts && _posts->parent() == this) _posts->clear();
         storage.reset();
     } else
         storage.localPostDeleteTracker.clear();
@@ -810,13 +946,12 @@ void Backend::resetSession(bool clearStorage)
 
 void Backend::prepareForLogout()
 {
-    if (_navigation)
-        _navigation->detachBackend(*this);
+    if (_networkSession.retired())
+        return;
+    stopWebSocketRetry();
     CustomEmojiService::instance(*this).setRegistryActive(false);
     serverDialogsMap.clear();
-    if (isLoggedIn) {
-        emit sessionEnding();
-    }
+    notifySessionEnding();
     isLoggedIn = false;
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
@@ -830,19 +965,16 @@ void Backend::prepareForLogout()
     HTTPConnector::resetSessionTransports(&_networkSession);
     if (_attachmentUploads)
         _attachmentUploads->clear();
-    if (auto* attachments = findChild<AttachmentService*>(
-            QString(), Qt::FindDirectChildrenOnly)) {
-        attachments->clearSessionState();
-    }
 }
 
 void Backend::logout(std::function<void()> callback)
 {
+    if (_networkSession.retired())
+        return;
+    stopWebSocketRetry();
     serverDialogsMap.clear();
     NetworkRequest request(_networkSession, QStringLiteral("users/logout"));
-    if (isLoggedIn) {
-        emit sessionEnding();
-    }
+    notifySessionEnding();
     isLoggedIn = false;
     autoLoginEnabledFlag = false;
 
@@ -864,6 +996,8 @@ void Backend::logout(std::function<void()> callback)
         // inside QNetworkReply::finished. Complete on the Backend event loop
         // after the transport callback has returned.
         QMetaObject::invokeMethod(this, [this, callback] {
+            if (_networkSession.retired())
+                return;
             reset();
             if (callback)
                 callback();
@@ -2238,8 +2372,7 @@ BackendChannel* Backend::applyConvertedGroupChannel(const QJsonObject& channelDa
     if (!channel || !wasGroup) return channel.data();
     emit channel->onUpdated();
     if (!channel) return nullptr;
-    if (auto* sidebar = ConversationsManager::existing(*this))
-        sidebar->refreshAccountSnapshot();
+    emit groupChannelConverted();
     if (channel && channel->team)
         emit channel->team->onNewChannel(*channel);
     return channel.data();
@@ -2282,10 +2415,8 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
         }
         // channel_updated may have preceded the server's category updates.
         // Refresh once more on REST success if the transition was applied early.
-        if (alreadyConverted) {
-            if (auto* sidebar = ConversationsManager::existing(*this))
-                sidebar->refreshAccountSnapshot();
-        }
+        if (alreadyConverted)
+            emit groupChannelConverted();
         if (callback) callback(true, {});
     }));
 }
@@ -2405,7 +2536,7 @@ DraftService& Backend::drafts()
 {
     if (!_drafts)
         _drafts = new DraftService(storage, this);
-    if (loggedIn() || _drafts->parent() == this)
+    if (_drafts->parent() == this && !_sessionEndingNotified)
         _drafts->setBackend(this);
     return *_drafts;
 }
@@ -2414,7 +2545,7 @@ PendingPostService& Backend::pendingPosts()
 {
     if (!_outbox)
         _outbox = new PendingPostService(storage, this);
-    if (loggedIn() || _outbox->parent() == this)
+    if (_outbox->parent() == this && !_sessionEndingNotified)
         _outbox->setBackend(this);
     return *_outbox;
 }
@@ -2428,7 +2559,7 @@ ConversationsManager& Backend::conversations()
 {
     if (!_conversations)
         _conversations = new ConversationsManager(storage, this);
-    if (loggedIn() || _conversations->parent() == this)
+    if (_conversations->parent() == this && !_sessionEndingNotified)
         _conversations->setBackend(this);
     return *_conversations;
 }
@@ -2437,9 +2568,18 @@ FollowingModel& Backend::followingModel()
 {
     if (!_following)
         _following = new FollowingModel(storage, this);
-    if (loggedIn() || _following->parent() == this)
+    if (_following->parent() == this && !_sessionEndingNotified)
         _following->setBackend(this);
     return *_following;
+}
+
+AttachmentService& Backend::attachments()
+{
+    if (!_attachments) {
+        _attachments = new AttachmentService(this);
+        _attachments->setBackend(this);
+    }
+    return *_attachments;
 }
 
 PostRepository& Backend::postRepository()

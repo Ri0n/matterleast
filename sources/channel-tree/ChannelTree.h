@@ -113,13 +113,15 @@ public:
     bool setVisibleAccountRoots(const QStringList& accountIds,
                                 const QHash<QString, QString>& labels = {});
     // The AccountManager owns Backend lifetimes; this tree only observes them.
+    bool registerAccount(Account& account);
     bool registerAccountBackend(const QString& accountId, Backend& backend);
     // Populate this same tree from an already loaded account snapshot.
     // Must not cause another fetch of the server's sidebar categories.
     void synchronizeAccountSidebar(const QString& accountId);
     bool setMergedConversationSorting(const QString& sorting);
     void refreshMergedConversations();
-    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr);
+    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr,
+                                  bool retainAccountData = false);
     void setAccountManager(AccountManager& manager);
     Account* accountForId(const QString& accountId) const;
     Backend* backendForAccount(const QString& accountId) const;
@@ -147,6 +149,7 @@ public:
 
 	void setChatAreaStackedWidget (QStackedWidget* chatAreaStackedWidget);
 	ChatArea* getCurrentPage ();
+    const BackendChannel* currentChannelFor(const Storage& storage);
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
@@ -263,15 +266,15 @@ private:
     void removeTeamSidebar(const ScopedId& teamKey);
 	QTreeWidgetItem* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
 	                                    const QString& displayName, bool collapsed);
-	ChannelItem* createChannelItem(Backend& backend, TeamItem* teamItem,
+	ChannelItem* createChannelItem(const QString& accountId, TeamItem* teamItem,
 	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
     ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
                                     QTreeWidgetItem& parentItem);
-    ChannelItem* createSavedItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createSavedItem(TeamItem& teamItem,
                                  QTreeWidgetItem& parentItem);
-    ChannelItem* createDraftsItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createDraftsItem(TeamItem& teamItem,
                                   QTreeWidgetItem& parentItem);
-    ChannelItem* createRecentMentionsItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createRecentMentionsItem(TeamItem& teamItem,
                                           QTreeWidgetItem& parentItem);
     QTreeWidgetItem* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
@@ -346,6 +349,7 @@ private:
     QPointer<Backend>                   backendForSidebar;
     QString                             _boundAccountId;
     QPointer<AccountManager>            _accountManager;
+    QMap<QString, QPointer<Account>>     _attachedAccounts;
     QMap<QString, QPointer<Backend>>     _accountBackends;
     QMap<ScopedId, QPointer<BackendTeam>> _observedTeams;
     QTreeWidgetItem* _sharedConversationsRoot = nullptr;

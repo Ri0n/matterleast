@@ -17,7 +17,7 @@ class QVBoxLayout;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 class BackendPost;
 class EmojiRegistry;
@@ -42,7 +42,7 @@ public:
     QTextBrowser* textBrowser() const { return messageBrowser; }
     void setLinkDragHandler(std::function<void(const QString&)> handler);
     void invalidateTextLayout();
-    void setInteractiveAttachments(Backend& backend,
+    void setInteractiveAttachments(AttachmentService& attachments,
                                    const std::list<BackendFile>& files,
                                    const QString& authorName);
     void setActivatedCallback(std::function<void()> callback);

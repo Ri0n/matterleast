@@ -29,6 +29,7 @@
 
 #include "ChannelIcons.h"
 #include "ChannelItemWidget.h"
+#include "ChannelTree.h"
 #include "SidebarItem.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -37,9 +38,9 @@
 
 namespace Mattermost {
 
-ChannelItem::ChannelItem (Backend& backend, ChannelItemWidget* itemWidget)
+ChannelItem::ChannelItem (Storage& storage, ChannelItemWidget* itemWidget)
 :ChannelTreeItem ()
-,backend (backend)
+,storage (storage)
 ,widget (itemWidget)
 {
 	QFont font1;
@@ -128,19 +129,20 @@ void ChannelItem::setStatus(const QString& status)
 BackendChannel* ChannelItem::backendChannel() const
 {
     const QString channelId = data(0, SidebarItem::IdRole).toString();
-    return channelId.isEmpty() ? nullptr : backend.getStorage().getChannelById(channelId);
+    return channelId.isEmpty() ? nullptr : storage.getChannelById(channelId);
 }
 
 void ChannelItem::showContextMenu(const QPoint& globalPos)
 {
     const BackendChannel* channel = backendChannel();
-    if (!channel) {
+    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* session = tree ? tree->backendForRow(this) : nullptr;
+    if (!channel || !session || &session->getStorage() != &storage)
         return;
-    }
     QMenu menu(treeWidget());
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
     ConversationActionsMenu::populate(
-        menu, backend, channel->id,
+        menu, *session, channel->id,
         data(0, SidebarItem::TeamIdRole).toString(), treeWidget());
     menu.exec(globalPos);
 }

@@ -32,14 +32,14 @@ class AttachedBinaryFile;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 
 class AttachedBinaryFile: public QWidget {
     Q_OBJECT
 
 public:
-    explicit AttachedBinaryFile (Backend& backend, const BackendFile& file, QWidget *parent = nullptr);
+    explicit AttachedBinaryFile (AttachmentService& attachments, const BackendFile& file, QWidget *parent = nullptr);
     ~AttachedBinaryFile();
 
 signals:

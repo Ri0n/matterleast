@@ -287,12 +287,14 @@ void AppNavigationService::setBackend(Backend* session)
         return;
     if (backend == session)
         return;
+    disconnect(sessionEndingConnection);
     cancelPendingNavigation();
-    // Frontend callbacks currently capture the concrete Backend. A binding
-    // must be reinstalled explicitly for a replacement session.
-    if (presentationOwner)
-        unbindPresentation(*presentationOwner);
+    // Invalidate only transport requests. The presentation belongs to the
+    // retained service and resolves the current session when necessary.
     backend = session;
+    if (session)
+        sessionEndingConnection = connect(session, &Backend::sessionEnding, this,
+            [this, session] { detachBackend(*session); });
 }
 
 void AppNavigationService::detachBackend(Backend& session)

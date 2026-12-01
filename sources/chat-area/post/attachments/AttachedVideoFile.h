@@ -17,7 +17,7 @@ class AttachedVideoFile;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 
 // Lazily creates qite's raster media player. A floating player is reparented
@@ -26,7 +26,7 @@ class AttachedVideoFile final : public QWidget
 {
     Q_OBJECT
 public:
-    explicit AttachedVideoFile(Backend& backend, const BackendFile& file,
+    explicit AttachedVideoFile(AttachmentService& attachments, const BackendFile& file,
                                bool audio, QWidget* parent = nullptr);
     ~AttachedVideoFile() override;
 
@@ -47,7 +47,7 @@ private:
     void syncPresentation();
     void updateInlinePlayerSize();
 
-    Backend& _backend;
+    AttachmentService& _attachments;
     QString _fileId;
     QString _fileName;
     QUrl _source;
