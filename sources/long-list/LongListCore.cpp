@@ -30,6 +30,39 @@
 namespace Mattermost {
 namespace {
 int boundedHeight(int height) { return std::max(1, height); }
+
+QBitArray insertedBits(const QBitArray& source, int first, int count)
+{
+    const int oldSize = static_cast<int>(source.size());
+    first = std::max(0, std::min(first, oldSize));
+    count = std::max(0, count);
+
+    QBitArray result(oldSize + count, false);
+    for (int index = 0; index < first; ++index) {
+        result.setBit(index, source.testBit(index));
+    }
+    for (int index = first; index < oldSize; ++index) {
+        result.setBit(index + count, source.testBit(index));
+    }
+    return result;
+}
+
+QBitArray removedBits(const QBitArray& source, int first, int count)
+{
+    const int oldSize = static_cast<int>(source.size());
+    first = std::max(0, std::min(first, oldSize));
+    count = std::max(0, std::min(count, oldSize - first));
+
+    QBitArray result(oldSize - count, false);
+    for (int index = 0; index < first; ++index) {
+        result.setBit(index, source.testBit(index));
+    }
+    for (int index = first + count; index < oldSize; ++index) {
+        result.setBit(index - count, source.testBit(index));
+    }
+    return result;
+}
+
 }
 
 void LongListCore::reset(int count, int height)
@@ -37,6 +70,11 @@ void LongListCore::reset(int count, int height)
     count = std::max(0, count);
     height = boundedHeight(height);
     values.fill(height, count);
+    measured.fill(false, count);
+    available.fill(false, count);
+    pendingRequest.fill(false, count);
+    availabilityProgress = false;
+    invalidateViewportSync();
     rebuildFenwick();
 }
 
@@ -47,6 +85,10 @@ void LongListCore::resize(int count, int height)
     if (previous == count)
         return;
     values.resize(count);
+    measured.resize(count);
+    available.resize(count);
+    pendingRequest.resize(count);
+    invalidateViewportSync();
     for (int index = previous; index < count; ++index)
         values[index] = boundedHeight(height);
     rebuildFenwick();
@@ -60,6 +102,11 @@ void LongListCore::insert(int first, int count, int height)
     if (!count)
         return;
     values.insert(first, count, height);
+    measured = insertedBits(measured, first, count);
+    available = insertedBits(available, first, count);
+    // Structural shifts invalidate logical request coordinates, not cache data.
+    clearPendingRequests();
+    invalidateViewportSync();
     rebuildFenwick();
 }
 
@@ -70,6 +117,10 @@ void LongListCore::remove(int first, int count)
     if (!count)
         return;
     values.remove(first, count);
+    measured = removedBits(measured, first, count);
+    available = removedBits(available, first, count);
+    clearPendingRequests();
+    invalidateViewportSync();
     rebuildFenwick();
 }
 
@@ -150,6 +201,141 @@ int LongListCore::indexAtPixel(qint64 pixel) const
     }
 
     return std::min(index, static_cast<int>(values.size()) - 1);
+}
+
+bool LongListCore::isMeasured(int index) const
+{
+    return index >= 0 && index < size() && measured.testBit(index);
+}
+
+bool LongListCore::measureHeight(int index, int height)
+{
+    if (index < 0 || index >= size())
+        return false;
+    height = boundedHeight(height);
+    const bool changed = !measured.testBit(index) || value(index) != height;
+    setValue(index, height);
+    measured.setBit(index, true);
+    return changed;
+}
+
+bool LongListCore::forgetMeasurement(int index)
+{
+    if (!isMeasured(index))
+        return false;
+    measured.clearBit(index);
+    return true;
+}
+
+void LongListCore::setAvailable(int index, bool ready, bool reportProgress)
+{
+    if (index < 0 || index >= size())
+        return;
+    if (reportProgress && ready && !available.testBit(index))
+        availabilityProgress = true;
+    available.setBit(index, ready);
+    pendingRequest.clearBit(index);
+}
+
+bool LongListCore::isAvailable(int index) const
+{
+    return index >= 0 && index < size() && available.testBit(index);
+}
+
+bool LongListCore::hasMissingItems(const Range& range) const
+{
+    if (!range.isValid())
+        return false;
+    const int first = std::max(0, range.first);
+    const int last = std::min(size() - 1, range.last);
+    for (int index = first; index <= last; ++index) {
+        if (!available.testBit(index))
+            return true;
+    }
+    return false;
+}
+
+LongListCore::Range LongListCore::takeMissingRange(const Range& desired)
+{
+    if (!desired.isValid())
+        return {};
+    int index = desired.first;
+    const int last = std::min(size() - 1, desired.last);
+    while (index <= last && (available.testBit(index) || pendingRequest.testBit(index)))
+        ++index;
+    if (index > last)
+        return {};
+    const int first = index;
+    while (index <= last && !available.testBit(index) && !pendingRequest.testBit(index)) {
+        pendingRequest.setBit(index, true);
+        ++index;
+    }
+    return {first, index - 1};
+}
+
+void LongListCore::clearPendingRequest(int first, int last)
+{
+    first = std::max(0, first);
+    last = std::min(size() - 1, last);
+    for (int index = first; index <= last; ++index)
+        pendingRequest.clearBit(index);
+}
+
+void LongListCore::clearPendingRequests()
+{
+    pendingRequest.fill(false, size());
+}
+
+bool LongListCore::takeAvailabilityProgress()
+{
+    const bool progress = availabilityProgress;
+    availabilityProgress = false;
+    return progress;
+}
+
+bool LongListCore::shouldSyncAfterCompletion(const Range& visible)
+{
+    // Consume progress even when the current window is complete. A failed
+    // request with no new availability must not cause another request.
+    const bool progress = takeAvailabilityProgress();
+    return progress && hasMissingItems(visible);
+}
+
+bool LongListCore::needsViewportSync(const Range& desired) const
+{
+    return desired.first != lastSynchronizedViewportRange.first
+        || desired.last != lastSynchronizedViewportRange.last;
+}
+
+void LongListCore::noteViewportSync(const Range& desired)
+{
+    lastSynchronizedViewportRange = desired;
+}
+
+void LongListCore::invalidateViewportSync()
+{
+    lastSynchronizedViewportRange = {};
+}
+
+QVector<int> LongListCore::evictionPlan(const QVector<int>& resident,
+                                       const Range& keepRange, int preferredCenter, int budget)
+{
+    const int excess = static_cast<int>(resident.size()) - std::max(0, budget);
+    if (excess <= 0)
+        return {};
+    QVector<int> candidates;
+    candidates.reserve(resident.size());
+    for (int index : resident) {
+        if (!keepRange.contains(index))
+            candidates.push_back(index);
+    }
+    std::sort(candidates.begin(), candidates.end(), [preferredCenter](int lhs, int rhs) {
+        const qint64 lhsDistance = std::abs(qint64(lhs) - preferredCenter);
+        const qint64 rhsDistance = std::abs(qint64(rhs) - preferredCenter);
+        return lhsDistance > rhsDistance;
+    });
+    candidates.resize(std::min(excess, static_cast<int>(candidates.size())));
+    return candidates;
 }
 
 LongListCore::Range LongListCore::visibleRange(qint64 top, int viewportHeight) const

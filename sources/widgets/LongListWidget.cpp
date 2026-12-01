@@ -37,38 +37,6 @@ int boundedHeight(int height)
     return std::max(1, height);
 }
 
-QBitArray insertedBits(const QBitArray& source, int first, int count)
-{
-    const int oldSize = static_cast<int>(source.size());
-    first = std::max(0, std::min(first, oldSize));
-    count = std::max(0, count);
-
-    QBitArray result(oldSize + count, false);
-    for (int index = 0; index < first; ++index) {
-        result.setBit(index, source.testBit(index));
-    }
-    for (int index = first; index < oldSize; ++index) {
-        result.setBit(index + count, source.testBit(index));
-    }
-    return result;
-}
-
-QBitArray removedBits(const QBitArray& source, int first, int count)
-{
-    const int oldSize = static_cast<int>(source.size());
-    first = std::max(0, std::min(first, oldSize));
-    count = std::max(0, std::min(count, oldSize - first));
-
-    QBitArray result(oldSize - count, false);
-    for (int index = 0; index < first; ++index) {
-        result.setBit(index, source.testBit(index));
-    }
-    for (int index = first + count; index < oldSize; ++index) {
-        result.setBit(index - count, source.testBit(index));
-    }
-    return result;
-}
-
 } // namespace
 
 LongListWidget::LongListWidget(QWidget* parent)
@@ -165,7 +133,7 @@ LongListWidget::~LongListWidget()
 void LongListWidget::setItemCount(int count)
 {
     count = std::max(0, count);
-    if (count == logicalCount) {
+    if (count == core.size()) {
         return;
     }
 
@@ -174,19 +142,14 @@ void LongListWidget::setItemCount(int count)
     // state while the old geometry is still authoritative and restore it after
     // resizing the height index. A semantic viewport lock has stronger intent
     // than sticky-bottom and is restored by commitGeometry() instead.
-    const bool preserveBottom = logicalCount > 0 && !hasViewportLock() && isAtEnd();
+    const bool preserveBottom = core.size() > 0 && !hasViewportLock() && isAtEnd();
 
-    const int oldCount = logicalCount;
-    logicalCount = count;
+    const int oldCount = core.size();
     if (count == 0) endIntentWhenUnscrollable = false;
-    lastSynchronizedViewportRange = {};
-    heights.resize(count, defaultHeight);
-    measured.resize(count);
-    available.resize(count);
-    pendingRequest.resize(count);
+    core.resize(count, defaultHeight);
 
     for (int index = oldCount; index < count; ++index) {
-        heights.setValue(index, estimatedItemHeight(index));
+        core.setValue(index, estimatedItemHeight(index));
     }
 
     const QVector<int> current = materializedIndices();
@@ -209,7 +172,7 @@ void LongListWidget::setItemCount(int count)
     }
 
     commitGeometry(true);
-    if (preserveBottom && logicalCount > 0) {
+    if (preserveBottom && core.size() > 0) {
         scrollToEnd();
     } else {
         scheduleSync(RequestReason::Initial);
@@ -220,7 +183,7 @@ void LongListWidget::insertItems(int first,
                                  int count,
                                  InsertViewportPolicy viewportPolicy)
 {
-    first = std::max(0, std::min(first, logicalCount));
+    first = std::max(0, std::min(first, core.size()));
     count = std::max(0, count);
     if (count == 0) {
         return;
@@ -229,13 +192,13 @@ void LongListWidget::insertItems(int first,
     ViewAnchor anchor = captureAnchor();
     const qint64 oldOffset = contentOffset();
     if (viewportPolicy == InsertViewportPolicy::PreserveVisibleContent
-        && anchor.kind == ViewAnchor::Bottom && logicalCount > 0) {
-        const int oldTopIndex = heights.indexAtPixel(oldOffset);
+        && anchor.kind == ViewAnchor::Bottom && core.size() > 0) {
+        const int oldTopIndex = core.indexAtPixel(oldOffset);
         if (oldTopIndex >= 0) {
             anchor.kind = ViewAnchor::Item;
             anchor.index = oldTopIndex;
             anchor.offsetInsideItem =
-                oldOffset - heights.prefixHeight(oldTopIndex);
+                oldOffset - core.prefixHeight(oldTopIndex);
         }
     }
     if (anchor.kind == ViewAnchor::Item && anchor.index >= first) {
@@ -245,21 +208,11 @@ void LongListWidget::insertItems(int first,
         viewportLock.index += count;
     }
 
-    logicalCount += count;
-    lastSynchronizedViewportRange = {};
-    heights.insert(first, count, defaultHeight);
-    measured = insertedBits(measured, first, count);
-    available = insertedBits(available, first, count);
+    core.insert(first, count, defaultHeight);
 
-    // A structural shift changes the coordinate system of any outstanding
-    // logical-range request. Drop view-side suppression; the service layer still
-    // coalesces equivalent HTTP requests, and late results remain valid cache/data
-    // input without leaving permanently shifted pending bits behind.
-    pendingRequest = QBitArray(logicalCount, false);
-
-    for (int index = 0; index < logicalCount; ++index) {
-        if (!measured.testBit(index)) {
-            heights.setValue(index, estimatedItemHeight(index));
+    for (int index = 0; index < core.size(); ++index) {
+        if (!core.isMeasured(index)) {
+            core.setValue(index, estimatedItemHeight(index));
         }
     }
 
@@ -302,14 +255,14 @@ void LongListWidget::insertItems(int first,
 
 void LongListWidget::removeItems(int first, int count)
 {
-    first = std::max(0, std::min(first, logicalCount));
-    count = std::max(0, std::min(count, logicalCount - first));
+    first = std::max(0, std::min(first, core.size()));
+    count = std::max(0, std::min(count, core.size() - first));
     if (count == 0) {
         return;
     }
 
     const int removedLast = first + count - 1;
-    const int newCount = logicalCount - count;
+    const int newCount = core.size() - count;
 
     ViewAnchor anchor = captureAnchor();
     if (anchor.kind == ViewAnchor::Item) {
@@ -371,16 +324,7 @@ void LongListWidget::removeItems(int first, int count)
     }
     dirtyGeometry = std::move(shiftedDirty);
 
-    logicalCount = newCount;
-    lastSynchronizedViewportRange = {};
-    heights.remove(first, count);
-    measured = removedBits(measured, first, count);
-    available = removedBits(available, first, count);
-
-    // Any outstanding range was expressed in the old coordinate system. Late
-    // HTTP results can still populate the source by identity, but view-side
-    // suppression must be rebuilt against the shifted logical indices.
-    pendingRequest = QBitArray(logicalCount, false);
+    core.remove(first, count);
 
     QSignalBlocker blocker(verticalScrollBar());
     viewport()->setUpdatesEnabled(false);
@@ -404,18 +348,17 @@ void LongListWidget::removeItems(int first, int count)
 
 void LongListWidget::replaceItem(int index)
 {
-    if (index < 0 || index >= logicalCount) {
+    if (index < 0 || index >= core.size()) {
         return;
     }
 
     QWidget* previous = materialized.value(index, nullptr);
     const bool wasMaterialized = previous != nullptr;
-    const int previousHeight = heights.value(index);
+    const int previousHeight = core.value(index);
     const bool nowAvailable = isModelItemAvailable(index);
 
     dirtyGeometry.remove(index);
-    available.setBit(index, nowAvailable);
-    pendingRequest.clearBit(index);
+    core.setAvailable(index, nowAvailable, false);
 
     if (!wasMaterialized || !nowAvailable) {
         const ViewAnchor anchor = captureAnchor();
@@ -434,8 +377,8 @@ void LongListWidget::replaceItem(int index)
             destroyItemWidget(index, previous);
         }
 
-        measured.clearBit(index);
-        heights.setValue(index, estimatedItemHeight(index));
+        core.forgetMeasurement(index);
+        core.setValue(index, estimatedItemHeight(index));
 
         updateScrollBarRange(oldOffset);
         if (hasViewportLock()) {
@@ -490,7 +433,7 @@ void LongListWidget::stageReplacement(QWidget* previous,
         int index = replacementIdentity.isEmpty()
             ? fallbackIndex
             : indexOfItemIdentity(replacementIdentity);
-        if (index < 0 || index >= logicalCount || !previousGuard
+        if (index < 0 || index >= core.size() || !previousGuard
             || materialized.value(index, nullptr) != previousGuard.data()
             || !isModelItemAvailable(index)) {
             replacementGuard->deleteLater();
@@ -513,7 +456,7 @@ void LongListWidget::stageReplacement(QWidget* previous,
                 int currentIndex = replacementIdentity.isEmpty()
                     ? fallbackIndex
                     : indexOfItemIdentity(replacementIdentity);
-                if (currentIndex < 0 || currentIndex >= logicalCount
+                if (currentIndex < 0 || currentIndex >= core.size()
                     || !previousAgain
                     || materialized.value(currentIndex, nullptr)
                         != previousAgain.data()
@@ -552,7 +495,7 @@ void LongListWidget::commitReplacement(QWidget* previous,
     int index = replacementIdentity.isEmpty()
         ? fallbackIndex
         : indexOfItemIdentity(replacementIdentity);
-    if (index < 0 || index >= logicalCount
+    if (index < 0 || index >= core.size()
         || materialized.value(index, nullptr) != previous
         || !isModelItemAvailable(index)) {
         replacement->deleteLater();
@@ -561,11 +504,10 @@ void LongListWidget::commitReplacement(QWidget* previous,
 
     const ViewAnchor anchor = captureAnchor();
     const qint64 oldOffset = contentOffset();
-    const int previousHeight = heights.value(index);
+    const int previousHeight = core.value(index);
     const int replacementHeight = naturalWidgetHeight(replacement);
 
-    measured.setBit(index, true);
-    heights.setValue(index, replacementHeight);
+    core.measureHeight(index, replacementHeight);
 
     const int width = std::max(1, viewport()->width());
     if (replacement->height() != replacementHeight
@@ -575,7 +517,7 @@ void LongListWidget::commitReplacement(QWidget* previous,
 
     if (replacementHeight == previousHeight) {
         const QRect oldRect = previous->geometry();
-        const qint64 y64 = heights.prefixHeight(index) - contentOffset();
+        const qint64 y64 = core.prefixHeight(index) - contentOffset();
         const int y = static_cast<int>(std::max<qint64>(
             INT_MIN, std::min<qint64>(INT_MAX, y64)));
         const QRect finalRect(0, y, width, replacementHeight);
@@ -633,11 +575,11 @@ void LongListWidget::setDefaultItemHeight(int height)
         return;
     }
     defaultHeight = height;
-    lastSynchronizedViewportRange = {};
+    core.invalidateViewportSync();
 
-    for (int index = 0; index < logicalCount; ++index) {
-        if (!measured.testBit(index)) {
-            heights.setValue(index, estimatedItemHeight(index));
+    for (int index = 0; index < core.size(); ++index) {
+        if (!core.isMeasured(index)) {
+            core.setValue(index, estimatedItemHeight(index));
         }
     }
     commitGeometry(true);
@@ -647,7 +589,7 @@ void LongListWidget::setDefaultItemHeight(int height)
 void LongListWidget::setMaterializationLimit(int count)
 {
     maxMaterializedItems = std::max(1, count);
-    lastSynchronizedViewportRange = {};
+    core.invalidateViewportSync();
     scheduleSync(RequestReason::Scroll);
 }
 
@@ -659,7 +601,7 @@ void LongListWidget::setRequestBlockSize(int count)
 void LongListWidget::setPrefetchScreens(int screens)
 {
     bufferScreens = std::max(0, screens);
-    lastSynchronizedViewportRange = {};
+    core.invalidateViewportSync();
     scheduleSync(RequestReason::Scroll);
 }
 
@@ -725,11 +667,11 @@ void LongListWidget::setHoverHighlightOverride(QWidget* widget)
 
 void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
 {
-    if (logicalCount <= 0) {
+    if (core.size() <= 0) {
         return;
     }
     first = std::max(0, first);
-    last = std::min(logicalCount - 1, last);
+    last = std::min(core.size() - 1, last);
     if (last < first) {
         return;
     }
@@ -741,14 +683,9 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
     const ViewAnchor anchor = !isAvailable ? captureAnchor() : ViewAnchor();
     const qint64 oldOffset = contentOffset();
     bool geometryChanged = false;
-    bool availabilityProgress = false;
 
     for (int index = first; index <= last; ++index) {
-        if (isAvailable && !available.testBit(index)) {
-            availabilityProgress = true;
-        }
-        available.setBit(index, isAvailable);
-        pendingRequest.clearBit(index);
+        core.setAvailable(index, isAvailable);
         if (!isAvailable) {
             QWidget* widget = materialized.take(index);
             if (widget) {
@@ -757,16 +694,11 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
                 destroyItemWidget(index, widget);
             }
             dirtyGeometry.remove(index);
-            if (measured.testBit(index)) {
-                measured.clearBit(index);
-                heights.setValue(index, estimatedItemHeight(index));
+            if (core.forgetMeasurement(index)) {
+                core.setValue(index, estimatedItemHeight(index));
                 geometryChanged = true;
             }
         }
-    }
-
-    if (availabilityProgress) {
-        ++availabilityRevision;
     }
 
     if (geometryChanged) {
@@ -793,12 +725,12 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
 
 bool LongListWidget::isItemAvailable(int index) const
 {
-    return index >= 0 && index < logicalCount && available.testBit(index);
+    return core.isAvailable(index);
 }
 
 void LongListWidget::resolveSeekTarget(int index, quint64 generation)
 {
-    if (!seekActive || generation != seekGeneration || index < 0 || index >= logicalCount) return;
+    if (!seekActive || generation != seekGeneration || index < 0 || index >= core.size()) return;
     seekTarget = index;
     QSignalBlocker blocker(verticalScrollBar());
     restoreSeekTarget();
@@ -807,21 +739,15 @@ void LongListWidget::resolveSeekTarget(int index, quint64 generation)
 
 void LongListWidget::finishRangeRequest(int first, int last)
 {
-    clearPendingRequest(first, last);
+    core.clearPendingRequest(first, last);
     emit rangeRequestFinished(first, last);
 
-    if (!hasMissingVisibleItems()) {
-        observedAvailabilityRevision = availabilityRevision;
-        return;
-    }
-
-    if (availabilityRevision != observedAvailabilityRevision) {
+    if (core.shouldSyncAfterCompletion(visibleRange())) {
         // Concrete off-target progress can establish a better semantic anchor.
         // Re-evaluate once after pending suppression is released. A completion
         // with no progress deliberately does not schedule another transport
         // attempt: source-side cursor convergence owns that responsibility and
         // the view must never turn a failed seek into an HTTP polling loop.
-        observedAvailabilityRevision = availabilityRevision;
         scheduleSync(seekActive ? RequestReason::Seek : RequestReason::Scroll);
     }
 }
@@ -829,7 +755,7 @@ void LongListWidget::finishRangeRequest(int first, int last)
 void LongListWidget::itemsChanged(int first, int last)
 {
     first = std::max(0, first);
-    last = std::min(logicalCount - 1, last);
+    last = std::min(core.size() - 1, last);
     for (int index = first; index <= last; ++index) {
         if (materialized.contains(index)) {
             dirtyGeometry.insert(index);
@@ -841,7 +767,7 @@ void LongListWidget::itemsChanged(int first, int last)
 void LongListWidget::commitItemGeometryNow(int index)
 {
     QWidget* widget = materialized.value(index, nullptr);
-    if (!widget || index < 0 || index >= logicalCount) {
+    if (!widget || index < 0 || index >= core.size()) {
         return;
     }
 
@@ -901,7 +827,7 @@ QVector<int> LongListWidget::materializedIndices() const
 
 LongListWidget::Range LongListWidget::visibleRange() const
 {
-    return heights.visibleRange(contentOffset(), viewport()->height());
+    return core.visibleRange(contentOffset(), viewport()->height());
 }
 
 LongListWidget::Range LongListWidget::materializedRange() const
@@ -917,7 +843,7 @@ LongListWidget::Range LongListWidget::materializedRange() const
 
 qint64 LongListWidget::contentHeight() const
 {
-    return heights.totalHeight();
+    return core.totalHeight();
 }
 
 int LongListWidget::viewportCenterIndex() const
@@ -931,7 +857,7 @@ bool LongListWidget::captureSemanticAnchorFraction(int index,
                                                     SemanticAnchorPoint point,
                                                     qreal& fraction) const
 {
-    return heights.captureSemanticAnchorFraction(index,
+    return core.captureSemanticAnchorFraction(index,
         static_cast<LongListCore::SemanticAnchorPoint>(point),
         contentOffset(), viewport()->height(), fraction);
 }
@@ -962,22 +888,22 @@ LongListWidget::ItemVisibilities LongListWidget::itemVisibility(int index) const
 
 int LongListWidget::indexAtViewportPosition(int viewportY) const
 {
-    if (logicalCount <= 0) {
+    if (core.size() <= 0) {
         return -1;
     }
     const qint64 pixel = contentOffset() + std::max(0, viewportY);
-    return heights.indexAtPixel(pixel);
+    return core.indexAtPixel(pixel);
 }
 
 qint64 LongListWidget::alignedContentOffset(int index, Alignment alignment) const
 {
-    return heights.alignedOffset(index, static_cast<LongListCore::Alignment>(alignment),
+    return core.alignedOffset(index, static_cast<LongListCore::Alignment>(alignment),
                                  contentOffset(), viewport()->height());
 }
 
 void LongListWidget::scrollToIndex(int index, Alignment alignment)
 {
-    if (index < 0 || index >= logicalCount) {
+    if (index < 0 || index >= core.size()) {
         return;
     }
 
@@ -1050,7 +976,7 @@ bool LongListWidget::lockViewportToItem(int index,
                                         Alignment alignment,
                                         int quietPeriodMs)
 {
-    if (index < 0 || index >= logicalCount) {
+    if (index < 0 || index >= core.size()) {
         clearViewportLock();
         return false;
     }
@@ -1062,7 +988,7 @@ bool LongListWidget::lockViewportToItem(int index,
     scrollToIndex(index, alignment);
 
     viewportLock.index = index;
-    viewportLock.itemHeight = heights.value(index);
+    viewportLock.itemHeight = core.value(index);
     viewportLock.alignment = alignment;
     viewportLock.quietPeriodMs = std::max(0, quietPeriodMs);
     captureViewportLockFraction();
@@ -1095,7 +1021,7 @@ bool LongListWidget::lockViewportToSemanticAnchor(int index,
 
 bool LongListWidget::remapViewportLockedItem(int index)
 {
-    if (!hasViewportLock() || index < 0 || index >= logicalCount) {
+    if (!hasViewportLock() || index < 0 || index >= core.size()) {
         return false;
     }
     if (viewportLock.index == index) {
@@ -1108,7 +1034,7 @@ bool LongListWidget::remapViewportLockedItem(int index)
     // itself preserves screen Y. Any later real height change can then trigger
     // semantic realignment normally.
     viewportLock.index = index;
-    viewportLock.itemHeight = heights.value(index);
+    viewportLock.itemHeight = core.value(index);
     QSignalBlocker blocker(verticalScrollBar());
     viewport()->setUpdatesEnabled(false);
     restoreViewportLock();
@@ -1185,7 +1111,7 @@ void LongListWidget::paintEvent(QPaintEvent* event)
 void LongListWidget::resizeEvent(QResizeEvent* event)
 {
     const ViewAnchor anchor = captureAnchor();
-    lastSynchronizedViewportRange = {};
+    core.invalidateViewportSync();
     QAbstractScrollArea::resizeEvent(event);
 
     for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
@@ -1266,16 +1192,16 @@ void LongListWidget::scheduleViewportSyncIfNeeded(RequestReason reason, int scro
     const int preferredCenter =
         desired.isValid() ? (desired.first + desired.last) / 2 : -1;
     desired = clampToBudget(desired, preferredCenter);
-    if (!sameRange(desired, lastSynchronizedViewportRange)) {
+    if (core.needsViewportSync(desired)) {
         scheduleSync(reason);
     }
 }
 
 void LongListWidget::synchronize()
 {
-    if (synchronizing || logicalCount <= 0) {
-        if (logicalCount <= 0) {
-            lastSynchronizedViewportRange = {};
+    if (synchronizing || core.size() <= 0) {
+        if (core.size() <= 0) {
+            core.invalidateViewportSync();
         }
         emitRangeChanges();
         return;
@@ -1290,7 +1216,7 @@ void LongListWidget::synchronize()
         : (desired.isValid() ? (desired.first + desired.last) / 2 : -1);
     desired = clampToBudget(desired, preferredCenter);
     if (!seekActive) {
-        lastSynchronizedViewportRange = desired;
+        core.noteViewportSync(desired);
     }
     synchronizeRange(desired, reason, seekActive ? seekGeneration : 0, seekActive);
     synchronizing = false;
@@ -1347,33 +1273,28 @@ LongListWidget::Range LongListWidget::desiredRangeForViewport(int scrollValue) c
 {
     const qint64 top = scrollValue >= 0
         ? contentOffsetForScrollValue(scrollValue) : contentOffset();
-    return heights.desiredRange(top, viewport()->height(), bufferScreens);
+    return core.desiredRange(top, viewport()->height(), bufferScreens);
 }
 
 LongListWidget::Range LongListWidget::desiredRangeForSeek() const
 {
-    if (!seekActive || seekTarget < 0 || logicalCount <= 0)
+    if (!seekActive || seekTarget < 0 || core.size() <= 0)
         return {};
     const bool ready = materialized.contains(seekTarget);
     const qint64 top = ready ? contentOffsetForScrollValue(scrollValueForContentOffset(
-        heights.seekOffset(seekTarget, viewport()->height()))) : 0;
-    return heights.seekRange(seekTarget, blockSize, ready, top, viewport()->height(), bufferScreens);
-}
-
-LongListWidget::Range LongListWidget::boundedAround(int center, int count) const
-{
-    return heights.boundedAround(center, count);
+        core.seekOffset(seekTarget, viewport()->height()))) : 0;
+    return core.seekRange(seekTarget, blockSize, ready, top, viewport()->height(), bufferScreens);
 }
 
 LongListWidget::Range LongListWidget::clampToBudget(const Range& range, int preferredCenter) const
 {
-    return heights.clampToBudget(range, preferredCenter, maxMaterializedItems);
+    return core.clampToBudget(range, preferredCenter, maxMaterializedItems);
 }
 
 void LongListWidget::materializeAvailable(const Range& range)
 {
     for (int index = range.first; index <= range.last; ++index) {
-        if (!available.testBit(index) || materialized.contains(index)) {
+        if (!core.isAvailable(index) || materialized.contains(index)) {
             continue;
         }
 
@@ -1388,7 +1309,7 @@ void LongListWidget::materializeAvailable(const Range& range)
         widget->show();
 
         const int width = std::max(1, viewport()->width());
-        widget->resize(width, std::max(1, heights.value(index)));
+        widget->resize(width, std::max(1, core.value(index)));
         if (QLayout* layout = widget->layout()) {
             layout->activate();
         }
@@ -1398,43 +1319,18 @@ void LongListWidget::materializeAvailable(const Range& range)
 
 void LongListWidget::evictOutside(const Range& keepRange, int preferredCenter)
 {
-    // maxMaterializedItems is a residency budget, not the size of the current
-    // viewport window. Keep already-created widgets while there is budget so
-    // short chats and nearby back-scrolls never churn rows unnecessarily.
-    int excess = static_cast<int>(materialized.size()) - maxMaterializedItems;
-    if (excess <= 0) {
+    if (materialized.size() <= maxMaterializedItems)
         return;
-    }
 
-    QVector<int> candidates;
-    const QVector<int> current = materializedIndices();
-    candidates.reserve(materialized.size());
-    for (int index : current) {
-        if (!keepRange.contains(index)) {
-            candidates.push_back(index);
-        }
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [preferredCenter](int lhs, int rhs) {
-        const int lhsDistance = lhs < preferredCenter
-            ? preferredCenter - lhs : lhs - preferredCenter;
-        const int rhsDistance = rhs < preferredCenter
-            ? preferredCenter - rhs : rhs - preferredCenter;
-        return lhsDistance > rhsDistance;
-    });
-
-    for (int index : candidates) {
-        if (excess <= 0) {
-            break;
-        }
+    const auto victims = LongListCore::evictionPlan(
+        materializedIndices(), keepRange, preferredCenter, maxMaterializedItems);
+    for (int index : victims) {
         QWidget* widget = materialized.take(index);
-        if (!widget) {
+        if (!widget)
             continue;
-        }
         widgetIndexes.remove(widget);
         widget->removeEventFilter(this);
         destroyItemWidget(index, widget);
-        --excess;
     }
 }
 
@@ -1452,10 +1348,10 @@ void LongListWidget::layoutMaterialized()
         if (!widget) {
             continue;
         }
-        const qint64 y64 = heights.prefixHeight(index) - top;
+        const qint64 y64 = core.prefixHeight(index) - top;
         const int y = static_cast<int>(std::max<qint64>(INT_MIN,
             std::min<qint64>(INT_MAX, y64)));
-        widget->setGeometry(0, y, width, heights.value(index));
+        widget->setGeometry(0, y, width, core.value(index));
     }
 }
 
@@ -1485,16 +1381,13 @@ int LongListWidget::naturalWidgetHeight(QWidget* widget)
 
 bool LongListWidget::measureWidget(int index, QWidget* widget)
 {
-    if (!widget || index < 0 || index >= logicalCount) {
+    if (!widget || index < 0 || index >= core.size()) {
         return false;
     }
 
     const int width = std::max(1, viewport()->width());
     const int height = naturalWidgetHeight(widget);
-    const bool changed = !measured.testBit(index)
-        || heights.value(index) != height;
-    heights.setValue(index, height);
-    measured.setBit(index, true);
+    const bool changed = core.measureHeight(index, height);
 
     if (widget->height() != height) {
         widget->resize(width, height);
@@ -1573,62 +1466,16 @@ void LongListWidget::requestMissing(const Range& desired,
                                     RequestReason reason,
                                     quint64 generation)
 {
-    if (!desired.isValid()) {
-        return;
-    }
-
-    // Express viewport demand, not transport pagination. Concrete sources know
-    // whether a contiguous missing run is best served by page zero, a cursor,
-    // a tail request or a random seek. Splitting it here into blockSize-aligned
-    // chunks can make several source decisions race before the first exact
-    // boundary response has established an anchor.
-    int index = desired.first;
-    while (index <= desired.last) {
-        while (index <= desired.last
-               && (available.testBit(index) || pendingRequest.testBit(index))) {
-            ++index;
-        }
-        if (index > desired.last) {
+    // Reserve immediately before each signal. A synchronous response can
+    // update the next run's availability, so do not pre-plan all requests.
+    Range remaining = desired;
+    while (remaining.isValid()) {
+        const auto next = core.takeMissingRange(remaining);
+        if (!next.isValid())
             break;
-        }
-
-        const int requestFirst = index;
-        while (index <= desired.last
-               && !available.testBit(index) && !pendingRequest.testBit(index)) {
-            pendingRequest.setBit(index, true);
-            ++index;
-        }
-        emit rangeRequested(requestFirst, index - 1, reason, generation);
+        emit rangeRequested(next.first, next.last, reason, generation);
+        remaining.first = next.last + 1;
     }
-}
-
-void LongListWidget::clearPendingRequest(int first, int last)
-{
-    first = std::max(0, first);
-    last = std::min(logicalCount - 1, last);
-    for (int index = first; index <= last; ++index) {
-        pendingRequest.clearBit(index);
-    }
-}
-
-bool LongListWidget::hasMissingItems(const Range& range) const
-{
-    if (!range.isValid()) {
-        return false;
-    }
-    const int first = std::max(0, range.first);
-    const int last = std::min(logicalCount - 1, range.last);
-    for (int index = first; index <= last; ++index) {
-        if (!available.testBit(index)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool LongListWidget::hasMissingVisibleItems() const
-{
-    return hasMissingItems(visibleRange());
 }
 
 
@@ -1636,7 +1483,7 @@ bool LongListWidget::hasMissingVisibleItems() const
 LongListWidget::ViewAnchor LongListWidget::captureAnchor() const
 {
     const auto* bar = verticalScrollBar();
-    return heights.captureAnchor(contentOffset(),
+    return core.captureAnchor(contentOffset(),
         (bar->maximum() > bar->minimum() || endIntentWhenUnscrollable)
         && bar->value() == bar->maximum());
 }
@@ -1645,34 +1492,34 @@ void LongListWidget::restoreAnchor(const ViewAnchor& anchor)
 {
     endIntentWhenUnscrollable = anchor.kind == ViewAnchor::Bottom;
     verticalScrollBar()->setValue(scrollValueForContentOffset(
-        heights.restoreAnchor(anchor, contentOffset(), viewport()->height())));
+        core.restoreAnchor(anchor, contentOffset(), viewport()->height())));
 }
 
 void LongListWidget::restoreSeekTarget()
 {
-    if (!seekActive || seekTarget < 0 || seekTarget >= logicalCount) {
+    if (!seekActive || seekTarget < 0 || seekTarget >= core.size()) {
         return;
     }
-    const qint64 offset = heights.seekOffset(seekTarget, viewport()->height());
+    const qint64 offset = core.seekOffset(seekTarget, viewport()->height());
     verticalScrollBar()->setValue(scrollValueForContentOffset(offset));
 }
 
 void LongListWidget::captureViewportLockFraction()
 {
-    if (!hasViewportLock() || viewportLock.index >= logicalCount) {
+    if (!hasViewportLock() || viewportLock.index >= core.size()) {
         return;
     }
-    viewportLock.itemTopFraction = heights.itemTopFraction(
+    viewportLock.itemTopFraction = core.itemTopFraction(
         viewportLock.index, contentOffset(), viewport()->height());
 }
 
 void LongListWidget::restoreViewportLock()
 {
-    if (!hasViewportLock() || viewportLock.index >= logicalCount) {
+    if (!hasViewportLock() || viewportLock.index >= core.size()) {
         return;
     }
 
-    const int currentItemHeight = heights.value(viewportLock.index);
+    const int currentItemHeight = core.value(viewportLock.index);
     if (currentItemHeight != viewportLock.itemHeight
         && !viewportLock.explicitSemanticAnchor) {
         // The target itself reflowed. Keeping its old top Y would make a row
@@ -1687,7 +1534,7 @@ void LongListWidget::restoreViewportLock()
     }
 
     viewportLock.itemHeight = currentItemHeight;
-    const qint64 targetOffset = heights.lockedOffset(
+    const qint64 targetOffset = core.lockedOffset(
         viewportLock.index, viewport()->height(), viewportLock.itemTopFraction,
         viewportLock.explicitSemanticAnchor,
         static_cast<LongListCore::SemanticAnchorPoint>(viewportLock.semanticPoint),
@@ -1722,7 +1569,7 @@ void LongListWidget::noteUserScrollStarted()
     endIntentWhenUnscrollable = false;
     releaseViewportLock(true);
     // A new viewport consumes only progress observed after this gesture.
-    observedAvailabilityRevision = availabilityRevision;
+    core.takeAvailabilityProgress();
     emit userScrollStarted();
 }
 
@@ -1735,7 +1582,7 @@ void LongListWidget::stopScrollAnimation()
 
 qint64 LongListWidget::maximumContentOffset() const
 {
-    return heights.maximumOffset(viewport()->height());
+    return core.maximumOffset(viewport()->height());
 }
 
 qint64 LongListWidget::contentOffset() const
@@ -1835,15 +1682,8 @@ void LongListWidget::onSliderMoved(int value)
     // position itself; using the current viewport here makes a jump from a
     // resident window into sparse data look falsely ready and suppresses seek.
     const Range viewportDesired = desiredRangeForViewport(value);
-    bool viewportBodiesReady = viewportDesired.isValid();
-    if (viewportBodiesReady) {
-        for (int index = viewportDesired.first; index <= viewportDesired.last; ++index) {
-            if (!available.testBit(index)) {
-                viewportBodiesReady = false;
-                break;
-            }
-        }
-    }
+    const bool viewportBodiesReady = viewportDesired.isValid()
+        && !core.hasMissingItems(viewportDesired);
     if (materialized.contains(target) || viewportBodiesReady) {
         clearSeek();
         scheduleViewportSyncIfNeeded(RequestReason::Scroll, value);
@@ -1853,8 +1693,8 @@ void LongListWidget::onSliderMoved(int value)
     if (!seekActive || target != seekTarget) {
         ++seekGeneration;
         seekTarget = target;
-        pendingRequest.fill(false);
-        observedAvailabilityRevision = availabilityRevision;
+        core.clearPendingRequests();
+        core.takeAvailabilityProgress();
     }
     seekActive = true;
     seekTimer.start(seekDebounceInterval);
@@ -1870,7 +1710,7 @@ void LongListWidget::activateSeekTarget()
 
 int LongListWidget::logicalTargetForScrollValue(int value) const
 {
-    return heights.logicalTarget(contentOffsetForScrollValue(value), viewport()->height());
+    return core.logicalTarget(contentOffsetForScrollValue(value), viewport()->height());
 }
 
 void LongListWidget::clearSeek()

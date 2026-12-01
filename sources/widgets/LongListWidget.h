@@ -26,7 +26,6 @@
 #pragma once
 
 #include <QAbstractScrollArea>
-#include <QBitArray>
 #include <QColor>
 #include <QHash>
 #include <QPointer>
@@ -107,7 +106,7 @@ public:
     explicit LongListWidget(QWidget* parent = nullptr);
     ~LongListWidget() override;
 
-    int itemCount() const { return logicalCount; }
+    int itemCount() const { return core.size(); }
     void setItemCount(int count);
 
     /**
@@ -346,7 +345,6 @@ private:
 
     Range desiredRangeForViewport(int scrollValue = -1) const;
     Range desiredRangeForSeek() const;
-    Range boundedAround(int center, int count) const;
     Range clampToBudget(const Range& range, int preferredCenter) const;
 
     void materializeAvailable(const Range& range);
@@ -371,9 +369,6 @@ private:
     void requestMissing(const Range& desired,
                         RequestReason reason,
                         quint64 generation);
-    void clearPendingRequest(int first, int last);
-    bool hasMissingItems(const Range& range) const;
-    bool hasMissingVisibleItems() const;
 
     ViewAnchor captureAnchor() const;
     void restoreAnchor(const ViewAnchor& anchor);
@@ -401,17 +396,13 @@ private:
     void emitRangeChanges(VisibilityChangeReason reason = VisibilityChangeReason::LayoutChange);
     void updateItemVisibilities(VisibilityChangeReason reason);
 
-    int logicalCount = 0;
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
     int bufferScreens = 0;
     int seekDebounceInterval = 100;
 
-    LongListCore heights;
-    QBitArray measured;
-    QBitArray available;
-    QBitArray pendingRequest;
+    LongListCore core;
 
     QHash<int, QWidget*> materialized;
     QHash<QObject*, int> widgetIndexes;
@@ -440,14 +431,11 @@ private:
     bool seekActive = false;
     int scrollAnimationStartValue = 0;
 
-    quint64 availabilityRevision = 0;
-    quint64 observedAvailabilityRevision = 0;
 
     ViewportLock viewportLock;
 
     Range lastVisibleRange;
     Range lastMaterializedRange;
-    Range lastSynchronizedViewportRange;
     QHash<int, ItemVisibilities> lastItemVisibilities;
 };
 
