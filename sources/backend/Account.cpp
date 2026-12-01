@@ -234,6 +234,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
                                done = std::move(done), persistence]() mutable {
             login(std::move(credentials), std::move(displayName), std::move(done), persistence);
         };
+        setState(AccountConnectionState::Connecting);
         return;
     }
     auto* session = createPendingBackend();
@@ -299,12 +300,14 @@ void Account::login(BackendLoginData credentials, QString displayName,
 void Account::restoreSavedSession()
 {
     if (_retiringSession) {
-        if (!_deferredConnection)
+        if (!_deferredConnection) {
             _deferredConnection = [this] {
                 // Recheck profile admission and explicit disconnect intent.
                 if (!_manuallyDisconnected)
                     _manager.restoreAccount(id());
             };
+            setState(AccountConnectionState::Connecting);
+        }
         return;
     }
     const auto* configuration = record();

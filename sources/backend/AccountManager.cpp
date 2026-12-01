@@ -406,9 +406,6 @@ void AccountManager::reconcileActiveProfile()
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
         item->cancelRetry();
-        // A queued replacement must not escape the active profile policy.
-        if (item->_retiringSession)
-            item->_deferredConnection = {};
         if (!item->backend() && !item->pendingBackend()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);
@@ -442,7 +439,8 @@ void AccountManager::reconcileActiveProfile()
     // objects synchronously. Every outgoing Backend is already fenced by
     // _suspendingProfileAccounts before any of those callbacks are delivered.
     for (Account* item : accounts) {
-        if (!admitted.contains(item->id()) && item->pendingBackend())
+        // Connecting includes a queued intent that has no Backend yet.
+        if (!admitted.contains(item->id()) && item->loginInProgress())
             item->cancelPending(AccountConnectionState::Disconnected);
     }
     for (const auto& entry : outgoing) {
@@ -729,7 +727,7 @@ bool AccountManager::disconnectAccount(const QString& id)
         return false;
     Backend* backend = item->backend();
     if (!backend) {
-        if (!item->pendingBackend() && !item->_retiringSession
+        if (!item->loginInProgress()
             && item->state() != AccountConnectionState::Unavailable)
             return false;
         item->_manuallyDisconnected = true;

@@ -1085,6 +1085,7 @@ private slots:
         const int requestsBeforeDeferredConnect = server.identityRequests;
         sessions.restoreAccount(account->id());
         QVERIFY(!account->backend());
+        QVERIFY(account->loginInProgress());
         QVERIFY(sessions.disconnectAccount(account->id()));
         QCoreApplication::sendPostedEvents(backend, QEvent::DeferredDelete);
         QVERIFY(retiredBackend.isNull());
@@ -1586,6 +1587,9 @@ private slots:
         manager.finishSessionRetirement(firstAccount, first);
         QVERIFY(!firstAccount->backend());
         QVERIFY(firstAccount->loginInProgress());
+        // Connecting is an intent, not permission to overlap two sessions.
+        QCOMPARE(firstAccount->findChildren<Backend*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
+        QCOMPARE(firstAccount->findChild<Backend*>(), first);
         QVERIFY(!thirdAccount->loginInProgress());
         QCOMPARE(sharedAccount->backend(), shared);
         QCOMPARE(modelResets.count(), 0);
