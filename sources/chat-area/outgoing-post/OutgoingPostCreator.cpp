@@ -367,7 +367,9 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                                QPushButton& sendButtonInstance)
 {
 	backend = &backendInstance;
-    draftService = &DraftService::instance(backendInstance);
+    draftService = &backendInstance.drafts();
+    repository_ = &backendInstance.postRepository();
+    outbox_ = &backendInstance.pendingPosts();
     if (_emojiAddedConnection) {
         disconnect(_emojiAddedConnection);
     }
@@ -553,8 +555,8 @@ void OutgoingPostCreator::onAttachButtonClick()
 
 void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 {
-	if (isCreatingPost()) {
-		qDebug() << "Post edit requested while creating post";
+	if (!repository_ || isCreatingPost()) {
+		qDebug() << "Post edit unavailable or already creating post";
 		emit postEditFinished();
 		return;
 	}
@@ -566,7 +568,7 @@ void OutgoingPostCreator::postEditInitiated(BackendPost& post)
     suppressDraftPersistence = true;
 	setProperty(PostProps::ReplyToPostId, QString());
 	postToEdit = &post;
-	editResidencyLease = PostRepository::instance(*backend).leasePost(post);
+	editResidencyLease = repository_->leasePost(post);
 	setPlainText(QuotedReplyFormat::stripFallback(post.message));
     suppressDraftPersistence = false;
 	setFocus();
@@ -870,6 +872,10 @@ void OutgoingPostCreator::prepareAndSendPost()
         << "COMPOSER_UPLOAD_RETRY_BATCH missing=" << missingIndexes.size()
         << " total=" << outgoingPostData->attachmentPaths.size();
 
+    if (!backend) {
+        failSend();
+        return;
+    }
     outgoingPostData->pendingUploadCount = missingIndexes.size();
     outgoingPostData->uploadFailureText.clear();
 
@@ -958,9 +964,13 @@ void OutgoingPostCreator::sendPost()
 	const QString attachmentsLogStr(outgoingPostData->attachmentIds.isEmpty()
 	                                    ? "" : " (+attachments)");
 	QPointer<OutgoingPostCreator> guard(this);
-	auto& service = PostCreateService::instance(*backend);
+    if (!backend && (outgoingPostData->postToEdit || outgoingPostData->pollData)) {
+        failSend();
+        return;
+    }
 
 	if (outgoingPostData->postToEdit) {
+        auto& service = backend->postCreator();
 		qDebug() << "Send post edit" << attachmentsLogStr;
 		service.editPost(*outgoingPostData->postToEdit,
 		                 outgoingPostData->message,
@@ -976,6 +986,7 @@ void OutgoingPostCreator::sendPost()
 			}
 		});
 	} else if (outgoingPostData->pollData) {
+        auto& service = backend->postCreator();
 		service.submitPoll(*channel, *outgoingPostData->pollData,
 		                   [guard](bool success) {
 			if (!guard) {
@@ -1007,8 +1018,12 @@ void OutgoingPostCreator::sendPost()
             pendingAttachments.push_back(std::move(attachment));
         }
 
+        if (!outbox_) {
+            failSend();
+            return;
+        }
         const QString pendingPostId =
-            PendingPostService::instance(*backend).enqueueMessage(
+            outbox_->enqueueMessage(
                 *channel,
                 outgoingPostData->message,
                 pendingAttachments,

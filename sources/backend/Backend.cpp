@@ -756,8 +756,9 @@ void Backend::resetSession(bool clearStorage)
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
     CustomEmojiService::instance(*this).setRegistryActive(false);
-    if (clearStorage)
+    if (clearStorage) {
         _emojiRegistry->clearCustomEmojis();
+    }
 
 	/*
 	 * This is important. Disconnect all signals. Added lambda functions are not removed when

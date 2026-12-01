@@ -11,7 +11,7 @@ A5.1 inventory methods, signals and owner/lifetime graph; characterize navigatio
 
 ### First presentation boundary
 
-AppNavigationService remains a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Account-scoped navigation is implemented as described below; full frontend retirement and target linkage remain pending.
+AppNavigationService initially remained a session-owned route/resolve/cancel service. MainWindow binds its existing semantic signals and supplies an optional synchronous existing-destination activator with QObject lifetime. The service emits externalUrlRequested instead of launching QDesktopServices; only desktop handles that signal. Binding does not instantiate the controller prematurely; owner destruction/unbind invalidates pending navigation. This removes direct Widgets dependencies without rewriting routing or creating a second navigation model. Tests cover the optional frontend and cancellation. Account-scoped navigation is implemented as described below; full frontend retirement and target linkage remain pending.
 
 ### Account-owned navigation
 
@@ -20,3 +20,7 @@ AppNavigationService now belongs to Account and operates on its existing Storage
 ### Shared timeline orchestration
 
 `Account` acquires and retains account-qualified sources; `OutboxPostSource::create` composes the existing chain, and the authoritative source handles recovery through its virtual method. It requires a QObject owner, not a widget or a live Backend for account attachment. Desktop still owns its visibility/activation and positioning; no additional cache or source is introduced. See A6 for semantic read extraction. The remaining view state and frontend retirement are not complete.
+
+### Stable presentation service binding
+
+ChatLogWidget binds the account-retained read and outbox services once; OutgoingPostCreator binds the retained repository and outbox alongside its draft service. Ephemeral events, edit/poll transport, upload and concrete PostWidgets still use the active session; no claim is made that a ChatArea already survives full session retirement. Capture the team context at presentation construction (inherit parent context for a thread, otherwise the selected team fallback), and use canonical channel storage for team lookup, header links, autocomplete group scope and typing-name resolution instead of querying the mutable current Backend team at the time of each action. The user search's DM/GM scope stays unchanged.

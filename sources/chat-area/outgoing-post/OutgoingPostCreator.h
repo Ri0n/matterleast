@@ -55,6 +55,8 @@ struct OutgoingAttachmentItem;
 
 class ChatLogWidget;
 class DraftService;
+class PostRepository;
+class PendingPostService;
 class EmojiPickerWidget;
 class VoiceMessageRecorder;
 
@@ -187,8 +189,10 @@ private:
 	void sendPost ();
 
 private:
-	Backend*							backend = nullptr;
+	QPointer<Backend>					backend;
     QPointer<DraftService>               draftService;
+    QPointer<PostRepository>             repository_;
+    QPointer<PendingPostService>         outbox_;
     QMetaObject::Connection              _emojiAddedConnection;
 	BackendChannel*						channel = nullptr;
 	ChatLogWidget*						chatLogWidget = nullptr;

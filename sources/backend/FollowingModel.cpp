@@ -810,9 +810,33 @@ bool FollowingModel::checkpointReadThrough(ConversationsManager& conversations,
     return true;
 }
 
+void FollowingModel::reconcileReadCheckpoint(ConversationsManager& conversations,
+                                               BackendChannel& channel,
+                                               const QString& rootId,
+                                               quint64 observedAuthoritativeTailAt)
+{
+    if (!rootId.isEmpty()) {
+        refreshThreads();
+        if (observedAuthoritativeTailAt) {
+            if (const auto* entry = findEntry(channel.id, rootId)) {
+                if (!entry->teamId.isEmpty() && entry->lastReplyAt <= observedAuthoritativeTailAt)
+                    markThreadRead(entry->teamId, rootId);
+            }
+        }
+        return;
+    }
+
+    refresh();
+    const auto tailAt = conversations.usesRootUnreadCounts(channel)
+        ? channel.last_root_post_at : channel.last_post_at;
+    if (observedAuthoritativeTailAt && tailAt <= observedAuthoritativeTailAt)
+        conversations.acknowledgeChannelRead(channel);
+}
+
 void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
                                        BackendChannel& channel, const QString& rootId,
-                                       const QString& postId, const QString& teamContextId,
+                                       const QString& postId, quint64 createAt,
+                                       const QString& teamContextId,
                                        const std::function<void(bool)>& completed)
 {
     if (!backend_) {
@@ -820,8 +844,27 @@ void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
             completed(false);
         return;
     }
+    // The account model, not the requesting viewport, commits server-backed
+    // unread state. A closed/replaced view cannot lose the confirmed marker.
+    QPointer<FollowingModel> guard(this);
+    const auto generation = sessionGeneration_;
+    const auto finish = [guard, generation, channelId = channel.id, rootId,
+                         postId, createAt, completed](bool success) {
+        if (!guard || guard->sessionGeneration_ != generation) {
+            if (completed)
+                completed(false);
+            return;
+        }
+        if (success) {
+            guard->markPostUnread(channelId, rootId, postId, createAt);
+            if (!rootId.isEmpty())
+                guard->refreshThreads();
+        }
+        if (completed)
+            completed(success);
+    };
     if (rootId.isEmpty()) {
-        conversations.markPostUnread(postId, completed);
+        conversations.markPostUnread(postId, finish);
         return;
     }
     QString teamId;
@@ -831,7 +874,7 @@ void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
         teamId = channel.team->id;
     if (teamId.isEmpty())
         teamId = teamContextId;
-    ThreadFollowService::instance(*backend_).markThreadUnread(teamId, rootId, postId, completed);
+    ThreadFollowService::instance(*backend_).markThreadUnread(teamId, rootId, postId, finish);
 }
 
 void FollowingModel::observeReadThrough(const QString& channelId,

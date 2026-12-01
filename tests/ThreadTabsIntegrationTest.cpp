@@ -370,6 +370,10 @@ private slots:
     {
         Account account(QStringLiteral("cached"), nullptr);
         Account other(QStringLiteral("other"), nullptr);
+        // A retained group channel belongs to an already identified account.
+        // Storage needs the login user to normalize the group display name.
+        QVERIFY(account.storage()->addUser(
+            QJsonObject{{"id", "cached-user"}, {"username", "cached"}}, true));
         auto* channel = account.storage()->addGroupChannel(
             QJsonObject{{"id", "cached-channel"}, {"type", "G"}});
         QVERIFY(channel);

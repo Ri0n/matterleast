@@ -70,14 +70,12 @@ namespace {
 
 constexpr int HeaderActionIconExtent = 16;
 
-QString conversationTeamName(Backend& backend, const BackendChannel& channel)
+QString conversationTeamName(const BackendChannel& channel, const QString& teamContextId)
 {
     if (channel.team) {
         return channel.team->name;
     }
-    // DM/GM references use the same current-team fallback as Mattermost URLs.
-    if (const BackendTeam* team = backend.getStorage().getTeamById(
-            backend.getCurrentTeamContextId())) {
+    if (const BackendTeam* team = channel.storage.getTeamById(teamContextId)) {
         return team->name;
     }
     return {};
@@ -113,7 +111,7 @@ ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString teamContex
                    QWidget* parent, bool initialize, Account* account)
     : QWidget(parent)
     , parentArea(nullptr)
-    , sidebarTeamId(std::move(teamContextId))
+    , sidebarTeamId(teamContextId.isEmpty() ? backend.getCurrentTeamContextId() : std::move(teamContextId))
     , ui(new Ui::ChatArea)
     , _account(account)
     , backend(backend)
@@ -191,6 +189,8 @@ ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
                    ChatArea* parentArea, Account* account)
     : QWidget(nullptr)
     , parentArea(parentArea)
+    , sidebarTeamId(parentArea && !parentArea->teamContextId().isEmpty()
+          ? parentArea->teamContextId() : backend.getCurrentTeamContextId())
     , parentPostId(rootId)
     , ui(new Ui::ChatArea)
     , _account(account)
@@ -244,13 +244,7 @@ ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
     // not intrinsically belong to a team, but Mattermost's thread endpoint is
     // team-scoped; use the active team context for those conversations, matching
     // the service's direct-thread query semantics and the official client.
-    QString teamId;
-    if (channel.team) {
-        teamId = channel.team->id;
-    }
-    if (teamId.isEmpty()) {
-        teamId = this->backend.getCurrentTeamContextId();
-    }
+    const QString teamId = teamContextId();
 
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
         const QString threadId = root_id;
@@ -378,7 +372,7 @@ ChatArea::~ChatArea()
 void ChatArea::setupHeaderUi()
 {
     // Topics and post bodies share the same team-scoped ~channel routing.
-    ui->statusLabel->setLinkTeamName(conversationTeamName(backend, channel));
+    ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
 
     auto configureCountButton = [](QToolButton& button) {
         button.setAutoRaise(true);
@@ -754,7 +748,7 @@ void ChatArea::init()
         signalConnections.push_back(connect(&channel, &BackendChannel::onUpdated,
                                             this, [this] {
             ui->titleLabel->setText(channel.display_name);
-            ui->statusLabel->setLinkTeamName(conversationTeamName(backend, channel));
+            ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
             ui->statusLabel->setText(channel.getChannelDescription());
             refreshCallButton();
         }));
@@ -913,7 +907,7 @@ QString ChatArea::teamContextId() const
     if (channel.team) {
         return channel.team->id;
     }
-    if (!sidebarTeamId.isEmpty() && backend.getStorage().getTeamById(sidebarTeamId)) {
+    if (!sidebarTeamId.isEmpty() && channel.storage.getTeamById(sidebarTeamId)) {
         return sidebarTeamId;
     }
     return parentArea ? parentArea->teamContextId() : QString();
