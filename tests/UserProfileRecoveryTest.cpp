@@ -321,7 +321,7 @@ private slots:
 
         auto post = makePost(backend.getStorage());
         QCOMPARE(post.author, user);
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(&backend, post, nullptr, nullptr, nullptr);
         widget.resize(650, 160);
         widget.show();
         QCoreApplication::processEvents();
@@ -346,7 +346,7 @@ private slots:
         auto post = makePost(backend.getStorage());
         QCOMPARE(post.author, nullptr);
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(&backend, post, nullptr, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(label);
         QCOMPARE(label->text(), kUserId);
@@ -483,7 +483,7 @@ private slots:
              QStringLiteral("Hello @retried.author and @second.user.")},
         }, backend.getStorage());
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(&backend, post, nullptr, nullptr, nullptr);
         widget.resize(700, 220);
         widget.show();
         QCoreApplication::processEvents();
