@@ -334,7 +334,6 @@ private:
 
     Range desiredRangeForViewport(int scrollValue = -1) const;
     Range desiredRangeForSeek() const;
-    Range clampToBudget(const Range& range, int preferredCenter) const;
 
     void materializeAvailable(const Range& range);
     void evictOutside(const Range& keepRange, int preferredCenter);
@@ -360,7 +359,7 @@ private:
                         quint64 generation);
 
     ViewAnchor captureAnchor() const;
-    void restoreAnchor(const ViewAnchor& anchor);
+    void restoreViewport(const ViewAnchor& anchor, bool centerSeek = false);
     void restoreSeekTarget();
     qint64 alignedContentOffset(int index, Alignment alignment) const;
     void captureViewportLockFraction();

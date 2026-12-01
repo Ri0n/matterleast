@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
 
 namespace Mattermost {
 namespace {
@@ -306,8 +307,7 @@ bool LongListCore::shouldSyncAfterCompletion(const Range& visible)
 
 bool LongListCore::needsViewportSync(const Range& desired) const
 {
-    return desired.first != lastSynchronizedViewportRange.first
-        || desired.last != lastSynchronizedViewportRange.last;
+    return desired != lastSynchronizedViewportRange;
 }
 
 void LongListCore::noteViewportSync(const Range& desired)
@@ -613,6 +613,17 @@ qint64 LongListCore::restoreViewportAnchor(const ViewAnchor& anchor, qint64 curr
     return restoreAnchor(anchor, currentOffset, viewportHeight);
 }
 
+qint64 LongListCore::restoreViewportOffset(const ViewAnchor& anchor, qint64 currentOffset,
+                                           int viewportHeight, bool centerSeek, bool& recapture)
+{
+    recapture = false;
+    if (centerSeek && hasSeek() && seekTarget() < size())
+        return seekOffset(seekTarget(), viewportHeight);
+    if (hasViewportLock())
+        return restoreLockOffset(currentOffset, viewportHeight, recapture);
+    return restoreViewportAnchor(anchor, currentOffset, viewportHeight);
+}
+
 LongListCore::ViewAnchor LongListCore::anchorForInsert(qint64 offset, bool atEnd, bool scrollable,
                                                       int first, int count, bool preserveVisibleContent) const
 {
@@ -665,6 +676,59 @@ LongListCore::ViewAnchor LongListCore::captureAnchor(qint64 offset, bool stickyE
     return anchor;
 }
 
+
+LongListCore::SyncPlan LongListCore::planSync(const Range& desired, int budget) const
+{
+    SyncPlan plan;
+    plan.seek = hasSeek();
+    plan.generation = plan.seek ? seekGeneration() : 0;
+    plan.preferredCenter = plan.seek ? seekTarget() : desired.center();
+    plan.desired = clampToBudget(desired, plan.preferredCenter, budget);
+    return plan;
+}
+
+bool LongListCore::needsSyncAfterMeasurement(const SyncPlan& plan,
+                                            const Range& measuredDesired, int budget) const
+{
+    return plan.desired != clampToBudget(measuredDesired, plan.preferredCenter, budget);
+}
+
+unsigned LongListCore::visibility(qint64 top, qint64 height, int viewportHeight)
+{
+    if (viewportHeight <= 0 || height <= 0)
+        return 0;
+    const qint64 bottom = top + height;
+    unsigned result = 0;
+    if (bottom > 0 && top < viewportHeight)
+        result |= Body;
+    if (top >= 0 && top < viewportHeight)
+        result |= Top;
+    if (bottom > 0 && bottom <= viewportHeight)
+        result |= Bottom;
+    return result;
+}
+
+int LongListCore::scrollValue(qint64 offset, qint64 maximumOffset, int barMaximum)
+{
+    if (maximumOffset <= 0 || barMaximum <= 0)
+        return 0;
+    offset = std::clamp<qint64>(offset, 0, maximumOffset);
+    if (maximumOffset <= INT_MAX)
+        return static_cast<int>(offset);
+    const long double fraction = static_cast<long double>(offset) / maximumOffset;
+    return static_cast<int>(std::llround(fraction * barMaximum));
+}
+
+qint64 LongListCore::offsetForScrollValue(int value, qint64 maximumOffset, int barMaximum)
+{
+    if (maximumOffset <= 0 || barMaximum <= 0)
+        return 0;
+    value = std::clamp(value, 0, barMaximum);
+    if (maximumOffset <= INT_MAX)
+        return value;
+    const long double fraction = static_cast<long double>(value) / barMaximum;
+    return static_cast<qint64>(std::llround(fraction * maximumOffset));
+}
 
 qint64 LongListCore::maximumOffset(int viewportHeight) const
 {
