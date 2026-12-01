@@ -39,15 +39,12 @@
 
 #include "AbstractPostSource.h"
 #include "ChatLogWidget.h"
-#include "OutboxPostSource.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadChatDialog.h"
 #endif
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
-#include "backend/PendingPostService.h"
-#include "backend/PostRepository.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -85,46 +82,26 @@ QString conversationTeamName(const BackendChannel& channel, const QString& teamC
 
 Account* ChatArea::account() const
 {
-    return _account.data();
+    return &account_;
 }
 
 AppNavigationService& ChatArea::navigation() const
 {
-    return _account ? _account->navigation() : backend.appNavigation();
+    return account_.navigation();
 }
 
 EmojiRegistry& ChatArea::emojiRegistry() const
 {
-    return _account ? _account->emojiRegistry() : backend.emojiRegistry();
+    return account_.emojiRegistry();
 }
 
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
-    : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize, account)
-{
-}
-
-ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
-    : ChatArea(*account->backend(), channel, std::move(rootId), parentArea, account)
-{
-}
-
-ChatArea::ChatArea(Backend& backend,
-                   BackendChannel& channel,
-                   QString teamContextId,
-                   QWidget* parent,
-                   bool initialize)
-    : ChatArea(backend, channel, std::move(teamContextId), parent, initialize, nullptr)
-{
-}
-
-ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
-                   QWidget* parent, bool initialize, Account* account)
-    : QWidget(parent)
+    : QWidget(nullptr)
     , parentArea(nullptr)
-    , sidebarTeamId(teamContextId.isEmpty() ? backend.getCurrentTeamContextId() : std::move(teamContextId))
+    , sidebarTeamId(teamContextId.isEmpty() ? account->backend()->getCurrentTeamContextId() : std::move(teamContextId))
+    , account_(*account)
     , ui(new Ui::ChatArea)
-    , _account(account)
-    , backend(backend)
+    , backend(*account->backend())
     , channel(channel)
     , isThread(false)
     , initialized(false)
@@ -187,24 +164,15 @@ ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString teamContex
     }
 }
 
-ChatArea::ChatArea(Backend& backend,
-                   BackendChannel& channel,
-                   QString rootId,
-                   ChatArea* parentArea)
-    : ChatArea(backend, channel, std::move(rootId), parentArea, nullptr)
-{
-}
-
-ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
-                   ChatArea* parentArea, Account* account)
+ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
     : QWidget(nullptr)
     , parentArea(parentArea)
     , sidebarTeamId(parentArea && !parentArea->teamContextId().isEmpty()
-          ? parentArea->teamContextId() : backend.getCurrentTeamContextId())
+          ? parentArea->teamContextId() : account->backend()->getCurrentTeamContextId())
     , parentPostId(rootId)
+    , account_(*account)
     , ui(new Ui::ChatArea)
-    , _account(account)
-    , backend(backend)
+    , backend(*account->backend())
     , channel(channel)
     , isThread(true)
     , initialized(false)
@@ -516,7 +484,7 @@ void ChatArea::setupPinnedPostsView()
     contentStack->addWidget(ui->listWidget);
 
     pinnedPostsView = new PostCollectionView(
-        backend, PostCollectionView::Mode::Pinned, contentStack, _account.data());
+        backend, PostCollectionView::Mode::Pinned, contentStack, &account_);
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
     ui->verticalLayout->insertWidget(listIndex, contentStack, 1);
@@ -651,20 +619,15 @@ void ChatArea::updateUsersButton()
 
 void ChatArea::retainTimelineForReconnect()
 {
-    if (_account && postSource)
-        _account->retainPostSource(channel, root_id, *postSource, *this);
+    if (postSource)
+        account_.retainPostSource(channel, root_id, *postSource, *this);
 }
 
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        if (_account) {
-            postSource = _account->acquirePostSource(channel, root_id, *this,
-                                                      timelineRecoveryPending);
-        } else {
-            postSource = OutboxPostSource::create(PostRepository::instance(backend),
-                PendingPostService::instance(backend), channel, root_id, *this);
-        }
+        postSource = account_.acquirePostSource(channel, root_id, *this,
+                                                timelineRecoveryPending);
         if (!postSource)
             return;
         connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
@@ -792,7 +755,7 @@ void ChatArea::init()
                                             this, [this] {
             if (!channelMembersDialog) {
                 channelMembersDialog =
-                    new ViewChannelMembersListDialog(backend, channel, this, _account.data());
+                    new ViewChannelMembersListDialog(backend, channel, this, &account_);
                 channelMembersDialog->setObjectName(
                     QStringLiteral("channelMembersDialog"));
                 // FilterListDialog uses WA_DeleteOnClose; the QPointer becomes
@@ -865,7 +828,7 @@ void ChatArea::deinit()
 
 void ChatArea::bindDirectPeer()
 {
-    auto* user = channel.storage.getUserById(channel.name);
+    auto* user = account_.storage()->getUserById(channel.name);
     if (!user || directPeer_ == user) {
         return;
     }
@@ -878,8 +841,7 @@ void ChatArea::bindDirectPeer()
     setUserAvatar(*user);
     refreshPeerStatus();
     auto& profiles = UserProfileService::instance(backend);
-    if (_account && _account->avatars())
-        _account->avatars()->ensureAvatar(*user);
+    account_.avatars()->ensureAvatar(*user);
     if (user->status.isEmpty() && backend.loggedIn()) {
         profiles.ensureStatuses({user->id});
     }

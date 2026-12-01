@@ -28,6 +28,7 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "AccountTestSession.h"
 #include "backend/AccountManager.h"
 #include "backend/types/BackendPost.h"
 #include "notifications/AccountNotifications.h"
@@ -446,7 +447,8 @@ private slots:
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -484,7 +486,8 @@ private slots:
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -586,7 +589,8 @@ private slots:
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -646,7 +650,8 @@ private slots:
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {
@@ -700,8 +705,7 @@ private slots:
         verifyAllIcons(file);
         verifyAllIcons(help);
 
-        ChatArea area(backend, *channel, QString(),
-                      nullptr, false);
+        ChatArea area(&account, *channel, QString(), false);
         auto* attachMenu = area.findChild<QMenu*>(
             QStringLiteral("composerAttachMenu"));
         QVERIFY(attachMenu);
@@ -737,7 +741,8 @@ private slots:
         QSystemTrayIcon tray;
         {
             Account account(QStringLiteral("fixture-account"), nullptr);
-            Backend backend(&account);
+            auto backendSession = AccountTestSession::create(account);
+            Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
@@ -770,9 +775,9 @@ private slots:
             tabs->setCurrentIndex(1);
             auto* channel = backend.getStorage().getChannelById("channel");
             QVERIFY(channel);
-            auto* dock = new ChatArea(backend, *channel, rootId(203), nullptr);
+            auto* dock = new ChatArea(&account, *channel, rootId(203), nullptr);
             ui.presentThread(dock);
-            auto* detached = new ChatArea(backend, *channel, rootId(204), nullptr);
+            auto* detached = new ChatArea(&account, *channel, rootId(204), nullptr);
             detached->setProperty("threadDetached", true);
             detached->resize(640, 480);
             ui.presentThread(detached);
@@ -789,7 +794,8 @@ private slots:
         }
         {
             Account account(QStringLiteral("fixture-account"), nullptr);
-            Backend backend(&account);
+            auto backendSession = AccountTestSession::create(account);
+            Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
@@ -833,7 +839,8 @@ private slots:
         // before the one-time restoreSession() readiness gate has run.
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(
@@ -848,10 +855,10 @@ private slots:
 
         auto& controller = NavigationUiController::instance(window);
         controller.restoreSession();
-        QPointer<ChatArea> old = new ChatArea(backend, *channel, rootId(401), nullptr);
+        QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
-        auto* replacement = new ChatArea(backend, *channel, rootId(402), nullptr);
+        auto* replacement = new ChatArea(&account, *channel, rootId(402), nullptr);
         controller.presentThread(replacement);
         QTRY_VERIFY(old.isNull());
         QCOMPARE(controller.findThread("channel", rootId(402)), replacement);
@@ -886,7 +893,8 @@ private slots:
             sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -938,7 +946,8 @@ private slots:
                 .toJson(QJsonDocument::Compact));
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1005,7 +1014,8 @@ private slots:
                 .toJson(QJsonDocument::Compact));
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1096,7 +1106,8 @@ private slots:
                 .toJson(QJsonDocument::Compact));
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1228,7 +1239,8 @@ private slots:
                                     {"active_tab", destination}};
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson());
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
@@ -1260,7 +1272,8 @@ private slots:
             {"tabs", QJsonArray {destination}}, {"active_tab", destination}}).toJson();
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), original);
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "other-user"}, {"username", "other"}}, true);
         QSystemTrayIcon tray;
@@ -1320,7 +1333,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1369,7 +1383,8 @@ private slots:
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1438,7 +1453,8 @@ private slots:
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, false);
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1516,7 +1532,8 @@ private slots:
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1628,7 +1645,8 @@ private slots:
         server.replyCount = replies;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1734,7 +1752,8 @@ private slots:
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1884,7 +1903,8 @@ private slots:
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2012,7 +2032,8 @@ private slots:
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2094,7 +2115,8 @@ private slots:
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2168,7 +2190,8 @@ private slots:
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2310,7 +2333,9 @@ private slots:
         const bool originalFormat = formatOption->value().toBool();
         formatOption->setValue(true);
 
-        Backend backend;
+        Account account(QStringLiteral("fixture-account"), nullptr);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         auto& storage = backend.getStorage();
         storage.addUser(
             QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
@@ -2345,7 +2370,7 @@ private slots:
         second.insert("update_at", double(secondReplyTime));
         channel->addPost(second);
 
-        ChatArea area(backend, *channel, rootId(thread), nullptr);
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
         area.resize(850, 650);
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(
@@ -2453,13 +2478,15 @@ private slots:
         server.delayMs = 20;
         server.replyCount = 731;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        Account account(QStringLiteral("fixture-account"), nullptr);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const int thread = explicitRoot ? 93 : 92;
-        ChatArea area(backend, *channel, rootId(thread), nullptr);
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
         area.resize(1000, 700);
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
@@ -2666,7 +2693,8 @@ private slots:
         server.secondChannel = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account("a", nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         QSystemTrayIcon tray;
         ViewNavigationSession view("single");
@@ -2721,7 +2749,8 @@ private slots:
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("a"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser({{"id", "user"}, {"username", "tester"}}, true);
@@ -2776,8 +2805,10 @@ private slots:
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
         Account accountA("a", nullptr);
         Account accountB("b", nullptr);
-        Backend first(&accountA);
-        Backend second(&accountB);
+        auto firstSession = AccountTestSession::create(accountA);
+        Backend& first = *firstSession;
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& second = *secondSession;
         first.networkSession().setHost(serverBaseUrl(serverA));
         second.networkSession().setHost(serverBaseUrl(serverB));
         for (auto* owner : {&first, &second}) {
@@ -2848,8 +2879,10 @@ private slots:
 
         Account accountA(QStringLiteral("a"), nullptr);
         Account accountB(QStringLiteral("b"), nullptr);
-        Backend backendA(&accountA);
-        Backend backendB(&accountB);
+        auto backendASession = AccountTestSession::create(accountA);
+        Backend& backendA = *backendASession;
+        auto backendBSession = AccountTestSession::create(accountB);
+        Backend& backendB = *backendBSession;
         for (Backend* owner : {&backendA, &backendB}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2940,8 +2973,10 @@ private slots:
 
         Account accountA(QStringLiteral("a"), nullptr);
         Account accountB(QStringLiteral("b"), nullptr);
-        Backend backendA(&accountA);
-        Backend backendB(&accountB);
+        auto backendASession = AccountTestSession::create(accountA);
+        Backend& backendA = *backendASession;
+        auto backendBSession = AccountTestSession::create(accountB);
+        Backend& backendB = *backendBSession;
         backendA.networkSession().setHost(serverBaseUrl(serverA));
         backendB.networkSession().setHost(serverBaseUrl(serverB));
         backendA.getStorage().addUser(
@@ -3005,7 +3040,7 @@ private slots:
         auto* channelA = backendA.getStorage().getChannelById("channel");
         QVERIFY(channelA);
         QScopedPointer<ChatArea> detached(new ChatArea(
-            backendA, *channelA, rootId(904), nullptr));
+            &accountA, *channelA, rootId(904), nullptr));
         detached->setProperty("threadDetached", true);
         navigation.presentThread(detached.data());
         QTRY_VERIFY(detached->isVisible());

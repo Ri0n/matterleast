@@ -6,6 +6,7 @@
 
 #include "AvatarTestData.h"
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -162,7 +163,9 @@ private slots:
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
     {
-        Backend backend;
+        Account account(QStringLiteral("fixture-account"), nullptr);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         Storage& storage = backend.getStorage();
         QVERIFY(storage.addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("self-user")},

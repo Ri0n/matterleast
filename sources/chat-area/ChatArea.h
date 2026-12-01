@@ -70,11 +70,10 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
+    // The Account must outlive this view; its current session is required until
+    // the remaining transport-bound widget operations have been migrated.
     explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
     explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
-    // Transitional standalone construction for backend-only widget fixtures.
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize);
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea); //for thread window
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
@@ -161,10 +160,6 @@ private slots:
 private:
     friend class ChannelTree;
     friend class ChannelPageHost;
-    ChatArea(Backend& backend, BackendChannel& channel, QString teamContextId,
-             QWidget* parent, bool initialize, Account* account);
-    ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
-             ChatArea* parentArea, Account* account);
     bool eventFilter(QObject* watched, QEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;
@@ -226,9 +221,10 @@ private:
     QPropertyAnimation* _typingFade = nullptr;
     bool _typingVisibleDesired = false;
 
+    Account& account_;
+
 public:
 	Ui::ChatArea* ui;
-    QPointer<Account> _account;
 	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;

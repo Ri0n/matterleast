@@ -14,6 +14,7 @@
 #include <QTcpSocket>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/NetworkRequest.h"
 #include <memory>
 #include "graphics/AvatarImage.h"
@@ -384,7 +385,9 @@ private slots:
 
     void directChatSubscribesToLatePeerPresence()
     {
-        Backend backend;
+        Account account(QStringLiteral("fixture-account"), nullptr);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         auto& storage = backend.getStorage();
         const QString selfId = QStringLiteral("local-user");
         QVERIFY(storage.addUser({{QStringLiteral("id"), selfId},
@@ -396,7 +399,7 @@ private slots:
         });
         QVERIFY(channel);
         QCOMPARE(channel->name, kUserId);
-        ChatArea area(backend, *channel, QString(), nullptr, false);
+        ChatArea area(&account, *channel, QString(), false);
         auto* avatar = area.findChild<PresenceAvatarLabel*>(QStringLiteral("userAvatar"));
         QVERIFY(avatar);
         const auto avatarImage = [avatar] {

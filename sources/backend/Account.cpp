@@ -55,7 +55,7 @@ Account::~Account() = default;
 
 const WorkspaceLayout::Account* Account::record() const
 {
-    return _manager->layout().account(_accountId);
+    return _manager ? _manager->layout().account(_accountId) : nullptr;
 }
 
 PostRepository& Account::posts()

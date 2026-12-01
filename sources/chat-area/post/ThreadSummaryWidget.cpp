@@ -229,7 +229,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
 
     QStringList missingUserIds;
     for (const QString& userId : participantIds) {
-        BackendUser* user = channel.storage.getUserById(userId);
+        const BackendUser* user = channel.storage.getUserById(userId);
         if (!user) {
             missingUserIds.push_back(userId);
             continue;

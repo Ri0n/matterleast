@@ -83,6 +83,7 @@ signals:
 
 private:
     friend class AccountManager;
+    friend class AccountTestSession;
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
     Backend* createPendingBackend();

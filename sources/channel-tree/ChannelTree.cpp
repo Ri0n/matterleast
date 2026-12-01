@@ -482,7 +482,16 @@ void ChannelTree::setAccountManager(AccountManager& manager)
 
 Account* ChannelTree::accountForId(const QString& accountId) const
 {
-    return _accountManager ? _accountManager->account(accountId) : nullptr;
+    if (_accountManager) {
+        if (auto* account = _accountManager->account(accountId))
+            return account;
+    }
+    // An attached session always has one durable owner, even for a sidebar
+    // composed independently of the account catalog.
+    auto* session = backendForAccount(accountId);
+    auto* account = session ? qobject_cast<Account*>(session->parent()) : nullptr;
+    return account && account->backend() == session
+        && (accountId.isEmpty() || account->id() == accountId) ? account : nullptr;
 }
 
 Backend* ChannelTree::backendForAccount(const QString& accountId) const
@@ -1345,7 +1354,9 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
         return;
     }
 
-    if (_channelPages->activate(*owner, *channel, teamId, accountForId(key.first)))
+    auto* account = accountForId(key.first);
+    if (account && account->backend() == owner
+        && _channelPages->activate(*account, *channel, teamId))
         emit channelActivated();
 }
 

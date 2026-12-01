@@ -1080,12 +1080,11 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            if (auto* account = window.navigationAccount(location.accountId))
+            auto* account = window.navigationAccount(location.accountId);
+            if (account && account->backend() == sourceBackend) {
                 area = new ChatArea(account, *channel, location.rootId, parent);
-            else
-                area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
-            if (parent) {
-                parent->threadsAreas.insert(area);
+                if (parent)
+                    parent->threadsAreas.insert(area);
             }
         }
         if (area) {
@@ -1677,15 +1676,15 @@ void NavigationUiController::navigateTo(const Location& location)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            if (auto* account = window.navigationAccount(location.accountId))
+            auto* account = window.navigationAccount(location.accountId);
+            if (account && account->backend() == sourceBackend) {
                 area = new ChatArea(account, *channel, location.rootId, parent);
-            else
-                area = new ChatArea(*sourceBackend, *channel, location.rootId, parent);
-            if (parent) {
-                parent->threadsAreas.insert(area);
+                if (parent)
+                    parent->threadsAreas.insert(area);
             }
         }
-        presentThread(area);
+        if (area)
+            presentThread(area);
     }
 
     // activateTab() may display the parent channel as a preparation step for

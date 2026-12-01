@@ -32,23 +32,21 @@ ChatArea* ChannelPageHost::pageFor(const BackendChannel& channel) const
     return _pages.value(&channel).data();
 }
 
-ChatArea* ChannelPageHost::activate(Backend& backend, BackendChannel& channel,
-                                   const QString& teamId, Account* account)
+ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
+                                   const QString& teamId)
 {
-    // Never accept a channel belonging to another connection.
-    if ((account && account->backend() != &backend)
-        || backend.getStorage().getChannelById(channel.id) != &channel)
+    // Never accept a channel belonging to another account.
+    Backend* backend = account.backend();
+    if (!backend || &channel.storage != account.storage()
+        || backend->getStorage().getChannelById(channel.id) != &channel)
         return nullptr;
 
     ChatArea* previous = currentPage();
     ChatArea* page = pageFor(channel);
     if (!page) {
-        const QString context = teamId.isEmpty() ? backend.getCurrentTeamContextId()
+        const QString context = teamId.isEmpty() ? backend->getCurrentTeamContextId()
                                                  : teamId;
-        if (account)
-            page = new ChatArea(account, channel, context, false);
-        else
-            page = new ChatArea(backend, channel, context, &_stack, false);
+        page = new ChatArea(&account, channel, context, false);
         _pages.insert(&channel, page);
         // Storage may free the channel immediately after onLeave. Retire
         // the page synchronously even if every sidebar is absent or dragging.
