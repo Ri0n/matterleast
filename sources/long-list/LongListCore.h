@@ -111,6 +111,43 @@ public:
     qint64 seekOffset(int index, int viewportHeight) const;
     int logicalTarget(qint64 top, int viewportHeight) const;
 
+    // Navigation state is independent of gesture/timer delivery. A seek target
+    // is active until explicitly cleared; obsolete generations cannot resolve it.
+    bool hasSeek() const { return seekIndex >= 0; }
+    int seekTarget() const { return seekIndex; }
+    quint64 seekGeneration() const { return generation; }
+    bool beginSeek(int index);
+    bool resolveSeek(int index, quint64 requestGeneration);
+    bool remapSeek(int index);
+    void clearSeek();
+
+    bool hasViewportLock() const { return lock.index >= 0; }
+    int lockedIndex() const { return lock.index; }
+    int lockQuietPeriodMs() const { return lock.quietPeriodMs; }
+    bool beginViewportLock(int index, Alignment alignment, int quietPeriodMs,
+                           qint64 effectiveOffset, int viewportHeight);
+    bool setSemanticAnchor(SemanticAnchorPoint point, qreal fraction);
+    bool remapViewportLock(int index, bool adoptHeight);
+    bool clearViewportLock();
+    void captureLockFraction(qint64 effectiveOffset, int viewportHeight);
+    // recapture is true after target-height realignment: report the offset
+    // actually applied by the adapter, including its scroll quantization.
+    qint64 restoreLockOffset(qint64 currentOffset, int viewportHeight, bool& recapture);
+
+    // Prepare navigation identities before a structural transaction mutates
+    // delegate maps and geometry. Removal returns whether a lock was released.
+    void shiftNavigationForInsert(int first, int count);
+    bool shiftNavigationForRemoval(int first, int count);
+    ViewAnchor anchorForInsert(qint64 offset, bool atEnd, bool scrollable,
+                               int first, int count, bool preserveVisibleContent) const;
+    ViewAnchor anchorForRemoval(qint64 offset, bool atEnd, bool scrollable,
+                                int first, int count) const;
+
+    void setEndIntent(bool enabled) { endIntent = enabled; }
+    ViewAnchor captureViewportAnchor(qint64 offset, bool atEnd, bool scrollable) const;
+    qint64 restoreViewportAnchor(const ViewAnchor& anchor, qint64 currentOffset,
+                                 int viewportHeight);
+
     ViewAnchor captureAnchor(qint64 offset, bool stickyEnd) const;
     qint64 restoreAnchor(const ViewAnchor& anchor, qint64 currentOffset,
                          int viewportHeight) const;
@@ -131,6 +168,19 @@ private:
     QBitArray pendingRequest;
     bool availabilityProgress = false;
     Range lastSynchronizedViewportRange;
+    struct ViewportLock {
+        int index = -1;
+        long double itemTopFraction = 0.0L;
+        int itemHeight = 0;
+        Alignment alignment = Alignment::EnsureVisible;
+        bool explicitSemanticAnchor = false;
+        SemanticAnchorPoint semanticPoint = SemanticAnchorPoint::ItemCenter;
+        long double semanticFraction = 0.0L;
+        int quietPeriodMs = 0;
+    } lock;
+    int seekIndex = -1;
+    quint64 generation = 0;
+    bool endIntent = false;
 };
 
 } // namespace Mattermost
