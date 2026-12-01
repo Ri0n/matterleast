@@ -174,7 +174,9 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity, &posts(), &following(), &conversations(), &outbox(), &drafts(), _emojiRegistry, &navigation()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
+        &posts(), &following(), &conversations(), &outbox(), &drafts(),
+        _emojiRegistry, &navigation()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;

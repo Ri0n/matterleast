@@ -374,7 +374,14 @@ private slots:
             QJsonObject{{"id", "cached-channel"}, {"type", "G"}});
         QVERIFY(channel);
         auto& service = account.navigation();
-        QCOMPARE(&service, &account.navigation());
+        // Registry metadata is account-local even before either account has
+        // an authenticated transport.
+        QTemporaryDir emojiDir;
+        QVERIFY(emojiDir.isValid());
+        account.emojiRegistry().addCustomEmoji(QStringLiteral("cached_emoji"),
+            emojiDir.filePath(QStringLiteral("emoji.png")));
+        QVERIFY(account.emojiRegistry().resolveByName(QStringLiteral("cached_emoji")).has_value());
+        QVERIFY(!other.emojiRegistry().resolveByName(QStringLiteral("cached_emoji")).has_value());
         QSignalSpy requested(&service, &AppNavigationService::channelRequested);
         service.openChannel(channel->id);
         QCOMPARE(requested.size(), 1);
@@ -387,9 +394,17 @@ private slots:
         QVERIFY(unrelated.isEmpty());
         Backend standalone;
         auto& local = AppNavigationService::instance(standalone);
+        QObject owner;
+        int activated = 0;
+        QVERIFY(local.bindPresentation(owner, [&](const QString&, const QString&, bool) {
+            ++activated;
+            return true;
+        }));
         const auto generation = local.beginNavigation();
         standalone.prepareForLogout();
         QVERIFY(!local.isNavigationCurrent(generation));
+        QVERIFY(local.bindPresentation(owner, {}));
+        QCOMPARE(activated, 0);
     }
 
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()

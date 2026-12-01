@@ -55,7 +55,8 @@ public:
     PendingPostService& outbox();
     DraftService& drafts();
     AppNavigationService& navigation();
-    EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
+    EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
+    const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     // Acquire the existing retained source, or create a new presentation chain.
     AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
                                           QObject& owner, bool& restored);

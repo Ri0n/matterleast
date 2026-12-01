@@ -616,6 +616,8 @@ void Backend::login (const BackendLoginData& credentials, std::function<void(con
 void Backend::cancelPendingLogin()
 {
     if (isLoggedIn) return;
+    if (_navigation)
+        _navigation->detachBackend(*this);
     // Invalidate the HTTP generation before aborting replies so a late
     // /users/me response cannot initialize a session after cancellation.
     HTTPConnector::resetSessionTransports(&_networkSession);

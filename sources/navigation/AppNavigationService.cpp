@@ -822,8 +822,8 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
     if (!backend) {
         // A cached body can be opened without claiming authoritative context
         // or forcing a network operation while the account is disconnected.
-        if (channel.postIdToPost.contains(postId))
-            presentPost(channel.id, postId, QString(), QStringList(), false, false, inTab);
+        if (const auto* cached = channel.postIdToPost.value(postId, nullptr))
+            presentPost(channel.id, postId, cached->root_id, QStringList(), false, false, inTab);
         return;
     }
 
