@@ -122,6 +122,7 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
     , repository_(repository)
     , rootId(std::move(sourceRootId))
 {
+    bindTypingContext(rootId);
     postIds.resize(currentLogicalCount());
     if (!postIds.isEmpty()) {
         // The requested root identity exists even before its body/summary is

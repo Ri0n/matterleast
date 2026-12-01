@@ -49,7 +49,6 @@
 #include "backend/Storage.h"
 #include "backend/ServerDialogsMap.h"
 #include "backend/RequestTracker.h"
-#include "backend/TypingActivityState.h"
 
 class QJsonObject;
 
@@ -333,16 +332,11 @@ public:
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
 
-    // Register only visible, active chat surfaces; inactive tabs never accumulate typing.
-    void setTypingViewVisible(QObject* view, const QString& channelId,
-                              const QString& parentId, bool visible);
-
-    // Transient typing activity, keyed independently for channel and thread.
+    // Protocol events, independent of presentation or subscription.
     void noteUserTyping(const QString& channelId, const QString& parentId,
                         const QString& userId);
     void noteUserPosted(const QString& channelId, const QString& parentId,
                         const QString& userId);
-    QStringList typingUsers(const QString& channelId, const QString& parentId) const;
     void publishUserTyping(const QString& channelId, const QString& parentId,
                            int channelMemberCount);
 
@@ -471,7 +465,8 @@ signals:
     void callPostEnded(const QString& channelId, const QString& postId);
     void onWebSocketConnectionStateChanged(WebSocketConnector::ConnectionState state);
     void serverVersionChanged();
-    void typingChanged(const QString& channelId, const QString& parentId);
+    void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
+    void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
 private:
     void resetSession(bool clearStorage);
     void notifySessionEnding();
@@ -484,13 +479,8 @@ private:
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
-    void scheduleTypingExpiration();
     // A newly joined team is the only place we need a team-specific fetch.
     void retrieveNewTeamChannels(BackendTeam& team);
-    void clearTypingActivity();
-    bool hasVisibleTypingView(const QString& channelId,
-                              const QString& parentId) const;
-    void dropTypingView(QObject* view);
 private:
     NetworkSessionContext            _networkSession;
     // Account owns the persistent store; this lease covers deferred teardown.
@@ -518,12 +508,8 @@ private:
     RequestTracker					requestTracker;
     QString                             currentTeamContextId;
     QSet<QString> _flaggedPostIds;
-    TypingActivityState _typingActivity;
-    QHash<QString, QSet<QObject*>> _typingViews;
-    QSet<QObject*> _typingTrackedViews;
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
-    QTimer _typingExpiryTimer;
     QTimer _savedLoginRetryTimer;
     std::function<void(const QString&)> _savedLoginCompletion;
     bool _restoringLogin = false;

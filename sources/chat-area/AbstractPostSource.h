@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 namespace Mattermost {
 
@@ -38,6 +39,11 @@ public:
 
     // Only the authoritative channel/thread source implements recovery.
     virtual void resyncAfterReconnect() {}
+
+    // Only channel/thread sources own transient conversation activity.
+    virtual void setTypingRequested(bool) {}
+    virtual void clearTyping() {}
+    virtual QStringList typingUsers() const { return {}; }
 
     virtual int itemCount() const = 0;
     virtual bool isAvailable(int index) const = 0;
@@ -160,6 +166,7 @@ signals:
     void itemCountChanged(int count);
     // Presentation decides whether a dirty source should refresh now or on activation.
     void recoveryRequested();
+    void typingChanged();
 
     /** Existing logical items shifted right because real items were prepended. */
     void itemsInserted(int first, int count);
