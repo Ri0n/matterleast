@@ -149,6 +149,7 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     connect(this, &LongListWidget::userScrollStarted, this, [this] {
         // A physical user gesture always supersedes a deferred unread seek.
         pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
         if (!navigationLockPending) {
             return;
         }
@@ -194,6 +195,11 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 {
     backend = &backendInstance;
     chatArea = &chatAreaInstance;
+    // The Backend accessors return the retained account services for managed
+    // accounts and session-owned services for standalone fixtures.
+    following_ = &backendInstance.followingModel();
+    conversations_ = &backendInstance.conversations();
+    outbox_ = &backendInstance.pendingPosts();
 
     ServerUiService::instance(backendInstance).registerEphemeralPostHandler(
         this, [this](const QJsonObject& post) {
@@ -208,19 +214,14 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 
     // Both the badge and semantic bottom-action are generic overlay hooks.
     // ChatLogWidget supplies the meaning, not OverlayScrollBarManager.
-    auto& sidebar = ConversationsManager::instance(backendInstance);
-    lastServerBoundarySeen_ = sidebar.channelLastViewedTime(
-        chatAreaInstance.getChannel().id);
-    connect(&sidebar, &ConversationsManager::channelActivityChanged, this,
+    connect(conversations_.data(), &ConversationsManager::channelActivityChanged, this,
             [this](const QString& id) {
         if (!chatArea || chatArea->getChannel().id != id) {
             return;
         }
-        lastServerBoundarySeen_ =
-            ConversationsManager::instance(*backend).channelLastViewedTime(id);
         refreshUnreadEdgeBadge();
     });
-    connect(&sidebar, &ConversationsManager::channelUnreadRewound, this,
+    connect(conversations_.data(), &ConversationsManager::channelUnreadRewound, this,
             [this](const QString& channelId, const QString& postId) {
         if (!chatArea || chatArea->isThread
             || chatArea->getChannel().id != channelId) {
@@ -236,10 +237,12 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
         readProgressTimer_->stop();
         manualUnreadTail_ = true;
         autoUnreadHeadConsumed_ = false;
+        pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
         manualUnreadGate_.markUnread(
             postId, isPostLowerEdgeVisible(postId));
     });
-    connect(&FollowingModel::instance(backendInstance),
+    connect(following_.data(),
             &FollowingModel::changed, this,
             &ChatLogWidget::refreshUnreadEdgeBadge);
     refreshUnreadEdgeBadge();
@@ -247,9 +250,8 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 
 void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
 {
-    if (postSource == sourceInstance) {
+    if (postSource == sourceInstance && (sourceInstance || itemCount() == 0))
         return;
-    }
 
     qCDebug(lcTimelineTrace).nospace()
         << "SET_SOURCE list=" << static_cast<const void*>(this)
@@ -259,13 +261,17 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
         << " newPtr=" << static_cast<const void*>(sourceInstance)
         << " newCount=" << (sourceInstance ? sourceInstance->itemCount() : 0);
 
+    ++sourceRevision_;
+    navigationFinalizePending_ = false;
     clearNavigationLock();
+    cancelMessageSelection();
     // A reused list must not accept a late completion from its old source.
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     manualUnreadGate_.clear();
     manualUnreadTail_ = false;
     autoUnreadHeadConsumed_ = false;
     pendingUnreadIndex_ = -1;
+    pendingUnreadPostId_.clear();
     observedReadAt_ = 0;
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
@@ -276,6 +282,9 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
         disconnect(connection);
     }
     sourceConnections.clear();
+    // A different source can have the same count and entirely different rows.
+    // Reattaching the retained instance above remains a no-op.
+    setItemCount(0);
     postSource = sourceInstance;
 
     setItemCount(postSource ? postSource->itemCount() : 0);
@@ -451,13 +460,15 @@ bool ChatLogWidget::ensurePostVisible(const QString& postId, Alignment alignment
         return true;
     }
 
+    pendingUnreadIndex_ = -1;
+    pendingUnreadPostId_.clear();
     scrollToIndex(index, alignment);
     return true;
 }
 
 void ChatLogWidget::flashVisibleAttention()
 {
-    if (!backend || !chatArea || !postSource || !isVisible()
+    if (!following_ || !conversations_ || !chatArea || !postSource || !isVisible()
         || !chatArea->isActiveWindow()
         || !chatArea->property("sessionBookmark").toString().isEmpty()) {
         return;
@@ -465,9 +476,9 @@ void ChatLogWidget::flashVisibleAttention()
 
     const QString channelId = chatArea->getChannel().id;
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
-    const auto& entries = FollowingModel::instance(*backend).entries();
+    const auto& entries = following_->entries();
     const std::uint64_t channelLastViewed =
-        ConversationsManager::instance(*backend).channelLastViewedTime(channelId);
+        conversations_->channelLastViewedTime(channelId);
 
     // The virtual list owns the actual visible geometry. Neither Attention nor
     // this method requests missing posts, changes scroll position or creates a
@@ -530,8 +541,8 @@ void ChatLogWidget::flashVisibleAttention()
             // the currently visible lower edge, never a timer alone.
             if (guard->isPostLowerEdgeVisible(postId)
                 && guard->chatArea && guard->chatArea->isActiveWindow()) {
-                if (!guard->chatArea->isThread && guard->backend) {
-                    FollowingModel::instance(*guard->backend)
+                if (!guard->chatArea->isThread && guard->following_) {
+                    (*guard->following_)
                         .acknowledgeVisibleSyntheticMention(
                             guard->chatArea->getChannel().id, postId);
                 }
@@ -650,16 +661,16 @@ bool ChatLogWidget::event(QEvent* event)
 
 uint64_t ChatLogWidget::unreadEdgeCount() const
 {
-    if (!backend || !chatArea || !postSource) {
+    if (!following_ || !conversations_ || !chatArea || !postSource) {
         return 0;
     }
     const QString channelId = chatArea->getChannel().id;
     const FollowingModel::Entry* entry =
-        FollowingModel::instance(*backend).findEntry(
+        following_->findEntry(
             channelId, chatArea->isThread ? chatArea->root_id : QString());
     uint64_t count = chatArea->isThread
         ? (entry ? static_cast<uint64_t>(std::max(0, entry->unreadReplies)) : 0)
-        : ConversationsManager::instance(*backend).channelUnreadMessageCount(
+        : conversations_->channelUnreadMessageCount(
               chatArea->getChannel(), true);
 
     return postSource->unreadCountAfter(count, observedReadPostId_);
@@ -679,9 +690,9 @@ int ChatLogWidget::firstUnreadEdgeIndex() const
     if (!postSource)
         return -1;
     QString firstUnreadPostId;
-    if (chatArea && backend) {
+    if (chatArea && following_) {
         const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
-        if (const auto* entry = FollowingModel::instance(*backend).findEntry(
+        if (const auto* entry = following_->findEntry(
                 chatArea->getChannel().id, threadId)) {
             firstUnreadPostId = entry->firstUnreadPostId;
         }
@@ -696,6 +707,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
     }
     if (autoUnreadHeadConsumed_ && !manualUnreadTail_) {
         pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
         scrollToEnd();
         scheduleReadCursorUpdate();
         return true;
@@ -706,6 +718,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
         return false;
     }
     pendingUnreadIndex_ = first;
+    pendingUnreadPostId_ = postSource->postIdAt(first);
     auto* target = qobject_cast<PostWidget*>(itemWidget(first));
     // An unloaded row has only an estimated height. Start at its top so a
     // potentially oversized post is never prematurely consumed at its bottom;
@@ -720,20 +733,40 @@ bool ChatLogWidget::navigateToUnreadEdge()
 
 void ChatLogWidget::finalizeUnreadEdgeTarget()
 {
-    if (!postSource || pendingUnreadIndex_ < 0) {
+    reconcileUnreadTarget();
+    if (!postSource || pendingUnreadIndex_ < 0)
         return;
-    }
     const int index = pendingUnreadIndex_;
     auto* widget = qobject_cast<PostWidget*>(itemWidget(index));
     BackendPost* post = postSource->postAt(index);
-    if (!widget || !post || !postSource->isAuthoritativeRow(index)) {
+    if (!widget || !post || widget->post.id != post->id
+        || !postSource->isAuthoritativeRow(index)) {
         return;
     }
     const Alignment alignment = widget->height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
     if (lockNavigationToPost(post->id, alignment, 0)) {
         pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
     }
+}
+
+void ChatLogWidget::reconcileUnreadTarget(bool remapped)
+{
+    if (!postSource || pendingUnreadIndex_ < 0)
+        return;
+    if (!pendingUnreadPostId_.isEmpty())
+        pendingUnreadIndex_ = postSource->indexOfPost(pendingUnreadPostId_);
+    else if (remapped)
+        pendingUnreadIndex_ = firstUnreadEdgeIndex();
+    if (pendingUnreadIndex_ < 0 || !postSource->isAuthoritativeRow(pendingUnreadIndex_)) {
+        pendingUnreadIndex_ = -1;
+        pendingUnreadPostId_.clear();
+        return;
+    }
+    pendingUnreadPostId_ = postSource->postIdAt(pendingUnreadIndex_);
+    if (remapped && !itemWidget(pendingUnreadIndex_))
+        scrollToIndex(pendingUnreadIndex_, Alignment::Top);
 }
 
 bool ChatLogWidget::lockNavigationToPost(const QString& postId,
@@ -759,6 +792,8 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     // Drop the old physical lock before assigning the new semantic target;
     // viewportLockReleased is allowed to clear only the previous navigation.
     clearViewportLock();
+    pendingUnreadIndex_ = -1;
+    pendingUnreadPostId_.clear();
     navigationPostId = postId;
     navigationLogicalIndex = index;
     navigationAlignment = alignment;
@@ -821,19 +856,23 @@ bool ChatLogWidget::finalizeNavigationLock()
 
 void ChatLogWidget::scheduleNavigationFinalize()
 {
-    if ((!navigationLockPending && !navigationRecenterPending
-         && pendingHighlightPostId.isEmpty())
-        || (!postSource && pendingHighlightPostId.isEmpty())) {
+    if (navigationFinalizePending_ || !postSource
+        || (!navigationLockPending && !navigationRecenterPending
+            && pendingHighlightPostId.isEmpty()))
         return;
-    }
 
-    QTimer::singleShot(0, this, [this] {
-        if (navigationLockPending || navigationRecenterPending) {
+    navigationFinalizePending_ = true;
+    const auto revision = sourceRevision_;
+    QTimer::singleShot(0, this, [this, revision] {
+        if (revision != sourceRevision_)
+            return;
+        navigationFinalizePending_ = false;
+        if (navigationLockPending || navigationRecenterPending)
             finalizeNavigationLock();
-        }
-        if (!pendingHighlightPostId.isEmpty()) {
+        // Do not post another zero-timeout callback for an unavailable row.
+        // A materialization/source change will wake the deferred highlight.
+        if (!pendingHighlightPostId.isEmpty() && findPost(pendingHighlightPostId))
             highlightPost(pendingHighlightPostId);
-        }
     });
 }
 
@@ -893,7 +932,7 @@ void ChatLogWidget::scheduleReadCursorUpdate()
 
 void ChatLogWidget::updateReadCursorFromVisibility()
 {
-    if (!backend || !chatArea || !postSource || !chatArea->isVisible()
+    if (!following_ || !conversations_ || !chatArea || !postSource || !chatArea->isVisible()
         || !chatArea->isActiveWindow()
         || !chatArea->property("sessionBookmark").toString().isEmpty()) {
         return;
@@ -968,7 +1007,8 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         && itemVisibility(firstUnreadIndex).testFlag(ItemVisibility::Bottom)) {
         autoUnreadHeadConsumed_ = true;
     }
-    if (readPost->create_at > observedReadAt_) {
+    if (readPost->create_at > observedReadAt_
+        || (readPost->create_at == observedReadAt_ && readPost->id > observedReadPostId_)) {
         observedReadAt_ = readPost->create_at;
         observedReadPostId_ = readPost->id;
     }
@@ -976,8 +1016,8 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     queueReadProgress(*readPost, readIndex);
 
     BackendChannel& channel = chatArea->getChannel();
-    auto& followingModel = FollowingModel::instance(*backend);
-    auto& sidebar = ConversationsManager::instance(*backend);
+    auto& followingModel = (*following_);
+    auto& sidebar = (*conversations_);
     const int authoritativeCount = postSource->authoritativeItemCount();
     const bool sourceTailRead = readIndex == authoritativeCount - 1;
     qCDebug(lcTimelineTrace).nospace()
@@ -1007,85 +1047,57 @@ bool ChatLogWidget::isPostLowerEdgeVisible(const QString& postId) const
 
 void ChatLogWidget::queueReadProgress(const BackendPost& post, int index)
 {
-    if (!backend || !chatArea || !postSource || manualUnreadGate_.active()
-        || readProgressInFlight_ || unreadEdgeCount() == 0
-        || index >= postSource->authoritativeItemCount() - 1) {
-        // Reaching the authoritative tail already uses the full-read API.
-        if (readProgressTimer_
-            && index >= postSource->authoritativeItemCount() - 1) {
-            readProgressTimer_->stop();
-        }
+    if (!following_ || !conversations_ || !chatArea || !postSource)
+        return;
+    if (index >= postSource->authoritativeItemCount() - 1) {
+        readProgressTimer_->stop(); // Full read owns the authoritative tail.
         return;
     }
-    if (post.create_at > readProgressSentAt_) {
+    if (!manualUnreadGate_.active() && !readProgressInFlight_
+        && unreadEdgeCount() && post.create_at > readProgressSentAt_)
         readProgressTimer_->start();
-    }
 }
 
 void ChatLogWidget::flushReadProgress()
 {
-    if (!backend || !chatArea || !postSource
+    if (!following_ || !conversations_ || !chatArea || !postSource
         || readProgressInFlight_ || manualUnreadGate_.active()
-        || observedReadPostId_.isEmpty()
-        || observedReadAt_ <= readProgressSentAt_) {
+        || observedReadPostId_.isEmpty() || observedReadAt_ <= readProgressSentAt_)
         return;
-    }
     const int index = postSource->indexOfPost(observedReadPostId_);
     if (index < 0 || !postSource->isAuthoritativeRow(index)
-        || index >= postSource->authoritativeItemCount() - 1) {
-        return; // Full read owns tail acknowledgement.
-    }
+        || index >= postSource->authoritativeItemCount() - 1)
+        return;
 
     const QString channelId = chatArea->getChannel().id;
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
-    const uint64_t timestamp = observedReadAt_;
-    const int generation = readProgressGeneration_;
+    const quint64 timestamp = observedReadAt_;
+    const auto generation = ++readProgressGeneration_;
     QPointer<ChatLogWidget> guard(this);
-
     readProgressInFlight_ = true;
-    const auto completed = [guard, timestamp, generation, channelId,
-                            threadId](bool success) {
-        if (!guard || guard->readProgressGeneration_ != generation) {
+    const auto completed = [guard, timestamp, generation, threadId](bool success) {
+        if (!guard || !guard->readProgressInFlight_
+            || guard->readProgressGeneration_ != generation)
             return;
-        }
         guard->readProgressInFlight_ = false;
         if (success) {
-            guard->readProgressSentAt_ =
-                std::max(guard->readProgressSentAt_, timestamp);
-            if (guard->backend) {
-                auto& following = FollowingModel::instance(*guard->backend);
-                if (!threadId.isEmpty()) {
-                    following.refreshThreads();
-                } else {
-                    following.refresh();
-                }
+            guard->readProgressSentAt_ = std::max<uint64_t>(guard->readProgressSentAt_, timestamp);
+            if (guard->following_ && guard->conversations_ && guard->chatArea && guard->postSource) {
+                const auto* source = guard->postSource.data();
+                const int tail = source->authoritativeItemCount() - 1;
+                const auto& id = guard->observedReadPostId_;
+                const bool repairTail = tail >= 0 && !id.isEmpty()
+                    && source->isAuthoritativeRow(tail) && source->postIdAt(tail) == id
+                    && source->isPostPositionAuthoritative(id);
+                guard->following_->reconcileReadCheckpoint(*guard->conversations_,
+                    guard->chatArea->getChannel(), threadId,
+                    repairTail ? guard->observedReadAt_ : 0);
             }
             guard->refreshUnreadEdgeBadge();
         }
-
-        // A full-read acknowledgement may have raced this intermediate
-        // checkpoint. If the user is now at the live edge, restore the
-        // full-read server boundary rather than leave it partially unread.
-        if (success && guard->backend && guard->chatArea
-            && guard->postSource && guard->isAtEnd()) {
-            if (threadId.isEmpty()) {
-                ConversationsManager::instance(*guard->backend)
-                    .acknowledgeChannelRead(guard->chatArea->getChannel());
-            } else if (const auto* entry =
-                FollowingModel::instance(*guard->backend).findEntry(
-                    channelId, threadId)) {
-                if (!entry->teamId.isEmpty()) {
-                    FollowingModel::instance(*guard->backend)
-                        .markThreadRead(entry->teamId, threadId);
-                }
-            }
-        }
         if (guard->postSource && !guard->isAtEnd()
-            && (!success || guard->observedReadAt_ > timestamp)) {
-            // Back off and retry one coalesced checkpoint after a network
-            // error or another view's in-flight request.
+            && (!success || guard->observedReadAt_ > timestamp))
             guard->readProgressTimer_->start(3000);
-        }
     };
 
     QString nextUnreadPostId;
@@ -1093,29 +1105,29 @@ void ChatLogWidget::flushReadProgress()
         if (const auto* next = postSource->postAt(index + 1))
             nextUnreadPostId = next->id;
     }
-    if (!FollowingModel::instance(*backend).checkpointReadThrough(
-            ConversationsManager::instance(*backend), channelId, threadId,
-            timestamp, nextUnreadPostId, completed))
+    if (!following_->checkpointReadThrough(*conversations_, channelId, threadId,
+            timestamp, nextUnreadPostId, completed)
+        && readProgressGeneration_ == generation)
         readProgressInFlight_ = false;
 }
 
 void ChatLogWidget::markPostUnread(const QString& postId)
 {
-    if (!backend || !chatArea || !postSource || postId.isEmpty()) {
+    if (!following_ || !conversations_ || !chatArea || !postSource || postId.isEmpty())
         return;
-    }
     const int index = postSource->indexOfPost(postId);
-    BackendPost* post = index >= 0 ? postSource->postAt(index) : nullptr;
+    BackendPost* post = index >= 0 && postSource->isAuthoritativeRow(index)
+        ? postSource->postAt(index) : nullptr;
     if (!post) {
         return;
     }
 
-    const QString channelId = chatArea->getChannel().id;
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const uint64_t createAt = post->create_at;
     manualUnreadTail_ = true;
     autoUnreadHeadConsumed_ = false;
     pendingUnreadIndex_ = -1;
+    pendingUnreadPostId_.clear();
     observedReadAt_ = 0;
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
@@ -1126,32 +1138,23 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     readProgressTimer_->stop();
     manualUnreadGate_.markUnread(postId, isPostLowerEdgeVisible(postId));
 
+    const auto revision = sourceRevision_;
+    const auto generation = readProgressGeneration_;
     QPointer<ChatLogWidget> guard(this);
-    const auto completed =
-        [guard, channelId, threadId, postId, createAt](bool success) {
-            if (!guard || !guard->backend) {
+    following_->requestMarkUnread(*conversations_, chatArea->getChannel(), threadId,
+        postId, createAt, chatArea->teamContextId(),
+        [guard, revision, generation, postId](bool success) {
+            if (!guard || guard->sourceRevision_ != revision)
                 return;
-            }
-            if (!success) {
-                if (guard->manualUnreadGate_.postId() == postId) {
-                    guard->manualUnreadGate_.clear();
-                    guard->scheduleReadCursorUpdate();
-                }
-                return;
-            }
-
-            auto& following = FollowingModel::instance(*guard->backend);
-            following.markPostUnread(channelId, threadId, postId, createAt);
-            if (!threadId.isEmpty()) {
-                following.refreshThreads();
+            if (!success && guard->readProgressGeneration_ == generation
+                && guard->manualUnreadGate_.postId() == postId) {
+                guard->manualUnreadGate_.clear();
+                guard->manualUnreadTail_ = false;
             }
             guard->scheduleReadCursorUpdate();
-        };
-
-    FollowingModel::instance(*backend).requestMarkUnread(
-        ConversationsManager::instance(*backend), chatArea->getChannel(), threadId,
-        postId, backend->getCurrentTeamContextId(), completed);
+        });
 }
+
 
 void ChatLogWidget::clearNavigationLock()
 {
@@ -1308,6 +1311,11 @@ QWidget* ChatLogWidget::createItemWidget(int index)
         }
     }
 
+    // Filling an interior gap need not change materializedRangeChanged.
+    if (postId == pendingHighlightPostId || postId == navigationPostId)
+        scheduleNavigationFinalize();
+    if (index == pendingUnreadIndex_)
+        QTimer::singleShot(0, this, &ChatLogWidget::finalizeUnreadEdgeTarget);
     return widget;
 }
 
@@ -1454,37 +1462,20 @@ bool ChatLogWidget::isLocalPresentationId(const QString& postId) const
     return isLocalPresentationIndex(postSource->indexOfPost(postId));
 }
 
-void ChatLogWidget::applyPendingPresentation(
-    PostWidget& widget,
-    const PendingPost& pending)
+void ChatLogWidget::applyPendingPresentation(PostWidget& widget, const PendingPost& pending)
 {
-    if (!backend) {
+    if (!outbox_)
         return;
-    }
-
     const QString pendingId = pending.pendingPostId;
-    PendingPostService& pendingService =
-        PendingPostService::instance(*backend);
+    const QPointer<PendingPostService> service = outbox_;
     widget.setPendingDeliveryPresentation(
-        PendingPostService::stateText(
-            pending.state,
-            pending.attemptCount,
-            pending.interveningPostCount,
-            pending.failureText,
-            pendingService.attachmentUploadProgress(pending)),
+        PendingPostService::stateText(pending.state, pending.attemptCount,
+            pending.interveningPostCount, pending.failureText,
+            service->attachmentUploadProgress(pending)),
         pending.state == PendingPostState::Failed,
-        [backend = this->backend, pendingId] {
-            if (backend) {
-                PendingPostService::instance(*backend).retry(pendingId);
-            }
-        },
-        pending.state == PendingPostState::Sending
-            ? std::function<void()> {}
-            : std::function<void()> {[backend = this->backend, pendingId] {
-                if (backend) {
-                    PendingPostService::instance(*backend).cancel(pendingId);
-                }
-            }});
+        [service, pendingId] { if (service) service->retry(pendingId); },
+        pending.state == PendingPostState::Sending ? std::function<void()>{}
+            : std::function<void()>{[service, pendingId] { if (service) service->cancel(pendingId); }});
 }
 
 void ChatLogWidget::reconnectSource()
@@ -1534,6 +1525,7 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " count=" << count;
         setItemCount(count);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1551,7 +1543,10 @@ void ChatLogWidget::reconnectSource()
             && outboxSource->isPendingIndex(first)) {
             viewportPolicy = InsertViewportPolicy::PreserveVisibleContent;
         }
+        if (pendingUnreadIndex_ >= first)
+            pendingUnreadIndex_ += count;
         insertItems(first, count, viewportPolicy);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1563,7 +1558,16 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " first=" << first
             << " count=" << count;
+        if (pendingUnreadIndex_ >= first) {
+            if (pendingUnreadIndex_ - first < count) {
+                pendingUnreadIndex_ = -1;
+                pendingUnreadPostId_.clear();
+            } else {
+                pendingUnreadIndex_ -= count;
+            }
+        }
         removeItems(first, count);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1602,6 +1606,7 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " range=[" << first << ',' << last << ']';
         reconcileItemLayout(first, last, postSource->itemCount());
+        reconcileUnreadTarget(true);
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1710,6 +1715,7 @@ bool ChatLogWidget::restoreNavigationTarget()
     }
 
     if (navigationLockPending || !hasViewportLock()) {
+        navigationLockPending = true;
         if (index != navigationLogicalIndex) {
             navigationLogicalIndex = index;
             scrollToIndex(index, navigationAlignment);

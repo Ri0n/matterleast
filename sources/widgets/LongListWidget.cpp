@@ -144,7 +144,10 @@ void LongListWidget::setItemCount(int count)
     const bool preserveBottom = core.size() > 0 && !hasViewportLock() && isAtEnd();
 
     const int oldCount = core.size();
-    if (count == 0) core.setEndIntent(false);
+    if (count == 0) {
+        core.setEndIntent(false);
+        core.takeAvailabilityProgress();
+    }
     core.resize(count, defaultHeight);
 
     for (int index = oldCount; index < count; ++index) {

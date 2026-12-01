@@ -146,3 +146,5 @@ clicks on an already-open conversation row; that presentation-only case preserve
 the current viewport. `Unknown` means the local cache has no next identity but
 the source has not proved that the read post is the real tail; guessing “read”
 here is not allowed. `AtEnd` means the real tail has been consumed.
+
+A confirmed manual-unread marker is committed in FollowingModel (session-generation fenced), regardless of whether the initiating view is still present. Partial checkpoint completions may repair a full acknowledgement only if the current authoritative source tail was actually observed and the account has no newer tail metadata; scrollbar position alone cannot establish a read. The remaining per-viewport coordination stays in the frontend until a second concrete consumer exists.

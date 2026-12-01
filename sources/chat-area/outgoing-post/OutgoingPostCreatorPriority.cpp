@@ -13,6 +13,7 @@
 #include <QMenu>
 #include <QPushButton>
 
+#include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {

@@ -394,14 +394,19 @@ private slots:
         QVERIFY(tail >= 0);
         QVERIFY(channel.evictPostBody(postId(123)));
         QVERIFY(!raw.isAvailable(tail));
-        const int previousRequests = server.requests;
         SourceList reopened(presentation);
         reopened.resize(500, 240);
         reopened.show();
         reopened.scrollToEnd();
         QTRY_VERIFY_WITH_TIMEOUT(reopened.widgetFor(presentation.indexOfPost(postId(123))), 5000);
         QVERIFY(raw.isAvailable(raw.indexOfPost(postId(123))));
-        QVERIFY(server.requests > previousRequests);
+        // A persisted body can rehydrate the row before a new HTTP request
+        // reaches the server. The source contract is the recovered identity
+        // and body, not which cache tier supplied it.
+        const auto* restored = raw.postAt(raw.indexOfPost(postId(123)));
+        QVERIFY(restored);
+        QCOMPARE(restored->id, postId(123));
+        QCOMPARE(restored->message, QStringLiteral("real message 123"));
     }
 
     void navigationExtensionCanOutgrowTheEntireEstimatedSource()
