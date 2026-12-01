@@ -457,6 +457,12 @@ bool AccountManager::isRetiring(const Backend* backend) const
     return item && item->backend() == backend && _retirements.contains(item->id());
 }
 
+bool AccountManager::retainsAccountData(const Account& account) const
+{
+    const auto it = _retirements.constFind(account.id());
+    return it != _retirements.cend() && it.value() == RetirementPhase::Suspension;
+}
+
 bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
 {
     Account* item = accountForBackend(&backend);

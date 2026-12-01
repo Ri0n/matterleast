@@ -362,7 +362,7 @@ bool MainWindow::synchronizeAccountSession(Account& account)
     return true;
 }
 
-void MainWindow::releaseSessionViews(Account& account, Backend& source)
+void MainWindow::releaseSessionViews(Account& account, Backend& source, bool retainAccountData)
 {
     auto binding = _accountPresentations.find(&account);
     if (binding == _accountPresentations.end() || binding->session != &source)
@@ -373,7 +373,7 @@ void MainWindow::releaseSessionViews(Account& account, Backend& source)
     if (_profileBackend == &source) setProfileBackend(nullptr);
     NavigationUiController::instance(*this).releaseSessionViews(account, source);
     binding->session.clear();
-    ui->channelList->unregisterAccountBackend(account.id(), &source);
+    ui->channelList->unregisterAccountBackend(account.id(), &source, retainAccountData);
     if (_backend == &source)
         selectPresentationBackend(nullptr);
     refreshQueueAccounts();

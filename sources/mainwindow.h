@@ -70,7 +70,7 @@ public:
     Backend& backendInstance() const;
     // Temporary retirement barrier for the Widgets that still hold Backend&.
     // The Account and its presentation subscriptions survive this operation.
-    void releaseSessionViews(Account& account, Backend& source);
+    void releaseSessionViews(Account& account, Backend& source, bool retainAccountData = false);
     void selectPresentationBackend(Backend* source);
     void setVisibleAccounts(const QStringList& ids, const QHash<QString, QString>& labels,
                             const QString& sorting);

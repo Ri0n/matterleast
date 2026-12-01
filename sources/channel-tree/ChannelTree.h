@@ -120,7 +120,8 @@ public:
     void synchronizeAccountSidebar(const QString& accountId);
     bool setMergedConversationSorting(const QString& sorting);
     void refreshMergedConversations();
-    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr);
+    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr,
+                                  bool retainAccountData = false);
     void setAccountManager(AccountManager& manager);
     Account* accountForId(const QString& accountId) const;
     Backend* backendForAccount(const QString& accountId) const;
@@ -264,7 +265,7 @@ private:
     void removeTeamSidebar(const ScopedId& teamKey);
 	QTreeWidgetItem* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
 	                                    const QString& displayName, bool collapsed);
-	ChannelItem* createChannelItem(Backend& backend, TeamItem* teamItem,
+	ChannelItem* createChannelItem(const QString& accountId, TeamItem* teamItem,
 	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
     ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
                                     QTreeWidgetItem& parentItem);

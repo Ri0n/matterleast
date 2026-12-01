@@ -253,7 +253,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    ChannelItem* item = createChannelItem(*owner,
+    ChannelItem* item = createChannelItem(key.first,
                                           fallback.teamItem,
                                           *fallback.categoryItem,
                                           *channel);

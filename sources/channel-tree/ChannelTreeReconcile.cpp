@@ -410,7 +410,8 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                 }
             }
             if (!row) {
-                row = createChannelItem(backend, &teamItem, *categoryItem, *channel);
+                row = createChannelItem(accountIdForBackend(&backend), &teamItem, *categoryItem, *channel);
+                if (!row) continue;
             }
             // Conversion preserves the channel ID, so a reused GM row must
             // adopt the private-channel presentation rather than its old icon.

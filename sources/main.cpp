@@ -457,7 +457,9 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
     // before the account domain is permitted to reset Storage.
     QMetaObject::invokeMethod(this, [this, itemGuard, backendGuard] {
         if (!backendGuard || !itemGuard) return;
-        if (mainWindow) mainWindow->releaseSessionViews(*itemGuard, *backendGuard);
+        if (mainWindow)
+            mainWindow->releaseSessionViews(*itemGuard, *backendGuard,
+                runtime.accounts().retainsAccountData(*itemGuard));
         runtime.accounts().finishSessionRetirement(itemGuard.data(), backendGuard.data());
     }, Qt::QueuedConnection);
 }

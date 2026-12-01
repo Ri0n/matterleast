@@ -100,6 +100,7 @@ public:
     // only after releasing every dependent view of its Storage.
     bool requestLogout(Backend& backend, bool authenticationExpired = false);
     bool isRetiring(const Backend* backend) const;
+    bool retainsAccountData(const Account& account) const;
     bool hasRetiringSessions() const { return !_retirements.isEmpty(); }
     void finishSessionRetirement(Account* account, Backend* backend);
 

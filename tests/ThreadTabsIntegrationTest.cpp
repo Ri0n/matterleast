@@ -2852,7 +2852,19 @@ private slots:
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
-        window.releaseSessionViews(accountB, second);
+        const auto teamRow = [tree] {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+                auto* row = *it;
+                if (row->data(0, ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
+                    && row->data(0, ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
+                    return row;
+            }
+            return static_cast<QTreeWidgetItem*>(nullptr);
+        };
+        auto* retainedTeam = teamRow();
+        QVERIFY(retainedTeam);
+        window.releaseSessionViews(accountB, second, true);
+        QCOMPARE(teamRow(), retainedTeam);
         QVERIFY(secondPage.isNull());
         QVERIFY(firstPage);
         QVERIFY(!window.admitsNavigationBackend(second));
@@ -2872,12 +2884,14 @@ private slots:
         const auto generation = retainedNavigation->beginNavigation();
         secondSession.reset();
         QVERIFY(!accountB.backend());
+        QCOMPARE(teamRow(), retainedTeam);
         QVERIFY(!retainedNavigation->isNavigationCurrent(generation));
         QVERIFY(window.navigationAccounts().contains(&accountB));
         secondSession = AccountTestSession::create(accountB);
         auto& replacement = *secondSession;
         replacement.networkSession().setHost(serverBaseUrl(serverB));
         QVERIFY(AccountTestSession::present(window, accountB));
+        QCOMPARE(teamRow(), retainedTeam);
         QCOMPARE(&accountB.navigation(), retainedNavigation);
         retainedNavigation->openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
