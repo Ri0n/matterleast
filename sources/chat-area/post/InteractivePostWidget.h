@@ -26,6 +26,9 @@ public:
                           ChatArea* chatArea,
                           BackendPost* lastRootPost);
 
+    InteractivePostWidget(Backend* session, BackendPost& post, QWidget* parent,
+                          ChatArea* chatArea, BackendPost* lastRootPost);
+
     void animateNavigationHighlight(std::function<void()> onCompleted = {});
 
 protected:

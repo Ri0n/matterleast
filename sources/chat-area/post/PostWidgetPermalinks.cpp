@@ -76,11 +76,11 @@ void PostWidget::refreshForwardedInfo()
         emit dimensionsChanged();
     }
 
-    if (!originalAuthor && !info.originalAuthorId.isEmpty()
+    if (session() && !originalAuthor && !info.originalAuthorId.isEmpty()
         && requestedForwardedAuthorId_ != info.originalAuthorId) {
         requestedForwardedAuthorId_ = info.originalAuthorId;
         QPointer<PostWidget> guard(this);
-        UserProfileService::instance(backend_).ensureUser(
+        UserProfileService::instance(*session()).ensureUser(
             info.originalAuthorId,
             [guard, authorId = info.originalAuthorId](const BackendUser* user) {
             if (guard && user && !guard->post.isDeleted

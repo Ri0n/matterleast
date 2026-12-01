@@ -202,12 +202,12 @@ void PostListWidget::ensureHoverActions()
 
     connect(reactionButton_, &QPushButton::clicked, this, [this] {
         QPointer<PostWidget> target = toolbarPost_;
-        if (!target || target->post.isDeleted) {
+        if (!target || target->post.isDeleted || !target->session()) {
             return;
         }
-        ChooseEmojiDialog::showFor(target->getBackend(), *target, [target](Emoji emoji) {
-            if (target && !target->post.isDeleted) {
-                target->getBackend().addPostReaction(target->post.id, emoji.name);
+        ChooseEmojiDialog::showFor(*target->session(), *target, [target](Emoji emoji) {
+            if (target && !target->post.isDeleted && target->session()) {
+                target->session()->addPostReaction(target->post.id, emoji.name);
             }
         });
     });
@@ -217,16 +217,16 @@ void PostListWidget::ensureHoverActions()
         }
     });
     connect(saveButton_, &QPushButton::clicked, this, [this] {
-        if (!toolbarPost_ || toolbarPost_->post.isDeleted) {
+        if (!toolbarPost_ || toolbarPost_->post.isDeleted || !toolbarPost_->session()) {
             return;
         }
         PostWidget& post = *toolbarPost_;
         const BackendUserPreferences preference {
             QStringLiteral("flagged_post"), post.post.id, QStringLiteral("true")};
-        if (post.getBackend().isPostFlagged(post.post.id)) {
-            post.getBackend().deleteUserPreferences(preference);
+        if (post.session()->isPostFlagged(post.post.id)) {
+            post.session()->deleteUserPreferences(preference);
         } else {
-            post.getBackend().updateUserPreferences(preference);
+            post.session()->updateUserPreferences(preference);
         }
     });
     connect(moreButton_, &QPushButton::clicked, this, [this] {
@@ -329,14 +329,8 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
             QVariant::fromValue(static_cast<QObject*>(nullptr)));
         hideToolbar(true);
     });
-    toolbarFlaggedChanged_ = connect(&post->getBackend(),
-        &Backend::onFlaggedPostChanged, this,
-        [this](const QString& postId, bool flagged) {
-            if (toolbarPost_ && toolbarPost_->post.id == postId) {
-                saveButton_->setToolTip(
-                    flagged ? tr("Remove from saved") : tr("Save message"));
-            }
-        });
+    toolbarFlaggedChanged_ = connect(post, &PostWidget::networkActionsChanged, this,
+                                     &PostListWidget::updateToolbarActions);
 }
 
 void PostListWidget::updateToolbarActions()
@@ -347,7 +341,9 @@ void PostListWidget::updateToolbarActions()
     PostWidget& post = *toolbarPost_;
     threadButton_->setVisible(post.parentChatArea
         && !post.parentChatArea->isThread && post.post.root_id.isEmpty());
-    const QString saveText = post.getBackend().isPostFlagged(post.post.id)
+    reactionButton_->setEnabled(post.session() != nullptr);
+    saveButton_->setEnabled(post.session() != nullptr);
+    const QString saveText = post.session() && post.session()->isPostFlagged(post.post.id)
         ? tr("Remove from saved") : tr("Save message");
     saveButton_->setToolTip(saveText);
     saveButton_->setAccessibleName(saveText);

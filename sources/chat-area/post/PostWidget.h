@@ -93,6 +93,11 @@ public:
         ChatArea* chatArea, BackendPost* lastRootPost,
         PresentationMode presentationMode = PresentationMode::Interactive,
         std::shared_ptr<BackendPost> postLease = {}, Account* account = nullptr);
+    explicit PostWidget(
+        Backend* session, BackendPost& post, QWidget* parent,
+        ChatArea* chatArea, BackendPost* lastRootPost,
+        PresentationMode presentationMode = PresentationMode::Interactive,
+        std::shared_ptr<BackendPost> postLease = {}, Account* account = nullptr);
     ~PostWidget();
 public:
 
@@ -136,7 +141,7 @@ public:
     void clearMessageText ();
 
     void addThreadButton();
-    Backend& getBackend() const { return backend_; }
+    Backend* session() const;
     EmojiRegistry& emojiRegistry() const;
     AppNavigationService& navigation() const;
 
@@ -200,6 +205,7 @@ private slots:
 signals:
     // Collection rows delegate their default activation to the existing jump action.
     void defaultActivated();
+    void networkActionsChanged();
 	void dimensionsChanged ();
     void wholeMessageSelectionToggled(const QString& postId, bool selected);
     void markUnreadRequested(const QString& postId);
@@ -227,7 +233,8 @@ private:
     void updateTimestampPresentation();
     void updateTimestampPalette();
     bool usesRelativeTimestamp() const;
-    void setAuthor(Backend& backendInstance, const BackendUser* user);
+    void setAuthor(const BackendUser* user);
+    void bindSession(Backend* session);
     void updateAuthorAvatar();
     void updateAuthorStatusEmoji();
     void createReactionList();
@@ -248,7 +255,8 @@ private:
     AttachmentService& attachmentService() const;
 
     QPointer<Account>                  _account;
-    Backend&                            backend_;
+    QPointer<Backend>                  session_;
+    QObject*                           sessionConnections_ = nullptr;
     std::shared_ptr<BackendPost>       postLease_;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;

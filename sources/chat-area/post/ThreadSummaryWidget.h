@@ -43,6 +43,10 @@ public:
                         BackendPost& rootPost,
                         QWidget* parent = nullptr, Account* account = nullptr);
 
+    ThreadSummaryWidget(Backend* session, BackendChannel& channel, BackendPost& rootPost,
+                        QWidget* parent = nullptr, Account* account = nullptr);
+    void setSession(Backend* session);
+
 signals:
     void clicked();
 
@@ -60,7 +64,7 @@ private:
     void watchUser(const BackendUser* user);
 
     QPointer<Account> _account;
-    Backend& backend;
+    QPointer<Backend> backend;
     BackendChannel& channel;
     BackendPost& rootPost;
     QHBoxLayout* layout = nullptr;

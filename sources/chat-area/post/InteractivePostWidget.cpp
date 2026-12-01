@@ -24,6 +24,12 @@ InteractivePostWidget::InteractivePostWidget(Backend& backend,
 {
 }
 
+InteractivePostWidget::InteractivePostWidget(Backend* session, BackendPost& post, QWidget* parent,
+                                             ChatArea* chatArea, BackendPost* lastRootPost)
+    : PostWidget(session, post, parent, chatArea, lastRootPost)
+{
+}
+
 void InteractivePostWidget::animateNavigationHighlight(std::function<void()> onCompleted)
 {
     if (onCompleted) {

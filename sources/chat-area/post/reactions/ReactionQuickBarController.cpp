@@ -284,8 +284,8 @@ private:
 
             connect(reaction, &QPushButton::clicked, this,
                     [this, postGuard, name] {
-                if (postGuard && !postGuard->post.isDeleted) {
-                    postGuard->getBackend().addPostReaction(
+                if (postGuard && !postGuard->post.isDeleted && postGuard->session()) {
+                    postGuard->session()->addPostReaction(
                         postGuard->post.id, name);
                 }
                 animateSlot(false);

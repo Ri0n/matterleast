@@ -17,6 +17,7 @@
 #include <QFrame>
 
 class QEvent;
+class QIcon;
 class QLabel;
 class QPushButton;
 
@@ -42,6 +43,9 @@ public:
                                 const BackendPost& post,
                                 QWidget* parent = nullptr);
 
+    explicit KTalkMeetingWidget(Backend* session, const BackendPost& post, QWidget* parent = nullptr);
+    void setSession(Backend* session);
+
     /** True when the post contains enough metadata for the native card. */
     bool isValid() const { return valid_; }
 
@@ -50,10 +54,11 @@ protected:
 
 private:
     void refreshAccent();
-    void refreshIcon();
+    void applyIcon(const QIcon& icon);
     void openMeeting();
 
-    Backend& backend_;
+    QMetaObject::Connection iconConnection_;
+    QMetaObject::Connection integrationDestroyed_;
     QString meetingLink_;
     QFrame* accentBar_ = nullptr;
     QLabel* iconLabel_ = nullptr;

@@ -7,10 +7,10 @@ namespace Mattermost {
 
 void PostWidget::on_authorAvatar_clicked()
 {
-    if (!post.author) {
+    if (!post.author || !session()) {
         return;
     }
-    UserProfileDialog::showTransient(backend_, *post.author, this);
+    UserProfileDialog::showTransient(*session(), *post.author, this);
 }
 
 } // namespace Mattermost

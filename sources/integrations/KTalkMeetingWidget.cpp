@@ -55,8 +55,12 @@ bool KTalkMeetingWidget::supports(const BackendPost& post)
 KTalkMeetingWidget::KTalkMeetingWidget(Backend& backend,
                                        const BackendPost& post,
                                        QWidget* parent)
+    : KTalkMeetingWidget(&backend, post, parent)
+{
+}
+
+KTalkMeetingWidget::KTalkMeetingWidget(Backend* backend, const BackendPost& post, QWidget* parent)
     : QFrame(parent)
-    , backend_(backend)
 {
     const QJsonObject props = post.props.toObject();
     meetingLink_ = props.value(QStringLiteral("meeting_link")).toString();
@@ -123,10 +127,7 @@ KTalkMeetingWidget::KTalkMeetingWidget(Backend& backend,
             this, &KTalkMeetingWidget::openMeeting);
     contentLayout->addWidget(joinButton_, 0, Qt::AlignLeft);
 
-    KTalkIntegration& integration = KTalkIntegration::instance(backend_);
-    connect(&integration, &KTalkIntegration::iconChanged,
-            this, &KTalkMeetingWidget::refreshIcon);
-    refreshIcon();
+    setSession(backend);
 }
 
 void KTalkMeetingWidget::changeEvent(QEvent* event)
@@ -153,9 +154,21 @@ void KTalkMeetingWidget::refreshAccent()
             .arg(accentColor.name(QColor::HexArgb)));
 }
 
-void KTalkMeetingWidget::refreshIcon()
+void KTalkMeetingWidget::setSession(Backend* session)
 {
-    const QIcon icon = KTalkIntegration::instance(backend_).icon();
+    disconnect(iconConnection_);
+    disconnect(integrationDestroyed_);
+    if (!session || !valid_) return;
+    auto& integration = KTalkIntegration::instance(*session);
+    iconConnection_ = connect(&integration, &KTalkIntegration::iconChanged, this,
+                              [this, &integration] { applyIcon(integration.icon()); });
+    integrationDestroyed_ = connect(&integration, &QObject::destroyed, this,
+                                    [this] { setSession(nullptr); });
+    applyIcon(integration.icon());
+}
+
+void KTalkMeetingWidget::applyIcon(const QIcon& icon)
+{
     if (iconLabel_) {
         iconLabel_->setPixmap(icon.pixmap(IconExtent, IconExtent));
     }

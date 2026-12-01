@@ -60,6 +60,12 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend& backend,
                                          BackendChannel& channel,
                                          BackendPost& rootPost,
                                          QWidget* parent, Account* account)
+    : ThreadSummaryWidget(&backend, channel, rootPost, parent, account)
+{
+}
+
+ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& channel,
+                                         BackendPost& rootPost, QWidget* parent, Account* account)
     : QWidget(parent)
     , _account(account)
     , backend(backend)
@@ -106,6 +112,13 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend& backend,
         }
     });
 
+    refresh();
+}
+
+void ThreadSummaryWidget::setSession(Backend* session)
+{
+    if (backend == session) return;
+    backend = session;
     refresh();
 }
 
@@ -247,16 +260,16 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
             avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
         }
         connect(avatar, &ClickableLabel::clicked, this, [this, user] {
-            UserProfileDialog::showTransient(backend, *user, this, _account.data());
+            if (backend) UserProfileDialog::showTransient(*backend, *user, this, _account.data());
         });
         layout->addWidget(avatar, 0, Qt::AlignVCenter);
     }
 
     layout->addWidget(chip, 0, Qt::AlignVCenter);
 
-    if (!missingUserIds.isEmpty()) {
+    if (backend && !missingUserIds.isEmpty()) {
         QPointer<ThreadSummaryWidget> guard(this);
-        UserProfileService::instance(backend).ensureUsers(
+        UserProfileService::instance(*backend).ensureUsers(
             missingUserIds, [guard] {
                 if (guard) {
                     guard->refresh();
