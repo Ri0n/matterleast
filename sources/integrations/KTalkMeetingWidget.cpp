@@ -52,13 +52,6 @@ bool KTalkMeetingWidget::supports(const BackendPost& post)
     return post.type == QLatin1String(MeetingPostType);
 }
 
-KTalkMeetingWidget::KTalkMeetingWidget(Backend& backend,
-                                       const BackendPost& post,
-                                       QWidget* parent)
-    : KTalkMeetingWidget(&backend, post, parent)
-{
-}
-
 KTalkMeetingWidget::KTalkMeetingWidget(Backend* backend, const BackendPost& post, QWidget* parent)
     : QFrame(parent)
 {

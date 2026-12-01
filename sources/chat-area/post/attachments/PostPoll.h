@@ -37,7 +37,6 @@ class BackendPoll;
 class PostPoll: public QFrame {
     Q_OBJECT
 public:
-    explicit PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll, QWidget *parent = nullptr);
     explicit PostPoll(Backend* session, const BackendPost& post, BackendPoll& poll, QWidget* parent = nullptr);
     void setSession(Backend* session);
     ~PostPoll();

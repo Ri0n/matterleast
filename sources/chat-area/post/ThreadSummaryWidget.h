@@ -38,10 +38,6 @@ class ThreadSummaryWidget final : public QWidget
 {
     Q_OBJECT
 public:
-    ThreadSummaryWidget(Backend& backend,
-                        BackendChannel& channel,
-                        BackendPost& rootPost,
-                        QWidget* parent = nullptr, Account* account = nullptr);
 
     ThreadSummaryWidget(Backend* session, BackendChannel& channel, BackendPost& rootPost,
                         QWidget* parent = nullptr, Account* account = nullptr);

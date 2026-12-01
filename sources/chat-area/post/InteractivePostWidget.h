@@ -20,11 +20,6 @@ namespace Mattermost {
 class InteractivePostWidget final : public PostWidget
 {
 public:
-    InteractivePostWidget(Backend& backend,
-                          BackendPost& post,
-                          QWidget* parent,
-                          ChatArea* chatArea,
-                          BackendPost* lastRootPost);
 
     InteractivePostWidget(Backend* session, BackendPost& post, QWidget* parent,
                           ChatArea* chatArea, BackendPost* lastRootPost);

@@ -89,11 +89,6 @@ public:
     };
 
     explicit PostWidget(
-        Backend& backend, BackendPost& post, QWidget* parent,
-        ChatArea* chatArea, BackendPost* lastRootPost,
-        PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {}, Account* account = nullptr);
-    explicit PostWidget(
         Backend* session, BackendPost& post, QWidget* parent,
         ChatArea* chatArea, BackendPost* lastRootPost,
         PresentationMode presentationMode = PresentationMode::Interactive,

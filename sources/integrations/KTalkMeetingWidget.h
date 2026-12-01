@@ -39,9 +39,6 @@ class KTalkMeetingWidget final : public QFrame
 public:
     static bool supports(const BackendPost& post);
 
-    explicit KTalkMeetingWidget(Backend& backend,
-                                const BackendPost& post,
-                                QWidget* parent = nullptr);
 
     explicit KTalkMeetingWidget(Backend* session, const BackendPost& post, QWidget* parent = nullptr);
     void setSession(Backend* session);

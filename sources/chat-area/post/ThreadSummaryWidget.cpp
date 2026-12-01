@@ -56,14 +56,6 @@ constexpr int MaxParticipantAvatars = 5;
 
 } // namespace
 
-ThreadSummaryWidget::ThreadSummaryWidget(Backend& backend,
-                                         BackendChannel& channel,
-                                         BackendPost& rootPost,
-                                         QWidget* parent, Account* account)
-    : ThreadSummaryWidget(&backend, channel, rootPost, parent, account)
-{
-}
-
 ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& channel,
                                          BackendPost& rootPost, QWidget* parent, Account* account)
     : QWidget(parent)

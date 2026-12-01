@@ -1,8 +1,9 @@
 #include "Backend.h"
+#include "NetworkRequest.h"
 #include "RealtimeFallbackService.h"
 #include "CustomEmojiService.h"
 #include <QNetworkReply>
-#include <QLoggingCategory>
+#include <QDebug>
 
 #include "FollowingModel.h"
 #include "ConversationsManager.h"

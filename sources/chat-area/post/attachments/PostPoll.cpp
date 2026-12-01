@@ -76,11 +76,6 @@ bool isPollManagementAction(const QString& actionId)
 
 } // namespace
 
-PostPoll::PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll, QWidget *parent)
-    : PostPoll(&backend, post, poll, parent)
-{
-}
-
 PostPoll::PostPoll(Backend* backend, const BackendPost& post, BackendPoll& poll, QWidget* parent)
 :QFrame(parent)
 ,ui_(new Ui::PostPoll)

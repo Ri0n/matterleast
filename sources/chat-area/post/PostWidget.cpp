@@ -168,18 +168,6 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
 
 } // namespace
 
-PostWidget::PostWidget(Backend& backend,
-                       BackendPost& post,
-                       QWidget* parent,
-                       ChatArea* chatArea,
-                       BackendPost* lastRootPost,
-                       PresentationMode presentationMode,
-                       std::shared_ptr<BackendPost> postLease, Account* account)
-    : PostWidget(&backend, post, parent, chatArea, lastRootPost, presentationMode,
-                 std::move(postLease), account)
-{
-}
-
 PostWidget::PostWidget(Backend* backend,
                        BackendPost& post,
                        QWidget* parent,
@@ -560,7 +548,7 @@ PostWidget::PostWidget(Backend* backend,
         drag.exec(Qt::CopyAction);
     });
 
-    if (post.author)
+    if (post.author && !session())
         setAuthor(post.author);
 
     const QString replyPostId = quotedPostId(post);
@@ -659,6 +647,8 @@ Backend* PostWidget::session() const
 
 void PostWidget::bindSession(Backend* transport)
 {
+    if (session_ == transport && sessionConnections_)
+        return;
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
