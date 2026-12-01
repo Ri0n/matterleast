@@ -149,7 +149,7 @@ void ChatArea::setupComposerUi()
     // QScrollArea: the preview background remains flush with the toolbar,
     // while text, code blocks and inline images have breathing room.
     previewContent->layout()->setContentsMargins(10, 8, 10, 8);
-    previewContent->setEmojiRegistry(&backend.emojiRegistry());
+    previewContent->setEmojiRegistry(&emojiRegistry());
     previewScroll->setWidget(previewContent);
     formattingOverlay->installPreview(*previewScroll, *previewToggle);
 

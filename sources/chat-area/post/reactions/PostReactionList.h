@@ -30,7 +30,9 @@ class PostReactionList;
 
 namespace Mattermost {
 
-class Backend;
+class Storage;
+class EmojiRegistry;
+class UserProfileService;
 
 using BackendPostReaction = QVector<QString>;
 
@@ -38,12 +40,13 @@ class PostReactionList: public QWidget
 {
     Q_OBJECT
 public:
-    explicit PostReactionList(Backend& backend, QWidget* parent = nullptr);
+    explicit PostReactionList(Storage& storage, EmojiRegistry& registry, QWidget* parent = nullptr);
     ~PostReactionList();
 
     void addReaction(const QString& emojiName,
                      const QString& emojiValue,
-                     const BackendPostReaction& reactionData);
+                     const BackendPostReaction& reactionData,
+                     UserProfileService* profiles = nullptr);
 
 signals:
     void reactionClicked(const QString& emojiName);
@@ -54,7 +57,8 @@ protected:
 
 private:
     void applyPresentationFont();
-    Backend& backend_;
+    Storage& storage_;
+    EmojiRegistry& registry_;
     Ui::PostReactionList* ui_;
 };
 

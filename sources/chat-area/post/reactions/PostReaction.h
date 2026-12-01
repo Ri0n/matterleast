@@ -32,7 +32,9 @@ class PostReaction;
 
 namespace Mattermost {
 
-class Backend;
+class Storage;
+class EmojiRegistry;
+class UserProfileService;
 
 using BackendPostReaction = QVector<QString>;
 
@@ -40,11 +42,11 @@ class PostReaction: public QWidget
 {
     Q_OBJECT
 public:
-    explicit PostReaction(Backend& backend,
+    explicit PostReaction(Storage& storage, EmojiRegistry& registry,
                           const QString& emojiName,
                           const QString& emojiValue,
                           const BackendPostReaction& reactionData,
-                          QWidget* parent = nullptr);
+                          QWidget* parent = nullptr, UserProfileService* profiles = nullptr);
     ~PostReaction();
 
     void setPresentationFont(const QFont& font);
@@ -60,7 +62,8 @@ private:
     void applyPresentationFont();
     void updateToolTip();
 
-    Backend& backend_;
+    Storage& storage_;
+    EmojiRegistry& registry_;
     QString emojiName_;
     QString emojiSource_;
     QString emojiValue_;

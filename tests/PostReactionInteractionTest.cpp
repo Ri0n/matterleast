@@ -18,6 +18,7 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/PostListWidget.h"
@@ -211,8 +212,9 @@ private slots:
 
     void reactionCountTracksInheritedChatFont()
     {
-        Backend backend;
-        PostReactionList list(backend);
+        Storage storage;
+        EmojiRegistry registry;
+        PostReactionList list(storage, registry);
         list.addReaction(QStringLiteral("eyes"), QString::fromUtf8("👀"),
                          BackendPostReaction {QStringLiteral("Alice")});
 
@@ -472,7 +474,8 @@ private slots:
 
     void largeCustomReactionUsesSmoothedImageSource()
     {
-        Backend backend;
+        Storage storage;
+        EmojiRegistry registry;
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         QImage image(64, 64, QImage::Format_ARGB32);
@@ -485,11 +488,11 @@ private slots:
         const QString source = directory.filePath(QStringLiteral("jagged.png"));
         QVERIFY(image.save(source, "PNG"));
         const QString name = QStringLiteral("smoothed_reaction_test");
-        backend.emojiRegistry().addCustomEmoji(name, source);
-        const auto presentation = backend.emojiRegistry().resolveByName(name);
+        registry.addCustomEmoji(name, source);
+        const auto presentation = registry.resolveByName(name);
         QVERIFY(presentation);
 
-        PostReaction chip(backend, name, presentation->unicodeString,
+        PostReaction chip(storage, registry, name, presentation->unicodeString,
                           BackendPostReaction {}, nullptr);
         const QLabel* label = chip.findChild<QLabel*>(QStringLiteral("emoji"));
         QVERIFY(label);
@@ -590,8 +593,9 @@ private slots:
 
     void secondChipIsOneClickableHitTarget()
     {
-        Backend backend;
-        PostReactionList list(backend);
+        Storage storage;
+        EmojiRegistry registry;
+        PostReactionList list(storage, registry);
         list.addReaction(QStringLiteral("thumbsup"), QString::fromUtf8("👍"),
                          BackendPostReaction {QStringLiteral("Alice")});
         list.addReaction(QStringLiteral("eyes"), QString::fromUtf8("👀"),

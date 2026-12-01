@@ -229,7 +229,7 @@ private:
 
         const QStringList quickNames =
             RankedEmojiPresentation::renderableNames(
-                post.getBackend().emojiRegistry(),
+                post.emojiRegistry(),
                 ReactionUsageTracker::instance(post.getBackend().networkSession().host()).topNames(10)).mid(0, 8);
         if (quickNames.isEmpty()) {
             clearQuickBar();
@@ -273,7 +273,7 @@ private:
             reaction->setFixedSize(28, 28);
             reaction->setCursor(Qt::PointingHandCursor);
             if (!RankedEmojiPresentation::configureButton(
-                    post.getBackend().emojiRegistry(), *reaction, name)) {
+                    post.emojiRegistry(), *reaction, name)) {
                 delete reaction;
                 continue;
             }

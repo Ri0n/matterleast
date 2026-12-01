@@ -88,6 +88,16 @@ Account* ChatArea::account() const
     return _account.data();
 }
 
+AppNavigationService& ChatArea::navigation() const
+{
+    return _account ? _account->navigation() : backend.appNavigation();
+}
+
+EmojiRegistry& ChatArea::emojiRegistry() const
+{
+    return _account ? _account->emojiRegistry() : backend.emojiRegistry();
+}
+
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
     : ChatArea(*account->backend(), channel, std::move(teamContextId), nullptr, initialize, account)
 {
@@ -230,7 +240,7 @@ ChatArea::ChatArea(Backend& backend, BackendChannel& channel, QString rootId,
     ui->titleLabel->installEventFilter(this);
     connect(ui->titleLabel, &QLabel::linkActivated, this,
             [this](const QString&) {
-        AppNavigationService::instance(this->backend).openPost(this->root_id);
+        navigation().openPost(this->root_id);
     });
 
     // The parent channel topic/header is useful on the channel itself, but
@@ -347,7 +357,7 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
                 // text interaction cannot partially handle it as a left-link
                 // activation or leave selection/focus state behind.
                 if (type == QEvent::MouseButtonRelease && !root_id.isEmpty()) {
-                    AppNavigationService::instance(backend).openPostInTab(root_id);
+                    navigation().openPostInTab(root_id);
                 }
                 event->accept();
                 return true;
@@ -514,7 +524,7 @@ void ChatArea::setupPinnedPostsView()
     connect(pinnedPostsView, &PostCollectionView::postActivated,
             this, [this](const QString& postId) {
         showPinnedPosts(false);
-        AppNavigationService::instance(backend).openPost(postId);
+        navigation().openPost(postId);
     });
     pinnedPostsView->activatePinned(channel);
 }
@@ -855,7 +865,7 @@ void ChatArea::deinit()
 
 void ChatArea::bindDirectPeer()
 {
-    auto* user = backend.getStorage().getUserById(channel.name);
+    auto* user = channel.storage.getUserById(channel.name);
     if (!user || directPeer_ == user) {
         return;
     }

@@ -55,6 +55,8 @@ namespace Mattermost {
 
 class AbstractPostSource;
 class Account;
+class AppNavigationService;
+class EmojiRegistry;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -172,6 +174,8 @@ private:
 	void dragMoveEvent (QDragMoveEvent* event) override;
 	void dropEvent (QDropEvent* event) override;
 
+    AppNavigationService& navigation() const;
+    EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
     void refreshCallButton();
 	void refreshHeaderActionIcons();

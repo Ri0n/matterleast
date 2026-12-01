@@ -61,6 +61,9 @@ namespace Mattermost {
 class Account;
 class Backend;
 class BackendUser;
+class Storage;
+class EmojiRegistry;
+class AppNavigationService;
 class BusyIndicatorWidget;
 class PostQuoteFrame;
 class QuotedPostPreview;
@@ -134,6 +137,8 @@ public:
 
     void addThreadButton();
     Backend& getBackend() const { return backend_; }
+    EmojiRegistry& emojiRegistry() const;
+    AppNavigationService& navigation() const;
 
     void prepareInlineAttachmentContext()
     {
@@ -239,6 +244,7 @@ private:
     void applyChatFont(const QString& serializedFont,
                        bool notifyGeometry = true);
     QString mentionTeamId() const;
+    Storage& storage() const;
 
     QPointer<Account>                  _account;
     Backend&                            backend_;
