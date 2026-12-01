@@ -742,6 +742,11 @@ void Backend::setChannelUpdatesRequested(QObject& consumer, BackendChannel& chan
     _realtimeFallback->watch(consumer, channel);
 }
 
+bool Backend::channelUpdatesRequested(const QString& channelId) const
+{
+    return _realtimeFallback && _realtimeFallback->hasDemand(channelId);
+}
+
 void Backend::onNetworkChanged()
 {
     if (_savedLoginRetryTimer.isActive()) {

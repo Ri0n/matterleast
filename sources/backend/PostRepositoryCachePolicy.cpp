@@ -97,11 +97,9 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend ? backend->getCurrentChannel() : nullptr;
-    if (currentChannel && currentChannel->id == channelId) {
-        // setCurrentChannel() happens before the active ChatArea starts loading
-        // its source. Any cache-policy decision for that channel is therefore a
-        // reliable local reading gesture even before the server echoes viewed.
+    if (backend && backend->channelUpdatesRequested(channelId)) {
+        // Explicit timely-data demand also keeps this channel's cache horizon
+        // fresh, independently of the actual transport delivering updates.
         self->recordChannelOpened(channelId);
     }
 
@@ -137,8 +135,7 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend ? backend->getCurrentChannel() : nullptr;
-    if (currentChannel && currentChannel->id == channelId) {
+    if (backend && backend->channelUpdatesRequested(channelId)) {
         self->recordChannelOpened(channelId);
     }
 

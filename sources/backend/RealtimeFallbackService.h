@@ -20,6 +20,7 @@ private:
     explicit RealtimeFallbackService(Backend& backend);
     void watch(QObject& consumer, BackendChannel& channel);
     void unwatch(QObject* consumer);
+    bool hasDemand(const QString& channelId) const;
     void startPolling();
     void stopPolling();
     void endSession();

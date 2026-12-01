@@ -28,7 +28,7 @@ void RealtimeFallbackService::watch(QObject& consumer, BackendChannel& channel)
     watch.destroyed = connect(&consumer, &QObject::destroyed, this,
                               [this, key = &consumer] { unwatch(key); });
     watches.insert(&consumer, watch);
-    if (backend.webSocketConnectionState() == WebSocketConnector::ConnectionState::WaitingForReconnect)
+    if (backend.webSocketConnectionState() != WebSocketConnector::ConnectionState::Connected)
         startPolling();
 }
 
@@ -40,23 +40,39 @@ void RealtimeFallbackService::unwatch(QObject* consumer)
         stopPolling();
 }
 
+bool RealtimeFallbackService::hasDemand(const QString& channelId) const
+{
+    for (const auto& watch : watches) {
+        if (watch.channel && watch.channel->id == channelId)
+            return true;
+    }
+    return false;
+}
+
 RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
     : QObject(&sourceBackend)
     , backend(sourceBackend)
 {
     pollTimer.setInterval(PollIntervalMs);
     connect(&pollTimer, &QTimer::timeout, this, &RealtimeFallbackService::pollNow);
-    connect(&backend, &Backend::onWebSocketDisconnect,
-            this, &RealtimeFallbackService::startPolling);
-    connect(&backend, &Backend::onWebSocketConnect,
-            this, &RealtimeFallbackService::stopPolling);
+    connect(&backend, &Backend::onWebSocketConnectionStateChanged, this,
+            [this](WebSocketConnector::ConnectionState state) {
+        // Connected means authenticated event delivery, not just a TCP socket.
+        // Keep subscriptions intact so a later outage resumes automatically.
+        if (state == WebSocketConnector::ConnectionState::Connected
+            || state == WebSocketConnector::ConnectionState::Disconnected)
+            stopPolling();
+        else
+            startPolling();
+    });
     connect(&backend, &Backend::sessionEnding,
             this, &RealtimeFallbackService::endSession);
 }
 
 void RealtimeFallbackService::startPolling()
 {
-    if (polling || watches.isEmpty() || !backend.loggedIn()) {
+    if (polling || watches.isEmpty() || !backend.loggedIn()
+        || backend.webSocketConnectionState() == WebSocketConnector::ConnectionState::Connected) {
         return;
     }
 
@@ -88,7 +104,8 @@ void RealtimeFallbackService::endSession()
 
 void RealtimeFallbackService::pollNow()
 {
-    if (!polling || !backend.loggedIn())
+    if (!polling || !backend.loggedIn()
+        || backend.webSocketConnectionState() == WebSocketConnector::ConnectionState::Connected)
         return;
     // A channel and its detached threads may have several subscribers. Poll
     // each channel once, without coupling the transport to frontend identity.
@@ -132,7 +149,9 @@ void RealtimeFallbackService::pollChannel(BackendChannel& source)
             return;
         }
         guard->requestsInFlight.remove(channelId);
-        if (!page.success || !channelGuard || !guard->backend.loggedIn()) {
+        if (!page.success || !channelGuard || !guard->backend.loggedIn()
+            || !guard->polling || !guard->hasDemand(channelId)
+            || guard->backend.webSocketConnectionState() == WebSocketConnector::ConnectionState::Connected) {
             return;
         }
 

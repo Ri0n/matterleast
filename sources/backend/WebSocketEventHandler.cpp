@@ -289,7 +289,7 @@ void WebSocketEventHandler::deliverPost(const QString& channelId,
     }
 
 	// A detached/docked thread can remain visible while its parent channel is no
-	// longer Backend::currentChannel and its channel-open horizon has expired.
+	// no longer requested for timely updates and its channel-open horizon has expired.
 	// ThreadPostSource already leases its root post for exactly that lifetime.
 	// Admit replies to such a leased root without turning the entire cold channel
 	// into a resident working set.

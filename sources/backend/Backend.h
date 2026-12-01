@@ -323,9 +323,10 @@ public:
     void probeWebSocketConnection();
     // Platform connectivity hints are not proof that the server is reachable.
     void onNetworkChanged();
-    // Request timely updates for a channel for the lifetime of a consumer.
-    // The protocol client chooses the transport; repeated requests are idempotent.
+    // Raise/lower the demand for timely channel data. This is independent
+    // of transport: neither operation enables or disables WebSocket/fallback.
     void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
+    bool channelUpdatesRequested(const QString& channelId) const;
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
