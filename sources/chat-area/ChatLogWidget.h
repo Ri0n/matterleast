@@ -13,6 +13,7 @@
 
 #include "AbstractPostSource.h"
 #include "TimelineReadState.h"
+#include "TimelineNavigationState.h"
 #include "PostListWidget.h"
 
 class QFrame;
@@ -132,6 +133,7 @@ private:
     int firstUnreadEdgeIndex() const;
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();
+    void reconcileUnreadTarget(bool mappingChanged = false);
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
     void acknowledgeVisibleLiveThreadPost(const BackendPost& post);
@@ -166,14 +168,10 @@ private:
     std::unique_ptr<AttentionFlashLifetime> _attentionFlashLifetime;
     QVector<QMetaObject::Connection> sourceConnections;
 
-    QString navigationPostId;
+    TimelineNavigationState navigation_;
     QString pendingHighlightPostId;
-    int navigationLogicalIndex = -1;
-    Alignment navigationAlignment = Alignment::Center;
-    std::optional<SemanticViewportBookmark> _navigationSemanticBookmark;
-    int navigationQuietPeriodMs = 2000;
-    bool navigationLockPending = false;
-    bool navigationRecenterPending = false;
+    bool navigationFinalizePending_ = false;
+    quint64 sourceRevision_ = 0;
     bool readCursorUpdatePending_ = false;
     bool authorRunRefreshPending_ = false;
     bool _initialScrollBarPulsePending = true;
@@ -181,7 +179,6 @@ private:
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
     int previousScrollValue_ = 0;
-    int pendingUnreadIndex_ = -1;
     TimelineReadState readState_;
     QTimer* readProgressTimer_ = nullptr;
 

@@ -148,15 +148,11 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     // clears the same semantic state.
     connect(this, &LongListWidget::userScrollStarted, this, [this] {
         // A physical user gesture always supersedes a deferred unread seek.
-        pendingUnreadIndex_ = -1;
-        if (!navigationLockPending) {
+        navigation_.clearUnread();
+        if (!navigation_.awaiting())
             return;
-        }
-        navigationPostId.clear();
+        navigation_.clear();
         pendingHighlightPostId.clear();
-        navigationLogicalIndex = -1;
-        navigationLockPending = false;
-        navigationRecenterPending = false;
     });
 
     // LongListWidget owns the lock lifetime and recognizes all real user scroll
@@ -165,13 +161,10 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
         qCDebug(lcTimelineTrace).nospace()
             << "VIEWPORT_LOCK_RELEASED list=" << static_cast<const void*>(this)
             << " source=" << sourceName(postSource)
-            << " postId=" << navigationPostId
-            << " index=" << navigationLogicalIndex;
-        navigationPostId.clear();
+            << " postId=" << navigation_.postId()
+            << " index=" << navigation_.index();
+        navigation_.clear();
         pendingHighlightPostId.clear();
-        navigationLogicalIndex = -1;
-        navigationLockPending = false;
-        navigationRecenterPending = false;
         scheduleReadCursorUpdate();
     });
 }
@@ -224,7 +217,7 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
         }
         // Unlike a partial read checkpoint, a real mark-as-unread rewinds
         // the cursor and invalidates any previously observed high-water.
-        pendingUnreadIndex_ = -1;
+        navigation_.clearUnread();
         readProgressTimer_->stop();
         readState_.markUnread(postId, isPostLowerEdgeVisible(postId));
     });
@@ -236,9 +229,8 @@ void ChatLogWidget::configure(Backend& backendInstance, ChatArea& chatAreaInstan
 
 void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
 {
-    if (postSource == sourceInstance) {
+    if (postSource == sourceInstance && (sourceInstance || itemCount() == 0))
         return;
-    }
 
     qCDebug(lcTimelineTrace).nospace()
         << "SET_SOURCE list=" << static_cast<const void*>(this)
@@ -248,16 +240,23 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
         << " newPtr=" << static_cast<const void*>(sourceInstance)
         << " newCount=" << (sourceInstance ? sourceInstance->itemCount() : 0);
 
+    ++sourceRevision_;
+    navigationFinalizePending_ = false;
     clearNavigationLock();
+    cancelMessageSelection();
     // A reused list must not accept a late completion from its old source.
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     readState_.reset();
-    pendingUnreadIndex_ = -1;
+    navigation_.clearUnread();
     readProgressTimer_->stop();
     for (const QMetaObject::Connection& connection : sourceConnections) {
         disconnect(connection);
     }
     sourceConnections.clear();
+    // Different sources may have identical cardinality. The old row identity,
+    // availability, measurements and pending requests must not survive a true
+    // source replacement. Ordinary reconnect keeps the same source instance.
+    setItemCount(0);
     postSource = sourceInstance;
 
     setItemCount(postSource ? postSource->itemCount() : 0);
@@ -266,6 +265,11 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
         return;
     }
 
+    const auto revision = sourceRevision_;
+    sourceConnections.push_back(connect(postSource, &QObject::destroyed, this, [this, revision] {
+        if (revision == sourceRevision_)
+            setSource(nullptr);
+    }));
     reconnectSource();
     for (int first = 0; postSource && first < postSource->itemCount();) {
         const auto run = postSource->nextAvailableRun(first, postSource->itemCount() - 1);
@@ -423,12 +427,12 @@ bool ChatLogWidget::ensurePostVisible(const QString& postId, Alignment alignment
     // Once semantic navigation established a viewport lock, repeated
     // ensure/go-to calls must not re-apply Center/Top and move the post again.
     // Only an authoritative identity remap updates the locked logical index.
-    if (navigationPostId == postId && hasViewportLock()) {
-        if (index != navigationLogicalIndex) {
+    if (navigation_.postId() == postId && hasViewportLock()) {
+        if (index != navigation_.index()) {
             if (!remapViewportLockedItem(index)) {
                 return false;
             }
-            navigationLogicalIndex = index;
+            navigation_.locked(index);
         }
         return true;
     }
@@ -677,7 +681,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
         return false; // Let the generic overlay jump to the bottom.
     }
     if (readState_.skipUnreadHead()) {
-        pendingUnreadIndex_ = -1;
+        navigation_.clearUnread();
         scrollToEnd();
         scheduleReadCursorUpdate();
         return true;
@@ -687,7 +691,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
     if (first < 0 || first >= postSource->authoritativeItemCount()) {
         return false;
     }
-    pendingUnreadIndex_ = first;
+    navigation_.beginUnread(first, postSource->postIdAt(first));
     auto* target = qobject_cast<PostWidget*>(itemWidget(first));
     // An unloaded row has only an estimated height. Start at its top so a
     // potentially oversized post is never prematurely consumed at its bottom;
@@ -702,10 +706,10 @@ bool ChatLogWidget::navigateToUnreadEdge()
 
 void ChatLogWidget::finalizeUnreadEdgeTarget()
 {
-    if (!postSource || pendingUnreadIndex_ < 0) {
+    reconcileUnreadTarget();
+    if (!postSource || navigation_.unreadIndex() < 0)
         return;
-    }
-    const int index = pendingUnreadIndex_;
+    const int index = navigation_.unreadIndex();
     auto* widget = qobject_cast<PostWidget*>(itemWidget(index));
     BackendPost* post = postSource->postAt(index);
     if (!widget || !post || !postSource->isAuthoritativeRow(index)) {
@@ -714,8 +718,19 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
     const Alignment alignment = widget->height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
     if (lockNavigationToPost(post->id, alignment, 0)) {
-        pendingUnreadIndex_ = -1;
+        navigation_.clearUnread();
     }
+}
+
+void ChatLogWidget::reconcileUnreadTarget(bool mappingChanged)
+{
+    if (!postSource || navigation_.unreadIndex() < 0)
+        return;
+    const QString id = navigation_.unreadId();
+    const int index = !id.isEmpty() ? postSource->indexOfPost(id)
+        : mappingChanged ? firstUnreadEdgeIndex() : navigation_.unreadIndex();
+    navigation_.reconcileUnread(postSource->authoritativeItemCount(), index,
+        index >= 0 ? postSource->postIdAt(index) : QString());
 }
 
 bool ChatLogWidget::lockNavigationToPost(const QString& postId,
@@ -741,13 +756,13 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     // Drop the old physical lock before assigning the new semantic target;
     // viewportLockReleased is allowed to clear only the previous navigation.
     clearViewportLock();
-    navigationPostId = postId;
-    navigationLogicalIndex = index;
-    navigationAlignment = alignment;
-    _navigationSemanticBookmark = semanticBookmark;
-    navigationQuietPeriodMs = std::max(0, quietPeriodMs);
-    navigationLockPending = true;
-    navigationRecenterPending = false;
+    std::optional<TimelineNavigationState::Anchor> anchor;
+    if (semanticBookmark)
+        anchor = TimelineNavigationState::Anchor{
+            static_cast<LongListCore::SemanticAnchorPoint>(semanticBookmark->point),
+            semanticBookmark->fraction};
+    navigation_.begin(postId, index, static_cast<LongListCore::Alignment>(alignment),
+                      quietPeriodMs, anchor);
 
     // First move the correct logical identity into the materialization window.
     // At this point its height may still be the generic 96px estimate. The real
@@ -764,58 +779,54 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
 
 bool ChatLogWidget::finalizeNavigationLock()
 {
-    if (!postSource || navigationPostId.isEmpty()) {
+    if (!postSource || navigation_.postId().isEmpty())
         return false;
-    }
-
-    const int index = postSource->indexOfPost(navigationPostId);
-    if (index < 0) {
+    const int index = postSource->indexOfPost(navigation_.postId());
+    if (index < 0)
         return false;
-    }
-    navigationLogicalIndex = index;
 
-    if (!itemWidget(index)) {
-        if (navigationLockPending) {
-            scrollToIndex(index, navigationAlignment);
-        }
+    using Action = TimelineNavigationState::Action;
+    const bool materialized = itemWidget(index) != nullptr;
+    const auto action = navigation_.finalize(index, materialized, hasViewportLock());
+    if (action == Action::Scroll)
+        scrollToIndex(index, static_cast<Alignment>(navigation_.alignment()));
+    if (!materialized)
         return false;
-    }
 
-    if (navigationLockPending || navigationRecenterPending || !hasViewportLock()) {
-        navigationLockPending = false;
-        navigationRecenterPending = false;
-        const bool anchored = _navigationSemanticBookmark
-            ? lockViewportToSemanticAnchor(
-                index, _navigationSemanticBookmark->point,
-                _navigationSemanticBookmark->fraction, navigationQuietPeriodMs)
-            : lockViewportToItem(index, navigationAlignment, navigationQuietPeriodMs);
-        if (!anchored) {
+    if (action == Action::Lock) {
+        const auto& anchor = navigation_.anchor();
+        const bool anchored = anchor
+            ? lockViewportToSemanticAnchor(index, static_cast<SemanticAnchorPoint>(anchor->point),
+                anchor->fraction, navigation_.quietMs())
+            : lockViewportToItem(index, static_cast<Alignment>(navigation_.alignment()),
+                navigation_.quietMs());
+        if (!anchored)
             return false;
-        }
+        navigation_.locked(index);
     }
 
-    if (pendingHighlightPostId == navigationPostId) {
+    if (pendingHighlightPostId == navigation_.postId())
         highlightPost(pendingHighlightPostId);
-    }
     scheduleReadCursorUpdate();
     return true;
 }
 
 void ChatLogWidget::scheduleNavigationFinalize()
 {
-    if ((!navigationLockPending && !navigationRecenterPending
-         && pendingHighlightPostId.isEmpty())
-        || (!postSource && pendingHighlightPostId.isEmpty())) {
+    if (navigationFinalizePending_ || !postSource
+        || (!navigation_.needsFinalize() && pendingHighlightPostId.isEmpty()))
         return;
-    }
 
-    QTimer::singleShot(0, this, [this] {
-        if (navigationLockPending || navigationRecenterPending) {
+    navigationFinalizePending_ = true;
+    const auto revision = sourceRevision_;
+    QTimer::singleShot(0, this, [this, revision] {
+        if (revision != sourceRevision_)
+            return;
+        navigationFinalizePending_ = false;
+        if (navigation_.needsFinalize())
             finalizeNavigationLock();
-        }
-        if (!pendingHighlightPostId.isEmpty()) {
+        if (!pendingHighlightPostId.isEmpty())
             highlightPost(pendingHighlightPostId);
-        }
     });
 }
 
@@ -1064,7 +1075,7 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     const QString channelId = chatArea->getChannel().id;
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const uint64_t createAt = post->create_at;
-    pendingUnreadIndex_ = -1;
+    navigation_.clearUnread();
     readProgressTimer_->stop();
     readState_.markUnread(postId, isPostLowerEdgeVisible(postId));
 
@@ -1097,12 +1108,8 @@ void ChatLogWidget::markPostUnread(const QString& postId)
 
 void ChatLogWidget::clearNavigationLock()
 {
-    navigationPostId.clear();
+    navigation_.clear();
     pendingHighlightPostId.clear();
-    navigationLogicalIndex = -1;
-    navigationLockPending = false;
-    navigationRecenterPending = false;
-    _navigationSemanticBookmark.reset();
     clearViewportLock();
 }
 
@@ -1228,8 +1235,8 @@ QWidget* ChatLogWidget::createItemWidget(int index)
             if (!isLocalPresentationIndex(currentIndex)) {
                 scheduleReadCursorUpdate();
             }
-            if (postId == navigationPostId && hasViewportLock()) {
-                navigationRecenterPending = true;
+            if (postId == navigation_.postId() && hasViewportLock()) {
+                navigation_.targetReflow();
                 scheduleNavigationFinalize();
             }
         }
@@ -1476,6 +1483,7 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " count=" << count;
         setItemCount(count);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1493,7 +1501,9 @@ void ChatLogWidget::reconnectSource()
             && outboxSource->isPendingIndex(first)) {
             viewportPolicy = InsertViewportPolicy::PreserveVisibleContent;
         }
+        navigation_.rowsInserted(first, count);
         insertItems(first, count, viewportPolicy);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1505,7 +1515,9 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " first=" << first
             << " count=" << count;
+        navigation_.rowsRemoved(first, count);
         removeItems(first, count);
+        reconcileUnreadTarget();
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1544,6 +1556,7 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " range=[" << first << ',' << last << ']';
         reconcileItemLayout(first, last, postSource->itemCount());
+        reconcileUnreadTarget(true);
         restoreNavigationTarget();
         scheduleAuthorRunRefresh();
         scheduleReadCursorUpdate();
@@ -1642,39 +1655,35 @@ void ChatLogWidget::reconnectSource()
 
 bool ChatLogWidget::restoreNavigationTarget()
 {
-    if (!postSource || navigationPostId.isEmpty()) {
+    if (!postSource || navigation_.postId().isEmpty())
         return false;
-    }
-
-    const int index = postSource->indexOfPost(navigationPostId);
-    if (index < 0) {
+    const int index = postSource->indexOfPost(navigation_.postId());
+    if (index < 0)
         return false;
-    }
 
-    if (navigationLockPending || !hasViewportLock()) {
-        if (index != navigationLogicalIndex) {
-            navigationLogicalIndex = index;
-            scrollToIndex(index, navigationAlignment);
-        }
+    using Action = TimelineNavigationState::Action;
+    switch (navigation_.restore(index, hasViewportLock())) {
+    case Action::Scroll:
+        scrollToIndex(index, static_cast<Alignment>(navigation_.alignment()));
         scheduleNavigationFinalize();
-        return true;
+        break;
+    case Action::Finalize:
+        scheduleNavigationFinalize();
+        break;
+    case Action::Remap:
+        qCDebug(lcTimelineTrace).nospace()
+            << "NAV_REMAP list=" << static_cast<const void*>(this)
+            << " source=" << sourceName(postSource)
+            << " postId=" << navigation_.postId()
+            << " oldIndex=" << navigation_.index()
+            << " newIndex=" << index;
+        if (!remapViewportLockedItem(index))
+            return false;
+        navigation_.locked(index);
+        break;
+    default:
+        break;
     }
-
-    if (index == navigationLogicalIndex) {
-        return true;
-    }
-
-    qCDebug(lcTimelineTrace).nospace()
-        << "NAV_REMAP list=" << static_cast<const void*>(this)
-        << " source=" << sourceName(postSource)
-        << " postId=" << navigationPostId
-        << " oldIndex=" << navigationLogicalIndex
-        << " newIndex=" << index;
-
-    if (!remapViewportLockedItem(index)) {
-        return false;
-    }
-    navigationLogicalIndex = index;
     return true;
 }
 
