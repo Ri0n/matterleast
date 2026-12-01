@@ -129,6 +129,47 @@ private slots:
         QCOMPARE(core.seekOffset(2, 200), qint64(250));
     }
 
+    void prefetchUsesHalfScreenCapacity_data()
+    {
+        QTest::addColumn<int>("rowHeight");
+        QTest::addColumn<int>("screenHeight");
+        QTest::addColumn<int>("margin");
+        QTest::newRow("short-messages") << 30 << 300 << 5;
+        QTest::newRow("medium-messages") << 60 << 300 << 3;
+        QTest::newRow("tall-message") << 600 << 300 << 1;
+        QTest::newRow("larger-viewport") << 30 << 600 << 10;
+    }
+
+    void prefetchUsesHalfScreenCapacity()
+    {
+        QFETCH(int, rowHeight);
+        QFETCH(int, screenHeight);
+        QFETCH(int, margin);
+        LongListCore core;
+        core.reset(200, rowHeight);
+        for (int i = 50; i < core.size(); ++i)
+            core.setAvailable(i, true);
+
+        const int topIndex = 50 + margin;
+        const qint64 top = core.prefixHeight(topIndex);
+        const int visibleRows = (screenHeight + rowHeight - 1) / rowHeight;
+        const auto visible = core.visibleRange(top, screenHeight);
+        QCOMPARE(visible.first, topIndex);
+        QCOMPARE(visible.last, topIndex + visibleRows - 1);
+        const auto desired = core.desiredRange(top, screenHeight, 0);
+        QCOMPARE(desired.first, 50);
+        QCOMPARE(desired.last, visible.last + margin);
+        QVERIFY(!core.takeMissingRange(desired).isValid());
+
+        const auto earlier = core.desiredRange(core.prefixHeight(topIndex - 1),
+                                               screenHeight, 0);
+        QCOMPARE(earlier.first, 49);
+        const auto missing = core.takeMissingRange(earlier);
+        QCOMPARE(missing.first, 49);
+        QCOMPARE(missing.last, 49);
+        QVERIFY(!core.takeMissingRange(earlier).isValid());
+    }
+
     void missingRunsAndCompletionProgress()
     {
         LongListCore core;
@@ -350,6 +391,34 @@ private slots:
         QVERIFY(!core.clearViewportLock());
     }
 
+    void normalizedLockAndBoundaryAlignment()
+    {
+        using A = LongListCore::Alignment;
+        using P = LongListCore::SemanticAnchorPoint;
+        LongListCore core;
+        core.reset(30, 100);
+        QVERIFY(core.beginViewportLock(10, A::Center, 0, 850, 400));
+        bool recapture = true;
+        QCOMPARE(core.restoreLockOffset(850, 200, recapture), qint64(925));
+        QVERIFY(!recapture);
+        QCOMPARE(core.restoreLockOffset(925, 400, recapture), qint64(850));
+        QVERIFY(!recapture);
+
+        core.setValue(10, 900);
+        qreal fraction = 0;
+        QVERIFY(core.captureSemanticAnchorFraction(10, P::ItemCenter, 1650, 320, fraction));
+        QCOMPARE(fraction, qreal(-1.125));
+        QVERIFY(core.setSemanticAnchor(P::ItemCenter, fraction));
+        core.setValue(10, 1100);
+        QCOMPARE(core.restoreLockOffset(1650, 320, recapture), qint64(1750));
+        QVERIFY(!recapture);
+
+        // The adapter clamps the requested centered offset to the real end.
+        const qint64 lastCentered = core.alignedOffset(29, A::Center, 0, 400);
+        QVERIFY(lastCentered > core.maximumOffset(400));
+        QCOMPARE(core.alignedOffset(10, A::Center, 0, 400), core.prefixHeight(10));
+    }
+
     void explicitEndIntentAndStructuralAnchors()
     {
         using Anchor = LongListCore::ViewAnchor;
@@ -388,17 +457,17 @@ private slots:
         LongListCore core;
         core.reset(8, 100);
         core.setValue(2, 300);
-        auto anchor = core.captureAnchor(225, false);
+        auto anchor = core.anchorForInsert(225, false, true, 0, 2, false);
         QCOMPARE(anchor.kind, LongListCore::ViewAnchor::Item);
-        QCOMPARE(anchor.index, 2);
+        QCOMPARE(anchor.index, 4);
         QCOMPARE(anchor.offsetInsideItem, qint64(25));
         core.insert(0, 2, 40);
-        anchor.index += 2;
         QCOMPARE(core.restoreAnchor(anchor, 225, 200), qint64(305));
         core.setValue(0, 80);
         QCOMPARE(core.restoreAnchor(anchor, 225, 200), qint64(345));
+        anchor = core.anchorForRemoval(345, false, true, 0, 2);
+        QCOMPARE(anchor.index, 2);
         core.remove(0, 2);
-        anchor.index -= 2;
         QCOMPARE(core.restoreAnchor(anchor, 345, 200), qint64(225));
 
         const auto bottom = core.captureAnchor(core.maximumOffset(200), true);

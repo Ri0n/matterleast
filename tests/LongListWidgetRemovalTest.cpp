@@ -3,14 +3,7 @@
 
 #include <utility>
 
-#include "channel-tree-dialogs/ChannelMemberPagePolicy.h"
-#include "chat-area/ThreadTimelineSizing.h"
 #include "widgets/LongListWidget.h"
-
-// This test target intentionally compiles only LongListWidget.cpp in CMake.
-// Pull in the orthogonal layout-reconciliation translation unit here so the
-// identity-remap contract is covered without coupling production source files.
-#include "widgets/LongListWidgetLayout.cpp"
 
 namespace {
 
@@ -324,42 +317,6 @@ private slots:
         QCOMPARE(list.visibleRange().first, 0);
     }
 
-    void shortRandomMemberPageCannotRedefineLargeCount()
-    {
-        constexpr int memberCount = 9237;
-        constexpr int pageSize = 50;
-
-        const auto randomShort = Mattermost::channelMemberPageDecision(
-            memberCount, 100, pageSize, 0);
-        QVERIFY(!randomShort.acceptPage);
-        QCOMPARE(randomShort.availableCount, 0);
-
-        const auto randomFull = Mattermost::channelMemberPageDecision(
-            memberCount, 100, pageSize, pageSize);
-        QVERIFY(randomFull.acceptPage);
-        QCOMPARE(randomFull.availableCount, pageSize);
-
-        const auto tail = Mattermost::channelMemberPageDecision(
-            memberCount, 9200, pageSize, 37);
-        QVERIFY(tail.acceptPage);
-        QCOMPARE(tail.availableCount, 37);
-
-        const auto shortTail = Mattermost::channelMemberPageDecision(
-            memberCount, 9200, pageSize, 36);
-        QVERIFY(!shortTail.acceptPage);
-        QCOMPARE(shortTail.availableCount, 0);
-    }
-
-    void threadTombstoneDoesNotConsumeFollowingReplySlot()
-    {
-        // root + two live replies = 3 visible rows. After deleting one reply,
-        // Mattermost's reply_count drops to one, but the client keeps the
-        // deleted reply as a tombstone. The visible thread must therefore still
-        // have three rows rather than truncating the surviving last reply.
-        QCOMPARE(Mattermost::threadLogicalItemCount(2, 0), 3);
-        QCOMPARE(Mattermost::threadLogicalItemCount(1, 1), 3);
-        QCOMPARE(Mattermost::threadLogicalItemCount(0, 2), 3);
-    }
 };
 
 QTEST_MAIN(LongListWidgetRemovalTest)

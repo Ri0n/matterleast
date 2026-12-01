@@ -618,22 +618,14 @@ private slots:
         QCOMPARE(list.materializedCount(), 0);
     }
 
-    void prefetchUsesHalfScreenCapacity_data()
+    void measuredHeightChangesPrefetchDemand()
     {
-        QTest::addColumn<int>("rowHeight");
-        QTest::addColumn<int>("screenHeight");
-        QTest::addColumn<int>("margin");
-        QTest::newRow("short-messages") << 30 << 300 << 5;
-        QTest::newRow("medium-messages") << 60 << 300 << 3;
-        QTest::newRow("tall-message") << 600 << 300 << 1;
-        QTest::newRow("larger-viewport") << 30 << 600 << 10;
-    }
-
-    void prefetchUsesHalfScreenCapacity()
-    {
-        QFETCH(int, rowHeight);
-        QFETCH(int, screenHeight);
-        QFETCH(int, margin);
+        // The full height/viewport matrix is in LongListCoreTest. Exercise the
+        // Widgets-specific path from initial estimates through real size hints
+        // to the emitted request once, with a non-default measured height.
+        constexpr int rowHeight = 60;
+        constexpr int screenHeight = 300;
+        constexpr int margin = 3;
         TestLongListWidget list;
         list.setFrameShape(QFrame::NoFrame);
         list.resize(480, screenHeight);
@@ -1053,7 +1045,7 @@ private slots:
         QVERIFY(!list.isAtEnd());
     }
 
-    void delayedRowGrowthKeepsStickyBottom()
+    void stickyBottomSurvivesMeasurementAndTailGrowth()
     {
         TestLongListWidget list;
         list.resize(480, 320);
@@ -1075,22 +1067,6 @@ private slots:
         QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
         QVERIFY2(list.visibleRange().contains(199),
                  "Late sizeHint changes must not detach a sticky-bottom viewport from the end");
-    }
-
-    void itemCountGrowthKeepsStickyBottom()
-    {
-        TestLongListWidget list;
-        list.resize(480, 320);
-        list.setDefaultItemHeight(60);
-        list.setItemCount(200);
-        list.setRangeAvailable(0, 199);
-        list.show();
-        settleEvents();
-        list.scrollToEnd();
-        settleEvents();
-
-        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
-        QVERIFY(list.visibleRange().contains(199));
 
         list.setItemCount(201);
         list.setRangeAvailable(200, 200);
@@ -1099,26 +1075,13 @@ private slots:
         QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
         QVERIFY2(list.visibleRange().contains(200),
                  "Appending a logical item must keep an already sticky viewport at the new end");
-    }
 
-    void oversizedItemCountGrowthKeepsTailLowerEdgeVisible()
-    {
-        TestLongListWidget list;
-        list.resize(480, 320);
-        list.setDefaultItemHeight(60);
-        list.setItemCount(200);
-        list.setRangeAvailable(0, 199);
-        list.show();
-        settleEvents();
-        list.scrollToEnd();
-        settleEvents();
-
-        list.setSyntheticHeight(200, 720);
-        list.setItemCount(201);
-        list.setRangeAvailable(200, 200);
+        list.setSyntheticHeight(201, 720);
+        list.setItemCount(202);
+        list.setRangeAvailable(201, 201);
         settleEvents(16);
 
-        QWidget* tail = list.itemWidget(200);
+        QWidget* tail = list.itemWidget(201);
         QVERIFY(tail != nullptr);
         QVERIFY(tail->height() > list.viewport()->height());
         QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
@@ -1201,7 +1164,7 @@ private slots:
                  "Discovering older items must not detach a sticky viewport from the same newest item");
     }
 
-    void viewportLockKeepsSameYAcrossReflow()
+    void viewportLockPreservesAndRealignsPhysicalGeometry()
     {
         TestLongListWidget list;
         list.resize(480, 400);
@@ -1228,39 +1191,21 @@ private slots:
         QVERIFY(locked != nullptr);
         QVERIFY2(qAbs(locked->y() - yBefore) <= 2,
                  "Reflow above a locked item must keep its viewport Y stable");
-    }
-
-    void navigationLockRecentersWhenTargetHeightChanges()
-    {
-        TestLongListWidget list;
-        list.resize(480, 400);
-        list.setDefaultItemHeight(60);
-        list.setItemCount(300);
-        list.setRangeAvailable(0, 299);
-        list.show();
-        settleEvents();
-
-        QVERIFY(list.lockViewportToItem(150,
-                                        Mattermost::LongListWidget::Alignment::Center,
-                                        0));
-        settleEvents(12);
-        QWidget* target = list.itemWidget(150);
-        QVERIFY(target != nullptr);
 
         list.setSyntheticHeight(150, 260);
         settleEvents(16);
 
-        target = list.itemWidget(150);
-        QVERIFY(target != nullptr);
-        const int expectedY = (list.viewport()->height() - target->height()) / 2;
-        QVERIFY2(qAbs(target->y() - expectedY) <= 2,
+        locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        const int expectedY = (list.viewport()->height() - locked->height()) / 2;
+        QVERIFY2(qAbs(locked->y() - expectedY) <= 2,
                  "A navigation target that grows but still fits must be re-centred using its real height");
 
         list.setSyntheticHeight(150, 520);
         settleEvents(16);
-        target = list.itemWidget(150);
-        QVERIFY(target != nullptr);
-        QVERIFY2(qAbs(target->y()) <= 2,
+        locked = list.itemWidget(150);
+        QVERIFY(locked != nullptr);
+        QVERIFY2(qAbs(locked->y()) <= 2,
                  "A navigation target taller than the viewport must be aligned to the viewport top");
     }
 

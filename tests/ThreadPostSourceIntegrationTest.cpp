@@ -14,6 +14,7 @@
 #include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ThreadPostSource.h"
+#include "chat-area/ThreadTimelineSizing.h"
 #include "widgets/LongListWidget.h"
 
 using namespace Mattermost;
@@ -530,6 +531,17 @@ private slots:
         QVERIFY(source.isPostPositionAuthoritative(id(target)));
         QVERIFY(source.isAvailable(target));
     }
+    void threadTombstoneDoesNotConsumeFollowingReplySlot()
+    {
+        // root + two live replies = 3 visible rows. After deleting one reply,
+        // Mattermost's reply_count drops to one, but the client keeps the
+        // deleted reply as a tombstone. The visible thread must therefore still
+        // have three rows rather than truncating the surviving last reply.
+        QCOMPARE(Mattermost::threadLogicalItemCount(2, 0), 3);
+        QCOMPARE(Mattermost::threadLogicalItemCount(1, 1), 3);
+        QCOMPARE(Mattermost::threadLogicalItemCount(0, 2), 3);
+    }
+
     void unplacedCachedTombstoneDoesNotReservePhantomSlot()
     {
         ThreadServer server;

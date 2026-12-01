@@ -29,6 +29,7 @@
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
+#include "channel-tree-dialogs/ChannelMemberPagePolicy.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
 
@@ -253,6 +254,32 @@ class ChannelMemberInviteTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void shortRandomMemberPageCannotRedefineLargeCount()
+    {
+        constexpr int memberCount = 9237;
+        constexpr int pageSize = 50;
+
+        const auto randomShort = Mattermost::channelMemberPageDecision(
+            memberCount, 100, pageSize, 0);
+        QVERIFY(!randomShort.acceptPage);
+        QCOMPARE(randomShort.availableCount, 0);
+
+        const auto randomFull = Mattermost::channelMemberPageDecision(
+            memberCount, 100, pageSize, pageSize);
+        QVERIFY(randomFull.acceptPage);
+        QCOMPARE(randomFull.availableCount, pageSize);
+
+        const auto tail = Mattermost::channelMemberPageDecision(
+            memberCount, 9200, pageSize, 37);
+        QVERIFY(tail.acceptPage);
+        QCOMPARE(tail.availableCount, 37);
+
+        const auto shortTail = Mattermost::channelMemberPageDecision(
+            memberCount, 9200, pageSize, 36);
+        QVERIFY(!shortTail.acceptPage);
+        QCOMPARE(shortTail.availableCount, 0);
+    }
 
     void effectivePermission_data()
     {
