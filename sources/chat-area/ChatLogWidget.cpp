@@ -1081,7 +1081,7 @@ void ChatLogWidget::queueReadProgress(const BackendPost& post, int index)
 
 void ChatLogWidget::flushReadProgress()
 {
-    if (!following_ || !conversations_ || !chatArea || !postSource
+    if (!backend || !following_ || !conversations_ || !chatArea || !postSource
         || readProgressInFlight_ || manualUnreadGate_.active()
         || observedReadPostId_.isEmpty() || observedReadAt_ <= readProgressSentAt_)
         return;

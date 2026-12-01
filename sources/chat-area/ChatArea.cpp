@@ -239,7 +239,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
             ThreadFollowService::instance(*transport).setFollowing(
                 teamId, threadId, !previous,
                 [guard, requestSession, previous](bool success) {
-                    if (guard && requestSession && guard->session() == requestSession)
+                    if (guard && requestSession && guard->session() == requestSession.data())
                         guard->setThreadFollowing(success ? !previous : previous);
                 });
         });
@@ -400,15 +400,12 @@ void ChatArea::rebuildHeaderActions()
     }
     chatActionsMenu = new QMenu(this);
     chatActionsMenu->setObjectName(QStringLiteral("chatActionsMenu"));
-    // Exactly the same action factory serves sidebar right-clicks. The
-    // menu lives as long as this ChatArea; each action resolves its target
-    // by channel ID so sidebar moves/reconciliation never stale its state.
-    if (session()) ConversationActionsMenu::populate(
-        *chatActionsMenu, *session(), channel.id,
-        // DM/GM conversations belong to the current sidebar team context,
-        // which may change while this ChatArea remains open.
-        channel.team ? channel.team->id : QString(),
-        this, isThread);
+    // Use the same actions as the sidebar, with the view's team context.
+    // Only this menu is rebuilt when its transport changes.
+    if (auto* transport = session()) {
+        ConversationActionsMenu::populate(*chatActionsMenu, *transport,
+            channel.id, teamContextId(), this, isThread);
+    }
 
 #ifdef MATTERLEAST_ENABLE_AI
     if (isThread && session()) {
@@ -524,7 +521,7 @@ void ChatArea::bindSession(Backend* transport)
         const QPointer<ChatArea> guard(this);
         const QPointer<Backend> requestSession(transport);
         const auto apply = [guard, requestSession](bool following) {
-            if (guard && requestSession && guard->session() == requestSession)
+            if (guard && requestSession && guard->session() == requestSession.data())
                 guard->setThreadFollowing(following);
         };
         connect(&followService, &ThreadFollowService::followingChanged, context,
@@ -665,7 +662,7 @@ void ChatArea::requestChannelMemberCount()
     const QPointer<Backend> requestSession(transport);
     UserProfileService::instance(*transport).queryChannelMemberCount(
         channel, [guard, requestSession](int count) {
-            if (!guard || !requestSession || guard->session() != requestSession || !guard->ui) {
+            if (!guard || !requestSession || guard->session() != requestSession.data() || !guard->ui) {
                 return;
             }
             guard->channelMemberCount = std::max(0, count);

@@ -899,11 +899,36 @@ private slots:
             QStringLiteral("another-channel"), true)));
         QCOMPARE(fallbackSpy.count(), 3);
 
-        // Registration follows QObject lifetime. No dangling callbacks after
-        // a chat is closed, and fallback resumes when nobody accepts.
-        delete area;
+        // Retain the same editor/log and channel while exchanging the actual
+        // session. This fixture has no materialized timeline rows yet.
+        auto* editor = area->findChild<OutgoingPostCreator*>("outgoingPostCreator");
+        auto* log = area->findChild<ChatLogWidget*>("listWidget");
+        auto* send = area->findChild<QPushButton*>("sendButton");
+        QVERIFY(editor && log && send);
+        editor->setPlainText(QStringLiteral("draft across reconnect"));
+        QVERIFY(send->isEnabled());
+        AccountTestSession::retire(account);
+        QCOMPARE(area->session(), nullptr);
+        QVERIFY(!send->isEnabled());
+        QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
         QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, true)));
         QCOMPARE(fallbackSpy.count(), 4);
+        backendSession.reset();
+
+        backendSession = AccountTestSession::create(account);
+        QCOMPARE(area->session(), backendSession.get());
+        QCOMPARE(area->findChild<OutgoingPostCreator*>("outgoingPostCreator"), editor);
+        QCOMPARE(area->findChild<ChatLogWidget*>("listWidget"), log);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
+        QVERIFY(send->isEnabled());
+        QVERIFY(backendSession->handleEphemeralMessage(frame(channel->id, true)));
+
+        // Registration follows QObject lifetime, including after rebinding.
+        auto& newUi = ServerUiService::instance(*backendSession);
+        QSignalSpy newFallback(&newUi, &ServerUiService::ephemeralMessageReceived);
+        delete area;
+        QVERIFY(!backendSession->handleEphemeralMessage(frame(channel->id, true)));
+        QCOMPARE(newFallback.count(), 1);
     }
 
     void ephemeralHandlerOwnersAreGuardedDuringDispatch()

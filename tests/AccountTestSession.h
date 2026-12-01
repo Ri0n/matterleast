@@ -27,6 +27,12 @@ public:
         return window.synchronizeAccountSession(account);
     }
 
+    static void retire(Account& account)
+    {
+        account.suspendBackend();
+        account.releaseBackend();
+    }
+
     static std::unique_ptr<Backend> create(Account& account)
     {
         auto session = std::unique_ptr<Backend>(account.createPendingBackend());

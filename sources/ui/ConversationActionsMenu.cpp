@@ -285,8 +285,8 @@ void ConversationActionsMenu::populate(
         if (!backendPtr) return;
         for (QWidget* widget : QApplication::topLevelWidgets()) {
             auto* window = qobject_cast<MainWindow*>(widget);
-            if (window && window->backendOrNull() == backendPtr.data()) {
-                window->openMessageSearchInChannel(channelId);
+            if (window && window->admitsNavigationBackend(*backendPtr)) {
+                window->openMessageSearchForBackend(*backendPtr, channelId);
                 break;
             }
         }

@@ -353,7 +353,7 @@ void ChatArea::setupComposerUi()
             query, channelTeamId, userChannelId, MentionSearchLimit,
             [areaGuard, requestSession, mentionSearchGuard, mentionEditorGuard,
              query, generation](UserAutocompleteResult result) mutable {
-                if (!areaGuard || !requestSession || areaGuard->session() != requestSession
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
                     || !mentionSearchGuard || !mentionEditorGuard
                     || generation != mentionSearchGuard->generation
                     || query != mentionSearchGuard->query) {
@@ -374,7 +374,7 @@ void ChatArea::setupComposerUi()
             groupTeamId, query, channel.id, MentionGroupSearchLimit,
             [areaGuard, requestSession, mentionSearchGuard, mentionEditorGuard,
              query, generation](QVector<MentionGroup> groups) mutable {
-                if (!areaGuard || !requestSession || areaGuard->session() != requestSession
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
                     || !mentionSearchGuard || !mentionEditorGuard
                     || generation != mentionSearchGuard->generation
                     || query != mentionSearchGuard->query) {
@@ -595,7 +595,7 @@ void ChatArea::setupComposerUi()
             teamId, query,
             [areaGuard, requestSession, channelSearchGuard, channelEditorGuard,
              query, generation](QJsonArray channels) {
-                if (!areaGuard || !requestSession || areaGuard->session() != requestSession
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
                     || !channelSearchGuard || !channelEditorGuard
                     || generation != channelSearchGuard->generation
                     || query != channelSearchGuard->query) {
@@ -836,11 +836,11 @@ void ChatArea::bindComposerSession(QObject& context)
     const QPointer<ChatArea> guard(this);
     connect(&groups, &MentionGroupService::groupsChanged, &context,
         [guard, requestSession, editor, teamId](const QString& changedTeamId) {
-            if (!guard || !requestSession || guard->session() != requestSession
+            if (!guard || !requestSession || guard->session() != requestSession.data()
                 || changedTeamId != teamId) return;
             MentionGroupService::instance(*requestSession).ensureTeamGroups(teamId,
                 [guard, requestSession, editor] {
-                    if (guard && requestSession && guard->session() == requestSession && editor)
+                    if (guard && requestSession && guard->session() == requestSession.data() && editor)
                         editor->refreshCompletions();
                 });
         });
