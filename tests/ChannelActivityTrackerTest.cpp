@@ -337,6 +337,43 @@ private slots:
         QCOMPARE(tracker.lastServerViewedTime(channel), uint64_t(2999));
     }
 
+    void replacementMembershipCanRewindOldReadCursor()
+    {
+        ChannelActivityTracker tracker;
+        const QString channel = QStringLiteral("channel");
+        setMembership(tracker, 5000, 12, 12);
+        synchronize(tracker, 5000, 12, 12, true, false);
+        tracker.setOpenTime(channel, 6000);
+        tracker.beginMembershipEpoch();
+        QCOMPARE(tracker.lastServerViewedTime(channel), uint64_t(5000));
+        QVERIFY(!tracker.isUnread(channel));
+
+        setMembership(tracker, 2000, 7, 7, true, 3, 3);
+        synchronize(tracker, 5000, 12, 12, true, false);
+        QCOMPARE(tracker.lastServerViewedTime(channel), uint64_t(2000));
+        QCOMPARE(tracker.lastViewedTime(channel), uint64_t(2000));
+        QCOMPARE(tracker.unreadCount(channel, 12, 12), uint64_t(5));
+        QVERIFY(tracker.hasMention(channel));
+        QCOMPARE(tracker.openTime(channel), uint64_t(6000));
+
+        setMembership(tracker, 1000, 5, 5);
+        QCOMPARE(tracker.lastServerViewedTime(channel), uint64_t(2000));
+    }
+
+    void newSessionReadWinsOverItsFirstSnapshot()
+    {
+        ChannelActivityTracker tracker;
+        const QString channel = QStringLiteral("channel");
+        setMembership(tracker, 5000, 12, 12);
+        tracker.beginMembershipEpoch();
+        tracker.recordServerViewed(channel, 7000, 15, 15, true);
+        setMembership(tracker, 2000, 7, 7, true, 3, 3);
+        synchronize(tracker, 7000, 15, 15, true, false);
+        QCOMPARE(tracker.lastServerViewedTime(channel), uint64_t(7000));
+        QVERIFY(!tracker.isUnread(channel));
+        QVERIFY(!tracker.hasMention(channel));
+    }
+
     void staleMembershipCannotRegressReadState()
     {
         ChannelActivityTracker tracker;

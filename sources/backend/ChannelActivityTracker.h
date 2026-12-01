@@ -37,6 +37,7 @@ public:
         uint64_t pendingOwnMessageCount = 0;
         uint64_t pendingOwnRootMessageCount = 0;
         bool membershipInitialized = false;
+        bool membershipNeedsRebase = false;
         bool rootMembershipInitialized = false;
 
         bool hasReadRootMessageCount = false;
@@ -54,6 +55,8 @@ public:
     };
 
     void clear();
+    /** Keep the visible state until the first membership snapshot of a new session. */
+    void beginMembershipEpoch();
 
     void setMembership(const QString& channelId, uint64_t lastViewedAt,
                        uint64_t readMessageCount, uint64_t readRootMessageCount,

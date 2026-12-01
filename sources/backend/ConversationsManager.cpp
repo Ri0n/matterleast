@@ -240,6 +240,7 @@ void ConversationsManager::detachBackend(Backend& session)
     if (backend != &session)
         return;
     backend.clear();
+    activityTracker.beginMembershipEpoch();
     sessionProjectionStarted = false;
     delete sessionConnections.data();
     if (httpConnector) {
