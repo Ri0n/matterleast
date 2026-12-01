@@ -154,19 +154,19 @@ public:
             }
         }
 
-        const QPointer<AttachmentService> attachments(&AttachmentService::instance(backend_));
+        const QPointer<AttachmentService> attachmentService(&AttachmentService::instance(backend_));
         messageContent->setInlineAttachmentContext(
             imageFileIds,
-            [attachments](
+            [attachmentService](
                 const QString& fileId,
                 bool thumbnail,
                 MessageContentWidget::InlineImageDataCallback callback) {
-                if (!attachments) {
+                if (!attachmentService) {
                     if (callback) callback({});
                 } else if (thumbnail) {
-                    attachments->retrieveThumbnail(fileId, callback);
+                    attachmentService->retrieveThumbnail(fileId, callback);
                 } else {
-                    attachments->retrievePreview(fileId, callback);
+                    attachmentService->retrievePreview(fileId, callback);
                 }
             });
 

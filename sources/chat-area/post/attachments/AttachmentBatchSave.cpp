@@ -24,6 +24,8 @@ void AttachmentBatchSave::chooseFolderAndSave(
     if (files.size() < 2) {
         return;
     }
+    const QPointer<AttachmentService> owner(&attachments);
+    const auto generation = attachments.dataGeneration();
     const QString downloadDir =
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     const QString preferred = MLOptions::instance()
@@ -31,11 +33,11 @@ void AttachmentBatchSave::chooseFolderAndSave(
 
     const QString directory = QFileDialog::getExistingDirectory(
         parent, tr("Save all attachments to…"), preferred);
-    if (directory.isEmpty()) {
+    if (directory.isEmpty() || !owner || owner->dataGeneration() != generation) {
         return;
     }
 
-    auto* job = new AttachmentBatchSave(attachments, std::move(files), directory);
+    auto* job = new AttachmentBatchSave(*owner, std::move(files), directory);
     QTimer::singleShot(0, job, [job] { job->startNext(); });
 }
 

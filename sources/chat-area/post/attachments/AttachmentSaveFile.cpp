@@ -24,11 +24,12 @@ void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QSt
                                        const QString& cachedPath)
 {
     // QFileDialog enters a nested event loop. The originating message may be
-    // pruned while it is open; snapshot all data and guard the backend first.
+    // pruned while it is open; snapshot all data and guard the account service first.
     const QString id = fileId;
     const QString name = fileName;
     const QString cached = cachedPath;
     const QPointer<AttachmentService> owner(&attachments);
+    const auto generation = attachments.dataGeneration();
     const QPointer<QWidget> parentGuard(parent);
     const QString defaultDir =
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
@@ -37,7 +38,7 @@ void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QSt
     const QString destination = QFileDialog::getSaveFileName(
         parent, QObject::tr("Save attachment as…"),
         QDir(preferred).filePath(AttachmentSavePaths::safeName(name)));
-    if (destination.isEmpty() || !owner) return;
+    if (destination.isEmpty() || !owner || owner->dataGeneration() != generation) return;
     saveToPath(*owner, id, destination, parentGuard, cached);
 }
 
@@ -55,7 +56,7 @@ void AttachmentSaveFile::saveToPath(AttachmentService& attachments, const QStrin
         }
     };
 
-    // Playback already downloaded the original file into a backend-owned
+    // Playback already downloaded the original file into a account-owned
     // temporary cache. Reuse it without a second HTTP request; copy outside
     // the GUI thread and commit atomically to the user's destination.
     const QString sourcePath = !cachedPath.isEmpty() && QFileInfo::exists(cachedPath)
