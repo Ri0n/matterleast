@@ -63,8 +63,6 @@
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
 #include "ConversationsManager.h"
-#include "PendingPostService.h"
-#include "DraftService.h"
 #include "CustomEmojiService.h"
 #include "navigation/AppNavigationService.h"
 #include "UploadTrace.h"
@@ -237,7 +235,6 @@ Backend::Backend(QObject *parent)
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
-                 PendingPostService* outbox, DraftService* drafts,
                  std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation,
                  AttachmentService* attachments)
 :QObject (parent)
@@ -247,8 +244,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_posts(repository)
 ,_following(following)
 ,_conversations(conversations)
-,_outbox(outbox)
-,_drafts(drafts)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_navigation(navigation)
 ,_attachments(attachments)
@@ -808,8 +803,6 @@ void Backend::resetSession(bool clearStorage)
     if (clearStorage) {
         // Account-owned projections are cleared by their owner. Only the
         // legacy services owned by a standalone Backend are local resources.
-        if (_outbox && _outbox->parent() == this) _outbox->clear();
-        if (_drafts && _drafts->parent() == this) _drafts->clear();
         if (_conversations && _conversations->parent() == this) _conversations->clear();
         if (_following && _following->parent() == this) _following->clear();
         if (_posts && _posts->parent() == this) _posts->clear();
@@ -2443,24 +2436,6 @@ AppNavigationService& Backend::appNavigation()
 AppNavigationService* Backend::existingAppNavigation() const
 {
     return _navigation.data();
-}
-
-DraftService& Backend::drafts()
-{
-    if (!_drafts)
-        _drafts = new DraftService(storage, this);
-    if (_drafts->parent() == this && !_sessionEndingNotified)
-        _drafts->setBackend(this);
-    return *_drafts;
-}
-
-PendingPostService& Backend::pendingPosts()
-{
-    if (!_outbox)
-        _outbox = new PendingPostService(storage, drafts(), this);
-    if (_outbox->parent() == this && !_sessionEndingNotified)
-        _outbox->setBackend(this);
-    return *_outbox;
 }
 
 ConversationsManager* Backend::existingConversations() const

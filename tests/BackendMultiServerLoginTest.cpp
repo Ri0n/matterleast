@@ -904,9 +904,7 @@ private slots:
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
         QPointer<DraftService> drafts(&account->drafts());
-        QCOMPARE(&DraftService::instance(*oldBackend), drafts.data());
         QPointer<PendingPostService> outbox(&account->outbox());
-        QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
         QPointer<ConversationsManager> sidebar(&account->conversations());
         QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
@@ -1044,8 +1042,8 @@ private slots:
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
         QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
-        QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
-        QCOMPARE(&DraftService::instance(*account->backend()), drafts.data());
+        QCOMPARE(&account->outbox(), outbox.data());
+        QCOMPARE(&account->drafts(), drafts.data());
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
         QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
         drafts->removeDraft(channelId, {});

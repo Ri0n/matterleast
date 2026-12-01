@@ -60,11 +60,6 @@ QString conversationKey(const QString& channelId, const QString& rootId)
 
 } // namespace
 
-PendingPostService& PendingPostService::instance(Backend& backend)
-{
-    return backend.pendingPosts();
-}
-
 PendingPostService::PendingPostService(Storage& accountStorage, DraftService& drafts, QObject* parent)
     : QObject(parent), storage(accountStorage), drafts_(drafts)
 {

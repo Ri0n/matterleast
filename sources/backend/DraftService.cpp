@@ -101,11 +101,6 @@ DraftEntry remoteDraft(const QJsonObject& object)
 
 } // namespace
 
-DraftService& DraftService::instance(Backend& backend)
-{
-    return backend.drafts();
-}
-
 DraftService::DraftService(Storage& accountStorage, QObject* parent)
     : QObject(parent), storage(accountStorage)
 {

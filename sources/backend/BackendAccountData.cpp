@@ -2,8 +2,6 @@
 #include "RealtimeFallbackService.h"
 
 #include "FollowingModel.h"
-#include "DraftService.h"
-#include "PendingPostService.h"
 #include "ConversationsManager.h"
 #include "UserProfileService.h"
 #include "WebappPluginService.h"
@@ -22,9 +20,6 @@ void Backend::startAccountData()
     // Transitional standalone compatibility: create only locally owned
     // services. Managed sessions have already been composed by Account.
     if (!_conversations || _conversations->parent() == this) {
-        if (_drafts && _drafts->parent() == this && _drafts->initialized())
-            _drafts->setBackend(this);
-        pendingPosts();
         conversations();
         followingModel();
     }

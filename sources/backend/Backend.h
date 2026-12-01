@@ -59,8 +59,6 @@ struct BackendNewPollData;
 class PostRepository;
 class FollowingModel;
 class ConversationsManager;
-class PendingPostService;
-class DraftService;
 class AppNavigationService;
 class AttachmentService;
 class AttachmentUploadService;
@@ -76,7 +74,6 @@ public:
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
-            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
             std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr,
             AttachmentService* attachments = nullptr);
     // End the session while preserving the externally supplied data store.
@@ -352,8 +349,6 @@ public:
     AttachmentService& attachments();
     FollowingModel& followingModel();
     ConversationsManager& conversations();
-    PendingPostService& pendingPosts();
-    DraftService& drafts();
     AppNavigationService& appNavigation();
     AppNavigationService* existingAppNavigation() const;
     AttachmentUploadService& attachmentUploads();
@@ -491,8 +486,6 @@ private:
     QPointer<PostRepository>        _posts;
     QPointer<FollowingModel>         _following;
     QPointer<ConversationsManager>          _conversations;
-    QPointer<PendingPostService>      _outbox;
-    QPointer<DraftService>            _drafts;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
     RealtimeFallbackService* _realtimeFallback = nullptr;

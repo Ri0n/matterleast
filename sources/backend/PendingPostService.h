@@ -86,7 +86,6 @@ class PendingPostService final : public QObject
 public:
     using VisibilityPredicate = std::function<bool(const BackendPost&)>;
 
-    static PendingPostService& instance(Backend& backend);
     explicit PendingPostService(Storage& storage, DraftService& drafts,
                                 QObject* parent = nullptr);
     ~PendingPostService() override;
