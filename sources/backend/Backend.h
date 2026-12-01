@@ -402,6 +402,7 @@ signals:
     // Server-originated state changes. Application models decide how to
     // project these into unread queues, drafts and conversation ordering.
     void serverChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
+    void serverChannelActivitySnapshot(const QJsonArray& memberships);
     void serverPostUnread(const QString& channelId, const QJsonObject& data);
     void serverDraftChanged(const QJsonObject& data, bool deleted);
     void serverThreadStateChanged();

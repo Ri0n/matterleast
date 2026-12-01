@@ -75,6 +75,22 @@ void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t la
     entry.tracked = true;
 }
 
+void ChannelActivityTracker::reconcileObservedActivity(const QString& channelId)
+{
+    auto it = entries.find(channelId);
+    if (it == entries.end() || !it->membershipInitialized
+        || it->serverLastViewedAt < it->lastActivityAt)
+        return;
+    // A confirmed server read watermark covers the locally observed events.
+    // For CRT, replies retain their separate runtime state until acknowledged.
+    it->runtimeUnreadActivity = false;
+    it->runtimeMentioned = false;
+    if (!it->rootUnreadMode) {
+        it->runtimeReplyUnreadActivity = false;
+        it->runtimeReplyMentioned = false;
+    }
+}
+
 void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64_t lastPostAt,
                                                 uint64_t totalMessageCount,
                                                 uint64_t totalRootMessageCount,

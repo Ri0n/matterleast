@@ -59,6 +59,7 @@ public:
                        uint64_t readMessageCount, uint64_t readRootMessageCount,
                        bool hasReadRootMessageCount, uint64_t mentionCount,
                        uint64_t rootMentionCount, bool hasRootMentionCount, bool muted);
+    void reconcileObservedActivity(const QString& channelId);
     void synchronizeChannel(const QString& channelId, uint64_t lastPostAt,
                             uint64_t totalMessageCount, uint64_t totalRootMessageCount,
                             bool hasTotalRootMessageCount, bool collapsedThreadsEnabled);

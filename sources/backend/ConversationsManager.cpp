@@ -159,6 +159,8 @@ void ConversationsManager::setBackend(Backend* session)
     auto* context = sessionConnections.data();
     connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::serverChannelActivitySnapshot, context,
+            [this](const QJsonArray& memberships) { applyChannelMemberships(memberships, true); });
     connect(session, &Backend::serverChannelViewed, context,
             [this](const BackendChannel& channel, uint64_t viewedAt) {
         applyServerChannelViewed(channel, viewedAt);
@@ -1326,9 +1328,10 @@ void ConversationsManager::retrieveChannelMemberships(std::function<void()> call
     });
 }
 
-void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships)
+void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships, bool partial)
 {
-    mutedChannelIds.clear();
+    if (!partial)
+        mutedChannelIds.clear();
     for (const auto& value : memberships) {
         const auto object = value.toObject();
         const QString channelId = object.value(QStringLiteral("channel_id")).toString();
@@ -1348,9 +1351,10 @@ void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships
             ? object.value(QStringLiteral("mention_count_root")).toVariant().toULongLong()
             : 0;
 
-        if (muted) {
+        if (muted)
             mutedChannelIds.insert(channelId);
-        }
+        else
+            mutedChannelIds.remove(channelId);
 
         activityTracker.setMembership(
             channelId,
@@ -1362,6 +1366,8 @@ void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships
             rootMentionCount,
             hasRootMentionCount,
             muted);
+        if (partial)
+            activityTracker.reconcileObservedActivity(channelId);
     }
 
     synchronizeChannelActivity();
