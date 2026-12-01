@@ -600,7 +600,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
         backendForSidebar = &backend;
     const ScopedId key {accountIdForBackend(&backend), team.id};
     TeamItem* teamList = teamToItemMap.value(key, nullptr);
-    if (teamList && &teamList->backend != &backend)
+    if (teamList && &teamList->storage != &backend.getStorage())
         return;
     if (!profileSourcesConnected.contains(&backend)) {
         profileSourcesConnected.insert(&backend);
@@ -641,7 +641,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
     }
 
     if (!teamList) {
-        teamList = new GroupTeamItem(*this, backend, team.display_name, team.id);
+        teamList = new GroupTeamItem(*this, backend.getStorage(), team.display_name, team.id);
         teamList->setData(0, ItemKindRole, TeamItemKind);
         teamList->setData(0, ItemIdRole, team.id);
         teamList->setData(0, ItemTeamIdRole, team.id);
@@ -870,7 +870,7 @@ void ChannelTree::setConversationSearchTerm(const QString& term)
         const QString accountId = accountIdForBackend(owner);
         for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
             TeamItem* team = it.value();
-            if (it.key().first != accountId || !team || &team->backend != owner)
+            if (it.key().first != accountId || !team || &team->storage != &owner->getStorage())
                 continue;
             const SidebarTeamState* state = sidebar.teamState(it.key().second);
             if (state)
@@ -950,7 +950,7 @@ void ChannelTree::populateSidebars(Backend& backend)
 
     for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
         // Multiple servers can legitimately use the same remote team ID.
-        if (it.value() && &it.value()->backend == &backend) {
+        if (it.value() && &it.value()->storage == &backend.getStorage()) {
             if (BackendTeam* team = backend.getStorage().getTeamById(it.key().second))
                 refreshTeamSidebar(backend, *team);
         }
@@ -1003,7 +1003,7 @@ void ChannelTree::refreshTeamSidebar(Backend& backend, BackendTeam& team)
             BackendTeam* liveTeam = backendGuard->getStorage().getTeamById(teamId);
             const ScopedId key {treeGuard->accountIdForBackend(backendGuard.data()), teamId};
             TeamItem* item = treeGuard->teamToItemMap.value(key, nullptr);
-            if (!liveTeam || !item || &item->backend != backendGuard.data())
+            if (!liveTeam || !item || &item->storage != &backendGuard->getStorage())
                 return;
             treeGuard->renderTeamSidebar(*backendGuard.data(), *item, state);
             emit treeGuard->teamSidebarPopulated(teamId);
@@ -1082,7 +1082,7 @@ QTreeWidgetItem* ChannelTree::createCategoryItem(TeamItem& teamItem, const QStri
 ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamItem,
                                              QTreeWidgetItem& parentItem)
 {
-    auto* item = new DirectChannelItem(backend, nullptr);
+    auto* item = new DirectChannelItem(backend.getStorage(), nullptr);
     parentItem.addChild(item);
     item->setData(0, ItemKindRole, VirtualDestinationItemKind);
     item->setData(0, ItemIdRole, QStringLiteral("virtual:personal"));
@@ -1116,10 +1116,10 @@ ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamIte
     return item;
 }
 
-ChannelItem* ChannelTree::createSavedItem(Backend& backend, TeamItem& teamItem,
+ChannelItem* ChannelTree::createSavedItem(TeamItem& teamItem,
                                           QTreeWidgetItem& parentItem)
 {
-    auto* item = new VirtualDestinationItem(backend, nullptr);
+    auto* item = new VirtualDestinationItem(teamItem.storage, nullptr);
     parentItem.addChild(item);
     item->setData(0, ItemKindRole, VirtualDestinationItemKind);
     item->setData(0, ItemIdRole, QStringLiteral("virtual:saved"));
@@ -1132,10 +1132,10 @@ ChannelItem* ChannelTree::createSavedItem(Backend& backend, TeamItem& teamItem,
     return item;
 }
 
-ChannelItem* ChannelTree::createDraftsItem(Backend& backend, TeamItem& teamItem,
+ChannelItem* ChannelTree::createDraftsItem(TeamItem& teamItem,
                                            QTreeWidgetItem& parentItem)
 {
-    auto* item = new VirtualDestinationItem(backend, nullptr);
+    auto* item = new VirtualDestinationItem(teamItem.storage, nullptr);
     parentItem.addChild(item);
     item->setData(0, ItemKindRole, VirtualDestinationItemKind);
     item->setData(0, ItemIdRole, QStringLiteral("virtual:drafts"));
@@ -1192,9 +1192,9 @@ ChannelItem* ChannelTree::createChannelItem(Backend& backend, TeamItem* teamItem
 {
     ChannelItem* item = nullptr;
     if (channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel) {
-        item = new DirectChannelItem(backend, nullptr);
+        item = new DirectChannelItem(backend.getStorage(), nullptr);
     } else if (teamItem) {
-        item = teamItem->createChannelItem(backend, nullptr);
+        item = teamItem->createChannelItem(nullptr);
     } else {
         return nullptr;
     }

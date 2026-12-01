@@ -4,7 +4,6 @@
 #include <QVariant>
 
 #include "RecentMentionsIcon.h"
-#include "backend/Backend.h"
 #include "channel-tree/ChannelItem.h"
 #include "channel-tree/team-item/TeamItem.h"
 
@@ -22,9 +21,9 @@ public:
 } // namespace
 
 ChannelItem* ChannelTree::createRecentMentionsItem(
-    Backend& backend, TeamItem& teamItem, QTreeWidgetItem& parentItem)
+    TeamItem& teamItem, QTreeWidgetItem& parentItem)
 {
-    auto* item = new RecentMentionsItem(backend, nullptr);
+    auto* item = new RecentMentionsItem(teamItem.storage, nullptr);
     parentItem.addChild(item);
     item->setData(0, ItemKindRole, VirtualDestinationItemKind);
     item->setData(0, ItemIdRole, QStringLiteral("virtual:recent-mentions"));

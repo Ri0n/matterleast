@@ -232,13 +232,13 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                 row = createPersonalItem(backend, teamItem, teamItem);
                 break;
             case SidebarItem::SavedDestination:
-                row = createSavedItem(backend, teamItem, teamItem);
+                row = createSavedItem(teamItem, teamItem);
                 break;
             case SidebarItem::DraftsDestination:
-                row = createDraftsItem(backend, teamItem, teamItem);
+                row = createDraftsItem(teamItem, teamItem);
                 break;
             case SidebarItem::RecentMentionsDestination:
-                row = createRecentMentionsItem(backend, teamItem, teamItem);
+                row = createRecentMentionsItem(teamItem, teamItem);
                 break;
             default:
                 break;

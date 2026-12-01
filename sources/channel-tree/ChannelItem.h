@@ -31,9 +31,11 @@ class ChannelItemWidget;
 
 namespace Mattermost {
 
+class Storage;
+
 class ChannelItem: public ChannelTreeItem {
 public:
-	explicit ChannelItem (Backend& backend, ChannelItemWidget* itemWidget);
+	explicit ChannelItem (Storage& storage, ChannelItemWidget* itemWidget);
 	virtual ~ChannelItem ();
 public:
     void setIcon (const QIcon &icon);
@@ -48,7 +50,7 @@ public:
 protected:
     BackendChannel* backendChannel() const;
 
-    Backend& 			backend;
+    Storage& storage;
     ChannelItemWidget* 	widget;
 };
 

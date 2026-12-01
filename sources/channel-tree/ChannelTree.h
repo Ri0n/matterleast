@@ -268,11 +268,11 @@ private:
 	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
     ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
                                     QTreeWidgetItem& parentItem);
-    ChannelItem* createSavedItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createSavedItem(TeamItem& teamItem,
                                  QTreeWidgetItem& parentItem);
-    ChannelItem* createDraftsItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createDraftsItem(TeamItem& teamItem,
                                   QTreeWidgetItem& parentItem);
-    ChannelItem* createRecentMentionsItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createRecentMentionsItem(TeamItem& teamItem,
                                           QTreeWidgetItem& parentItem);
     QTreeWidgetItem* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;

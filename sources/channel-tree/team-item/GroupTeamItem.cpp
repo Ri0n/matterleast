@@ -25,8 +25,11 @@
 #include "GroupTeamItem.h"
 
 #include <QMenu>
+#include <QPointer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
+#include "backend/types/BackendTeam.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/channel-item/GroupChannelItem.h"
@@ -36,68 +39,65 @@
 
 namespace Mattermost {
 
-ChannelItem* GroupTeamItem::createChannelItem (Backend& backendRef, ChannelItemWidget* itemWidget)
+ChannelItem* GroupTeamItem::createChannelItem (ChannelItemWidget* itemWidget)
 {
-	return new GroupChannelItem (backendRef, itemWidget);
+	return new GroupChannelItem (storage, itemWidget);
 }
 
-void GroupTeamItem::showContextMenu (const QPoint& pos)
+void GroupTeamItem::showContextMenu(const QPoint& pos)
 {
-	QMenu myMenu;
+    if (!session()) return;
+    QMenu menu;
     auto* tree = qobject_cast<ChannelTree*>(treeWidget());
-    auto* account = tree ? tree->accountForId(data(0, ChannelTree::ItemAccountIdRole).toString()) : nullptr;
+    if (!tree) return;
+    const QPointer<Account> account(tree->accountForId(data(0, ChannelTree::ItemAccountIdRole).toString()));
+    const QPointer<GroupTeamItem> row(this);
 
-	myMenu.addAction ("View Team Members", [this, account] {
-		BackendTeam* team = backend.getStorage().getTeamById(teamId);
-		if (!team) {
-			return;
-		}
-
-		ViewTeamMembersDialog* dialog = new ViewTeamMembersListDialog (backend, *team, treeWidget(), account);
-		dialog->show ();
-	});
-
-	myMenu.addAction ("Start conversation", [this, account] {
-		UserSearchDialog::showConversationPicker(backend, treeWidget(), account);
-
-	});
-
-	myMenu.addAction ("Add user to the team", [this, account] {
-		BackendTeam* team = backend.getStorage().getTeamById(teamId);
-		if (!team) {
-			return;
-		}
-
-		FilterListDialogConfig dialogCfg {
-			"Add user to team - Mattermost",
-			"Search for a user to add to the '" + team->display_name + "' team:",
-			"Search users by name:",
-			QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-			""
-		};
-
-		UserSearchOptions options;
-		options.notInTeamId = team->id;
-		auto* dialog = new UserSearchDialog(backend, dialogCfg, options, {}, treeWidget(), UserSearchDialog::Mode::UserSelection, account);
-		dialog->show();
-
-		QObject::connect(dialog, &UserSearchDialog::accepted, [this, team, dialog] {
-			const BackendUser* user = dialog->getSelectedUser();
-			if (!user) {
-				return;
-			}
-			backend.addUserToTeam(*team, user->id);
-		});
-	});
-
-	myMenu.addAction ("View Public Channels", [this] {
-		BackendTeam* team = backend.getStorage().getTeamById(teamId);
-		if (team) {
-			TeamChannelsListDialog::showForTeam(backend, *team, treeWidget());
-		}
-	});
-
-	myMenu.exec (pos);
+    menu.addAction("View Team Members", [row, account] {
+        auto* backend = row ? row->session() : nullptr;
+        if (!backend) return;
+        if (auto* team = row->storage.getTeamById(row->teamId)) {
+            auto* dialog = new ViewTeamMembersListDialog(*backend, *team, row->treeWidget(), account.data());
+            dialog->show();
+        }
+    });
+    menu.addAction("Start conversation", [row, account] {
+        if (auto* backend = row ? row->session() : nullptr)
+            UserSearchDialog::showConversationPicker(*backend, row->treeWidget(), account.data());
+    });
+    menu.addAction("Add user to the team", [row, account] {
+        auto* backend = row ? row->session() : nullptr;
+        if (!backend) return;
+        auto* team = row->storage.getTeamById(row->teamId);
+        if (!team) return;
+        FilterListDialogConfig dialogCfg {
+            "Add user to team - Mattermost",
+            "Search for a user to add to the '" + team->display_name + "' team:",
+            "Search users by name:",
+            QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
+            ""
+        };
+        UserSearchOptions options;
+        options.notInTeamId = team->id;
+        auto* dialog = new UserSearchDialog(*backend, dialogCfg, options, {}, row->treeWidget(),
+                                             UserSearchDialog::Mode::UserSelection, account.data());
+        const QPointer<Backend> sessionGuard(backend);
+        const QPointer<BackendTeam> teamGuard(team);
+        QObject::connect(dialog, &UserSearchDialog::accepted, dialog,
+            [sessionGuard, teamGuard, dialog] {
+                if (!sessionGuard || !teamGuard) return;
+                if (const auto* user = dialog->getSelectedUser())
+                    sessionGuard->addUserToTeam(*teamGuard, user->id);
+            });
+        dialog->show();
+    });
+    menu.addAction("View Public Channels", [row] {
+        auto* backend = row ? row->session() : nullptr;
+        if (!backend) return;
+        if (auto* team = row->storage.getTeamById(row->teamId))
+            TeamChannelsListDialog::showForTeam(*backend, *team, row->treeWidget());
+    });
+    menu.exec(pos);
 }
 
 } /* namespace Mattermost */
