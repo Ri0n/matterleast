@@ -7,6 +7,7 @@
 
 #include <functional>
 
+#include <QJsonArray>
 #include <QMap>
 #include <QObject>
 #include <QSet>

@@ -287,6 +287,25 @@ private slots:
         QCOMPARE(tracker.activityTime(QStringLiteral("channel")), uint64_t(3000));
     }
 
+    void freshActivitySnapshotAcknowledgesOnlyCoveredRuntimeEvents()
+    {
+        ChannelActivityTracker tracker;
+        const QString channel = QStringLiteral("channel");
+        setMembership(tracker, 1000, 5, 5);
+        tracker.recordPost(channel, 3000, false, false, true);
+        setMembership(tracker, 2000, 5, 5);
+        tracker.reconcileObservedActivity(channel);
+        synchronize(tracker, 3000, 6, 6, true, false);
+        QVERIFY(tracker.isUnread(channel));
+        QVERIFY(tracker.hasMention(channel));
+
+        setMembership(tracker, 3000, 6, 6);
+        tracker.reconcileObservedActivity(channel);
+        synchronize(tracker, 3000, 6, 6, true, false);
+        QVERIFY(!tracker.isUnread(channel));
+        QVERIFY(!tracker.hasMention(channel));
+    }
+
     void serverCursorDoesNotAdvanceOnOptimisticLocalRead()
     {
         ChannelActivityTracker tracker;

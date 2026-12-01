@@ -180,9 +180,10 @@ void RealtimeFallbackService::pollActivity()
                     channel->last_root_post_at = std::max<uint64_t>(channel->last_root_post_at,
                         json.value(QStringLiteral("last_root_post_at")).toVariant().toULongLong());
                 if (json.contains(QStringLiteral("total_msg_count_root"))) {
+                    const int roots = json.value(QStringLiteral("total_msg_count_root")).toInt();
+                    channel->total_msg_count_root = channel->has_total_msg_count_root
+                        ? std::max(channel->total_msg_count_root, roots) : roots;
                     channel->has_total_msg_count_root = true;
-                    channel->total_msg_count_root = std::max(channel->total_msg_count_root,
-                        json.value(QStringLiteral("total_msg_count_root")).toInt());
                 }
                 updated.insert(id);
             }

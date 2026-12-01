@@ -29,6 +29,7 @@
 #include "navigation/NavigationUiController.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
+#include "Settings.h"
 #include "backend/AttachmentService.h"
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
@@ -86,6 +87,8 @@ public:
                             cookie = line.mid(7).trimmed();
                     }
 
+                    if (requestLine.startsWith("GET /api/v4/channels/") && requestLine.contains("/posts?"))
+                        ++historyRequests;
                     QByteArray body;
                     QByteArray status = QByteArrayLiteral("200 OK");
                     const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
@@ -210,9 +213,10 @@ public:
                         body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
                         body = QJsonDocument(ownChannels).toJson(QJsonDocument::Compact);
-                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")
-                               || (requestLine.startsWith("GET /api/v4/users/")
-                                   && requestLine.contains("/channel_members?"))) {
+                    } else if (requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/channel_members?")) {
+                        body = QJsonDocument(ownMemberships).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")) {
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
@@ -311,6 +315,8 @@ public:
     QByteArray id;
     QJsonArray ownTeams;
     QJsonArray ownChannels;
+    QJsonArray ownMemberships;
+    int historyRequests = 0;
     QJsonObject cachedPost;
     QVector<QJsonObject> postCreates;
     bool holdIdentity = false;
@@ -429,6 +435,59 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void unavailableWebSocketRefreshesClosedChannelCountersWithoutHistory()
+    {
+        auto* options = MLOptions::instance();
+        const QString key = QString::fromLatin1(REALTIME_FALLBACK_ACTIVITY_SECONDS);
+        const int previous = options->value<int>(key, REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT);
+        struct Restore {
+            MLOptions* options;
+            QString key;
+            int previous;
+            ~Restore() { options->setValue(key, previous); }
+        } restore{options, key, previous};
+        options->setValue(key, 1);
+
+        FakeMattermostServer server(QByteArrayLiteral("fallback-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("fallback-team");
+        const QString channelId = QStringLiteral("fallback-channel");
+        server.ownTeams = QJsonArray{QJsonObject{{"id", teamId}, {"name", "fallback"}}};
+        QJsonObject channel{{"id", channelId}, {"team_id", teamId}, {"type", "O"},
+                            {"total_msg_count", 1}, {"last_post_at", 1000}};
+        QJsonObject member{{"channel_id", channelId}, {"msg_count", 1},
+                           {"last_viewed_at", 1000}, {"mention_count", 0}};
+        server.ownChannels = QJsonArray{channel};
+        server.ownMemberships = QJsonArray{member};
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        bool ready = false;
+        account->login(credentials(server, QStringLiteral("fallback-token")), {},
+                       [&](bool success, const QString&) { ready = success; },
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        QTRY_VERIFY(account->backend()->accountCatalogReady());
+        auto* stored = account->storage()->getChannelById(channelId);
+        QVERIFY(stored);
+        QCOMPARE(stored->total_msg_count, 1);
+        channel.insert(QStringLiteral("total_msg_count"), 2);
+        channel.insert(QStringLiteral("last_post_at"), 2000);
+        member.insert(QStringLiteral("mention_count"), 1);
+        server.ownChannels = QJsonArray{channel};
+        server.ownMemberships = QJsonArray{member};
+        QTRY_COMPARE(stored->total_msg_count, 2);
+        QTRY_VERIFY(account->conversations().isChannelUnread(*stored));
+        QTRY_VERIFY(account->conversations().hasUnreadMention(channelId));
+
+        member.insert(QStringLiteral("msg_count"), 2);
+        member.insert(QStringLiteral("last_viewed_at"), 2000);
+        member.insert(QStringLiteral("mention_count"), 0);
+        server.ownMemberships = QJsonArray{member};
+        QTRY_VERIFY(!account->conversations().isChannelUnread(*stored));
+        QVERIFY(!account->conversations().hasUnreadMention(channelId));
+        QCOMPARE(server.historyRequests, 0);
     }
 
     void serverDialogsRetainActionContextAndRequireBothEvents()

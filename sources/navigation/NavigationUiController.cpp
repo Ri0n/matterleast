@@ -1877,7 +1877,7 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
                     attachThread(guard);
                     return;
                 }
-                AppNavigationService::instance(guard->getBackend()).openThreadInTab(
+                guard->account()->navigation().openThreadInTab(
                     guard->getChannel().id, guard->root_id);
             });
         });

@@ -210,7 +210,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             this, [this](const NotificationTarget& target) {
         if (!target.isValid()) return;
         auto* source = qobject_cast<Backend*>(target.accountSession.data());
-        const auto* owner = runtime.accounts().accountForBackend(source);
+        auto* owner = runtime.accounts().accountForBackend(source);
         if (!owner || runtime.accounts().isRetiring(source)) return;
         selectAccount(owner->id());
         if (runtime.accounts().activeBackend() != source || !mainWindow) return;
@@ -225,7 +225,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             if (channel->team)
                 TeamSelectorLabel::activateTeam(mainWindow.get(), channel->team->id);
         }
-        AppNavigationService::instance(*source).openPost(target.postId);
+        owner->navigation().openPost(target.postId);
     });
 
     // The domain owns all network lifetimes; one permanent Widgets surface

@@ -391,6 +391,8 @@ void MentionGroupService::removeMembers(const QString& groupId,
 void MentionGroupService::invalidateCachesAfterMutation()
 {
     QSet<QString> affectedTeams;
+    affectedTeams.unite(loadedTeams);
+    affectedTeams.unite(loadingTeams);
     const auto cachedTeamIds = groupsByTeamAndId.keys();
     for (const QString& teamId : cachedTeamIds) {
         if (!teamId.isEmpty()) {

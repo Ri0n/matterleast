@@ -338,16 +338,15 @@ bool MainWindow::synchronizeAccountSession(Account& account)
         return false;
     if (presentation.session == session)
         return true;
-    // Prewarm the graphical reaction working set only when a presentation
-    // actually attaches to this authenticated account.
-    for (const QString& name : ReactionUsageTracker::instance(session->networkSession().host()).topNames(10))
-        (void)account.emojiRegistry().resolveByName(name);
     // AccountManager retires the old session before publishing a replacement.
     if (presentation.session || presentation.sessionSubscriptions)
         return false;
     if (!ui->channelList->registerAccountBackend(account.id(), *session))
         return false;
     presentation.session = session;
+    // Only an admitted graphical presentation needs this reaction working set.
+    for (const QString& name : ReactionUsageTracker::instance(session->networkSession().host()).topNames(10))
+        (void)account.emojiRegistry().resolveByName(name);
     auto* context = new QObject(presentation.subscriptions);
     presentation.sessionSubscriptions = context;
     Backend& source = *session;
