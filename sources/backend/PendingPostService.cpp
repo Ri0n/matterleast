@@ -65,8 +65,8 @@ PendingPostService& PendingPostService::instance(Backend& backend)
     return backend.pendingPosts();
 }
 
-PendingPostService::PendingPostService(Storage& accountStorage, QObject* parent)
-    : QObject(parent), storage(accountStorage)
+PendingPostService::PendingPostService(Storage& accountStorage, DraftService& drafts, QObject* parent)
+    : QObject(parent), storage(accountStorage), drafts_(drafts)
 {
 }
 
@@ -1166,7 +1166,7 @@ void PendingPostService::loadStore()
     // item into the local Drafts collection instead, keeping one recovered
     // draft per former pending_post_id so multiple unsent messages from the
     // same conversation remain distinct and in user control.
-    auto& drafts = DraftService::instance(*backend);
+    auto& drafts = drafts_;
     int failedRecoveryIndex = -1;
     const QJsonArray array = root.value(QStringLiteral("posts")).toArray();
     for (int index = 0; index < array.size(); ++index) {

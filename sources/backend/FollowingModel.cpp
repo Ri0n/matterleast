@@ -40,8 +40,8 @@ FollowingModel& FollowingModel::instance(Backend& backend)
     return backend.followingModel();
 }
 
-FollowingModel::FollowingModel(Storage& storage, QObject* parent)
-    : QObject(parent), storage_(storage)
+FollowingModel::FollowingModel(Storage& storage, ConversationsManager& conversations, QObject* parent)
+    : QObject(parent), storage_(storage), conversations_(conversations)
 {
     threadRefreshTimer_.setSingleShot(true);
     threadRefreshTimer_.setInterval(ThreadRefreshDelayMs);
@@ -98,7 +98,7 @@ void FollowingModel::setBackend(Backend* backend)
     connect(backend, &Backend::serverThreadStateChanged, context,
             [this] { noteThreadUpdated(); });
 
-    auto& sidebar = ConversationsManager::instance(*backend_);
+    auto& sidebar = conversations_;
     connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
             [this](const QString&) { refresh(); });
     connect(&sidebar, &ConversationsManager::channelActivityReset,
@@ -174,7 +174,7 @@ void FollowingModel::reconcileCatalog()
     if (parent() == backend_.data())
         apply();
     else
-        ConversationsManager::instance(*backend_).retrieveChannelMemberships(apply);
+        conversations_.retrieveChannelMemberships(apply);
 }
 
 void FollowingModel::seedCachedMentions()
@@ -256,7 +256,7 @@ void FollowingModel::syncConversations()
         }
     }
 
-    auto& sidebar = ConversationsManager::instance(*backend_);
+    auto& sidebar = conversations_;
     for (auto it = storage_.channels.cbegin();
          it != storage_.channels.cend(); ++it) {
         BackendChannel* channel = it.value();
@@ -344,7 +344,7 @@ void FollowingModel::noteIncomingPost(BackendChannel& channel,
 
     if (!post.isOwnPost()) {
         const bool rootUnreadConversation =
-            ConversationsManager::instance(*backend_).usesRootUnreadCounts(channel);
+            conversations_.usesRootUnreadCounts(channel);
         if ((!rootUnreadConversation || post.root_id.isEmpty())) {
             if (Entry* conversation = findEntryMutable(channel.id, QString())) {
                 noteIncomingForResume(*conversation, post);
@@ -390,7 +390,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     // A cached/late posted event for a post already behind the server read
     // cursor must not resurrect an Attention entry after reconnect.
     const uint64_t viewedAt =
-        ConversationsManager::instance(*backend_).channelLastViewedTime(channel.id);
+        conversations_.channelLastViewedTime(channel.id);
     if (viewedAt != 0 && post.create_at <= viewedAt) {
         return;
     }
@@ -417,7 +417,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     existing->lastReplyAt = post.create_at;
     existing->unreadMentions = 1;
     existing->mentioned = true;
-    existing->muted = ConversationsManager::instance(*backend_).isChannelMuted(channel);
+    existing->muted = conversations_.isChannelMuted(channel);
     noteAttentionTransition(*existing, wasAttention);
 }
 
@@ -603,7 +603,7 @@ void FollowingModel::applyThreadSnapshot(
 
         BackendChannel* channel = storage_.getChannelById(thread.channelId);
         entry.muted = channel
-            ? ConversationsManager::instance(*backend_).isChannelMuted(*channel)
+            ? conversations_.isChannelMuted(*channel)
             : false;
 
         const QString manualKey = manualUnreadKey(entry.channelId, entry.threadId);

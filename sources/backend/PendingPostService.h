@@ -20,6 +20,7 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class DraftService;
 class Storage;
 
 enum class PendingPostState {
@@ -86,7 +87,8 @@ public:
     using VisibilityPredicate = std::function<bool(const BackendPost&)>;
 
     static PendingPostService& instance(Backend& backend);
-    explicit PendingPostService(Storage& storage, QObject* parent = nullptr);
+    explicit PendingPostService(Storage& storage, DraftService& drafts,
+                                QObject* parent = nullptr);
     ~PendingPostService() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
@@ -179,6 +181,7 @@ private:
                                     const BackendPost& post) const;
 
     Storage& storage;
+    DraftService& drafts_;
     QPointer<Backend> backend;
     QPointer<QObject> sessionConnections;
     bool storeLoaded = false;

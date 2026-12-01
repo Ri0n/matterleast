@@ -2436,7 +2436,7 @@ DraftService& Backend::drafts()
 PendingPostService& Backend::pendingPosts()
 {
     if (!_outbox)
-        _outbox = new PendingPostService(storage, this);
+        _outbox = new PendingPostService(storage, drafts(), this);
     if (_outbox->parent() == this && !_sessionEndingNotified)
         _outbox->setBackend(this);
     return *_outbox;
@@ -2459,7 +2459,7 @@ ConversationsManager& Backend::conversations()
 FollowingModel& Backend::followingModel()
 {
     if (!_following)
-        _following = new FollowingModel(storage, this);
+        _following = new FollowingModel(storage, conversations(), this);
     if (_following->parent() == this && !_sessionEndingNotified)
         _following->setBackend(this);
     return *_following;

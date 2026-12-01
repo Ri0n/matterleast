@@ -322,9 +322,7 @@ bool ConversationsManager::isChannelFavorite(const BackendChannel& channel,
     // DM and GM BackendChannel objects do not necessarily have a team, but
     // they can be favorites in each team's server-owned sidebar.
     const QString preferred = !teamId.isEmpty() ? teamId
-        : backend && !backend->getCurrentTeamContextId().isEmpty()
-            ? backend->getCurrentTeamContextId()
-            : channel.team ? channel.team->id : QString();
+        : channel.team ? channel.team->id : QString();
     const SidebarTeamState* preferredState = teamState(preferred);
     if (preferredState) {
         const SidebarCategory* favorites =

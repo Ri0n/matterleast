@@ -76,7 +76,7 @@ PostRepository& Account::posts()
 FollowingModel& Account::following()
 {
     if (!_following)
-        _following = std::make_unique<FollowingModel>(*_storage);
+        _following = std::make_unique<FollowingModel>(*_storage, conversations());
     return *_following;
 }
 
@@ -90,7 +90,7 @@ ConversationsManager& Account::conversations()
 PendingPostService& Account::outbox()
 {
     if (!_outbox)
-        _outbox = std::make_unique<PendingPostService>(*_storage);
+        _outbox = std::make_unique<PendingPostService>(*_storage, drafts());
     return *_outbox;
 }
 

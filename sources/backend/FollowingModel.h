@@ -85,7 +85,8 @@ public:
     };
 
     static FollowingModel& instance(Backend& backend);
-    explicit FollowingModel(Storage& storage, QObject* parent = nullptr);
+    explicit FollowingModel(Storage& storage, ConversationsManager& conversations,
+                            QObject* parent = nullptr);
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
     void clear();
@@ -188,6 +189,7 @@ private:
     };
 
     Storage& storage_;
+    ConversationsManager& conversations_;
     QPointer<Backend> backend_;
     QPointer<QObject> sessionConnections_;
     quint64 sessionGeneration_ = 0;
