@@ -48,16 +48,11 @@ BackendChannel* getChannel(Backend& backend, const QString& id)
     return backend.getStorage().getChannelById(id);
 }
 
-QString menuTeamId(Backend& backend, const BackendChannel& channel,
-                   const QString& preferredTeamId)
+QString menuTeamId(const BackendChannel& channel, const QString& preferredTeamId)
 {
-    if (channel.team) {
+    if (channel.team)
         return channel.team->id;
-    }
-    if (!preferredTeamId.isEmpty()) {
-        return preferredTeamId;
-    }
-    return backend.getCurrentTeamContextId();
+    return channel.storage.getTeamById(preferredTeamId) ? preferredTeamId : QString();
 }
 
 QString sourceCategoryId(const SidebarTeamState& state, const QString& channelId)
@@ -210,9 +205,7 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 {
     const BackendTeam* team = channel.team;
     if (!team) {
-        team = backend.getStorage().getTeamById(
-            preferredTeamId.isEmpty()
-                ? backend.getCurrentTeamContextId() : preferredTeamId);
+        team = channel.storage.getTeamById(preferredTeamId);
     }
     if (!team) {
         return {};
@@ -263,9 +256,9 @@ void ConversationActionsMenu::populate(
     const auto activeChannel = [backendPtr, channelId] {
         return backendPtr ? getChannel(*backendPtr, channelId) : nullptr;
     };
-    const auto resolveTeam = [backendPtr, activeChannel, teamId] {
+    const auto resolveTeam = [activeChannel, teamId] {
         const BackendChannel* channel = activeChannel();
-        return channel ? menuTeamId(*backendPtr, *channel, teamId) : QString();
+        return channel ? menuTeamId(*channel, teamId) : QString();
     };
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
                      [&menu] { IconUtils::refreshMenuActionIcons(menu); });

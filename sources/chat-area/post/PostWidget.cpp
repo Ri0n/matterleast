@@ -1414,7 +1414,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                              icon(QStringLiteral(":/icons/link"))),
             tr("Forward"));
         connect(forwardAction, &QAction::triggered, this, [this] {
-            auto* dialog = new ForwardPostDialog(backend_, post, window());
+            auto* dialog = new ForwardPostDialog(backend_, post, window(),
+                parentChatArea ? parentChatArea->teamContextId() : QString());
             dialog->show();
         });
     }
@@ -1942,18 +1943,11 @@ void PostWidget::connectMessageLinks()
 			continue;
 		}
 
-        QString teamName = parentChatArea && parentChatArea->channel.team
-            ? parentChatArea->channel.team->name : QString();
-        if (teamName.isEmpty()) {
-            const QString currentTeamId = parentChatArea
-                ? parentChatArea->teamContextId() : backend_.getCurrentTeamContextId();
-            if (!currentTeamId.isEmpty()) {
-                if (const BackendTeam* team =
-                        storage().getTeamById(currentTeamId)) {
-                    teamName = team->name;
-                }
-            }
-        }
+        const BackendChannel* sourceChannel = storage().getChannelById(post.channel_id);
+        const BackendTeam* team = sourceChannel ? sourceChannel->team : nullptr;
+        if (!team && parentChatArea)
+            team = storage().getTeamById(parentChatArea->teamContextId());
+        const QString teamName = team ? team->name : QString();
         UserMentionLinkifier::linkify(
             *browser->document(), groupMentionIds, teamName);
 

@@ -30,7 +30,8 @@ class ForwardPostDialog final : public QDialog
 public:
     explicit ForwardPostDialog(Backend& backend,
                                const BackendPost& post,
-                               QWidget* parent = nullptr);
+                               QWidget* parent = nullptr,
+                               const QString& teamContextId = {});
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
