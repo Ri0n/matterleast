@@ -11,7 +11,7 @@
 #include <QToolButton>
 #include <QWheelEvent>
 
-#include "backend/Backend.h"
+#include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/post/attachments/AttachedBinaryFile.h"
@@ -188,7 +188,7 @@ private slots:
 
     void permalinkBinaryFileUsesPreviewWidth()
     {
-        Backend backend;
+        AttachmentService service;
         QuotedPostPreview preview(nullptr, 4);
         preview.setPreview(
             QStringLiteral("Sergey · Extended Platform Chat"),
@@ -201,7 +201,7 @@ private slots:
             {QStringLiteral("size"), 230932},
         });
         preview.setInteractiveAttachments(
-            backend.attachments(), std::list<BackendFile> {file}, QStringLiteral("Sergey"));
+            service, std::list<BackendFile> {file}, QStringLiteral("Sergey"));
         preview.resize(650, 300);
         preview.show();
 

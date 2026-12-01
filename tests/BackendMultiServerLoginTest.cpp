@@ -676,10 +676,10 @@ private slots:
         // retains an error-local connector for expected 404 misses.
         QByteArray firstFile;
         QByteArray secondFile;
-        AttachmentService::instance(*backendOne).retrieveFile(
+        accountOne->attachments().retrieveFile(
             QStringLiteral("shared-file"),
             [&](const QByteArray& data) { firstFile = data; });
-        AttachmentService::instance(*backendTwo).retrieveFile(
+        accountTwo->attachments().retrieveFile(
             QStringLiteral("shared-file"),
             [&](const QByteArray& data) { secondFile = data; });
         QTRY_COMPARE(firstFile, QByteArrayLiteral("bytes-user-one"));
@@ -700,13 +700,13 @@ private slots:
             bool secondSaved = false;
             QString firstError;
             QString secondError;
-            QVERIFY(AttachmentService::instance(*backendOne).downloadToFile(
+            QVERIFY(accountOne->attachments().downloadToFile(
                 QStringLiteral("shared-file"), firstPath, {},
                 [&](const QString& error) {
                     firstError = error;
                     firstSaved = true;
                 }));
-            QVERIFY(AttachmentService::instance(*backendTwo).downloadToFile(
+            QVERIFY(accountTwo->attachments().downloadToFile(
                 QStringLiteral("shared-file"), secondPath, {},
                 [&](const QString& error) {
                     secondError = error;
@@ -731,15 +731,14 @@ private slots:
         for (const QByteArray& cookie : serverTwo.fileCookies)
             QVERIFY(!cookie.contains("STREAMONLY"));
 
-        // Backend::retrieveFile() previously kept a second, process-wide
-        // disk cache keyed only by file ID. It must now use the owning
-        // AttachmentService's HTTP cache and never mix equal IDs across origins.
+        // Account-owned attachment HTTP caches must never mix equal IDs
+        // across origins.
         // A distinct path avoids prewarming this check in the earlier downloads.
         QByteArray firstLegacyFile;
         QByteArray secondLegacyFile;
-        backendOne->retrieveFile(QStringLiteral("legacy-file"),
+        accountOne->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { firstLegacyFile = data; });
-        backendTwo->retrieveFile(QStringLiteral("legacy-file"),
+        accountTwo->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { secondLegacyFile = data; });
         QTRY_COMPARE(firstLegacyFile, QByteArrayLiteral("bytes-user-one"));
         QTRY_COMPARE(secondLegacyFile, QByteArrayLiteral("bytes-user-two"));
@@ -750,9 +749,9 @@ private slots:
         // than a shared last-writer entry or another network fetch.
         QByteArray firstCachedFile;
         QByteArray secondCachedFile;
-        backendOne->retrieveFile(QStringLiteral("legacy-file"),
+        accountOne->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { firstCachedFile = data; });
-        backendTwo->retrieveFile(QStringLiteral("legacy-file"),
+        accountTwo->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { secondCachedFile = data; });
         QTRY_COMPARE(firstCachedFile, QByteArrayLiteral("bytes-user-one"));
         QTRY_COMPARE(secondCachedFile, QByteArrayLiteral("bytes-user-two"));
@@ -2110,10 +2109,13 @@ private slots:
         QVERIFY(firstServer.listen(QHostAddress::LocalHost));
         QVERIFY(secondServer.listen(QHostAddress::LocalHost));
 
-        Backend backend;
+        AccountManager manager;
+        auto* first = manager.createAccount();
+        auto* second = manager.createAccount();
         bool firstReady = false;
-        backend.login(credentials(firstServer, QStringLiteral("old-token")),
-                      [&](const QString& token) { firstReady = !token.isEmpty(); });
+        first->login(credentials(firstServer, QStringLiteral("old-token")), {},
+                     [&](bool success, const QString&) { firstReady = success; },
+                     Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(firstReady);
 
         QTemporaryDir local;
@@ -2125,23 +2127,21 @@ private slots:
                  qint64(QByteArrayLiteral("old-account-private-bytes").size()));
         saved.close();
 
-        AttachmentService& attachments = AttachmentService::instance(backend);
+        AttachmentService& attachments = first->attachments();
         attachments.rememberLocalFile(QStringLiteral("shared-file"), savedPath);
         QCOMPARE(attachments.localFilePath(QStringLiteral("shared-file")),
                  savedPath);
 
-        backend.reset();
-        QVERIFY(attachments.localFilePath(QStringLiteral("shared-file")).isEmpty());
-
         bool secondReady = false;
-        backend.login(credentials(secondServer, QStringLiteral("new-token")),
-                      [&](const QString& token) { secondReady = !token.isEmpty(); });
+        second->login(credentials(secondServer, QStringLiteral("new-token")), {},
+                      [&](bool success, const QString&) { secondReady = success; },
+                      Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(secondReady);
-        // Backend remains the same QObject across both authenticated sessions;
-        // a new server must not inherit previously saved local file paths.
-        QVERIFY(attachments.localFilePath(QStringLiteral("shared-file")).isEmpty());
+        // Equal attachment IDs in another account must not reuse local paths.
+        QVERIFY(second->attachments().localFilePath(QStringLiteral("shared-file")).isEmpty());
+        QCOMPARE(attachments.localFilePath(QStringLiteral("shared-file")), savedPath);
         QByteArray secondData;
-        backend.retrieveFile(QStringLiteral("shared-file"),
+        second->attachments().retrieveFile(QStringLiteral("shared-file"),
                              [&](const QByteArray& data) { secondData = data; });
         QTRY_COMPARE(secondData, QByteArrayLiteral("bytes-new-account"));
         QCOMPARE(firstServer.fileRequests, 0);
