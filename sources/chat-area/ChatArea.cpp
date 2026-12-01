@@ -203,7 +203,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     // not intrinsically belong to a team, but Mattermost's thread endpoint is
     // team-scoped; use the active team context for those conversations, matching
     // the service's direct-thread query semantics and the official client.
-    const QString teamId = teamContextId();
+    const QString teamId = this->teamContextId();
 
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
         const QString threadId = root_id;
