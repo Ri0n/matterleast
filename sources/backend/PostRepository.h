@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QJsonDocument>
@@ -37,6 +38,7 @@ class Backend;
 class Storage;
 class BackendChannel;
 class BackendPost;
+class RealtimeFallbackService;
 
 /**
  * Single active owner of post REST retrieval.
@@ -97,6 +99,7 @@ public:
     void detachBackend(Backend& backend);
     void clear();
     bool online() const;
+    void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
 
     /** Fetch one post by id and quietly merge it into its known channel cache. */
     void loadPost(const QString& postId, PostCallback callback);
@@ -307,6 +310,7 @@ private:
     bool shuttingDown = false;
     Storage& storage;
     QPointer<Backend> backend;
+    std::unique_ptr<RealtimeFallbackService> realtimeFallback;
     quint64 sessionGeneration = 0;
     PostCacheService postCache;
     struct ResidentObservation {

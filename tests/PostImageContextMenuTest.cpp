@@ -225,7 +225,7 @@ private slots:
     void attachedImageOffersCopyOfOriginal()
     {
         BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
-        PostWidget widget(_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(_backend.get(), post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -266,7 +266,7 @@ private slots:
             {QStringLiteral("mime_type"), QStringLiteral("video/mp4")},
             {QStringLiteral("size"), 4096},
         });
-        PostWidget widget(_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(_backend.get(), post, nullptr, nullptr, nullptr);
         widget.resize(900, 850);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -301,7 +301,7 @@ private slots:
     void messageTextDoesNotOfferCopyImage()
     {
         BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
-        PostWidget widget(_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(_backend.get(), post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -325,7 +325,7 @@ private slots:
         BackendPost post = makePost(
             _backend->getStorage(),
             QStringLiteral("Look at this mug\n\n![mug](/api/v4/files/%1) trailing text").arg(FileId));
-        PostWidget widget(_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(_backend.get(), post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));

@@ -10,20 +10,20 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class PostRepository;
 
 // HTTP fallback: timely history for requested channels; infrequent account activity snapshots.
 // The protocol client does not know about active conversations or views.
 class RealtimeFallbackService final : public QObject
 {
 private:
-    friend class Backend;
-    explicit RealtimeFallbackService(Backend& backend);
+    friend class PostRepository;
+    RealtimeFallbackService(Backend& backend, PostRepository& repository);
     void watch(QObject& consumer, BackendChannel& channel);
     void unwatch(QObject* consumer);
     bool hasDemand(const QString& channelId) const;
     void startPolling();
     void stopPolling();
-    void endSession();
     void pollNow();
     void pollChannel(BackendChannel& channel);
     void pollActivity();
@@ -34,6 +34,7 @@ private:
         QMetaObject::Connection destroyed;
     };
     Backend& backend;
+    PostRepository& repository;
     QTimer pollTimer;
     QTimer activityTimer;
     quint64 activityGeneration = 0;

@@ -19,6 +19,7 @@
 
 #include "Backend.h"
 #include "NetworkRequest.h"
+#include "RealtimeFallbackService.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 #include "types/BackendPost.h"
@@ -181,6 +182,7 @@ PostRepository::~PostRepository()
     // QPointer is cleared only by QObject's destructor, after our members.
     // Pending callbacks can own leases and release them during that interval.
     shuttingDown = true;
+    realtimeFallback.reset();
     residentSweepTimer.stop();
 }
 
@@ -192,6 +194,7 @@ void PostRepository::setBackend(Backend* session)
         return;
     if (backend)
         disconnect(backend, nullptr, this, nullptr);
+    realtimeFallback.reset();
     backend.clear();
     ++sessionGeneration;
     ++postValidationGeneration;
@@ -210,6 +213,7 @@ void PostRepository::setBackend(Backend* session)
     }
     backend = session;
     if (session) {
+        realtimeFallback.reset(new RealtimeFallbackService(*session, *this));
         connect(session, &Backend::sessionEnding, this,
                 [this, session] { detachBackend(*session); });
         connect(session, &Backend::onNewPost, this,
@@ -227,6 +231,16 @@ void PostRepository::setBackend(Backend* session)
                         emit timelineRecoveryRequested();
                     });
     }
+}
+
+void PostRepository::setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested)
+{
+    if (!realtimeFallback)
+        return;
+    if (requested && backend && backend->loggedIn() && &channel.storage == &storage)
+        realtimeFallback->watch(consumer, channel);
+    else
+        realtimeFallback->unwatch(&consumer);
 }
 
 bool PostRepository::online() const

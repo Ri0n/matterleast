@@ -63,7 +63,6 @@ class AppNavigationService;
 class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
-class RealtimeFallbackService;
 
 class Backend: public QObject
 {
@@ -324,10 +323,6 @@ public:
     void probeWebSocketConnection();
     // Platform connectivity hints are not proof that the server is reachable.
     void onNetworkChanged();
-    // Raise/lower the demand for timely channel data. This is independent
-    // of transport: neither operation enables or disables WebSocket/fallback.
-    void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
-    bool channelUpdatesRequested(const QString& channelId) const;
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
@@ -495,7 +490,6 @@ private:
     QPointer<ConversationsManager>          _conversations;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
-    RealtimeFallbackService* _realtimeFallback = nullptr;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     QPointer<AppNavigationService> _navigation;

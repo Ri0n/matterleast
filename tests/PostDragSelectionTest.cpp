@@ -459,7 +459,7 @@ private slots:
         // opening a thread directly. Exercise the same real window dispatch.
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
-        auto* row = new PostWidget(*thread.backend, thread.rootPost->post,
+        auto* row = new PostWidget(thread.backend, thread.rootPost->post,
                                    &window, nullptr, nullptr);
         layout->addWidget(row);
         auto* button = new QPushButton(QStringLiteral("Control"), row);

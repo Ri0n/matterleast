@@ -45,6 +45,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
+#include "backend/PostRepository.h"
 #include "backend/MentionGroupService.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
@@ -1013,8 +1014,7 @@ void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
         source->setTypingRequested(transport && visible);
         source->setRecoveryDemand(transport && visible);
     }
-    if (transport)
-        transport->setChannelUpdatesRequested(*this, channel, visible);
+    account_.posts().setChannelUpdatesRequested(*this, channel, transport && visible);
 }
 
 void ChatArea::onActivate()

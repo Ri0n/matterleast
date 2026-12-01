@@ -57,9 +57,9 @@ bool RealtimeFallbackService::hasDemand(const QString& channelId) const
     return false;
 }
 
-RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
-    : QObject(&sourceBackend)
-    , backend(sourceBackend)
+RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend, PostRepository& posts)
+    : backend(sourceBackend)
+    , repository(posts)
 {
     const auto configure = [this](QTimer& timer, const char* key, int defaultSeconds) {
         auto* option = MLOptions::instance()->optionObject<int>(QString::fromLatin1(key), defaultSeconds);
@@ -84,8 +84,7 @@ RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
         else
             startPolling();
     });
-    connect(&backend, &Backend::sessionEnding,
-            this, &RealtimeFallbackService::endSession);
+    startPolling();
 }
 
 void RealtimeFallbackService::startPolling()
@@ -115,15 +114,6 @@ void RealtimeFallbackService::stopPolling()
     if (!wasPolling)
         return;
     LOG_DEBUG("WebSocket restored; disabling active-channel HTTP polling");
-}
-
-void RealtimeFallbackService::endSession()
-{
-    stopPolling();
-    for (const auto& watch : watches)
-        disconnect(watch.destroyed);
-    watches.clear();
-    requestsInFlight.clear();
 }
 
 bool RealtimeFallbackService::activityPollingAllowed() const
@@ -269,7 +259,6 @@ void RealtimeFallbackService::pollChannel(BackendChannel& source)
         }
     };
 
-    auto& repository = PostRepository::instance(backend);
     if (newestRootPost) {
         repository.loadChannelAfter(*channel, newestRootPost->id,
                                     PollPageSize, std::move(deliver));

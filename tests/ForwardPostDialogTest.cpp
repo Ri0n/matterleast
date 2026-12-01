@@ -358,7 +358,7 @@ private slots:
                 {QStringLiteral("originalAuthorId"), QStringLiteral("original-author")},
             }},
         }, backend.getStorage());
-        PostWidget widget(backend, forward, nullptr, nullptr, nullptr,
+        PostWidget widget(&backend, forward, nullptr, nullptr, nullptr,
                           PostWidget::PresentationMode::ReadOnlySnapshot);
         auto* forwardedLabel = widget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel"));
@@ -397,7 +397,7 @@ private slots:
                 }}},
             }},
         }, backend.getStorage());
-        PostWidget permalinkWidget(backend, permalinkPost,
+        PostWidget permalinkWidget(&backend, permalinkPost,
                                   nullptr, nullptr, nullptr,
                                   PostWidget::PresentationMode::ReadOnlySnapshot);
         QVERIFY(!permalinkWidget.findChild<QLabel*>(

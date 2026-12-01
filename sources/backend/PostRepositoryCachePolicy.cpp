@@ -1,4 +1,5 @@
 #include "PostRepository.h"
+#include "RealtimeFallbackService.h"
 
 #include <algorithm>
 
@@ -97,7 +98,7 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    if (backend && backend->channelUpdatesRequested(channelId)) {
+    if (realtimeFallback && realtimeFallback->hasDemand(channelId)) {
         // Explicit timely-data demand also keeps this channel's cache horizon
         // fresh, independently of the actual transport delivering updates.
         self->recordChannelOpened(channelId);
@@ -135,7 +136,7 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    if (backend && backend->channelUpdatesRequested(channelId)) {
+    if (realtimeFallback && realtimeFallback->hasDemand(channelId)) {
         self->recordChannelOpened(channelId);
     }
 

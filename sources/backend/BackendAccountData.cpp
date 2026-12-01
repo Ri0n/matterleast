@@ -1,6 +1,5 @@
 #include "Backend.h"
 #include "NetworkRequest.h"
-#include "RealtimeFallbackService.h"
 #include "CustomEmojiService.h"
 #include <QNetworkReply>
 #include <QDebug>
@@ -19,13 +18,12 @@ void Backend::startAccountData()
     if (_accountDataStarted || !storage.loginUser || storage.loginUser->id.isEmpty())
         return;
     _accountDataStarted = true;
-    if (!_realtimeFallback)
-        _realtimeFallback = new RealtimeFallbackService(*this);
     // Transitional standalone compatibility: create only locally owned
     // services. Managed sessions have already been composed by Account.
     if (!_conversations || _conversations->parent() == this) {
         conversations();
         followingModel();
+        postRepository();
     }
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);
