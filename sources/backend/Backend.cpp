@@ -57,6 +57,7 @@
 
 #include "NetworkRequest.h"
 #include "PostRepository.h"
+#include "RealtimeFallbackService.h"
 #include "FollowingModel.h"
 #include "AttachmentService.h"
 #include "AttachmentUploadService.h"
@@ -724,6 +725,21 @@ void Backend::stopWebSocketRetry(bool resetFailures)
     _webSocketRetryTimer.stop();
     if (resetFailures)
         _webSocketRetryFailures = 0;
+}
+
+void Backend::setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel,
+                                         bool requested)
+{
+    if (!requested) {
+        if (_realtimeFallback)
+            _realtimeFallback->unwatch(&consumer);
+        return;
+    }
+    if (!isLoggedIn || _sessionEndingNotified || &channel.storage != &storage)
+        return;
+    if (!_realtimeFallback)
+        _realtimeFallback = new RealtimeFallbackService(*this);
+    _realtimeFallback->watch(consumer, channel);
 }
 
 void Backend::onNetworkChanged()

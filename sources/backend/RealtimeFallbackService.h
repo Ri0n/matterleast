@@ -15,17 +15,14 @@ class BackendChannel;
 // The protocol client does not know about active conversations or views.
 class RealtimeFallbackService final : public QObject
 {
-    Q_OBJECT
-public:
-    static void setDemand(Backend& backend, QObject& consumer,
-                          BackendChannel& channel, bool enabled);
-
 private:
+    friend class Backend;
     explicit RealtimeFallbackService(Backend& backend);
     void watch(QObject& consumer, BackendChannel& channel);
     void unwatch(QObject* consumer);
     void startPolling();
     void stopPolling();
+    void endSession();
     void pollNow();
     void pollChannel(BackendChannel& channel);
 

@@ -631,7 +631,7 @@ void ConversationsManager::setConversationSearchTerm(const QString& term)
     emit conversationSearchChanged();
 }
 
-QStringList ConversationsManager::visibleDirectConversationIds() const
+QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current) const
 {
     struct Candidate {
         const BackendChannel* channel;
@@ -639,7 +639,8 @@ QStringList ConversationsManager::visibleDirectConversationIds() const
         bool pinned;
     };
     const auto& storage = storage_;
-    const BackendChannel* current = (backend ? backend->getCurrentChannel() : nullptr);
+    if (current && &current->storage != &storage_)
+        current = nullptr;
     const bool searching = conversationSearchActive();
 
     // Favorites can belong to any team but must survive a DM history limit.
@@ -721,7 +722,8 @@ QStringList ConversationsManager::visibleDirectConversationIds() const
     return result;
 }
 
-QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& category, bool applySearch) const
+QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& category, bool applySearch,
+                                                    const BackendChannel* currentChannel) const
 {
     struct Candidate {
         QString id;
@@ -731,7 +733,8 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
 
     QVector<Candidate> candidates;
     candidates.reserve(category.channelIds.size());
-    BackendChannel* currentChannel = (backend ? backend->getCurrentChannel() : nullptr);
+    if (currentChannel && &currentChannel->storage != &storage_)
+        currentChannel = nullptr;
     const bool directs = category.type == QLatin1String("direct_messages");
     const bool searchingDirects = directs && applySearch && conversationSearchActive();
 

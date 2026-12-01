@@ -271,7 +271,8 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
         if (!category) {
             continue;
         }
-        QStringList ids = sidebar.visibleChannelIds(*category);
+        const auto* current = currentChannelFor(backend.getStorage());
+        QStringList ids = sidebar.visibleChannelIds(*category, true, current);
         if (_visibleAccountRootIds.size() > 1) {
             // DM/GM have one combined branch per View. They must not also
             // appear beneath each account's team, including Favorites.
@@ -289,7 +290,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
             // ordinary rows alive and hide those outside the current results.
             const QSet<QString> matches(ids.cbegin(), ids.cend());
             searchMatches.insert(categoryId, matches);
-            for (const QString& id : sidebar.visibleChannelIds(*category, false)) {
+            for (const QString& id : sidebar.visibleChannelIds(*category, false, current)) {
                 if (!matches.contains(id)) {
                     ids.append(id);
                 }

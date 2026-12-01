@@ -18,22 +18,6 @@ constexpr int PollPageSize = 100;
 
 }
 
-void RealtimeFallbackService::setDemand(Backend& backend, QObject& consumer,
-                                        BackendChannel& channel, bool enabled)
-{
-    auto* service = backend.findChild<RealtimeFallbackService*>(
-        QString(), Qt::FindDirectChildrenOnly);
-    if (!enabled) {
-        if (service) service->unwatch(&consumer);
-        return;
-    }
-    if (&channel.storage != &backend.getStorage())
-        return;
-    if (!service)
-        service = new RealtimeFallbackService(backend);
-    service->watch(consumer, channel);
-}
-
 void RealtimeFallbackService::watch(QObject& consumer, BackendChannel& channel)
 {
     if (watches.value(&consumer).channel == &channel)
@@ -67,7 +51,7 @@ RealtimeFallbackService::RealtimeFallbackService(Backend& sourceBackend)
     connect(&backend, &Backend::onWebSocketConnect,
             this, &RealtimeFallbackService::stopPolling);
     connect(&backend, &Backend::sessionEnding,
-            this, &RealtimeFallbackService::stopPolling);
+            this, &RealtimeFallbackService::endSession);
 }
 
 void RealtimeFallbackService::startPolling()
@@ -91,6 +75,15 @@ void RealtimeFallbackService::stopPolling()
     polling = false;
     pollTimer.stop();
     LOG_DEBUG("WebSocket restored; disabling active-channel HTTP polling");
+}
+
+void RealtimeFallbackService::endSession()
+{
+    stopPolling();
+    for (const auto& watch : watches)
+        disconnect(watch.destroyed);
+    watches.clear();
+    requestsInFlight.clear();
 }
 
 void RealtimeFallbackService::pollNow()

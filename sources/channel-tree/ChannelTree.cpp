@@ -786,7 +786,7 @@ void ChannelTree::refreshMergedConversations()
             : owner ? ConversationsManager::existing(*owner) : nullptr;
         if (!storage || !sidebar)
             continue;
-        for (const QString& id : sidebar->visibleDirectConversationIds()) {
+        for (const QString& id : sidebar->visibleDirectConversationIds(currentChannelFor(*storage))) {
             BackendChannel* channel = storage->getChannelById(id);
             if (!channel)
                 continue;
@@ -1628,6 +1628,12 @@ ChatArea* ChannelTree::getCurrentPage ()
     return _channelPages ? _channelPages->currentPage() : nullptr;
 }
 
+const BackendChannel* ChannelTree::currentChannelFor(const Storage& storage)
+{
+    auto* page = getCurrentPage();
+    return page && &page->getChannel().storage == &storage ? &page->getChannel() : nullptr;
+}
+
 void ChannelTree::showCategoryMenu(const QString& accountId, const QString& teamId,
                                    const QString& categoryId)
 {
@@ -1793,7 +1799,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
             // Materialize the displayed alpha/recent order BEFORE the mode
             // switch, otherwise the arbitrary server channel_ids reorder rows.
             changed.channelIds = sidebarManualOrder(
-                changed.channelIds, sidebar.visibleChannelIds(*liveCategory));
+                changed.channelIds, sidebar.visibleChannelIds(*liveCategory, true, currentChannelFor(owner->getStorage())));
         }
         changed.sorting = sorting;
         update(std::move(changed));
@@ -1959,7 +1965,7 @@ void ChannelTree::moveChannel(ChannelItem* item,
         // channel_ids order, which may be arbitrary in an alpha/recent group.
         if (sourceUpdate->sorting != QLatin1String("manual")) {
             sourceUpdate->channelIds = sidebarManualOrder(
-                sourceUpdate->channelIds, sidebar.visibleChannelIds(*sourceCategory));
+                sourceUpdate->channelIds, sidebar.visibleChannelIds(*sourceCategory, true, currentChannelFor(owner->getStorage())));
         }
         changed = reorderSidebarChannel(sourceUpdate->channelIds, channelId,
                                         targetChannelId, afterTarget);
@@ -1969,7 +1975,7 @@ void ChannelTree::moveChannel(ChannelItem* item,
     } else {
         if (explicitPosition && targetUpdate->sorting != QLatin1String("manual")) {
             targetUpdate->channelIds = sidebarManualOrder(
-                targetUpdate->channelIds, sidebar.visibleChannelIds(*targetCategory));
+                targetUpdate->channelIds, sidebar.visibleChannelIds(*targetCategory, true, currentChannelFor(owner->getStorage())));
         }
         changed = moveSidebarChannel(sourceUpdate->channelIds, targetUpdate->channelIds,
                                      channelId, targetChannelId, afterTarget);

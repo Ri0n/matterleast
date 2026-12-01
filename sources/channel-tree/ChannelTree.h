@@ -149,6 +149,7 @@ public:
 
 	void setChatAreaStackedWidget (QStackedWidget* chatAreaStackedWidget);
 	ChatArea* getCurrentPage ();
+    const BackendChannel* currentChannelFor(const Storage& storage);
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);

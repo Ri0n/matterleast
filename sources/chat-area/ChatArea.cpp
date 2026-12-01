@@ -45,7 +45,6 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
-#include "backend/RealtimeFallbackService.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -1017,7 +1016,7 @@ void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
     if (!transport) return;
     transport->setTypingViewVisible(this, channel.id, root_id, visible);
-    RealtimeFallbackService::setDemand(*transport, *this, channel, visible);
+    transport->setChannelUpdatesRequested(*this, channel, visible);
 }
 
 void ChatArea::onActivate()

@@ -66,6 +66,7 @@ class AppNavigationService;
 class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
+class RealtimeFallbackService;
 
 class Backend: public QObject
 {
@@ -322,6 +323,9 @@ public:
     void probeWebSocketConnection();
     // Platform connectivity hints are not proof that the server is reachable.
     void onNetworkChanged();
+    // Request timely updates for a channel for the lifetime of a consumer.
+    // The protocol client chooses the transport; repeated requests are idempotent.
+    void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
@@ -497,6 +501,7 @@ private:
     QPointer<DraftService>            _drafts;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
+    RealtimeFallbackService* _realtimeFallback = nullptr;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
     QPointer<AppNavigationService> _navigation;
