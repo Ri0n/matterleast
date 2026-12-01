@@ -146,3 +146,5 @@ clicks on an already-open conversation row; that presentation-only case preserve
 the current viewport. `Unknown` means the local cache has no next identity but
 the source has not proved that the read post is the real tail; guessing “read”
 here is not allowed. `AtEnd` means the real tail has been consumed.
+
+`TimelineReadState` owns the per-presentation observed read cursor, marker gate, unread-head shortcut and partial checkpoint token. A completion with a stale token cannot clear or advance a newer request. The requesting view schedules the timer and supplies real lower-edge observations. `FollowingModel` owns confirmed manual-unread commits and checkpoint reconciliation at account scope. Reconciliation may reassert a full read only for a previously observed, still-authoritative source tail, and only when the account's channel/thread metadata has no newer tail. A scroll-to-end position is not evidence that any row was actually read. The view-local state is reset on a real source replacement, not on ordinary reattachment of the same source.

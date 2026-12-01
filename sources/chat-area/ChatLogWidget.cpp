@@ -1092,6 +1092,7 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     }
 
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
+    const quint64 createAt = post->create_at;
     navigation_.clearUnread();
     readProgressTimer_->stop();
     readState_.markUnread(postId, isPostLowerEdgeVisible(postId));
@@ -1110,7 +1111,7 @@ void ChatLogWidget::markPostUnread(const QString& postId)
 
     FollowingModel::instance(*backend).requestMarkUnread(
         ConversationsManager::instance(*backend), chatArea->getChannel(), threadId,
-        postId, post->create_at, backend->getCurrentTeamContextId(), completed);
+        postId, createAt, backend->getCurrentTeamContextId(), completed);
 }
 
 void ChatLogWidget::clearNavigationLock()
