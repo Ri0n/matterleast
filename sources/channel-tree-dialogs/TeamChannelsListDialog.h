@@ -4,6 +4,7 @@
  */
 
 #pragma once
+#include <QPointer>
 
 #include <list>
 
@@ -20,6 +21,7 @@ class QTimer;
 namespace Mattermost {
 
 class BackendTeam;
+class Account;
 class LongListWidget;
 
 class TeamChannelsListDialog final : public FilterListDialog
@@ -28,10 +30,10 @@ public:
     TeamChannelsListDialog(Backend& backend,
                            const FilterListDialogConfig& cfg,
                            BackendTeam& team,
-                           QWidget* parent);
+                           QWidget* parent, Account* account = nullptr);
     ~TeamChannelsListDialog() override;
 
-    static void showForTeam(Backend& backend, BackendTeam& team, QWidget* parent);
+    static void showForTeam(Backend& backend, BackendTeam& team, QWidget* parent, Account* account = nullptr);
 
     void addContextMenuActions(QMenu& menu, const QVariant& selectedItemData) override;
     void setItemCountLabel(uint32_t count) override;
@@ -66,6 +68,7 @@ private:
     void restorePagedMode();
 
     Backend& backend;
+    QPointer<Account> account_;
     BackendTeam& team;
     LongListWidget* channelList = nullptr;
     QTimer* searchTimer = nullptr;

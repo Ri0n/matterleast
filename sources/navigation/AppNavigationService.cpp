@@ -269,11 +269,6 @@ private:
 
 } // namespace
 
-AppNavigationService& AppNavigationService::instance(Backend& backend)
-{
-    return backend.appNavigation();
-}
-
 AppNavigationService::AppNavigationService(Storage& accountStorage, PostRepository& accountRepository,
                                            QObject* parent)
     : QObject(parent)

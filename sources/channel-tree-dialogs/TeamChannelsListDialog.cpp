@@ -32,6 +32,7 @@
 #include "channel-tree-dialogs/CreateChannelDialog.h"
 #include "info-dialogs/ChannelInfoDialog.h"
 #include "navigation/AppNavigationService.h"
+#include "backend/Account.h"
 #include "ui/AvatarUtils.h"
 #include "ui_FilterListDialog.h"
 #include "widgets/LongListWidget.h"
@@ -241,9 +242,10 @@ TeamChannelsListDialog::TeamChannelsListDialog(
     Backend& backend,
     const FilterListDialogConfig& cfg,
     BackendTeam& team,
-    QWidget* parent)
+    QWidget* parent, Account* account)
     : FilterListDialog(parent)
     , backend(backend)
+    , account_(account)
     , team(team)
 {
     setupVirtualList(cfg);
@@ -260,7 +262,7 @@ TeamChannelsListDialog::~TeamChannelsListDialog()
 
 void TeamChannelsListDialog::showForTeam(Backend& backend,
                                             BackendTeam& team,
-                                            QWidget* parent)
+                                            QWidget* parent, Account* account)
 {
     FilterListDialogConfig dialogCfg {
         tr("Public Channels - Mattermost"),
@@ -270,7 +272,7 @@ void TeamChannelsListDialog::showForTeam(Backend& backend,
         QString()
     };
 
-    auto* dialog = new TeamChannelsListDialog(backend, dialogCfg, team, parent);
+    auto* dialog = new TeamChannelsListDialog(backend, dialogCfg, team, parent, account);
     dialog->show();
 }
 
@@ -347,7 +349,7 @@ void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
     }
 
     if (isJoinedChannel(*channel)) {
-        AppNavigationService::instance(backend).openChannel(channel->id);
+        if (account_) account_->navigation().openChannel(channel->id);
         accept();
         return;
     }
@@ -363,7 +365,7 @@ void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
                 if (!guard) {
                     return;
                 }
-                AppNavigationService::instance(guard->backend).openChannel(channelId);
+                if (guard->account_) guard->account_->navigation().openChannel(channelId);
                 guard->accept();
             });
     });
@@ -385,7 +387,7 @@ void TeamChannelsListDialog::openCreateChannelDialog()
                 if (!guard) {
                     return;
                 }
-                AppNavigationService::instance(guard->backend).openChannel(channel.id);
+                if (guard->account_) guard->account_->navigation().openChannel(channel.id);
                 guard->accept();
             });
     });

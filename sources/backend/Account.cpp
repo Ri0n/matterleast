@@ -208,7 +208,7 @@ Backend* Account::createPendingBackend()
         : QString();
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
         &posts(), &following(), &conversations(),
-        _emojiRegistry, &navigation(), &attachments()));
+        _emojiRegistry, &attachments()));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;

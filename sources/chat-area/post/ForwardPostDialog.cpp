@@ -34,6 +34,7 @@
 #include "backend/types/BackendUser.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "navigation/AppNavigationService.h"
+#include "backend/Account.h"
 
 namespace Mattermost {
 namespace {
@@ -89,9 +90,10 @@ QString labelForChannel(const BackendChannel& channel, const Storage& storage)
 
 ForwardPostDialog::ForwardPostDialog(
     Backend& backend, const BackendPost& post, QWidget* parent,
-    const QString& teamContextId)
+    const QString& teamContextId, Account* account)
     : QDialog(parent)
     , backend_(backend)
+    , account_(account)
     , sourceChannelId_(post.channel_id)
     , sourcePostId_(post.id)
     , sourceMessage_(post.message)
@@ -622,12 +624,11 @@ void ForwardPostDialog::sendToChannel(const QString& channelId)
             return;
         }
         if (result.success()) {
-            Backend& backend = guard->backend_;
+            const QPointer<Account> owner = guard->account_;
             guard->accept();
             // Match Mattermost's navigation rule only after REST acknowledged.
-            if (publicSource) {
-                AppNavigationService::instance(backend).openChannel(channelId);
-            }
+            if (publicSource && owner)
+                owner->navigation().openChannel(channelId);
             return;
         }
         guard->showFailure(

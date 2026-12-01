@@ -811,8 +811,8 @@ private slots:
         // Neither server has the post's channel or team in Storage. Cold
         // navigation must first fetch the post, channel, and team through
         // the owning Backend; equal post IDs must not cross account boundaries.
-        AppNavigationService::instance(*backendOne).openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
-        AppNavigationService::instance(*backendTwo).openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
+        accountOne->navigation().openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
+        accountTwo->navigation().openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
         QTRY_VERIFY(backendOne->getStorage().getChannelById(
             QStringLiteral("channel-user-one")) != nullptr);
         QTRY_VERIFY(backendTwo->getStorage().getChannelById(

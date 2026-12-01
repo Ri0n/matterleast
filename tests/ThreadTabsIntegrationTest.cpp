@@ -340,7 +340,8 @@ private slots:
     {
         Backend backend;
         backend.networkSession().setHost(QStringLiteral("https://example.test/"));
-        auto& service = AppNavigationService::instance(backend);
+        AppNavigationService service(backend.getStorage(), backend.postRepository());
+        service.setBackend(&backend);
         QSignalSpy external(&service, &AppNavigationService::externalUrlRequested);
         const QUrl url(QStringLiteral("https://external.example.test/page"));
         service.openUrl(url);
@@ -398,7 +399,8 @@ private slots:
         other.navigation().openChannel(channel->id);
         QVERIFY(unrelated.isEmpty());
         Backend standalone;
-        auto& local = AppNavigationService::instance(standalone);
+        AppNavigationService local(standalone.getStorage(), standalone.postRepository());
+        local.setBackend(&standalone);
         QObject owner;
         int activated = 0;
         QVERIFY(local.bindPresentation(owner, [&](const QString&, const QString&, bool) {
@@ -475,7 +477,7 @@ private slots:
         QVERIFY(attachSnapshotFixture(window, account));
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
-        AppNavigationService::instance(backend).openChannel("channel");
+        account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(server.accountChannelLookups.size(), 1);
         QCOMPARE(server.sidebarCategoryRequests, 1);
@@ -525,7 +527,7 @@ private slots:
         QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
         QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
                     && ConversationsManager::instance(backend).teamState("team")->category("dm"));
-        AppNavigationService::instance(backend).openChannel("channel");
+        account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
     }
@@ -758,7 +760,7 @@ private slots:
             QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
                         && ConversationsManager::instance(backend).teamState("team")->category("dm"));
             auto& ui = NavigationUiController::instance(window);
-            auto& navigation = AppNavigationService::instance(backend);
+            auto& navigation = account.navigation();
             navigation.openChannelInTab("channel");
             // A checkable menu action adds a checkmark column that shifts all
             // header-menu icons. Pin state must be expressed by icon + label.
@@ -1422,7 +1424,7 @@ private slots:
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         NavigationUiController::instance(window);
         sidebar.setChannelMentioned(channel->id, true);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, root->id);
         navigation.openThreadInTab(channel->id, sibling->id);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -1501,7 +1503,7 @@ private slots:
         other->addPost(otherRoot);
 
         auto& navigationUi = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openChannel(channel->id);
         QTRY_VERIFY(window.findChild<ChannelTree*>(QStringLiteral("channelList"))->getCurrentPage());
 
@@ -1578,7 +1580,7 @@ private slots:
         window.resize(1000, 700);
         qInfo("Viewport restore: show window");
         window.show();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         qInfo("Viewport restore: open first thread");
         navigation.openThreadInTab(channel->id, rootId(41));
         qInfo("Viewport restore: wait for first timeline");
@@ -1692,7 +1694,7 @@ private slots:
         ui.restoreSession();
         window.resize(1000, height);
         window.show();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, rootId(41));
         QTRY_VERIFY(ui.findThread(channel->id, rootId(41)));
         auto* first = ui.findThread(channel->id, rootId(41));
@@ -1782,7 +1784,7 @@ private slots:
         window.resize(1100, 700);
         window.show();
 
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto& ui = NavigationUiController::instance(window);
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
@@ -1935,7 +1937,7 @@ private slots:
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
         auto* tabs = window.findChild<QTabBar*>(
@@ -2065,7 +2067,7 @@ private slots:
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
         auto* dock = window.findChild<QStackedWidget*>(
@@ -2165,7 +2167,7 @@ private slots:
         window.resize(1000, 700);
         window.show();
 
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, rootId(41));
         QTRY_VERIFY(ui.findThread(channel->id, rootId(41)));
         auto* log = ui.findThread(channel->id, rootId(41))
@@ -2233,7 +2235,7 @@ private slots:
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
         QVERIFY(tabs);
         const int initialTabs = tabs->count();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         for (int thread = 1; thread <= 8; ++thread) {
             navigation.openThreadInTab(channel->id, rootId(thread));
             QTRY_VERIFY(ui.findThread(channel->id, rootId(thread)));
@@ -2864,11 +2866,11 @@ private slots:
         window.show();
         QTRY_VERIFY(ConversationsManager::instance(first).teamState("team"));
         QTRY_VERIFY(ConversationsManager::instance(second).teamState("team"));
-        AppNavigationService::instance(first).openChannelInTab("channel");
+        accountA.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && &tree->getCurrentPage()->getBackend() == &first);
         QPointer<ChatArea> firstPage(tree->getCurrentPage());
-        AppNavigationService::instance(second).openChannelInTab("channel");
+        accountB.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && &tree->getCurrentPage()->getBackend() == &second);
         QPointer<ChatArea> secondPage(tree->getCurrentPage());
@@ -2876,7 +2878,7 @@ private slots:
 
         window.setVisibleAccounts({"a"}, {}, "recent");
         window.bindViewNavigation(&onlyA);
-        AppNavigationService::instance(first).openChannel("channel");
+        accountA.navigation().openChannel("channel");
         QTRY_COMPARE(tree->getCurrentPage(), firstPage.data());
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
@@ -2898,7 +2900,7 @@ private slots:
         QVERIFY(firstPage);
         QVERIFY(!window.admitsNavigationBackend(second));
         QCOMPARE(combined.tabs().count(), 2);
-        AppNavigationService::instance(first).openChannel("channel");
+        accountA.navigation().openChannel("channel");
         QTRY_COMPARE(tree->getCurrentPage(), firstPage.data());
         QCOMPARE(window.findChild<ChannelTree*>("channelList"), tree);
         QCOMPARE(window.findChild<QTabBar*>("navigationTabs"), tabs);
@@ -2982,8 +2984,8 @@ private slots:
             && ConversationsManager::instance(backendB).teamState("team")->category("dm"));
         tree->synchronizeAccountSidebar("b");
 
-        auto& navA = AppNavigationService::instance(backendA);
-        auto& navB = AppNavigationService::instance(backendB);
+        auto& navA = accountA.navigation();
+        auto& navB = accountB.navigation();
         auto& navigation = NavigationUiController::instance(window);
         ViewNavigationSession combined("combined");
         combined.setAllowedAccounts({"a", "b"});
@@ -3072,7 +3074,7 @@ private slots:
             && ConversationsManager::instance(backendB).teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
-        auto& navA = AppNavigationService::instance(backendA);
+        auto& navA = accountA.navigation();
         auto& navigation = NavigationUiController::instance(window);
         navA.openChannel(QStringLiteral("channel"));
         auto* channelsA = window.findChild<ChannelTree*>(
@@ -3093,7 +3095,7 @@ private slots:
         QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(902)));
 
         window.selectPresentationBackend(&backendB);
-        auto& navB = AppNavigationService::instance(backendB);
+        auto& navB = accountB.navigation();
         navB.openThreadInTab(QStringLiteral("channel"), rootId(903));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(903)));
         QVERIFY(!navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(903)));

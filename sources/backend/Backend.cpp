@@ -63,7 +63,6 @@
 #include "PostCreateService.h"
 #include "ConversationsManager.h"
 #include "CustomEmojiService.h"
-#include "navigation/AppNavigationService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
 #include "types/BackendPoll.h"
@@ -234,7 +233,7 @@ Backend::Backend(QObject *parent)
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
                  PostRepository* repository, FollowingModel* following, ConversationsManager* conversations,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry, AppNavigationService* navigation,
+                 std::shared_ptr<EmojiRegistry> emojiRegistry,
                  AttachmentService* attachments)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
@@ -244,7 +243,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_following(following)
 ,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
-,_navigation(navigation)
 ,_attachments(attachments)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
@@ -692,8 +690,6 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     // services are attached by their composing Account after adoption.
     if (_posts && _posts->parent() == this)
         _posts->setBackend(this);
-    if (_navigation && _navigation->parent() == this)
-        _navigation->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -2395,20 +2391,6 @@ PostCreateService& Backend::postCreator()
     if (!_postCreator)
         _postCreator = new PostCreateService(*this);
     return *_postCreator;
-}
-
-AppNavigationService& Backend::appNavigation()
-{
-    if (!_navigation) {
-        _navigation = new AppNavigationService(storage, postRepository(), this);
-        _navigation->setBackend(this);
-    }
-    return *_navigation;
-}
-
-AppNavigationService* Backend::existingAppNavigation() const
-{
-    return _navigation.data();
 }
 
 ConversationsManager* Backend::existingConversations() const

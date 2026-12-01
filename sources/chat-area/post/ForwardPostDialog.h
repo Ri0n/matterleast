@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointer>
 
 #include <QDialog>
 #include <QHash>
@@ -20,6 +21,7 @@ class QResizeEvent;
 namespace Mattermost {
 
 class Backend;
+class Account;
 class BackendPost;
 class BackendUser;
 
@@ -31,7 +33,7 @@ public:
     explicit ForwardPostDialog(Backend& backend,
                                const BackendPost& post,
                                QWidget* parent = nullptr,
-                               const QString& teamContextId = {});
+                               const QString& teamContextId = {}, Account* account = nullptr);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -53,6 +55,7 @@ private:
     void showFailure(const QString& message);
 
     Backend& backend_;
+    QPointer<Account> account_;
     QString sourceChannelId_;
     QString sourcePostId_;
     QString sourceTeamSlug_;

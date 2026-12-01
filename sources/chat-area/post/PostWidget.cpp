@@ -1460,7 +1460,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         connect(forwardAction, &QAction::triggered, this, [this] {
             if (!session()) return;
             auto* dialog = new ForwardPostDialog(*session(), post, window(),
-                parentChatArea ? parentChatArea->teamContextId() : QString());
+                parentChatArea ? parentChatArea->teamContextId() : QString(), _account.data());
             dialog->show();
         });
     }

@@ -24,7 +24,6 @@ class AppNavigationService final : public QObject
 public:
     using NavigationCallback = std::function<void(bool)>;
 
-    static AppNavigationService& instance(Backend& backend);
     AppNavigationService(Storage& storage, PostRepository& repository, QObject* parent = nullptr);
     void setBackend(Backend* session);
     void detachBackend(Backend& session);

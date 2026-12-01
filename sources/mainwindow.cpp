@@ -162,7 +162,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
                     TeamChannelsListDialog::showForTeam(
-                        *owner, *team, ui->channelList);
+                        *owner, *team, ui->channelList, navigationAccount(accountId));
                 }
             }
         });

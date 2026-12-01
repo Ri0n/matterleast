@@ -59,7 +59,6 @@ struct BackendNewPollData;
 class PostRepository;
 class FollowingModel;
 class ConversationsManager;
-class AppNavigationService;
 class AttachmentService;
 class AttachmentUploadService;
 class PostCreateService;
@@ -73,7 +72,7 @@ public:
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
             PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr,
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {},
             AttachmentService* attachments = nullptr);
     // End the session while preserving the externally supplied data store.
     void suspendSession();
@@ -346,8 +345,6 @@ public:
     AttachmentService& attachments();
     FollowingModel& followingModel();
     ConversationsManager& conversations();
-    AppNavigationService& appNavigation();
-    AppNavigationService* existingAppNavigation() const;
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
     ConversationsManager* existingConversations() const;
@@ -492,7 +489,6 @@ private:
     QPointer<PostCreateService>       _postCreator;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
-    QPointer<AppNavigationService> _navigation;
     QPointer<AttachmentService> _attachments;
     ServerDialogsMap				serverDialogsMap;
 
