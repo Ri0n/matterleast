@@ -367,6 +367,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,autoLoginEnabledFlag (true)
 ,avatarsLoaded(0)
 {
+    _savedLoginRetryTimer.setSingleShot(true);
+    connect(&_savedLoginRetryTimer, &QTimer::timeout, this, &Backend::retrySavedLogin);
     _webSocketRetryTimer.setSingleShot(true);
     connect(&_webSocketRetryTimer, &QTimer::timeout, this, [this] {
         if (isLoggedIn && webSocketConnectionState()
@@ -575,6 +577,60 @@ QString replyHeadersForUploadTrace(const QNetworkReply& reply)
 
 void Backend::login (const BackendLoginData& credentials, std::function<void(const QString&)> callback)
 {
+    stopSavedLoginRetry();
+    loginAttempt(credentials, std::move(callback));
+}
+
+void Backend::restoreLogin(const BackendLoginData& credentials,
+                           std::function<void(const QString&)> callback)
+{
+    stopSavedLoginRetry();
+    if (credentials.token.isEmpty() || isLoggedIn) {
+        if (callback) callback({});
+        return;
+    }
+    loginData = credentials;
+    _savedLoginCompletion = std::move(callback);
+    _restoringLogin = true;
+    retrySavedLogin();
+}
+
+void Backend::retrySavedLogin()
+{
+    if (!_restoringLogin || isLoggedIn)
+        return;
+    _savedLoginRetryTimer.stop();
+    const auto credentials = loginData;
+    const auto generation = _savedLoginGeneration;
+    loginAttempt(credentials, [this, generation](const QString& token) {
+        if (!_restoringLogin || generation != _savedLoginGeneration)
+            return;
+        if (token.isEmpty() && lastLoginFailureTransient()) {
+            const int failures = ++_savedLoginFailures;
+            const int delay = failures == 1 ? 1500 : failures == 2 ? 4000
+                : qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+            _savedLoginRetryTimer.start(delay);
+            return;
+        }
+        // Move completion out before invoking user code, which may retire us.
+        auto completion = std::move(_savedLoginCompletion);
+        stopSavedLoginRetry();
+        if (completion) completion(token);
+    });
+}
+
+void Backend::stopSavedLoginRetry()
+{
+    _savedLoginRetryTimer.stop();
+    _restoringLogin = false;
+    _savedLoginCompletion = {};
+    _savedLoginFailures = 0;
+    ++_savedLoginGeneration;
+}
+
+void Backend::loginAttempt(const BackendLoginData& credentials,
+                           std::function<void(const QString&)> callback)
+{
     _sessionEndingNotified = false;
     const bool restartingAfterFailure = _lastLoginFailureTransient;
     _lastLoginFailureTransient = false;
@@ -685,6 +741,10 @@ void Backend::stopWebSocketRetry(bool resetFailures)
 
 void Backend::onNetworkChanged()
 {
+    if (_savedLoginRetryTimer.isActive()) {
+        retrySavedLogin();
+        return;
+    }
     if (!isLoggedIn)
         return;
     const auto state = webSocketConnectionState();
@@ -803,6 +863,7 @@ void Backend::suspendSession()
 
 void Backend::notifySessionEnding()
 {
+    stopSavedLoginRetry();
     if (_sessionEndingNotified)
         return;
     _sessionEndingNotified = true;

@@ -94,8 +94,8 @@ private:
     bool finishLogin(QString loginName, QString displayName, bool persistToken);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
-    // Only retry credential-store / initial admission failures here. Socket
-    // recovery belongs to the protocol client.
+    // Credential-store availability is not a network retry. Backend owns
+    // all retries after saved credentials have been obtained.
     void scheduleRetry();
     void cancelRetry(bool resetFailures = true);
     void retryNow();

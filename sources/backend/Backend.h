@@ -96,6 +96,10 @@ public:
 
 	//login to server (/users/login)
 	void login (const BackendLoginData& loginData, std::function<void(const QString&)> callback);
+    // Retry transient failures of a previously saved session token. Explicit
+    // credential submission uses the one-shot login API above.
+    void restoreLogin(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
 
     // Cancel an unfinished startup login without affecting stored credentials.
     void cancelPendingLogin();
@@ -470,6 +474,10 @@ private:
     void notifySessionEnding();
     void scheduleWebSocketRetry();
     void stopWebSocketRetry(bool resetFailures = true);
+    void loginAttempt(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
+    void retrySavedLogin();
+    void stopSavedLoginRetry();
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
@@ -513,6 +521,11 @@ private:
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
     QTimer _typingExpiryTimer;
+    QTimer _savedLoginRetryTimer;
+    std::function<void(const QString&)> _savedLoginCompletion;
+    bool _restoringLogin = false;
+    quint64 _savedLoginGeneration = 0;
+    int _savedLoginFailures = 0;
     QTimer _webSocketRetryTimer;
     int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;

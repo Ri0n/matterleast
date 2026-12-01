@@ -454,8 +454,8 @@ private slots:
 
     void savedTokenVerificationClassifiesGatewayAndServerOutages()
     {
-        // Verify each Backend request is independent and transient gateway
-        // errors preserve credentials; the retry policy is owned by AccountManager.
+        // The protocol client retries transient gateway failures itself,
+        // retaining the saved token and completing only once.
         for (const QByteArray& status : {QByteArrayLiteral("503 Service Unavailable"),
                                         QByteArrayLiteral("403 Forbidden"),
                                         QByteArrayLiteral("404 Not Found")}) {
@@ -469,22 +469,15 @@ private slots:
                 server, QStringLiteral("saved-work-vpn-token"));
             bool completed = false;
             bool restored = false;
-            int attempts = 0;
-            std::function<void()> verify;
-            verify = [&] {
-                ++attempts;
-                backend.login(saved, [&](const QString& token) {
-                    restored = !token.isEmpty();
-                    if (restored || !backend.lastLoginFailureTransient())
-                        completed = true;
-                    else
-                        QTimer::singleShot(0, &backend, verify);
-                });
-            };
-            verify();
+            int completions = 0;
+            backend.restoreLogin(saved, [&](const QString& token) {
+                ++completions;
+                restored = !token.isEmpty();
+                completed = true;
+            });
             QTRY_VERIFY_WITH_TIMEOUT(completed, 7500);
             QVERIFY(restored);
-            QCOMPARE(attempts, 2);
+            QCOMPARE(completions, 1);
             QCOMPARE(server.identityRequests, 2);
             QVERIFY(backend.loggedIn());
             QCOMPARE(backend.getLoginUser().id, QStringLiteral("vpn-user"));

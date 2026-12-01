@@ -341,15 +341,15 @@ void Account::restoreSavedSession()
         credentials.username = login;
         credentials.token = token;
         qCInfo(accountRestoreLog) << "Verifying saved session for account" << guard->id();
-        session->login(credentials, [guard, session](const QString& token) {
+        session->restoreLogin(credentials, [guard, session](const QString& token) {
             if (!guard || !session || guard->pendingBackend() != session.data())
                 return;
             if (token.isEmpty()) {
-                const bool transient = session->lastLoginFailureTransient();
                 qCWarning(accountRestoreLog)
                     << "Saved session verification did not succeed for account"
-                    << guard->id() << "transient" << transient;
-                guard->restoreFailed(transient);
+                    << guard->id();
+                // The protocol client already handles transient network errors.
+                guard->restoreFailed(false);
                 return;
             }
             const auto* configuration = guard->record();
@@ -391,7 +391,7 @@ void Account::scheduleRetry()
     if (_manuallyDisconnected || _retryTimer.isActive())
         return;
     const int delay = retryDelayMs(++_retryFailures);
-    qCInfo(accountRestoreLog) << "Saved-session admission retry" << id() << "in" << delay << "ms";
+    qCInfo(accountRestoreLog) << "Credential-store retry" << id() << "in" << delay << "ms";
     _retryTimer.start(delay);
 }
 
@@ -421,6 +421,8 @@ void Account::onNetworkChanged()
 {
     if (auto* session = backend())
         session->onNetworkChanged();
+    else if (auto* candidate = pendingBackend())
+        candidate->onNetworkChanged();
     if (_retryTimer.isActive())
         retryNow();
 }
