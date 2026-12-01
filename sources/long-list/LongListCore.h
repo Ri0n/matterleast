@@ -30,6 +30,8 @@ namespace Mattermost {
 
 // Numeric geometry of a virtual list in integer logical pixels.
 // One instance per viewport; no QWidget, scrollbar, source or item objects.
+// Range queries take an effective (already clamped) content offset. Offset
+// computations return unclamped values; the adapter applies its scroll bounds.
 class LongListCore
 {
 public:

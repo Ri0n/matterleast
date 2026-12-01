@@ -94,8 +94,8 @@ void LongListCore::setValue(int index, int value)
 
 void LongListCore::add(int index, qint64 delta)
 {
-    for (int pos = index + 1; pos < fenwick.size(); pos += pos & -pos) {
-        fenwick[pos] += delta;
+    for (qint64 pos = qint64(index) + 1; pos < fenwick.size(); pos += pos & -pos) {
+        fenwick[static_cast<int>(pos)] += delta;
     }
 }
 
@@ -143,9 +143,9 @@ int LongListCore::indexAtPixel(qint64 pixel) const
 
     for (; bit != 0; bit >>= 1) {
         const qint64 next = qint64(index) + bit;
-        if (next < fenwick.size() && accumulated + fenwick.at(next) <= pixel) {
+        if (next < fenwick.size() && accumulated + fenwick.at(static_cast<int>(next)) <= pixel) {
             index = static_cast<int>(next);
-            accumulated += fenwick.at(next);
+            accumulated += fenwick.at(static_cast<int>(next));
         }
     }
 
@@ -155,7 +155,7 @@ int LongListCore::indexAtPixel(qint64 pixel) const
 LongListCore::Range LongListCore::visibleRange(qint64 top, int viewportHeight) const
 {
     Range result;
-    if (size() <= 0 || viewportHeight <= 0 || totalHeight() <= 0) {
+    if (size() <= 0 || viewportHeight <= 0) {
         return result;
     }
 
@@ -199,7 +199,7 @@ LongListCore::Range LongListCore::desiredRange(qint64 top, int viewportHeight, i
                                 std::max(0, visible.first - margin));
         result.last = std::max(result.last,
                                std::min(size() - 1,
-                                        visible.last + margin));
+                                        visible.last + std::min(margin, size() - 1 - visible.last)));
     }
     return result;
 }
