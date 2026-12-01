@@ -85,15 +85,16 @@ private:
 
 PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent, Account* account)
     : QWidget(parent)
-    , _account(account)
+    , _account(account ? account : qobject_cast<Account*>(backendInstance.parent()))
     , backend(backendInstance)
     , mode(viewMode)
 {
     buildUi();
 
     if (mode == Mode::Drafts) {
-        connect(&DraftService::instance(backend), &DraftService::draftsChanged,
-                this, &PostCollectionView::refreshDrafts);
+        if (_account)
+            connect(&_account->drafts(), &DraftService::draftsChanged,
+                    this, &PostCollectionView::refreshDrafts);
     } else if (mode == Mode::Saved) {
         connect(&backend, &Backend::onFlaggedPostChanged,
                 this, &PostCollectionView::handleFlaggedPostChanged);
@@ -288,7 +289,8 @@ void PostCollectionView::activateDrafts()
         return;
     }
     refreshDrafts();
-    DraftService::instance(backend).syncAllTeams();
+    if (_account)
+        _account->drafts().syncAllTeams();
 }
 
 void PostCollectionView::activateRecentMentions()
@@ -311,7 +313,9 @@ void PostCollectionView::refreshDrafts()
 
     ++generation;
 
-    const QVector<DraftEntry> drafts = DraftService::instance(backend).drafts();
+    if (!_account)
+        return;
+    const QVector<DraftEntry> drafts = _account->drafts().drafts();
     const BackendUser& currentUser = backend.getLoginUser();
     const QString senderName = currentUser.getDisplayName();
 
@@ -914,8 +918,8 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
             const QString draftKey = draftKeyByPostId.value(post.id);
             connect(remove, &QPushButton::clicked, this,
                     [this, draftKey] {
-                if (!draftKey.isEmpty()) {
-                    DraftService::instance(backend).removeDraftByKey(draftKey);
+                if (_account && !draftKey.isEmpty()) {
+                    _account->drafts().removeDraftByKey(draftKey);
                 }
             });
         } else {
