@@ -224,7 +224,7 @@ void PostRepository::initializeResidentMemory()
 }
 
 void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
-                                          bool forceAdmission)
+                                          bool forceAdmission, quint64 serverObservation)
 {
     const QString postId = postObject.value(QStringLiteral("id")).toString();
     const QString channelId = postObject.value(QStringLiteral("channel_id")).toString();
@@ -253,12 +253,14 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
         ResidentBodyState state;
         state.accountedBytes = bytes;
         state.touchedAt = now;
+        state.serverObservation = serverObservation;
         residentBodies.insert(key, state);
         residentAccountedBytes += bytes;
     } else {
         residentAccountedBytes += bytes - it->accountedBytes;
         it->accountedBytes = bytes;
         it->touchedAt = now;
+        it->serverObservation = std::max(it->serverObservation, serverObservation);
     }
 
     if (residentAccountedBytes > configuredHardBytes()) {
@@ -293,6 +295,8 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
     }
 
     residentLeaseCounts[key] = residentLeaseCounts.value(key, 0) + 1;
+    if (!post.isDeleted)
+        queuePostValidation(key);
     if (residentAccountedBytes > configuredHardBytes()) {
         scheduleResidentSweep();
     }
@@ -301,16 +305,32 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
 
 void PostRepository::validateLeasedPosts()
 {
+    postRecoveryFence = nextObservationSequence();
     ++postValidationGeneration;
-    postValidationQueue = residentLeaseCounts.keys();
+    postValidationQueue.clear();
+    postValidationPending.clear();
     postValidationInFlight = 0;
-    pumpPostValidation();
+    for (const auto& key : residentLeaseCounts.keys())
+        queuePostValidation(key);
+}
+
+void PostRepository::queuePostValidation(const QString& key)
+{
+    if (!backend || !postRecoveryFence || postValidationPending.contains(key)
+        || residentBodies.value(key).serverObservation >= postRecoveryFence)
+        return;
+    postValidationPending.insert(key);
+    postValidationQueue.push_back(key);
+    // A page merge may materialize a widget before its authoritative body has
+    // been accounted. Defer dispatch so that such bodies need no extra GET.
+    if (postValidationQueue.size() == 1)
+        QTimer::singleShot(0, this, &PostRepository::pumpPostValidation);
 }
 
 void PostRepository::pumpPostValidation()
 {
-    // Only bodies pinned by live consumers need immediate validation. Ordinary
-    // history pagination remains responsible for cold and evicted bodies.
+    // Active bodies are validated immediately; cold cached bodies join this
+    // queue only when acquired by a consumer after the recovery fence.
     constexpr int MaxConcurrent = 4;
     while (backend && postValidationInFlight < MaxConcurrent && !postValidationQueue.isEmpty()) {
         const QString key = postValidationQueue.takeLast();
@@ -318,20 +338,26 @@ void PostRepository::pumpPostValidation()
         const QString postId = key.section(QChar(0x1f), 1);
         auto* channel = storage.getChannelById(channelId);
         if (!channel || !isPostLeased(channelId, postId)
-            || !channel->postIdToPost.contains(postId))
+            || !channel->postIdToPost.contains(postId)
+            || channel->postIdToPost.value(postId)->isDeleted
+            || residentBodies.value(key).serverObservation >= postRecoveryFence) {
+            postValidationPending.remove(key);
             continue;
+        }
 
         ++postValidationInFlight;
         const auto generation = postValidationGeneration;
         QPointer<PostRepository> guard(this);
         coalescedGet(QStringLiteral("posts/") + postId + QStringLiteral("?include_deleted=false"),
-            [guard, generation, channelId, postId](QVariant status, const QJsonDocument& doc,
+            [guard, generation, key, channelId, postId](QVariant status, const QJsonDocument& doc,
                                                  const RequestContext& request) {
                 if (!guard || guard->postValidationGeneration != generation)
                     return;
                 --guard->postValidationInFlight;
+                guard->postValidationPending.remove(key);
                 auto* channel = guard->storage.getChannelById(channelId);
                 if (channel && channel->postIdToPost.contains(postId)
+                    && request.observationSequence >= guard->postRecoveryFence
                     && guard->residentObservations.value(postId).sequence <= request.observationSequence) {
                     const auto object = doc.object();
                     if (status.toInt() == QNetworkReply::NoError
@@ -354,7 +380,7 @@ void PostRepository::pumpPostValidation()
                             channel->deletePost(postId);
                     }
                 }
-                guard->pumpPostValidation();
+                if (guard) guard->pumpPostValidation();
             });
     }
 }

@@ -199,6 +199,7 @@ void PostRepository::setBackend(Backend* session)
     ++sessionGeneration;
     ++postValidationGeneration;
     postValidationQueue.clear();
+    postValidationPending.clear();
     postValidationInFlight = 0;
     auto pending = std::move(inFlightGets);
     inFlightGets.clear();
@@ -262,6 +263,7 @@ void PostRepository::clear()
     residentObservations.clear();
     residentBodies.clear();
     residentLeaseCounts.clear();
+    postRecoveryFence = 0;
     residentAccountedBytes = 0;
 }
 
@@ -315,7 +317,7 @@ quint64 PostRepository::cachePostObject(const QJsonObject& postObject)
     noteResidentObservation(postObject, sourceObservation);
 
     const QString channelId = postObject.value(QStringLiteral("channel_id")).toString();
-    noteResidentSnapshot(postObject, false);
+    noteResidentSnapshot(postObject, false, sourceObservation);
     if (shouldCacheChannelOnDisk(channelId)) {
         QJsonObject posts;
         posts.insert(postId, postObject);
@@ -1152,7 +1154,7 @@ void PostRepository::ingest(BackendChannel& channel,
     // must nevertheless reach every presentation of that object.
     channel.mergePostContext(newestFirst, acceptedPosts, !quiet);
     for (auto it = acceptedPosts.constBegin(); it != acceptedPosts.constEnd(); ++it) {
-        noteResidentSnapshot(it->toObject(), true);
+        noteResidentSnapshot(it->toObject(), true, sourceObservation);
     }
     pruneResidentObservations();
 }

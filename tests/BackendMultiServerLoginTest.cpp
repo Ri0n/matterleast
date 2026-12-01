@@ -923,9 +923,14 @@ private slots:
         QCOMPARE(oldChannel->display_name, QStringLiteral("After"));
         QTRY_COMPARE(post->message, QStringLiteral("Edited"));
         QCOMPARE(oldChannel->postIdToPost.value(post->id), post);
+        // A cold resident is not fetched by recovery. Its next consumer
+        // validates it lazily, including deletion missed while disconnected.
+        lease = {};
         server.cachedPostMissing = true;
         session->reconcileAfterEventGap();
         QTRY_COMPARE(recovered.size(), 2);
+        QVERIFY(!post->isDeleted);
+        lease = account->posts().leasePost(*post);
         QTRY_VERIFY(post->isDeleted);
         QCOMPARE(account->backend(), session);
     }

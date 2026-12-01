@@ -20,6 +20,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
+#include <QSet>
 #include <QTimer>
 #include <QVariant>
 #include <QVector>
@@ -297,9 +298,11 @@ private:
     void noteResidentPostObservation(const QString& postId, quint64 observation);
     void pruneResidentObservations();
     void validateLeasedPosts();
+    void queuePostValidation(const QString& key);
     void pumpPostValidation();
     void initializeResidentMemory();
-    void noteResidentSnapshot(const QJsonObject& postObject, bool forceAdmission);
+    void noteResidentSnapshot(const QJsonObject& postObject, bool forceAdmission,
+                              quint64 serverObservation = 0);
     void scheduleResidentSweep();
     void sweepResidentBodies();
     void releasePostLease(const QString& channelId, const QString& postId);
@@ -320,6 +323,7 @@ private:
     struct ResidentBodyState {
         qint64 accountedBytes = 0;
         qint64 touchedAt = 0;
+        quint64 serverObservation = 0;
     };
 
     QHash<QString, QList<JsonCallback>> inFlightGets;
@@ -328,6 +332,8 @@ private:
     QHash<QString, ResidentBodyState> residentBodies;
     QHash<QString, int> residentLeaseCounts;
     QStringList postValidationQueue;
+    QSet<QString> postValidationPending;
+    quint64 postRecoveryFence = 0;
     int postValidationInFlight = 0;
     quint64 postValidationGeneration = 0;
     qint64 residentAccountedBytes = 0;
