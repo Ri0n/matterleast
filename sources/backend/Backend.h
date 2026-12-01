@@ -331,6 +331,8 @@ public:
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
+    // Recover an authenticated stream whose event backlog is no longer available.
+    void reconcileAfterEventGap();
 
     // Protocol events, independent of presentation or subscription.
     void noteUserTyping(const QString& channelId, const QString& parentId,
@@ -442,6 +444,8 @@ signals:
     void realtimeStreamConfirmed(bool isReconnect, bool continuityVerified);
     // This session cannot guarantee continuity; the owner may retire it.
     void realtimeRecoveryFailed();
+    // The catalog has been reconciled in-place; refresh read cursors from scratch.
+    void realtimeGapCatalogRecovered();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
     void onWebSocketDisconnect ();
@@ -463,6 +467,9 @@ signals:
                            const QJsonObject& broadcast);
 private:
     void resetSession(bool clearStorage);
+    void recoverCatalogSnapshot(quint64 generation, int attempt);
+    void failGapRecovery();
+    void applyOwnChannelCatalog(const QJsonArray& channels);
     void notifySessionEnding();
     void fetchChannelMembershipPage(const QString& userId, int page, QJsonArray accumulated,
                                     std::function<void(bool, const QJsonArray&)> callback);
@@ -515,6 +522,9 @@ private:
     bool							autoLoginEnabledFlag;
     bool _accountDataStarted = false;
     bool _accountCatalogReady = false;
+    bool _gapRecoveryPending = false;
+    quint64 _gapRecoveryGeneration = 0;
+    quint64 _catalogEventRevision = 0;
     bool _lastLoginFailureTransient = false;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;

@@ -272,23 +272,24 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
         emit realtimeStreamConfirmed(isReconnect, !needsHttpResync);
         if (!isLoggedIn)
             return;
+        if (needsHttpResync || _gapRecoveryPending) {
+            reconcileAfterEventGap();
+            return;
+        }
         if (isReconnect) {
-            if (needsHttpResync) {
-                // Until authoritative in-place reconciliation is implemented,
-                // this session cannot prove a consistent event stream.
-                emit realtimeRecoveryFailed();
-                // Standalone clients might not have a retirement consumer.
-                // Never leave an unverified session running in that case.
-                if (isLoggedIn)
-                    prepareForLogout();
-                return;
-            }
             reconcileAfterReliableReplay();
             if (!isLoggedIn)
                 return;
         }
         CustomEmojiService::instance(*this).resetSession();
         emit onWebSocketConnect();
+    });
+
+    connect(&webSocketConnector, &WebSocketConnector::catalogEventReceived, this,
+            [this] { ++_catalogEventRevision; });
+    connect(&webSocketConnector, &WebSocketConnector::onDisconnect, this, [this] {
+        if (_gapRecoveryPending)
+            ++_gapRecoveryGeneration;
     });
 
     connect(this, &Backend::onFlaggedPostChanged, this,
@@ -767,6 +768,8 @@ void Backend::notifySessionEnding()
     if (_sessionEndingNotified)
         return;
     _sessionEndingNotified = true;
+    _gapRecoveryPending = false;
+    ++_gapRecoveryGeneration;
     emit sessionEnding();
 }
 
@@ -1361,16 +1364,7 @@ void Backend::retrieveOwnChannelMemberships()
                 return;
             }
 
-            for (const QJsonValue& value : doc.array()) {
-                const QJsonObject data = value.toObject();
-                auto* existing = storage.getChannelById(data.value(QStringLiteral("id")).toString());
-                if (existing && existing->type == BackendChannel::groupChannel
-                    && BackendChannel::getChannelType(data) == BackendChannel::privateChannel) {
-                    applyConvertedGroupChannel(data);
-                }
-            }
-            storage.reconcileOwnChannels(doc.array());
-
+            applyOwnChannelCatalog(doc.array());
             emit onAllTeamChannelsPopulated();
         }));
 }

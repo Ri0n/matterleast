@@ -159,6 +159,12 @@ void ConversationsManager::setBackend(Backend* session)
     auto* context = sessionConnections.data();
     connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::realtimeGapCatalogRecovered, context, [this] {
+        activityTracker.beginMembershipEpoch();
+        ++membershipRequestGeneration;
+        membershipsLoading = false;
+        membershipsLoaded = false;
+    });
     connect(session, &Backend::serverChannelActivitySnapshot, context,
             [this](const QJsonArray& memberships) { applyChannelMemberships(memberships, true); });
     connect(session, &Backend::serverChannelViewed, context,
@@ -1316,8 +1322,9 @@ void ConversationsManager::retrieveChannelMemberships(std::function<void()> call
     }
 
     const QPointer<QObject> context(sessionConnections);
-    backend->fetchChannelMemberships([this, context](bool success, const QJsonArray& memberships) {
-        if (!context)
+    backend->fetchChannelMemberships([this, context, generation = ++membershipRequestGeneration](
+                                          bool success, const QJsonArray& memberships) {
+        if (!context || generation != membershipRequestGeneration)
             return;
         if (!success) {
             membershipsLoading = false;

@@ -873,6 +873,41 @@ private slots:
         checkCookies(serverTwo.profileCookies, "token-two", "token-one");
     }
 
+    void eventGapRefreshesCatalogWithoutReplacingSession()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("gap-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QJsonObject team{{"id", "gap-team"}, {"name", "gap"}, {"display_name", "Before"}};
+        QJsonObject channel{{"id", "gap-channel"}, {"team_id", "gap-team"},
+                            {"type", "O"}, {"name", "gap"}, {"display_name", "Before"}};
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        bool ready = false;
+        account->login(credentials(server, QStringLiteral("gap-token")), {},
+                       [&](bool success, const QString&) { ready = success; },
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        auto* session = account->backend();
+        QVERIFY(session);
+        QTRY_VERIFY(session->accountCatalogReady());
+        QPointer<BackendTeam> oldTeam(account->storage()->getTeamById(QStringLiteral("gap-team")));
+        QPointer<BackendChannel> oldChannel(account->storage()->getChannelById(QStringLiteral("gap-channel")));
+        QVERIFY(oldTeam && oldChannel);
+        team.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        channel.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        QSignalSpy recovered(session, &Backend::realtimeGapCatalogRecovered);
+        session->reconcileAfterEventGap();
+        QTRY_COMPARE(recovered.size(), 1);
+        QCOMPARE(account->backend(), session);
+        QCOMPARE(account->storage()->getTeamById(QStringLiteral("gap-team")), oldTeam.data());
+        QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
+        QCOMPARE(oldChannel->display_name, QStringLiteral("After"));
+    }
+
     void reconnectReusesCanonicalStorageAndRefreshesCatalog()
     {
         FakeMattermostServer server(QByteArrayLiteral("persistent-user"));
