@@ -12,7 +12,7 @@
 #include <QString>
 
 #include "AbstractPostSource.h"
-#include "ManualUnreadVisibilityGate.h"
+#include "TimelineReadState.h"
 #include "PostListWidget.h"
 
 class QFrame;
@@ -177,21 +177,13 @@ private:
     bool readCursorUpdatePending_ = false;
     bool authorRunRefreshPending_ = false;
     bool _initialScrollBarPulsePending = true;
-    ManualUnreadVisibilityGate manualUnreadGate_;
 
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
-    bool autoUnreadHeadConsumed_ = false;
-    bool manualUnreadTail_ = false;
     int previousScrollValue_ = 0;
     int pendingUnreadIndex_ = -1;
-    uint64_t observedReadAt_ = 0;
-    uint64_t lastServerBoundarySeen_ = 0;
-    QString observedReadPostId_;
+    TimelineReadState readState_;
     QTimer* readProgressTimer_ = nullptr;
-    bool readProgressInFlight_ = false;
-    uint64_t readProgressSentAt_ = 0;
-    int readProgressGeneration_ = 0;
 
     bool messageSelectionMode_ = false;
     bool messageSelectionDragActive_ = false;

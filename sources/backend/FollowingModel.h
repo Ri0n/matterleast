@@ -125,6 +125,8 @@ public:
                                const QString& rootId, quint64 timestamp,
                                const QString& nextUnreadPostId,
                                const std::function<void(bool)>& completed);
+    void reconcileReadCheckpoint(ConversationsManager& conversations, BackendChannel& channel,
+                                 const QString& rootId, bool observedAuthoritativeTail);
     void requestMarkUnread(ConversationsManager& conversations, BackendChannel& channel,
                            const QString& rootId, const QString& postId,
                            const QString& teamContextId,

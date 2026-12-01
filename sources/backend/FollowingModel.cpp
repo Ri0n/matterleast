@@ -810,6 +810,27 @@ bool FollowingModel::checkpointReadThrough(ConversationsManager& conversations,
     return true;
 }
 
+void FollowingModel::reconcileReadCheckpoint(ConversationsManager& conversations,
+                                               BackendChannel& channel,
+                                               const QString& rootId,
+                                               bool observedAuthoritativeTail)
+{
+    if (!rootId.isEmpty()) {
+        refreshThreads();
+        if (observedAuthoritativeTail) {
+            if (const auto* entry = findEntry(channel.id, rootId)) {
+                if (!entry->teamId.isEmpty())
+                    markThreadRead(entry->teamId, rootId);
+            }
+        }
+        return;
+    }
+
+    refresh();
+    if (observedAuthoritativeTail)
+        conversations.acknowledgeChannelRead(channel);
+}
+
 void FollowingModel::requestMarkUnread(ConversationsManager& conversations,
                                        BackendChannel& channel, const QString& rootId,
                                        const QString& postId, const QString& teamContextId,
