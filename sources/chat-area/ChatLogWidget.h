@@ -133,6 +133,7 @@ private:
     int firstUnreadEdgeIndex() const;
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();
+    void scheduleUnreadEdgeFinalize();
     void reconcileUnreadTarget(bool mappingChanged = false);
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
@@ -171,6 +172,7 @@ private:
     TimelineNavigationState navigation_;
     QString pendingHighlightPostId;
     bool navigationFinalizePending_ = false;
+    bool unreadFinalizePending_ = false;
     quint64 sourceRevision_ = 0;
     bool readCursorUpdatePending_ = false;
     bool authorRunRefreshPending_ = false;

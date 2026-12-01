@@ -85,6 +85,9 @@ public:
         phase_ = Phase::Locked;
     }
 
+    // An identity remap does not consume a pending reflow.
+    void remapped(int index) { index_ = index; }
+
     void targetReflow()
     {
         if (phase_ == Phase::Locked)

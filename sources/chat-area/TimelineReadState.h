@@ -32,7 +32,10 @@ public:
         sentAt_ = 0;
         manualTail_ = false;
         headConsumed_ = false;
+        ++markerRevision_;
     }
+
+    quint64 markerRevision() const { return markerRevision_; }
 
     void markUnread(const QString& id, bool lowerEdgeVisible)
     {
@@ -114,6 +117,7 @@ private:
     Position observed_;
     quint64 sentAt_ = 0;
     quint64 token_ = 0;
+    quint64 markerRevision_ = 0;
     bool inFlight_ = false;
     bool manualTail_ = false;
     bool headConsumed_ = false;
