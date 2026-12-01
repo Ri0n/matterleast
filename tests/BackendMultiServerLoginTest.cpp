@@ -24,6 +24,7 @@
 #include "backend/ServerUiService.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
+#include "AccountTestSession.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/NavigationUiController.h"
 #include "mainwindow.h"
@@ -2101,7 +2102,8 @@ private slots:
         FakeMattermostServer server(QByteArrayLiteral("exit-account"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Account account(QStringLiteral("exit-account-local"), nullptr);
-        Backend backend(&account);
+        auto backendSession = AccountTestSession::create(account);
+        Backend& backend = *backendSession;
         bool ready = false;
         backend.login(credentials(server, QStringLiteral("saved-token")),
                       [&](const QString& token) { ready = !token.isEmpty(); });
@@ -2114,7 +2116,7 @@ private slots:
         window->setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window->bindViewNavigation(&view);
         backend.startAccountData();
-        QVERIFY(window->attachNavigationBackend(backend));
+        QVERIFY(window->attachNavigationAccount(account));
         window->selectPresentationBackend(&backend);
         auto& navigation = NavigationUiController::instance(*window);
 

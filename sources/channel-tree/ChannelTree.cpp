@@ -403,6 +403,17 @@ void ChannelTree::attachTeamToAccountRoot(QTreeWidgetItem* team)
     team->setHidden(!visible);
 }
 
+bool ChannelTree::registerAccount(Account& account)
+{
+    auto* backend = account.backend();
+    if (!backend || &backend->getStorage() != account.storage())
+        return false;
+    if (!registerAccountBackend(account.id(), *backend))
+        return false;
+    _attachedAccounts.insert(account.id(), &account);
+    return true;
+}
+
 bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& backend)
 {
     if (accountId.isEmpty())
@@ -462,6 +473,7 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         }
     }
     _accountBackends.remove(accountId);
+    _attachedAccounts.remove(accountId);
     for (auto userIt = connectedSidebarUsers.begin();
          userIt != connectedSidebarUsers.end();) {
         if (userIt->first == accountId)
@@ -482,16 +494,13 @@ void ChannelTree::setAccountManager(AccountManager& manager)
 
 Account* ChannelTree::accountForId(const QString& accountId) const
 {
+    const QString id = accountId.isEmpty()
+        ? accountIdForBackend(backendForAccount({})) : accountId;
     if (_accountManager) {
-        if (auto* account = _accountManager->account(accountId))
+        if (auto* account = _accountManager->account(id))
             return account;
     }
-    // An attached session always has one durable owner, even for a sidebar
-    // composed independently of the account catalog.
-    auto* session = backendForAccount(accountId);
-    auto* account = session ? qobject_cast<Account*>(session->parent()) : nullptr;
-    return account && account->backend() == session
-        && (accountId.isEmpty() || account->id() == accountId) ? account : nullptr;
+    return _attachedAccounts.value(id).data();
 }
 
 Backend* ChannelTree::backendForAccount(const QString& accountId) const

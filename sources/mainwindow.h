@@ -70,7 +70,7 @@ public:
     Backend& backendInstance() const;
     // Attach an already initialized account's navigation to the same central
     // surface. Does not switch the selected profile or restart its services.
-    bool attachNavigationBackend(Backend& source);
+    bool attachNavigationAccount(Account& account);
     void detachNavigationBackend(Backend& source);
     void selectPresentationBackend(Backend* source);
     void setVisibleAccounts(const QStringList& ids, const QHash<QString, QString>& labels,

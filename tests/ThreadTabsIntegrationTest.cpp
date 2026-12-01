@@ -293,10 +293,9 @@ public:
 // account-qualified View persistence format is implemented. They attach a
 // real account through the normal MainWindow path; only their snapshot
 // readiness gate is a fixture concern.
-bool attachSnapshotFixture(MainWindow& window, Backend& backend)
+bool attachSnapshotFixture(MainWindow& window, Account& account)
 {
-    const auto* account = qobject_cast<const Account*>(backend.parent());
-    if (!account) return false;
+    Backend& backend = *account.backend();
     auto* tree = window.findChild<ChannelTree*>(QStringLiteral("channelList"));
     if (!tree) return false;
 
@@ -322,8 +321,8 @@ bool attachSnapshotFixture(MainWindow& window, Backend& backend)
         state->populatedTeams.insert(teamId);
         restore();
     });
-    window.setVisibleAccounts({account->id()}, {}, QStringLiteral("recent"));
-    if (!window.attachNavigationBackend(backend)) return false;
+    window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
+    if (!window.attachNavigationAccount(account)) return false;
     window.selectPresentationBackend(&backend);
     ConversationsManager::instance(backend).retrieveChannelMemberships([state, restore] {
         state->membershipsReady = true;
@@ -471,7 +470,7 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
         AppNavigationService::instance(backend).openChannel("channel");
@@ -511,8 +510,8 @@ private slots:
         auto* tabs = window.findChild<QTabBar*>("navigationTabs");
         QVERIFY(tabs);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backend));
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(window.attachNavigationAccount(account));
+        QVERIFY(window.attachNavigationAccount(account));
         window.selectPresentationBackend(&backend);
         QCOMPARE(window.backendOrNull(), &backend);
         QCOMPARE(window.findChild<ChannelTree*>("channelList"), tree);
@@ -596,7 +595,7 @@ private slots:
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         QTRY_VERIFY(backend.getStorage().getChannelById(QStringLiteral("channel")));
         QTRY_COMPARE(server.accountChannelLookups.size(), 1);
@@ -673,7 +672,7 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         auto* sidebar = window.findChild<QMenu*>(
             QStringLiteral("sidebarMainMenu"));
         QVERIFY(sidebar);
@@ -746,7 +745,7 @@ private slots:
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
-            QVERIFY(attachSnapshotFixture(window, backend));
+            QVERIFY(attachSnapshotFixture(window, account));
             window.show();
             QTRY_VERIFY(window.findChild<QTabBar*>(QStringLiteral("navigationTabs")));
             QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
@@ -799,7 +798,7 @@ private slots:
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
-            QVERIFY(attachSnapshotFixture(window, backend));
+            QVERIFY(attachSnapshotFixture(window, account));
             window.show();
             // No manual restore call: exercise the real startup readiness path.
             QTRY_VERIFY(NavigationUiController::instance(window).findThread("channel", rootId(204)));
@@ -850,7 +849,7 @@ private slots:
         QVERIFY(channel);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
@@ -900,7 +899,7 @@ private slots:
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -953,7 +952,7 @@ private slots:
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1000, 700);
         window.show();
         // The navigation controller owns the tab bar and is constructed lazily.
@@ -1021,7 +1020,7 @@ private slots:
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1000, 700);
         window.show();
         auto& ui = NavigationUiController::instance(window);
@@ -1113,7 +1112,7 @@ private slots:
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -1245,7 +1244,7 @@ private slots:
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         QTRY_VERIFY(ui.findThread("channel", rootId(205)));
@@ -1278,7 +1277,7 @@ private slots:
         backend.getStorage().addUser(QJsonObject {{"id", "other-user"}, {"username", "other"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team")
                     && ConversationsManager::instance(backend).teamState("team")->category("dm"));
@@ -1349,7 +1348,7 @@ private slots:
         auto& sidebar = ConversationsManager::instance(backend);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         sidebar.retrieveChannelMemberships();
         QTRY_VERIFY(sidebar.usesRootUnreadCounts(*channel));
         QVERIFY(!sidebar.isChannelUnread(*channel));
@@ -1403,7 +1402,7 @@ private slots:
         auto& sidebar = ConversationsManager::instance(backend);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         NavigationUiController::instance(window);
         sidebar.setChannelMentioned(channel->id, true);
@@ -1460,7 +1459,7 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
@@ -1555,7 +1554,7 @@ private slots:
         QSystemTrayIcon tray;
         qInfo("Viewport restore: construct window");
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
@@ -1667,7 +1666,7 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
@@ -1759,7 +1758,7 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
@@ -1910,7 +1909,7 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
@@ -2039,7 +2038,7 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
@@ -2137,7 +2136,7 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
@@ -2202,7 +2201,7 @@ private slots:
         channel->addPost(post(1)); // Only the first Following entry has a resident root.
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
@@ -2714,7 +2713,7 @@ private slots:
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(window.attachNavigationAccount(account));
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
         QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team"));
@@ -2766,7 +2765,7 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window.bindViewNavigation(&view);
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(window.attachNavigationAccount(account));
         window.selectPresentationBackend(&backend);
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
@@ -2829,8 +2828,8 @@ private slots:
         auto* stack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
         QVERIFY(tree && tabs && stack);
         const auto splitters = window.findChildren<QSplitter*>();
-        QVERIFY(window.attachNavigationBackend(first));
-        QVERIFY(window.attachNavigationBackend(second));
+        QVERIFY(window.attachNavigationAccount(accountA));
+        QVERIFY(window.attachNavigationAccount(accountB));
         window.selectPresentationBackend(&first);
         window.resize(1100, 700);
         window.show();
@@ -2895,7 +2894,7 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         backendA.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backendA));
+        QVERIFY(window.attachNavigationAccount(accountA));
         window.selectPresentationBackend(&backendA);
         window.resize(1100, 700);
         window.show();
@@ -2912,7 +2911,7 @@ private slots:
         QVERIFY(teamB);
         QVERIFY(backendB.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Chat B"}}));
-        QVERIFY(window.attachNavigationBackend(backendB));
+        QVERIFY(window.attachNavigationAccount(accountB));
         tree->addTeam(backendB, *teamB);
         ConversationsManager::instance(backendB).retrieveCategories(*teamB);
         QTRY_VERIFY(ConversationsManager::instance(backendB).teamState("team")
@@ -2995,8 +2994,8 @@ private slots:
         window.bindViewNavigation(&view);
         backendA.startAccountData();
         backendB.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backendA));
-        QVERIFY(window.attachNavigationBackend(backendB));
+        QVERIFY(window.attachNavigationAccount(accountA));
+        QVERIFY(window.attachNavigationAccount(accountB));
         window.selectPresentationBackend(&backendA);
         window.show();
         QTRY_VERIFY(backendA.getStorage().getChannelById(QStringLiteral("channel")));

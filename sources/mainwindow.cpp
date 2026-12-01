@@ -252,18 +252,22 @@ Backend* MainWindow::navigationBackend(const QString& accountId) const
 
 bool MainWindow::admitsNavigationBackend(const Backend& source) const
 {
-    const auto* account = qobject_cast<const Account*>(source.parent());
-    return account && navigationBackend(account->id()) == &source;
+    const QString id = ui->channelList->accountIdForBackend(&source);
+    const auto* account = navigationAccount(id);
+    return !id.isEmpty() && account && account->backend() == &source
+        && navigationBackend(id) == &source;
 }
 
-bool MainWindow::attachNavigationBackend(Backend& source)
+bool MainWindow::attachNavigationAccount(Account& owner)
 {
-    const auto* account = qobject_cast<const Account*>(source.parent());
-    if (!account || !source.getStorage().loginUser) return false;
-    if (!ui->channelList->registerAccountBackend(account->id(), source)) return false;
+    auto* account = &owner;
+    auto* session = owner.backend();
+    if (!session || !owner.storage()->loginUser) return false;
+    if (!ui->channelList->registerAccount(owner)) return false;
+    Backend& source = *session;
     auto& navigation = NavigationUiController::instance(*this);
     navigation.attachBackend(source);
-    auto& service = AppNavigationService::instance(source);
+    auto& service = owner.navigation();
     const QPointer<Backend> sessionGuard(&source);
     if (service.bindPresentation(*this,
             [this, sessionGuard](const QString& channelId, const QString& rootId, bool restoreBookmark) {

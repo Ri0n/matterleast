@@ -113,6 +113,7 @@ public:
     bool setVisibleAccountRoots(const QStringList& accountIds,
                                 const QHash<QString, QString>& labels = {});
     // The AccountManager owns Backend lifetimes; this tree only observes them.
+    bool registerAccount(Account& account);
     bool registerAccountBackend(const QString& accountId, Backend& backend);
     // Populate this same tree from an already loaded account snapshot.
     // Must not cause another fetch of the server's sidebar categories.
@@ -346,6 +347,7 @@ private:
     QPointer<Backend>                   backendForSidebar;
     QString                             _boundAccountId;
     QPointer<AccountManager>            _accountManager;
+    QMap<QString, QPointer<Account>>     _attachedAccounts;
     QMap<QString, QPointer<Backend>>     _accountBackends;
     QMap<ScopedId, QPointer<BackendTeam>> _observedTeams;
     QTreeWidgetItem* _sharedConversationsRoot = nullptr;

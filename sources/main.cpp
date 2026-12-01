@@ -95,7 +95,7 @@ public:
 
 private:
     void ensureMainWindow();
-    void attachAccountPresentation(Backend& backend, bool activate);
+    void attachAccountPresentation(Account& account, bool activate);
     void retireAccountPresentation(Account* account, Backend* backend);
     void populateAccountMenu(QMenu& menu);
     void selectAccount(const QString& accountId, bool presentWindow = false);
@@ -237,7 +237,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             [this](Account* account, Backend* backend) {
         trayBadges.watch(*backend);
         accountNotifications.watch(*backend);
-        attachAccountPresentation(*backend,
+        attachAccountPresentation(*account,
                             account->id() == runtime.accounts().selectedAccountId());
     });
     connect(&runtime.accounts(), &AccountManager::accountUnregistered, this,
@@ -427,11 +427,10 @@ void MattermostApplication::populateAccountMenu(QMenu& menu)
                    [this] { openLoginWindow(); });
 }
 
-void MattermostApplication::attachAccountPresentation(Backend& backend, bool activate)
+void MattermostApplication::attachAccountPresentation(Account& account, bool activate)
 {
     ensureMainWindow();
-    if (!runtime.accounts().accountForBackend(&backend)
-        || !mainWindow->attachNavigationBackend(backend)) {
+    if (!mainWindow->attachNavigationAccount(account)) {
         qCritical("Unable to attach account presentation");
         return;
     }

@@ -57,7 +57,6 @@ namespace Mattermost {
 
 struct BackendNewPollData;
 
-class Account;
 class PostRepository;
 class FollowingModel;
 class ConversationsManager;
@@ -72,6 +71,14 @@ class Backend: public QObject
     Q_OBJECT
 public:
 	explicit Backend (QObject *parent = nullptr);
+    // The composing owner supplies retained data and services; Backend has
+    // no dependency on the type or lifetime policy of that owner.
+    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
+            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
+            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
+            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
+    // End the session while preserving the externally supplied data store.
+    void suspendSession();
     ~Backend() override;
 
 	bool autoLoginEnabled ();
@@ -443,12 +450,6 @@ signals:
     void serverVersionChanged();
     void typingChanged(const QString& channelId, const QString& parentId);
 private:
-    friend class Account;
-    Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, FollowingModel* following = nullptr, ConversationsManager* conversations = nullptr,
-            PendingPostService* outbox = nullptr, DraftService* drafts = nullptr,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {}, AppNavigationService* navigation = nullptr);
-    void suspendSession();
     void resetSession(bool clearStorage);
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,

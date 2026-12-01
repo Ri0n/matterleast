@@ -208,6 +208,8 @@ private slots:
         QStackedWidget stack;
         ChannelTree tree;
         tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.bindSingleAccount(account.id()));
+        QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         // In the real window this is part of startup: it subscribes to
         // ConversationsManager::categoriesChanged. Without it the test's local
@@ -352,6 +354,8 @@ private slots:
         {
             ChannelTree replacement;
             replacement.setChatAreaStackedWidget(&stack);
+            QVERIFY(replacement.bindSingleAccount(account.id()));
+            QVERIFY(replacement.registerAccount(account));
             replacement.addTeam(backend, *team);
             const int pagesBefore = stack.count();
             replacement.openStoredChannel(first->id);
