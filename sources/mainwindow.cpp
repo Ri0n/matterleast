@@ -250,95 +250,129 @@ Backend* MainWindow::navigationBackend(const QString& accountId) const
     return ui->channelList->backendForAccount(accountId);
 }
 
+QList<Account*> MainWindow::navigationAccounts() const
+{
+    return _accountPresentations.keys();
+}
+
 bool MainWindow::admitsNavigationBackend(const Backend& source) const
 {
     const QString id = ui->channelList->accountIdForBackend(&source);
-    const auto* account = navigationAccount(id);
-    return !id.isEmpty() && account && account->backend() == &source
-        && navigationBackend(id) == &source;
+    auto* account = navigationAccount(id);
+    const auto binding = _accountPresentations.constFind(account);
+    return !id.isEmpty() && binding != _accountPresentations.cend()
+        && binding->session == &source && account->backend() == &source;
 }
 
-bool MainWindow::attachNavigationAccount(Account& owner)
+void MainWindow::observeAccount(Account& account)
 {
-    auto* account = &owner;
-    auto* session = owner.backend();
-    if (!session || !owner.storage()->loginUser) return false;
-    if (!ui->channelList->registerAccount(owner)) return false;
-    Backend& source = *session;
+    if (_accountPresentations.contains(&account))
+        return;
+
+    auto* context = new QObject(this);
+    _accountPresentations.insert(&account, {context, {}, nullptr});
+    ui->channelList->registerAccount(account);
+    connect(&account, &QObject::destroyed, context, [this, key = &account] {
+        delete _accountPresentations.take(key).subscriptions;
+    });
     auto& navigation = NavigationUiController::instance(*this);
-    navigation.attachBackend(source);
-    auto& service = owner.navigation();
-    const QPointer<Backend> sessionGuard(&source);
-    if (service.bindPresentation(*this,
-            [this, sessionGuard](const QString& channelId, const QString& rootId, bool restoreBookmark) {
-                return sessionGuard && NavigationUiController::instance(*this).activateExistingTab(
-                    *sessionGuard, channelId, rootId, restoreBookmark);
-            })) {
-        connect(&service, &AppNavigationService::navigationStarted, this,
-                [this, &source] { beginSemanticNavigationFrom(&source); });
-        connect(&service, &AppNavigationService::channelRequested, this,
-                [this, &source](const QString& channelId, const QString& postId,
-                               const QString& rootId, const QStringList& contextPostIds,
-                               bool reachedOldest, bool reachedNewest, bool preserveIfOpen) {
-            openChannelPostForBackend(source, channelId, postId, rootId,
-                                      contextPostIds, reachedOldest, reachedNewest,
-                                      preserveIfOpen);
+    navigation.observeAccount(account, *context);
+    auto& service = account.navigation();
+    const QPointer<Account> owner(&account);
+    service.bindPresentation(*context,
+        [this, owner](const QString& channelId, const QString& rootId, bool restoreBookmark) {
+            auto* session = owner ? owner->backend() : nullptr;
+            return session && NavigationUiController::instance(*this).activateExistingTab(
+                *session, channelId, rootId, restoreBookmark);
         });
-        connect(&service, &AppNavigationService::tabRequested, this,
-                [this, &source](const QString& channelId, const QString& rootId,
-                               const QString& postId, const QStringList& contextPostIds,
-                               bool reachedOldest, bool reachedNewest) {
+    connect(&service, &AppNavigationService::navigationStarted, context,
+            [this, owner] {
+        if (owner && owner->backend())
+            beginSemanticNavigationFrom(owner->backend());
+    });
+    connect(&service, &AppNavigationService::channelRequested, context,
+            [this, owner](const QString& channelId, const QString& postId,
+                           const QString& rootId, const QStringList& contextPostIds,
+                           bool reachedOldest, bool reachedNewest, bool preserveIfOpen) {
+        auto* session = owner ? owner->backend() : nullptr;
+        if (session && admitsNavigationBackend(*session))
+            openChannelPostForBackend(*session, channelId, postId, rootId,
+                contextPostIds, reachedOldest, reachedNewest, preserveIfOpen);
+    });
+    connect(&service, &AppNavigationService::tabRequested, context,
+            [this, owner](const QString& channelId, const QString& rootId,
+                           const QString& postId, const QStringList& contextPostIds,
+                           bool reachedOldest, bool reachedNewest) {
+        auto* session = owner ? owner->backend() : nullptr;
+        if (session && admitsNavigationBackend(*session))
             NavigationUiController::instance(*this).openInTab(
-                source, channelId, rootId, postId, contextPostIds,
+                *session, channelId, rootId, postId, contextPostIds,
                 reachedOldest, reachedNewest);
-        });
-        connect(&service, &AppNavigationService::externalUrlRequested, this,
-                [](const QUrl& url) { QDesktopServices::openUrl(url); });
-    }
-    if (!_navigationSubscriptions.contains(&source)) {
-        auto* context = new QObject(this);
-        _navigationSubscriptions.insert(&source, context);
-        const QString accountId = account->id();
-        connect(&source, &QObject::destroyed, context, [this, key = &source] {
-            delete _navigationSubscriptions.take(key);
-        });
-        auto& sidebar = ConversationsManager::instance(source);
-        connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
-                [this] { refreshSidebarViews(); });
-        connect(&sidebar, &ConversationsManager::channelActivityReset, context,
-                [this] { refreshSidebarViews(); });
-        connect(&sidebar, &ConversationsManager::categoriesChanged, context,
-                [this, &source, accountId] {
-            if (ui->channelList->backendForAccount(accountId) != &source) return;
-            refreshSidebarViews();
-            NavigationUiController::instance(*this).refreshAttachedDestination(source);
-        });
-        connect(&source, &Backend::ownTeamDiscovered, context,
-                [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
-        connect(&source, &Backend::onAddedToTeam, context,
-                [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
-        connect(&source, &Backend::onAllTeamChannelsPopulated, context,
-                [this, &source, accountId] {
-            ui->channelList->synchronizeAccountSidebar(accountId);
-            NavigationUiController::instance(*this).refreshAttachedDestination(source);
-        });
-        installRealtimeUiSync(source, context);
+    });
+    connect(&service, &AppNavigationService::externalUrlRequested, context,
+            [](const QUrl& url) { QDesktopServices::openUrl(url); });
+
+    auto& sidebar = account.conversations();
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
+            [this] { refreshSidebarViews(); });
+    connect(&sidebar, &ConversationsManager::channelActivityReset, context,
+            [this] { refreshSidebarViews(); });
+    connect(&sidebar, &ConversationsManager::categoriesChanged, context,
+            [this, owner] {
+        refreshSidebarViews();
+        auto* session = owner ? owner->backend() : nullptr;
+        if (session && admitsNavigationBackend(*session))
+            NavigationUiController::instance(*this).refreshAttachedDestination(*session);
+    });
+}
+
+bool MainWindow::synchronizeAccountSession(Account& account)
+{
+    observeAccount(account);
+    auto& presentation = _accountPresentations[&account];
+    auto* session = account.backend();
+    if (!session || !account.storage()->loginUser)
+        return false;
+    if (presentation.session == session)
+        return true;
+    // AccountManager retires the old session before publishing a replacement.
+    if (presentation.session || presentation.sessionSubscriptions)
+        return false;
+    if (!ui->channelList->registerAccountBackend(account.id(), *session))
+        return false;
+    presentation.session = session;
+    auto* context = new QObject(presentation.subscriptions);
+    presentation.sessionSubscriptions = context;
+    Backend& source = *session;
+    const QString accountId = account.id();
+    connect(&source, &Backend::ownTeamDiscovered, context,
+            [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
+    connect(&source, &Backend::onAddedToTeam, context,
+            [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
+    connect(&source, &Backend::onAllTeamChannelsPopulated, context,
+            [this, &source, accountId] {
         ui->channelList->synchronizeAccountSidebar(accountId);
-        ui->channelList->observeAccountSidebar(source);
-    }
+        NavigationUiController::instance(*this).refreshAttachedDestination(source);
+    });
+    installRealtimeUiSync(source, context);
+    ui->channelList->synchronizeAccountSidebar(accountId);
+    ui->channelList->observeAccountSidebar(source);
     refreshQueueAccounts();
     return true;
 }
 
-void MainWindow::detachNavigationBackend(Backend& source)
+void MainWindow::releaseSessionViews(Account& account, Backend& source)
 {
-    if (!admitsNavigationBackend(source)) return;
+    auto binding = _accountPresentations.find(&account);
+    if (binding == _accountPresentations.end() || binding->session != &source)
+        return;
     beginSemanticNavigation();
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
-    delete _navigationSubscriptions.take(&source);
+    delete binding->sessionSubscriptions;
+    binding->sessionSubscriptions = nullptr;
     if (_profileBackend == &source) setProfileBackend(nullptr);
-    NavigationUiController::instance(*this).detachBackend(source);
-    ui->channelList->unregisterAccountBackend(accountId, &source);
+    NavigationUiController::instance(*this).releaseSessionViews(account, source);
+    ui->channelList->unregisterAccountBackend(account.id(), &source);
+    binding->session.clear();
     if (_backend == &source)
         selectPresentationBackend(nullptr);
     refreshQueueAccounts();
@@ -411,6 +445,9 @@ MainWindow::~MainWindow()
     if (auto* navigation = findChild<NavigationUiController*>(
             QStringLiteral("navigationUiController"), Qt::FindDirectChildrenOnly))
         navigation->beginShutdown();
+    for (const auto& presentation : std::as_const(_accountPresentations))
+        delete presentation.subscriptions;
+    _accountPresentations.clear();
 }
 
 void MainWindow::bindViewNavigation(ViewNavigationSession* session)
@@ -429,7 +466,7 @@ void MainWindow::refreshQueueAccounts()
 {
     SidebarQueueSources::Accounts sources;
     for (auto* owner : NavigationUiController::instance(*this).visibleBackends())
-        sources.insert(SidebarQueueSources::accountId(*owner), owner);
+        sources.insert(ui->channelList->accountIdForBackend(owner), owner);
     recentChannels->setAccounts(sources);
     attentionList->setAccounts(sources);
     applySidebarTextFilter(recentChannels);
@@ -441,6 +478,17 @@ void MainWindow::installServersSidebar(AccountManager& manager)
     ui->channelList->setAccountManager(manager);
     attentionList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
+    const auto synchronizeCatalog = [this, &manager] {
+        for (auto* account : manager.allAccounts()) {
+            observeAccount(*account);
+            if (account->backend() && !manager.isRetiring(account->backend()))
+                synchronizeAccountSession(*account);
+        }
+    };
+    connect(&manager, &AccountManager::layoutChanged, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::accountConnected, this,
+            [this](Account* account, Backend*) { synchronizeAccountSession(*account); });
+    synchronizeCatalog();
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager
     // is a navigation surface, not another button in the avatar header.

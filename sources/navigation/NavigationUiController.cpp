@@ -160,13 +160,10 @@ void NavigationUiController::setupMainWindow()
             ? qobject_cast<ChatArea*>(mainStack->currentWidget())
             : qobject_cast<ChatArea*>(current);
         if (active) {
-            closeThreadDockIfDifferent(accountIdForBackend(active->getBackend()),
+            closeThreadDockIfDifferent(active->account()->id(),
                                        active->getChannel().id);
         }
     });
-
-    if (Backend* sourceBackend = backend())
-        attachBackend(*sourceBackend);
 
     if (mainStack) {
         connect(mainStack, &QStackedWidget::currentChanged, this,
@@ -176,7 +173,7 @@ void NavigationUiController::setupMainWindow()
             QWidget* page = mainStack->widget(index);
             if (auto* channelArea = qobject_cast<ChatArea*>(page);
                 channelArea && !channelArea->isThread) {
-                closeThreadDockIfDifferent(accountIdForBackend(channelArea->getBackend()),
+                closeThreadDockIfDifferent(channelArea->account()->id(),
                                        channelArea->getChannel().id);
             }
             const bool chatSurface = qobject_cast<ChatArea*>(page) != nullptr;
@@ -458,18 +455,17 @@ bool NavigationUiController::canPresentBackend(const Backend& source) const
 QVector<Backend*> NavigationUiController::visibleBackends() const
 {
     QVector<Backend*> result;
-    for (auto* owner : attachedBackends)
-        if (canPresentBackend(*owner)) result.append(owner);
+    for (auto* account : window.navigationAccounts())
+        if (auto* session = account->backend(); session && canPresentBackend(*session))
+            result.append(session);
     return result;
 }
 
 void NavigationUiController::cancelOtherNavigationRequests(const Backend* source)
 {
-    for (Backend* owner : attachedBackends) {
-        if (owner != source) {
-            if (auto* service = owner->existingAppNavigation())
-                service->cancelPendingNavigation();
-        }
+    for (auto* account : window.navigationAccounts()) {
+        if (!source || account->backend() != source)
+            account->navigation().cancelPendingNavigation();
     }
 }
 
@@ -497,20 +493,13 @@ void NavigationUiController::refreshAttachedDestination(Backend& source)
     }
 }
 
-void NavigationUiController::detachBackend(Backend& source)
+void NavigationUiController::releaseSessionViews(Account& account, Backend& source)
 {
-    if (!attachedBackends.contains(&source)) return;
     saveActiveTabLocation();
     syncViewSession();
-    const QString accountId = accountIdForBackend(source);
+    const QString accountId = account.id();
     const QScopedValueRollback<bool> applying(applyingViewSession, true);
     const QScopedValueRollback<bool> switching(switchingTabs, true);
-    attachedBackends.remove(&source);
-    AppNavigationService::instance(source).unbindPresentation(window);
-    disconnect(&source, nullptr, this, nullptr);
-    disconnect(&ConversationsManager::instance(source), nullptr, this, nullptr);
-    disconnect(&FollowingModel::instance(source), nullptr, this, nullptr);
-    disconnect(&AppNavigationService::instance(source), nullptr, this, nullptr);
     if (pendingHistoryThread && pendingHistoryThread->accountId == accountId)
         pendingHistoryThread.reset();
     if (pendingContextualThread && pendingContextualThread->accountId == accountId)
@@ -522,11 +511,11 @@ void NavigationUiController::detachBackend(Backend& source)
     QVector<QPointer<ChatArea>> threads;
     for (auto* widget : QApplication::allWidgets()) {
         auto* area = qobject_cast<ChatArea*>(widget);
-        if (area && area->isThread && &area->getBackend() == &source)
+        if (area && area->isThread && area->account() == &account)
             threads.append(area);
     }
     if (currentLocation.accountId == accountId && mainStack) {
-        if (auto* previous = currentChannelPage(); previous && &previous->getBackend() == &source)
+        if (auto* previous = currentChannelPage(); previous && previous->account() == &account)
             previous->onDeactivate();
         if (!emptyConversation) {
             emptyConversation = new QWidget(mainStack);
@@ -553,7 +542,7 @@ void NavigationUiController::detachBackend(Backend& source)
             QWidget* page = mainStack->widget(i);
             auto* area = qobject_cast<ChatArea*>(page);
             auto* collection = qobject_cast<PostCollectionView*>(page);
-            if ((!area || &area->getBackend() != &source)
+            if ((!area || area->account() != &account)
                 && (!collection || &collection->backendInstance() != &source))
                 continue;
             if (area) {
@@ -569,39 +558,29 @@ void NavigationUiController::detachBackend(Backend& source)
     syncSplitterEdgeGutters();
 }
 
-void NavigationUiController::attachBackend(Backend& source)
+void NavigationUiController::observeAccount(Account& account, QObject& context)
 {
-    if (attachedBackends.contains(&source)) return;
-    attachedBackends.insert(&source);
-    connect(&source, &QObject::destroyed, this, [this, key = &source] {
-        attachedBackends.remove(key);
+    const QString id = account.id();
+    const QPointer<Account> owner(&account);
+    connect(&account.navigation(), &AppNavigationService::navigationStarted, &context,
+            [this, owner] {
+        if (!owner || !owner->backend() || !canPresentBackend(*owner->backend()))
+            return;
+        pendingHistoryThread.reset();
+        pendingContextualThread.reset();
     });
-    Backend* sourceBackend = &source;
-    // A new explicit navigation cancels a deferred Back/Forward replay.
-    // The history path below calls MainWindow directly, so it does not
-    // publish this semantic-navigation signal itself.
-    connect(&AppNavigationService::instance(*sourceBackend),
-            &AppNavigationService::navigationStarted, this,
-            [this, sourceBackend] {
-                if (!canPresentBackend(*sourceBackend)) return;
-                pendingHistoryThread.reset();
-                pendingContextualThread.reset();
-            });
-    auto& sidebar = ConversationsManager::instance(*sourceBackend);
-    const QString accountId = accountIdForBackend(*sourceBackend);
-    QPointer<Backend> sourceGuard(sourceBackend);
-    const auto refreshAll = [this, sourceGuard, accountId] {
-        if (sourceGuard && backendForAccount(accountId) == sourceGuard.data())
-            refreshAllTabUnreadVisuals(accountId);
+    auto& conversations = account.conversations();
+    const auto refreshAll = [this, id] {
+        if (!shuttingDown && (!hasBoundView() || viewNavigationSession->allowsAccount(id)))
+            refreshAllTabUnreadVisuals(id);
     };
-    connect(&sidebar, &ConversationsManager::channelActivityChanged, this,
-            [this, sourceGuard, accountId](const QString& channelId) {
-        if (sourceGuard && backendForAccount(accountId) == sourceGuard.data())
-            refreshTabUnreadVisual(accountId, channelId);
+    connect(&conversations, &ConversationsManager::channelActivityChanged, &context,
+            [this, id](const QString& channelId) {
+        if (!shuttingDown && (!hasBoundView() || viewNavigationSession->allowsAccount(id)))
+            refreshTabUnreadVisual(id, channelId);
     });
-    connect(&sidebar, &ConversationsManager::channelActivityReset, this, refreshAll);
-    connect(&FollowingModel::instance(*sourceBackend), &FollowingModel::changed,
-            this, refreshAll);
+    connect(&conversations, &ConversationsManager::channelActivityReset, &context, refreshAll);
+    connect(&account.following(), &FollowingModel::changed, &context, refreshAll);
 }
 
 ChatArea* NavigationUiController::currentChannelPage() const
@@ -619,13 +598,12 @@ Backend* NavigationUiController::backendForAccount(const QString& accountId) con
     if (hasBoundView() && !viewNavigationSession->allowsAccount(accountId))
         return nullptr;
     auto* owner = window.navigationBackend(accountId);
-    return owner && attachedBackends.contains(owner) ? owner : nullptr;
+    return owner && window.admitsNavigationBackend(*owner) ? owner : nullptr;
 }
 
-QString NavigationUiController::accountIdForBackend(const Backend& source)
+QString NavigationUiController::accountIdForBackend(const Backend& source) const
 {
-    const auto* account = qobject_cast<const Account*>(source.parent());
-    return account ? account->id() : QString();
+    return channelTree ? channelTree->accountIdForBackend(&source) : QString();
 }
 
 QString NavigationUiController::presentationAccountId() const
@@ -642,7 +620,7 @@ NavigationUiController::captureLocation(ChatArea* area) const
         return location;
     }
 
-    location.accountId = accountIdForBackend(area->getBackend());
+    location.accountId = area->account()->id();
     location.channelId = area->getChannel().id;
     if (area->isThread) {
         location.rootId = area->root_id;
@@ -982,7 +960,7 @@ int NavigationUiController::tabIndexForThread(ChatArea* area) const
         return -1;
     }
     return tabModel.findDestination(area->getChannel().id, area->root_id,
-                                    accountIdForBackend(area->getBackend()));
+                                    area->account()->id());
 }
 
 int NavigationUiController::releaseThreadFromTabSurface(ChatArea* area)
@@ -1327,7 +1305,7 @@ void NavigationUiController::recordArea(ChatArea* area)
     }
     if (!area->isThread) {
         ensureTabPinAction(area);
-        closeThreadDockIfDifferent(accountIdForBackend(area->getBackend()),
+        closeThreadDockIfDifferent(area->account()->id(),
                                        area->getChannel().id);
     }
     scheduleSessionSave();
@@ -1824,7 +1802,7 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         connect(action, &QAction::triggered, this,
                 [this, area] {
             const int index = tabModel.findDestination(
-                area->getChannel().id, QString(), accountIdForBackend(area->getBackend()));
+                area->getChannel().id, QString(), area->account()->id());
             if (const auto* entry = tabModel.at(index)) {
                 tabModel.setPinned(index, !entry->pinned);
                 scheduleSessionSave();
@@ -1848,7 +1826,7 @@ void NavigationUiController::updateTabPinAction(ChatArea* area)
     }
 
     const int index = tabModel.findDestination(area->getChannel().id, QString(),
-                                               accountIdForBackend(area->getBackend()));
+                                               area->account()->id());
     const auto* entry = tabModel.at(index);
     const bool available = entry && entry->rootId.isEmpty();
     const bool pinned = available && entry->pinned;
@@ -2308,7 +2286,7 @@ bool NavigationUiController::shouldOpenParentChannelForThread(
     return shouldOpenThreadParentChannel(true, centralSurfaceIsMainStack,
                                          centralArea ? centralArea->getChannel().id : QString(),
                                          channelId,
-                                         centralArea ? accountIdForBackend(centralArea->getBackend()) : QString(),
+                                         centralArea ? centralArea->account()->id() : QString(),
                                          accountIdForBackend(source));
 }
 
@@ -2323,7 +2301,7 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
                 THREAD_SIDEBAR_FOLLOWS_CHANNEL,
                 THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT),
             channelId, docked->getChannel().id, accountId,
-            accountIdForBackend(docked->getBackend())))) {
+            docked->account()->id()))) {
         return;
     }
 
@@ -2387,7 +2365,7 @@ void NavigationUiController::presentThread(ChatArea* area)
     }
 
     const bool restoringHistory = pendingHistoryThread
-        && pendingHistoryThread->accountId == accountIdForBackend(area->getBackend())
+        && pendingHistoryThread->accountId == area->account()->id()
         && pendingHistoryThread->channelId == area->getChannel().id
         && pendingHistoryThread->rootId == area->root_id;
     if (!restoringHistory) {

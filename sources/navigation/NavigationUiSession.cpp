@@ -430,8 +430,8 @@ void NavigationUiController::restoreBoundViewSession()
 
     deferredDock = state.dockVisible ? std::optional<Location>(state.dock) : std::nullopt;
     deferredDetached = state.detached;
-    for (Backend* source : attachedBackends)
-        if (source) restoreDeferredThreadSurfaces(*source);
+    for (auto* source : visibleBackends())
+        restoreDeferredThreadSurfaces(*source);
 
     if (presentationLocation(state.current, semanticCurrent))
         currentLocation = semanticCurrent;
@@ -451,6 +451,8 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
 {
     if (!viewNavigationSession || !canPresentBackend(source)) return;
     const QString accountId = accountIdForBackend(source);
+    auto* account = window.navigationAccount(accountId);
+    if (!account || account->backend() != &source) return;
     const bool wasApplying = applyingViewSession;
     const bool wasSwitching = switchingTabs;
     const Location previousLocation = currentLocation;
@@ -463,10 +465,7 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
             deferredDock.reset();
             auto* area = findThreadForBackend(source, dock.channelId, dock.rootId);
             if (!area) {
-                if (auto* account = window.navigationAccount(accountId))
-                    area = new ChatArea(account, *channel, dock.rootId, nullptr);
-                else
-                    area = new ChatArea(source, *channel, dock.rootId, nullptr);
+                area = new ChatArea(account, *channel, dock.rootId, nullptr);
             }
             attachThread(area);
             if (!dock.postId.isEmpty())
@@ -484,6 +483,8 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
 {
     if (!viewNavigationSession || !canPresentBackend(source)) return;
     const QString accountId = accountIdForBackend(source);
+    auto* account = window.navigationAccount(accountId);
+    if (!account || account->backend() != &source) return;
     for (int i = 0; i < deferredDetached.size();) {
         const auto detached = deferredDetached.at(i);
         const Location& location = detached.location;
@@ -507,10 +508,7 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
         }
         if (area && area->isVisible()) continue;
         if (!area) {
-            if (auto* account = window.navigationAccount(accountId))
-                area = new ChatArea(account, *channel, location.rootId, nullptr);
-            else
-                area = new ChatArea(source, *channel, location.rootId, nullptr);
+            area = new ChatArea(account, *channel, location.rootId, nullptr);
             ensureThreadButton(area);
         }
         area->setProperty("threadDetached", true);
@@ -545,7 +543,7 @@ void NavigationUiController::trackSessionArea(ChatArea* area)
         if (area->isThread || restoringSession || switchingTabs) return;
         const auto* entry = tabModel.at(activeTabIndex);
         if (entry && entry->rootId.isEmpty()
-            && entry->accountId == accountIdForBackend(area->getBackend())
+            && entry->accountId == area->account()->id()
             && entry->channelId == area->getChannel().id) {
             // ChannelTree switches its central stack only after deactivation.
             // Snapshot the old viewport now, while the source is attached.
@@ -683,7 +681,7 @@ void NavigationUiController::saveSession()
     if (shuttingDown || !sessionRestored || restoringSession) return;
     // Never encode a multi-account presentation using the legacy single
     // account snapshot format (which deliberately has no account IDs).
-    if (hasBoundView() || attachedBackends.size() > 1) {
+    if (hasBoundView() || window.navigationAccounts().size() > 1) {
         saveActiveTabLocation();
         syncViewSession();
         return;
@@ -799,9 +797,8 @@ void NavigationUiController::restoreSession()
             (!dockVisible || !location.sameDestination(dock))) continue;
         auto* channel = backend()->getStorage().getChannelById(location.channelId);
         auto* account = window.navigationAccount(location.accountId);
-        auto* area = account
-            ? new ChatArea(account, *channel, location.rootId, nullptr)
-            : new ChatArea(*backend(), *channel, location.rootId, nullptr);
+        if (!account || account->backend() != backend()) continue;
+        auto* area = new ChatArea(account, *channel, location.rootId, nullptr);
         ensureThreadButton(area);
         if (mode == "window") {
             area->setProperty("threadDetached", true);

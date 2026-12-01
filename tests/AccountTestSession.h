@@ -11,6 +11,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "navigation/AppNavigationService.h"
+#include "mainwindow.h"
 
 namespace Mattermost {
 
@@ -20,6 +21,11 @@ namespace Mattermost {
 class AccountTestSession
 {
 public:
+    static bool present(MainWindow& window, Account& account)
+    {
+        return window.synchronizeAccountSession(account);
+    }
+
     static std::unique_ptr<Backend> create(Account& account)
     {
         auto session = std::unique_ptr<Backend>(account.createPendingBackend());

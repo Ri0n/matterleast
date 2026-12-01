@@ -21,6 +21,7 @@ class QWidget;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class ChatArea;
 class ChannelTree;
@@ -76,8 +77,8 @@ public:
     // Called from MainWindow's destructor while all Widget descendants are
     // still valid. Flush once, then stop reacting to their destruction.
     void beginShutdown();
-    void attachBackend(Backend& source);
-    void detachBackend(Backend& source);
+    void observeAccount(Account& account, QObject& context);
+    void releaseSessionViews(Account& account, Backend& source);
     void refreshAttachedDestination(Backend& source);
     void cancelOtherNavigationRequests(const Backend* source);
     bool canPresentBackend(const Backend& source) const;
@@ -166,7 +167,7 @@ private:
     // Transitional single-account presenter. Resolve stable identity from the
     // owning Account, never from the selected View or a server channel ID.
     QString presentationAccountId() const;
-    static QString accountIdForBackend(const Backend& backend);
+    QString accountIdForBackend(const Backend& backend) const;
 
     MainWindow& window;
     ChannelTree* channelTree = nullptr;
@@ -181,7 +182,6 @@ private:
     QToolButton* backButton = nullptr;
     QToolButton* forwardButton = nullptr;
 
-    QSet<Backend*> attachedBackends;
     QPointer<ChatArea> activeArea;
     Location currentLocation;
     // The QtCore session owns Back/Forward; no second Widgets history stacks.

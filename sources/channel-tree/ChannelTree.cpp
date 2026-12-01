@@ -405,12 +405,15 @@ void ChannelTree::attachTeamToAccountRoot(QTreeWidgetItem* team)
 
 bool ChannelTree::registerAccount(Account& account)
 {
-    auto* backend = account.backend();
-    if (!backend || &backend->getStorage() != account.storage())
-        return false;
-    if (!registerAccountBackend(account.id(), *backend))
+    if (_accountManager)
+        return _accountManager->account(account.id()) == &account;
+    // Standalone sidebar fixtures have no catalog; record their explicit owner.
+    auto existing = _attachedAccounts.value(account.id());
+    if (existing && existing != &account)
         return false;
     _attachedAccounts.insert(account.id(), &account);
+    if (auto* backend = account.backend())
+        return registerAccountBackend(account.id(), *backend);
     return true;
 }
 
@@ -473,7 +476,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         }
     }
     _accountBackends.remove(accountId);
-    _attachedAccounts.remove(accountId);
     for (auto userIt = connectedSidebarUsers.begin();
          userIt != connectedSidebarUsers.end();) {
         if (userIt->first == accountId)

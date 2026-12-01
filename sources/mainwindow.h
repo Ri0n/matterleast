@@ -68,15 +68,15 @@ public:
 public:
     Backend* backendOrNull() const;
     Backend& backendInstance() const;
-    // Attach an already initialized account's navigation to the same central
-    // surface. Does not switch the selected profile or restart its services.
-    bool attachNavigationAccount(Account& account);
-    void detachNavigationBackend(Backend& source);
+    // Temporary retirement barrier for the Widgets that still hold Backend&.
+    // The Account and its presentation subscriptions survive this operation.
+    void releaseSessionViews(Account& account, Backend& source);
     void selectPresentationBackend(Backend* source);
     void setVisibleAccounts(const QStringList& ids, const QHash<QString, QString>& labels,
                             const QString& sorting);
     void showStartupError(const QString& message);
     Account* navigationAccount(const QString& accountId) const;
+    QList<Account*> navigationAccounts() const;
     Backend* navigationBackend(const QString& accountId) const;
     bool admitsNavigationBackend(const Backend& source) const;
     void beginSemanticNavigationFrom(Backend* source);
@@ -131,6 +131,9 @@ private slots:
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 private:
+    friend class AccountTestSession;
+    void observeAccount(Account& account);
+    bool synchronizeAccountSession(Account& account);
 	void createMenu ();
     void reportStatusResult(bool success, const QString& reason);
     void refreshProfileHeader();
@@ -159,7 +162,12 @@ private:
     QPointer<Backend> _backend;
     bool _sidebarStateRestored = false;
     QString retainedUnreadFilterAccountId;
-    QHash<Backend*, QObject*> _navigationSubscriptions;
+    struct AccountPresentation {
+        QObject* subscriptions = nullptr;
+        QPointer<Backend> session;
+        QObject* sessionSubscriptions = nullptr;
+    };
+    QHash<Account*, AccountPresentation> _accountPresentations;
     QPointer<Backend> _profileBackend;
     QObject* _profileSubscriptions = nullptr;
     QFont _defaultProfileStatusFont;

@@ -322,7 +322,7 @@ bool attachSnapshotFixture(MainWindow& window, Account& account)
         restore();
     });
     window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
-    if (!window.attachNavigationAccount(account)) return false;
+    if (!AccountTestSession::present(window, account)) return false;
     window.selectPresentationBackend(&backend);
     ConversationsManager::instance(backend).retrieveChannelMemberships([state, restore] {
         state->membershipsReady = true;
@@ -407,7 +407,7 @@ private slots:
         const auto generation = local.beginNavigation();
         standalone.prepareForLogout();
         QVERIFY(!local.isNavigationCurrent(generation));
-        QVERIFY(local.bindPresentation(owner, {}));
+        QVERIFY(!local.bindPresentation(owner, {}));
         QCOMPARE(activated, 0);
     }
 
@@ -510,8 +510,8 @@ private slots:
         auto* tabs = window.findChild<QTabBar*>("navigationTabs");
         QVERIFY(tabs);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationAccount(account));
-        QVERIFY(window.attachNavigationAccount(account));
+        QVERIFY(AccountTestSession::present(window, account));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         QCOMPARE(window.backendOrNull(), &backend);
         QCOMPARE(window.findChild<ChannelTree*>("channelList"), tree);
@@ -2713,7 +2713,7 @@ private slots:
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationAccount(account));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
         QTRY_VERIFY(ConversationsManager::instance(backend).teamState("team"));
@@ -2765,7 +2765,7 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window.bindViewNavigation(&view);
-        QVERIFY(window.attachNavigationAccount(account));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
@@ -2828,8 +2828,8 @@ private slots:
         auto* stack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
         QVERIFY(tree && tabs && stack);
         const auto splitters = window.findChildren<QSplitter*>();
-        QVERIFY(window.attachNavigationAccount(accountA));
-        QVERIFY(window.attachNavigationAccount(accountB));
+        QVERIFY(AccountTestSession::present(window, accountA));
+        QVERIFY(AccountTestSession::present(window, accountB));
         window.selectPresentationBackend(&first);
         window.resize(1100, 700);
         window.show();
@@ -2852,7 +2852,7 @@ private slots:
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
-        window.detachNavigationBackend(second);
+        window.releaseSessionViews(accountB, second);
         QVERIFY(secondPage.isNull());
         QVERIFY(firstPage);
         QVERIFY(!window.admitsNavigationBackend(second));
@@ -2894,7 +2894,7 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         backendA.startAccountData();
-        QVERIFY(window.attachNavigationAccount(accountA));
+        QVERIFY(AccountTestSession::present(window, accountA));
         window.selectPresentationBackend(&backendA);
         window.resize(1100, 700);
         window.show();
@@ -2911,7 +2911,7 @@ private slots:
         QVERIFY(teamB);
         QVERIFY(backendB.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Chat B"}}));
-        QVERIFY(window.attachNavigationAccount(accountB));
+        QVERIFY(AccountTestSession::present(window, accountB));
         tree->addTeam(backendB, *teamB);
         ConversationsManager::instance(backendB).retrieveCategories(*teamB);
         QTRY_VERIFY(ConversationsManager::instance(backendB).teamState("team")
@@ -2994,8 +2994,8 @@ private slots:
         window.bindViewNavigation(&view);
         backendA.startAccountData();
         backendB.startAccountData();
-        QVERIFY(window.attachNavigationAccount(accountA));
-        QVERIFY(window.attachNavigationAccount(accountB));
+        QVERIFY(AccountTestSession::present(window, accountA));
+        QVERIFY(AccountTestSession::present(window, accountB));
         window.selectPresentationBackend(&backendA);
         window.show();
         QTRY_VERIFY(backendA.getStorage().getChannelById(QStringLiteral("channel")));

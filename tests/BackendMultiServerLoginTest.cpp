@@ -2116,7 +2116,7 @@ private slots:
         window->setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window->bindViewNavigation(&view);
         backend.startAccountData();
-        QVERIFY(window->attachNavigationAccount(account));
+        QVERIFY(AccountTestSession::present(*window, account));
         window->selectPresentationBackend(&backend);
         auto& navigation = NavigationUiController::instance(*window);
 

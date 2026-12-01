@@ -178,3 +178,5 @@ The semantic navigation/presentation boundary was accepted in #445; the existing
 - A4/A6: sidebar model migration shape and timeline adapter details based on real source contracts; require design review before broad structural change.
 - B1: Android ID, Qt/SDK/NDK/API/ABI, distribution/signing; B5 push and background requirements; B6 Calls/plugin/AI parity priority; B7 supported Android/device matrix.
 - Product parity and phone/tablet layout need separate UX review. CLI is not being implemented.
+
+MainWindow account observation and navigation service bindings now persist across session retirement; temporary transport-dependent desktop views still retire before Backend destruction. The remaining A5 work is removing that view lifetime dependency and session-scoped sidebar rows, rather than registering accounts on reconnect.

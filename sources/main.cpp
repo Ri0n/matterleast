@@ -95,7 +95,6 @@ public:
 
 private:
     void ensureMainWindow();
-    void attachAccountPresentation(Account& account, bool activate);
     void retireAccountPresentation(Account* account, Backend* backend);
     void populateAccountMenu(QMenu& menu);
     void selectAccount(const QString& accountId, bool presentWindow = false);
@@ -237,8 +236,17 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             [this](Account* account, Backend* backend) {
         trayBadges.watch(*backend);
         accountNotifications.watch(*backend);
-        attachAccountPresentation(*account,
-                            account->id() == runtime.accounts().selectedAccountId());
+        ensureMainWindow();
+        // The window observes the manager's catalog and connection signals.
+        // Run selection after all account-connected observers have finished.
+        QMetaObject::invokeMethod(this, [this, id = account->id()] {
+            syncViewSidebar();
+            bindActiveNavigationView();
+            if (id == runtime.accounts().selectedAccountId() && mainWindow->backendOrNull()) {
+                mainWindow->showChannelsSidebar();
+                mainWindow->show();
+            }
+        }, Qt::QueuedConnection);
     });
     connect(&runtime.accounts(), &AccountManager::accountUnregistered, this,
             [this](Backend* backend) {
@@ -270,9 +278,9 @@ MattermostApplication::~MattermostApplication()
     if (mainWindow) {
         mainWindow->saveState();
         runtime.accounts().persistViewSessions();
-        for (auto* backend : runtime.accounts().registeredBackends())
-            if (backend && mainWindow->admitsNavigationBackend(*backend))
-                mainWindow->detachNavigationBackend(*backend);
+        for (auto* account : runtime.accounts().allAccounts())
+            if (auto* backend = account->backend())
+                mainWindow->releaseSessionViews(*account, *backend);
         mainWindow.reset();
     }
 }
@@ -427,21 +435,6 @@ void MattermostApplication::populateAccountMenu(QMenu& menu)
                    [this] { openLoginWindow(); });
 }
 
-void MattermostApplication::attachAccountPresentation(Account& account, bool activate)
-{
-    ensureMainWindow();
-    if (!mainWindow->attachNavigationAccount(account)) {
-        qCritical("Unable to attach account presentation");
-        return;
-    }
-    syncViewSidebar();
-    bindActiveNavigationView();
-    if (activate) {
-        mainWindow->showChannelsSidebar();
-        mainWindow->show();
-    }
-}
-
 void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
                                             const QString& suggestedServer,
                                             const QString& suggestedLogin)
@@ -521,7 +514,7 @@ void MattermostApplication::retireAccountPresentation(Account* item, Backend* ba
     // before the account domain is permitted to reset Storage.
     QMetaObject::invokeMethod(this, [this, itemGuard, backendGuard] {
         if (!backendGuard || !itemGuard) return;
-        if (mainWindow) mainWindow->detachNavigationBackend(*backendGuard);
+        if (mainWindow) mainWindow->releaseSessionViews(*itemGuard, *backendGuard);
         runtime.accounts().finishSessionRetirement(itemGuard.data(), backendGuard.data());
         syncViewSidebar();
     }, Qt::QueuedConnection);
