@@ -807,7 +807,7 @@ private slots:
             {QStringLiteral("post"), QString::fromUtf8(
                 QJsonDocument(ephemeral).toJson(QJsonDocument::Compact))},
         };
-        QVERIFY(!backend.handleEphemeralMessage(frame));
+        backend.handleEphemeralMessage(frame);
         QCOMPARE(fallbackSpy.count(), 1);
         QCOMPARE(fallbackSpy.at(0).at(0).toString(),
                  QStringLiteral("User not in channel"));
@@ -815,7 +815,8 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         // A matching chat explicitly accepts the event synchronously,
         // suppressing the generic notification without persisting the post.
-        QVERIFY(backend.handleEphemeralMessage(frame));
+        backend.handleEphemeralMessage(frame);
+        QCOMPARE(fallbackSpy.count(), 1);
         WebSocketEventHandler handler(backend);
         handler.handleEphemeralMessage(frame);
         QCOMPARE(fallbackSpy.count(), 1);
@@ -849,7 +850,7 @@ private slots:
             QStringLiteral("ephemeralMentionNotice"))->isHidden());
     }
 
-    void rawEphemeralDispatchReportsRealConsumption()
+    void rawEphemeralDispatchRoutesToConsumerOrFallback()
     {
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
@@ -884,21 +885,25 @@ private slots:
             };
         };
 
-        // No registered UI, no valid payload, and ordinary ephemerals are not
-        // accepted just because a backend signal has listeners.
-        QVERIFY(!backend.handleEphemeralMessage(QJsonObject {
+        // Invalid input must not emit a protocol event. A valid but unhandled
+        // post must reach the UI notification fallback.
+        QSignalSpy protocolSpy(&backend, &Backend::serverEphemeralPost);
+        backend.handleEphemeralMessage(QJsonObject {
             {QStringLiteral("post"), QStringLiteral("{invalid json")}
-        }));
+        });
+        QCOMPARE(protocolSpy.count(), 0);
         QCOMPARE(fallbackSpy.count(), 0);
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(protocolSpy.count(), 1);
         QCOMPARE(fallbackSpy.count(), 1);
 
         auto* area = new ChatArea(&account, *channel, QString(), false);
-        QVERIFY(backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(protocolSpy.count(), 2);
         QCOMPARE(fallbackSpy.count(), 1);
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, false)));
-        QVERIFY(!backend.handleEphemeralMessage(frame(
-            QStringLiteral("another-channel"), true)));
+        backend.handleEphemeralMessage(frame(channel->id, false));
+        QCOMPARE(fallbackSpy.count(), 2);
+        backend.handleEphemeralMessage(frame(QStringLiteral("another-channel"), true));
         QCOMPARE(fallbackSpy.count(), 3);
 
         // Retain the same editor/log and channel while exchanging the actual
@@ -913,7 +918,7 @@ private slots:
         QCOMPARE(area->session(), nullptr);
         QVERIFY(!send->isEnabled());
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
         QCOMPARE(fallbackSpy.count(), 4);
         backendSession.reset();
 
@@ -923,13 +928,16 @@ private slots:
         QCOMPARE(area->findChild<ChatLogWidget*>("listWidget"), log);
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
         QVERIFY(send->isEnabled());
-        QVERIFY(backendSession->handleEphemeralMessage(frame(channel->id, true)));
-
         // Registration follows QObject lifetime, including after rebinding.
         auto& newUi = ServerUiService::instance(*backendSession);
         QSignalSpy newFallback(&newUi, &ServerUiService::ephemeralMessageReceived);
+        QSignalSpy newProtocol(backendSession.get(), &Backend::serverEphemeralPost);
+        backendSession->handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(newProtocol.count(), 1);
+        QCOMPARE(newFallback.count(), 0);
         delete area;
-        QVERIFY(!backendSession->handleEphemeralMessage(frame(channel->id, true)));
+        backendSession->handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(newProtocol.count(), 2);
         QCOMPARE(newFallback.count(), 1);
     }
 
