@@ -135,8 +135,14 @@ public:
                         // payload on a subsequent explicit retry.
                         status = QByteArrayLiteral("400 Bad Request");
                         body = QByteArrayLiteral(R"({"message":"fixture rejection"})");
-                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
-                        body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")
+                               || requestLine.startsWith("GET /api/v4/posts/cached-post?")) {
+                        if (cachedPostMissing) {
+                            status = QByteArrayLiteral("404 Not Found");
+                            body = QByteArrayLiteral(R"({"id":"store.sql_post.get.app_error","status_code":404})");
+                        } else {
+                            body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
                                && requestLine.contains("after=cached-post")) {
                         body = QByteArrayLiteral("{\"order\":[],\"posts\":{}}");
@@ -318,6 +324,7 @@ public:
     QJsonArray ownMemberships;
     int historyRequests = 0;
     QJsonObject cachedPost;
+    bool cachedPostMissing = false;
     QVector<QJsonObject> postCreates;
     bool holdIdentity = false;
     bool rejectIdentity = false;
@@ -895,6 +902,14 @@ private slots:
         QPointer<BackendTeam> oldTeam(account->storage()->getTeamById(QStringLiteral("gap-team")));
         QPointer<BackendChannel> oldChannel(account->storage()->getChannelById(QStringLiteral("gap-channel")));
         QVERIFY(oldTeam && oldChannel);
+        server.cachedPost = QJsonObject{{"id", "cached-post"}, {"channel_id", "gap-channel"},
+            {"user_id", "gap-user"}, {"message", "Before"}, {"create_at", 1000}, {"update_at", 1000}};
+        auto* post = oldChannel->addPost(server.cachedPost);
+        QVERIFY(post);
+        auto lease = account->posts().leasePost(*post);
+        server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited"));
+        server.cachedPost.insert(QStringLiteral("update_at"), 2000);
+        server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
         team.insert(QStringLiteral("display_name"), QStringLiteral("After"));
         channel.insert(QStringLiteral("display_name"), QStringLiteral("After"));
         server.ownTeams = QJsonArray{team};
@@ -906,6 +921,13 @@ private slots:
         QCOMPARE(account->storage()->getTeamById(QStringLiteral("gap-team")), oldTeam.data());
         QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
         QCOMPARE(oldChannel->display_name, QStringLiteral("After"));
+        QTRY_COMPARE(post->message, QStringLiteral("Edited"));
+        QCOMPARE(oldChannel->postIdToPost.value(post->id), post);
+        server.cachedPostMissing = true;
+        session->reconcileAfterEventGap();
+        QTRY_COMPARE(recovered.size(), 2);
+        QTRY_VERIFY(post->isDeleted);
+        QCOMPARE(account->backend(), session);
     }
 
     void reconnectReusesCanonicalStorageAndRefreshesCatalog()

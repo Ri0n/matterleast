@@ -299,6 +299,66 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
     return PostResidencyLease(this, post.channel_id, post.id);
 }
 
+void PostRepository::validateLeasedPosts()
+{
+    ++postValidationGeneration;
+    postValidationQueue = residentLeaseCounts.keys();
+    postValidationInFlight = 0;
+    pumpPostValidation();
+}
+
+void PostRepository::pumpPostValidation()
+{
+    // Only bodies pinned by live consumers need immediate validation. Ordinary
+    // history pagination remains responsible for cold and evicted bodies.
+    constexpr int MaxConcurrent = 4;
+    while (backend && postValidationInFlight < MaxConcurrent && !postValidationQueue.isEmpty()) {
+        const QString key = postValidationQueue.takeLast();
+        const QString channelId = key.section(QChar(0x1f), 0, 0);
+        const QString postId = key.section(QChar(0x1f), 1);
+        auto* channel = storage.getChannelById(channelId);
+        if (!channel || !isPostLeased(channelId, postId)
+            || !channel->postIdToPost.contains(postId))
+            continue;
+
+        ++postValidationInFlight;
+        const auto generation = postValidationGeneration;
+        QPointer<PostRepository> guard(this);
+        coalescedGet(QStringLiteral("posts/") + postId + QStringLiteral("?include_deleted=false"),
+            [guard, generation, channelId, postId](QVariant status, const QJsonDocument& doc,
+                                                 const RequestContext& request) {
+                if (!guard || guard->postValidationGeneration != generation)
+                    return;
+                --guard->postValidationInFlight;
+                auto* channel = guard->storage.getChannelById(channelId);
+                if (channel && channel->postIdToPost.contains(postId)
+                    && guard->residentObservations.value(postId).sequence <= request.observationSequence) {
+                    const auto object = doc.object();
+                    if (status.toInt() == QNetworkReply::NoError
+                        && object.value(QStringLiteral("id")).toString() == postId
+                        && object.value(QStringLiteral("channel_id")).toString() == channelId) {
+                        const QJsonObject posts{{postId, object}};
+                        guard->cachePosts(request.cacheAccount, posts, request.observationSequence);
+                        guard->ingest(*channel, posts, request.observationSequence, true);
+                    } else if (request.httpStatus == 404
+                               && object.value(QStringLiteral("status_code")).toInt() == 404
+                               && !object.value(QStringLiteral("id")).toString().isEmpty()) {
+                        // A Mattermost not-found for a known post in a surviving
+                        // channel is an unavailable body, unlike a transport
+                        // failure or permission error. Keep the logical tombstone.
+                        guard->noteResidentPostObservation(postId, request.observationSequence);
+                        if (request.cacheAccount.isValid())
+                            guard->postCache.removePost(request.cacheAccount.server, request.cacheAccount.userId,
+                                                        postId, request.observationSequence);
+                        if (!channel->postIdToPost.value(postId)->isDeleted)
+                            channel->deletePost(postId);
+                    }
+                }
+                guard->pumpPostValidation();
+            });
+    }
+}
+
 bool PostRepository::isPostLeased(const QString& channelId,
                                   const QString& postId) const
 {

@@ -194,6 +194,9 @@ void PostRepository::setBackend(Backend* session)
         disconnect(backend, nullptr, this, nullptr);
     backend.clear();
     ++sessionGeneration;
+    ++postValidationGeneration;
+    postValidationQueue.clear();
+    postValidationInFlight = 0;
     auto pending = std::move(inFlightGets);
     inFlightGets.clear();
     // Release range gates when the transport disappears. Late replies carry
@@ -213,11 +216,16 @@ void PostRepository::setBackend(Backend* session)
                 &PostRepository::channelPostObserved);
         connect(session, &Backend::onRealtimeRecovered, this,
                 &PostRepository::timelineRecoveryRequested);
+        connect(session, &Backend::realtimeGapCatalogRecovered, this,
+                &PostRepository::validateLeasedPosts);
         // Initial startup is driven by viewport demand. Replacement sessions
         // validate existing sources after the catalog has been reconciled.
         if (sessionGeneration > 1)
             connect(session, &Backend::onAllTeamChannelsPopulated, this,
-                    [this] { emit timelineRecoveryRequested(); });
+                    [this] {
+                        validateLeasedPosts();
+                        emit timelineRecoveryRequested();
+                    });
     }
 }
 
@@ -372,6 +380,7 @@ void PostRepository::coalescedGet(const QString& path, JsonCallback callback)
 
             const QJsonDocument doc = QJsonDocument::fromJson(data);
             const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            requestContext.httpStatus = httpStatus;
 
             qCDebug(lcTimelineRepository).nospace()
                 << "GET_FINISHED sequence=" << requestContext.observationSequence

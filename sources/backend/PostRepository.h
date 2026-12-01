@@ -249,6 +249,7 @@ private:
     struct RequestContext {
         CacheAccount cacheAccount;
         quint64 observationSequence = 0;
+        int httpStatus = 0;
     };
 
     using JsonCallback = std::function<void(QVariant,
@@ -292,6 +293,8 @@ private:
     void noteResidentObservation(const QJsonObject& postObject, quint64 observation);
     void noteResidentPostObservation(const QString& postId, quint64 observation);
     void pruneResidentObservations();
+    void validateLeasedPosts();
+    void pumpPostValidation();
     void initializeResidentMemory();
     void noteResidentSnapshot(const QJsonObject& postObject, bool forceAdmission);
     void scheduleResidentSweep();
@@ -320,6 +323,9 @@ private:
     QHash<QString, ResidentObservation> residentObservations;
     QHash<QString, ResidentBodyState> residentBodies;
     QHash<QString, int> residentLeaseCounts;
+    QStringList postValidationQueue;
+    int postValidationInFlight = 0;
+    quint64 postValidationGeneration = 0;
     qint64 residentAccountedBytes = 0;
     QTimer residentSweepTimer;
     bool residentSweepPending = false;
