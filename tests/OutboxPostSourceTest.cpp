@@ -95,6 +95,12 @@ public:
         emit rangeAvailable(itemCount() - 1, itemCount() - 1);
     }
 
+    void appendGap()
+    {
+        posts_.push_back(nullptr);
+        emit itemCountChanged(itemCount());
+    }
+
     void removeFirstByRemap()
     {
         const int previousCount = itemCount();
@@ -228,6 +234,58 @@ private slots:
         QVERIFY(service.cancel(pendingId));
         QCOMPARE(source.itemCount(), 2);
         QCOMPARE(source.indexOfPost(pendingId), -1);
+    }
+
+    void sharedTimelineQueriesExcludeOptimisticRowsAndSparseBodies()
+    {
+        Backend backend;
+        BackendChannel channel(backend.getStorage(), channelJson());
+        FakePostSource raw(backend.getStorage());
+        raw.appendCoarse(QStringLiteral("server-a"), 1000);
+        raw.appendGap();
+        raw.appendCoarse(QStringLiteral("server-z"), 2000);
+        raw.appendCoarse(QStringLiteral("server-b"), 2000);
+        auto& service = PendingPostService::instance(backend);
+        const QString pending = service.enqueue(channel, QStringLiteral("pending"), {}, {}, {},
+                                                QStringLiteral("pending-timeline-query"));
+        QVERIFY(!pending.isEmpty());
+        OutboxPostSource source(raw, service, channel.id, QString());
+
+        QCOMPARE(source.authoritativeItemCount(), 4);
+        QCOMPARE(source.unreadCountAfter(10, QStringLiteral("server-a")), quint64(3));
+        QCOMPARE(source.unreadCountAfter(10, pending), quint64(10));
+        QCOMPARE(source.unreadCountAfter(10, QStringLiteral("server-b")), quint64(0));
+        QCOMPARE(source.firstUnreadIndex(3, QStringLiteral("server-a"), {}), 1);
+        QCOMPARE(source.firstUnreadIndex(3, {}, QStringLiteral("server-z")), 2);
+        QCOMPARE(source.firstUnreadIndex(2, {}, pending), 2);
+        QCOMPARE(source.firstUnreadIndex(0, {}, {}), -1);
+        QVERIFY(!source.previousAvailablePost(2));
+        QVERIFY(source.previousAvailablePost(3));
+        QCOMPARE(source.previousAvailablePost(3)->id, QStringLiteral("server-z"));
+
+        int index = -1;
+        auto* newest = source.newestAuthoritativePost({0, 1, 2, 3, 4},
+            [](int) { return true; }, index);
+        QVERIFY(newest);
+        QCOMPARE(newest->id, QStringLiteral("server-z"));
+        QCOMPARE(index, 2);
+        newest = source.newestAuthoritativePost({0, 1, 2, 3, 4},
+            [](int row) { return row != 2; }, index);
+        QVERIFY(newest);
+        QCOMPARE(newest->id, QStringLiteral("server-b"));
+        QCOMPARE(index, 3);
+        QVERIFY(!source.newestAuthoritativePost({1, 4}, [](int) { return true; }, index));
+        QCOMPARE(index, -1);
+
+        const auto first = source.nextAvailableRun(0, 4);
+        QCOMPARE(first.first, 0);
+        QCOMPARE(first.second, 0);
+        const auto rest = source.nextAvailableRun(1, 4, [](int row) { return row < 4; });
+        QCOMPARE(rest.first, 2);
+        QCOMPARE(rest.second, 3);
+        const auto none = source.nextAvailableRun(0, 4, [](int) { return false; });
+        QCOMPARE(none.first, -1);
+        QVERIFY(service.cancel(pending));
     }
 
     void remapMovesPendingTailWithTheAuthoritativeCount()

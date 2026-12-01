@@ -285,10 +285,12 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     }
 
     reconnectSource();
-    for (int index = 0; index < postSource->itemCount(); ++index) {
-        if (postSource->isAvailable(index)) {
-            setRangeAvailable(index, index, true);
-        }
+    for (int first = 0; postSource && first < postSource->itemCount();) {
+        const auto run = postSource->nextAvailableRun(first, postSource->itemCount() - 1);
+        if (run.first < 0)
+            break;
+        setRangeAvailable(run.first, run.second, true);
+        first = run.second + 1;
     }
     scheduleAuthorRunRefresh();
     scheduleReadCursorUpdate();
@@ -938,7 +940,7 @@ void ChatLogWidget::updateReadCursorFromVisibility()
                 BackendPost* highWaterPost = highWaterIndex >= 0
                     && postSource->isAuthoritativeRow(highWaterIndex)
                     ? postSource->postAt(highWaterIndex) : nullptr;
-                if (highWaterPost && (!readPost || AbstractPostSource::isAfter(*highWaterPost, *readPost))) {
+                if (highWaterPost && (!readPost || AbstractPostSource::isPostChronologicallyAfter(*highWaterPost, *readPost))) {
                     readIndex = highWaterIndex;
                     readPost = highWaterPost;
                 }
@@ -1118,6 +1120,9 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
     ++readProgressGeneration_;
+    // The superseded completion is generation-fenced; it will no longer clear
+    // this flag. A new marker (including in a thread) must allow future reads.
+    readProgressInFlight_ = false;
     readProgressTimer_->stop();
     manualUnreadGate_.markUnread(postId, isPostLowerEdgeVisible(postId));
 
@@ -1613,37 +1618,18 @@ void ChatLogWidget::reconnectSource()
         // request reaches the source. A source is then allowed to finish without
         // another network operation, but the view still needs the availability
         // transition that caused the request to become unnecessary.
-        if (postSource && itemCount() > 0) {
-            const int boundedFirst = std::max(0, first);
-            const int boundedLast = std::min(itemCount() - 1, last);
-            int availableRunFirst = -1;
-            for (int index = boundedFirst; index <= boundedLast; ++index) {
-                const bool reconcile = postSource->isAvailable(index)
-                    && !isItemAvailable(index);
-                if (reconcile) {
-                    if (availableRunFirst < 0) {
-                        availableRunFirst = index;
-                    }
-                    continue;
-                }
-                if (availableRunFirst >= 0) {
-                    qCDebug(lcTimelineTrace).nospace()
-                        << "SOURCE_RECONCILE_AVAILABLE list="
-                        << static_cast<const void*>(this)
-                        << " source=" << sourceName(postSource)
-                        << " range=[" << availableRunFirst << ',' << (index - 1) << ']';
-                    setRangeAvailable(availableRunFirst, index - 1, true);
-                    availableRunFirst = -1;
-                }
-            }
-            if (availableRunFirst >= 0) {
-                qCDebug(lcTimelineTrace).nospace()
-                    << "SOURCE_RECONCILE_AVAILABLE list="
-                    << static_cast<const void*>(this)
-                    << " source=" << sourceName(postSource)
-                    << " range=[" << availableRunFirst << ',' << boundedLast << ']';
-                setRangeAvailable(availableRunFirst, boundedLast, true);
-            }
+        for (int next = std::max(0, first); postSource && next <= std::min(itemCount() - 1, last);) {
+            const auto run = postSource->nextAvailableRun(next, std::min(itemCount() - 1, last),
+                [this](int index) { return !isItemAvailable(index); });
+            if (run.first < 0)
+                break;
+            qCDebug(lcTimelineTrace).nospace()
+                << "SOURCE_RECONCILE_AVAILABLE list="
+                << static_cast<const void*>(this)
+                << " source=" << sourceName(postSource)
+                << " range=[" << run.first << ',' << run.second << ']';
+            setRangeAvailable(run.first, run.second, true);
+            next = run.second + 1;
         }
 
         finishRangeRequest(first, last);

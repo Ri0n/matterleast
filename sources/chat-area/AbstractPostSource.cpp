@@ -38,7 +38,7 @@ int AbstractPostSource::firstUnreadIndex(quint64 unreadCount, const QString& obs
     return count - static_cast<int>(std::min(static_cast<quint64>(count), unreadCount));
 }
 
-bool AbstractPostSource::isAfter(const BackendPost& lhs, const BackendPost& rhs)
+bool AbstractPostSource::isPostChronologicallyAfter(const BackendPost& lhs, const BackendPost& rhs)
 {
     return lhs.create_at != rhs.create_at ? lhs.create_at > rhs.create_at : lhs.id > rhs.id;
 }
@@ -52,7 +52,7 @@ BackendPost* AbstractPostSource::newestAuthoritativePost(const QVector<int>& ind
         if (!isAuthoritativeRow(row) || !eligible(row))
             continue;
         auto* post = postAt(row);
-        if (post && !post->id.isEmpty() && (!newest || isAfter(*post, *newest))) {
+        if (post && !post->id.isEmpty() && (!newest || isPostChronologicallyAfter(*post, *newest))) {
             index = row;
             newest = post;
         }
@@ -66,6 +66,24 @@ const BackendPost* AbstractPostSource::previousAvailablePost(int index) const
         || !isAvailable(index - 1))
         return nullptr;
     return postAt(index - 1);
+}
+
+QPair<int, int> AbstractPostSource::nextAvailableRun(int first, int last,
+    const std::function<bool(int)>& eligible) const
+{
+    first = std::max(0, first);
+    last = std::min(itemCount() - 1, last);
+    const auto ready = [&](int index) {
+        return isAvailable(index) && (!eligible || eligible(index));
+    };
+    while (first <= last && !ready(first))
+        ++first;
+    if (first > last)
+        return {-1, -1};
+    int end = first;
+    while (end < last && ready(end + 1))
+        ++end;
+    return {first, end};
 }
 
 } // namespace Mattermost

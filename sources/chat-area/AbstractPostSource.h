@@ -3,6 +3,7 @@
 #include <functional>
 #include <QObject>
 #include <QVector>
+#include <QPair>
 #include <QSet>
 #include <QString>
 
@@ -116,7 +117,12 @@ public:
     BackendPost* newestAuthoritativePost(const QVector<int>& indices,
         const std::function<bool(int)>& eligible, int& index) const;
     const BackendPost* previousAvailablePost(int index) const;
-    static bool isAfter(const BackendPost& lhs, const BackendPost& rhs);
+    static bool isPostChronologicallyAfter(const BackendPost& lhs, const BackendPost& rhs);
+    // A source may already have a body when a range request is completed.
+    // Iterate contiguous available runs, optionally excluding rows the view
+    // already knows. No new request or secondary availability store.
+    QPair<int, int> nextAvailableRun(int first, int last,
+        const std::function<bool(int)>& eligible = {}) const;
 
     /**
      * Whether the semantic post already has a server-confirmed logical
