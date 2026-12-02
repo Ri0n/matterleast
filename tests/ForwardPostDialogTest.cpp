@@ -215,6 +215,32 @@ private slots:
     }
 
 
+    void serviceRejectsPrivateCrossConversationBeforeTransport()
+    {
+        Backend backend;
+        QVERIFY(addChannel(backend, QStringLiteral("source"),
+                           QStringLiteral("P"), QStringLiteral("source")));
+        QVERIFY(addChannel(backend, QStringLiteral("target"),
+                           QStringLiteral("O"), QStringLiteral("target")));
+        BackendPost original(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("abcdefghijklmnopqrstuvwxyz")},
+            {QStringLiteral("channel_id"), QStringLiteral("source")},
+            {QStringLiteral("message"), QStringLiteral("Private content")},
+            {QStringLiteral("user_id"), QStringLiteral("author")},
+        }, backend.getStorage());
+        auto& creator = backend.postCreator();
+        const auto source = creator.forwardSource(original, {});
+        int rejected = 0;
+        const auto completion = [&](const QString& destination, const QString& error) {
+            QVERIFY(destination.isEmpty());
+            QVERIFY(!error.isEmpty());
+            ++rejected;
+        };
+        creator.forwardPost(source, QStringLiteral("target"), {}, {}, true, completion);
+        creator.forwardPost(source, {}, QStringLiteral("another-user"), {}, false, completion);
+        QCOMPARE(rejected, 2);
+    }
+
     void forwardingUsesCanonicalUrlInRealPostPayload_data()
     {
         QTest::addColumn<bool>("usePermalink");

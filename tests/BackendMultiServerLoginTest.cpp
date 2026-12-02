@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QEvent>
+#include <QDateTime>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -1033,6 +1034,13 @@ private slots:
         DraftEntry offlineDraft;
         const QStringList offlineAttachments{QStringLiteral("/tmp/offline-attachment.png")};
         drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {}, offlineAttachments);
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        QCOMPARE(offlineDraft.attachmentPaths, offlineAttachments);
+        const QJsonObject remoteDraft{{"channel_id", channelId},
+            {"message", "Remote text"}, {"update_at", QDateTime::currentMSecsSinceEpoch() + 10000}};
+        drafts->applyRemoteDraftEvent(QJsonObject{{"draft", remoteDraft}}, false);
+        drafts->applyRemoteDraftEvent(QJsonObject{{"draft", remoteDraft}}, true);
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
         QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
         QCOMPARE(offlineDraft.attachmentPaths, offlineAttachments);

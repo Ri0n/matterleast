@@ -21,6 +21,10 @@
 #include "backend/types/BackendTeam.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/post/PostForwardPolicy.h"
+#include "chat-area/post/PostPermalinkService.h"
+#include "backend/types/BackendUser.h"
+#include "Storage.h"
 
 namespace Mattermost {
 namespace {
@@ -259,6 +263,147 @@ void PostCreateService::editPost(const BackendPost& post, const QString& message
 {
     editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
              attachments, std::move(callback));
+}
+
+PostCreateService::ForwardSource PostCreateService::forwardSource(
+    const BackendPost& post, const QString& teamContextId)
+{
+    ForwardSource source;
+    source.channelId = post.channel_id;
+    source.postId = post.id;
+    source.message = post.message;
+    source.authorId = post.user_id;
+    source.hasAttachments = !post.files.empty();
+    const auto& storage = backend.getStorage();
+    const auto* channel = storage.getChannelById(post.channel_id);
+    source.channelType = channel ? channel->type : BackendChannel::unknown;
+    source.teamId = channel && channel->team ? channel->team->id : QString();
+    const auto* context = storage.getTeamById(teamContextId);
+    source.executionTeamId = context ? context->id : QString();
+    source.teamSlug = PostPermalinkService::teamSlugForPost(backend, post, teamContextId);
+    return source;
+}
+
+void PostCreateService::forwardPost(const ForwardSource& source, const QString& targetChannelId,
+    const QString& newDirectUserId, const QString& comment, bool usePermalink,
+    ForwardCallback callback)
+{
+    if (!callback) {
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    if (backend.networkSession().retired() || !origin || origin->delete_at
+        || source.postId.isEmpty() || origin->type != source.channelType
+        || (!newDirectUserId.isEmpty() && origin->type != BackendChannel::publicChannel)
+        || (newDirectUserId.isEmpty() && !canForwardPostTo(origin->type, origin->id, targetChannelId))) {
+        callback({}, tr("The source or destination conversation is no longer available."));
+        return;
+    }
+    if (!usePermalink) {
+        if (source.hasAttachments) {
+            callback({}, tr("This message has attachments. Standalone forwarding requires copying files; "
+                            "enable permalink forwarding in Settings to forward it."));
+            return;
+        }
+        if (source.message.isEmpty() || source.authorId.isEmpty()) {
+            callback({}, tr("The source message or original author is unavailable."));
+            return;
+        }
+        deliverForward(source, targetChannelId, newDirectUserId, comment, false, {}, std::move(callback));
+        return;
+    }
+    const QPointer<PostCreateService> guard(this);
+    PostPermalinkService::instance(backend).resolve(source.postId, source.teamSlug, true,
+        [guard, source, targetChannelId, newDirectUserId, comment, callback = std::move(callback)](
+            const QString& link, const QString& error) mutable {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (link.isEmpty()) {
+                callback({}, error + PostCreateService::tr(" No message was sent."));
+                return;
+            }
+            guard->deliverForward(source, targetChannelId, newDirectUserId, comment, true,
+                                  link, std::move(callback));
+        });
+}
+
+void PostCreateService::deliverForward(const ForwardSource& source, const QString& targetChannelId,
+    const QString& newDirectUserId, const QString& comment, bool usePermalink,
+    const QString& permalink, ForwardCallback callback)
+{
+    if (backend.networkSession().retired()) {
+        return;
+    }
+    if (newDirectUserId.isEmpty()) {
+        sendForward(source, targetChannelId, comment, usePermalink, permalink, std::move(callback));
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    if (!origin || origin->delete_at || origin->type != BackendChannel::publicChannel) {
+        callback({}, tr("The source conversation is no longer available."));
+        return;
+    }
+    if (auto* existing = backend.getStorage().getDirectChannelByUserId(newDirectUserId)) {
+        sendForward(source, existing->id, comment, usePermalink, permalink, std::move(callback));
+        return;
+    }
+    const auto* user = backend.getStorage().getUserById(newDirectUserId);
+    if (!user) {
+        callback({}, tr("The selected user is no longer available."));
+        return;
+    }
+    const QPointer<PostCreateService> guard(this);
+    backend.createDirectChannelDetailed(*user,
+        [guard, source, comment, usePermalink, permalink, callback = std::move(callback)](
+            BackendChannel* channel, const QString& error) mutable {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (!channel) {
+                callback({}, error.isEmpty() ? PostCreateService::tr("Cannot create direct conversation.") : error);
+                return;
+            }
+            guard->sendForward(source, channel->id, comment, usePermalink, permalink, std::move(callback));
+        });
+}
+
+void PostCreateService::sendForward(const ForwardSource& source, const QString& targetChannelId,
+    const QString& comment, bool usePermalink, const QString& permalink, ForwardCallback callback)
+{
+    if (backend.networkSession().retired()) {
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    auto* target = backend.getStorage().getChannelById(targetChannelId);
+    if (!origin || origin->delete_at || origin->type != source.channelType
+        || !target || target->delete_at
+        || !canForwardPostTo(origin->type, origin->id, targetChannelId)) {
+        callback({}, tr("The destination conversation is no longer available."));
+        return;
+    }
+    const QString message = usePermalink
+        ? forwardedPostText(comment, permalink) : forwardedCopyText(comment, source.message);
+    QJsonObject props;
+    if (!usePermalink) {
+        const QString teamId = !source.executionTeamId.isEmpty() ? source.executionTeamId
+            : target->team ? target->team->id : source.teamId;
+        props = forwardedCopyProps(source.postId, source.authorId, teamId);
+    }
+    const QPointer<PostCreateService> guard(this);
+    createPostDetailed(*target, message, {}, {}, props, {},
+        [guard, targetChannelId, callback = std::move(callback)](CreatePostResult result) {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (result.success()) {
+                callback(targetChannelId, {});
+            } else {
+                callback({}, result.errorText.isEmpty()
+                    ? PostCreateService::tr("The server could not forward this message (HTTP %1).")
+                          .arg(result.httpStatus) : result.errorText);
+            }
+        });
 }
 
 BackendNewPollData PostCreateService::parsePollCommand(

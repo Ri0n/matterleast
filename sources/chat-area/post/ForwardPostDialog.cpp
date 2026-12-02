@@ -25,7 +25,6 @@
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/PostCreateService.h"
-#include "PostPermalinkService.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -94,11 +93,7 @@ ForwardPostDialog::ForwardPostDialog(
     : QDialog(parent)
     , backend_(backend)
     , account_(account)
-    , sourceChannelId_(post.channel_id)
-    , sourcePostId_(post.id)
-    , sourceMessage_(post.message)
-    , sourceAuthorId_(post.user_id)
-    , sourceHasFileAttachments_(!post.files.empty())
+    , source_(backend.postCreator().forwardSource(post, teamContextId))
     , usePermalink_(MLOptions::instance()->optionObject<bool>(
           FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)->value().toBool())
 {
@@ -109,17 +104,12 @@ ForwardPostDialog::ForwardPostDialog(
     resize(540, 520);
 
     const BackendChannel* source =
-        backend_.getStorage().getChannelById(sourceChannelId_);
-    sourceType_ = source ? source->type : BackendChannel::unknown;
-    const auto* context = backend_.getStorage().getTeamById(teamContextId);
-    sourceTeamSlug_ = PostPermalinkService::teamSlugForPost(backend_, post, teamContextId);
-    sourceTeamId_ = source && source->team ? source->team->id : QString();
-    executionTeamId_ = context ? context->id : QString();
+        backend_.getStorage().getChannelById(source_.channelId);
 
     auto* layout = new QVBoxLayout(this);
     layout->setSpacing(10);
 
-    if (sourceType_ == BackendChannel::publicChannel) {
+    if (source_.channelType == BackendChannel::publicChannel) {
         auto* heading = new QLabel(tr("Forward to"), this);
         layout->addWidget(heading);
 
@@ -258,7 +248,7 @@ void ForwardPostDialog::populateDestinations()
     rows.reserve(storage.channels.size());
     for (BackendChannel* channel : storage.channels) {
         if (!channel || channel->delete_at || channel->id.isEmpty()
-            || !canForwardPostTo(sourceType_, sourceChannelId_, channel->id)) {
+            || !canForwardPostTo(source_.channelType, source_.channelId, channel->id)) {
             continue;
         }
         if (channel->type != BackendChannel::publicChannel
@@ -330,7 +320,7 @@ void ForwardPostDialog::filterDestinations(const QString& text)
         || destinations_->currentItem()->isHidden()) {
         destinations_->setCurrentItem(firstVisible);
     }
-    if (!submitting_ && sourceType_ == BackendChannel::publicChannel
+    if (!submitting_ && source_.channelType == BackendChannel::publicChannel
         && term.size() >= 2) {
         searchTimer_.start();
     }
@@ -436,7 +426,7 @@ void ForwardPostDialog::searchRemoteUsers()
 {
     if (!sessionActive_) return;
     if (!search_ || submitting_
-        || sourceType_ != BackendChannel::publicChannel) {
+        || source_.channelType != BackendChannel::publicChannel) {
         return;
     }
     const QString term = search_->text().trimmed();
@@ -498,8 +488,8 @@ void ForwardPostDialog::updateSubmitEnabled()
 {
     const QListWidgetItem* selected = destinations_->currentItem();
     forwardButton_->setEnabled(
-        sessionActive_ && !submitting_ && !sourcePostId_.isEmpty()
-        && (!usePermalink_ || !sourceTeamSlug_.isEmpty())
+        sessionActive_ && !submitting_ && !source_.postId.isEmpty()
+        && (!usePermalink_ || !source_.teamSlug.isEmpty())
         && selected && !selected->isHidden());
 }
 
@@ -521,8 +511,8 @@ void ForwardPostDialog::showFailure(const QString& message)
 void ForwardPostDialog::submit()
 {
     if (!sessionActive_) return;
-    if (submitting_ || sourcePostId_.isEmpty()
-        || (usePermalink_ && sourceTeamSlug_.isEmpty())) {
+    if (submitting_ || source_.postId.isEmpty()
+        || (usePermalink_ && source_.teamSlug.isEmpty())) {
         return;
     }
     const QListWidgetItem* selected = destinations_->currentItem();
@@ -533,27 +523,6 @@ void ForwardPostDialog::submit()
     const QString targetId = selected->data(Qt::UserRole).toString();
     const QString userId = selected->data(UserIdRole).toString();
 
-    if (newDirect) {
-        if (sourceType_ != BackendChannel::publicChannel || userId.isEmpty()) {
-            return;
-        }
-    } else if (!canForwardPostTo(sourceType_, sourceChannelId_, targetId)) {
-        return;
-    }
-
-    if (!usePermalink_) {
-        if (sourceHasFileAttachments_) {
-            showFailure(tr("This message has attachments. Standalone forwarding "
-                           "requires copying files; enable permalink forwarding "
-                           "in Settings to forward it."));
-            return;
-        }
-        if (sourceMessage_.isEmpty() || sourceAuthorId_.isEmpty()) {
-            showFailure(tr("The source message or original author is unavailable."));
-            return;
-        }
-    }
-
     submitting_ = true;
     updateSubmitEnabled();
     destinations_->setEnabled(false);
@@ -563,105 +532,24 @@ void ForwardPostDialog::submit()
     comment_->setReadOnly(true);
     error_->hide();
 
-    if (!usePermalink_) {
-        deliverToDestination(targetId, userId, newDirect);
-        return;
-    }
-
-    QPointer<ForwardPostDialog> guard(this);
-    PostPermalinkService::instance(backend_).resolve(
-        sourcePostId_, sourceTeamSlug_, true,
-        [guard, targetId, userId, newDirect](const QString& link,
-                                              const QString& error) {
-        if (!guard || !guard->sessionActive_) return;
-        if (link.isEmpty()) {
-            guard->showFailure(error + ForwardPostDialog::tr(" No message was sent."));
-            return;
-        }
-        guard->permalink_ = link;
-        guard->deliverToDestination(targetId, userId, newDirect);
-    });
-}
-
-void ForwardPostDialog::deliverToDestination(const QString& targetId,
-                                             const QString& userId,
-                                             bool newDirect)
-{
-    if (!sessionActive_) return;
-    if (!newDirect) {
-        sendToChannel(targetId);
-        return;
-    }
-
-    // A user returned by server search may have no DM yet. Create/open it
-    // before posting; leave the modal usable if the server rejects creation.
-    if (BackendChannel* existing =
-            backend_.getStorage().getDirectChannelByUserId(userId)) {
-        sendToChannel(existing->id);
-        return;
-    }
-    const BackendUser* targetUser = backend_.getStorage().getUserById(userId);
-    if (!targetUser) {
-        showFailure(tr("The selected user is no longer available."));
-        return;
-    }
-    QPointer<ForwardPostDialog> guard(this);
-    backend_.createDirectChannelDetailed(
-        *targetUser,
-        [guard](BackendChannel* channel, const QString& error) {
+    const bool publicSource = source_.channelType == BackendChannel::publicChannel;
+    const QPointer<ForwardPostDialog> guard(this);
+    backend_.postCreator().forwardPost(source_, newDirect ? QString() : targetId,
+        newDirect ? userId : QString(), comment_->toPlainText(), usePermalink_,
+        [guard, publicSource](const QString& channelId, const QString& error) {
             if (!guard || !guard->sessionActive_) {
                 return;
             }
-            if (channel) {
-                guard->sendToChannel(channel->id);
-            } else {
+            if (channelId.isEmpty()) {
                 guard->showFailure(error);
+                return;
             }
-        });
-}
-
-void ForwardPostDialog::sendToChannel(const QString& channelId)
-{
-    if (!sessionActive_) return;
-    BackendChannel* target = backend_.getStorage().getChannelById(channelId);
-    if (!target || !canForwardPostTo(sourceType_, sourceChannelId_, channelId)) {
-        showFailure(tr("The destination conversation is no longer available."));
-        return;
-    }
-
-    const QString message = usePermalink_
-        ? forwardedPostText(comment_->toPlainText(), permalink_)
-        : forwardedCopyText(comment_->toPlainText(), sourceMessage_);
-    QJsonObject props;
-    if (!usePermalink_) {
-        // Capture the originating context when the dialog opens; navigation
-        // while it is open must not change the forwarded-copy metadata.
-        const QString teamId = !executionTeamId_.isEmpty() ? executionTeamId_
-            : target->team ? target->team->id : sourceTeamId_;
-        props = forwardedCopyProps(sourcePostId_, sourceAuthorId_, teamId);
-    }
-    const bool publicSource = sourceType_ == BackendChannel::publicChannel;
-    QPointer<ForwardPostDialog> guard(this);
-    PostCreateService::instance(backend_).createPostDetailed(
-        *target, message, {}, {}, props, {},
-        [guard, channelId, publicSource](PostCreateService::CreatePostResult result) {
-        if (!guard || !guard->sessionActive_) {
-            return;
-        }
-        if (result.success()) {
             const QPointer<Account> owner = guard->account_;
             guard->accept();
-            // Match Mattermost's navigation rule only after REST acknowledged.
-            if (publicSource && owner)
+            if (publicSource && owner) {
                 owner->navigation().openChannel(channelId);
-            return;
-        }
-        guard->showFailure(
-            result.errorText.isEmpty()
-                ? ForwardPostDialog::tr("The server could not forward this message (HTTP %1).")
-                      .arg(result.httpStatus)
-                : result.errorText);
-    });
+            }
+        });
 }
 
 } // namespace Mattermost
