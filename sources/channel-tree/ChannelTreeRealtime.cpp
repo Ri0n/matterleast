@@ -21,6 +21,7 @@ void ChannelTree::admitStoredConversation(BackendChannel& channel)
         const auto context = sidebarContext(id);
         if (context.storage != &channel.storage || !context.model)
             continue;
+        observeSidebarSignals(*context.model);
         context.model->admitStoredConversation(channel);
         return;
     }

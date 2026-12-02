@@ -737,10 +737,11 @@ void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
     }
 
     // Account startup owns retrieval; the View only consumes cached data.
-    auto* sidebar = sidebarContext(accountId).model;
+    auto* account = accountForId(accountId);
+    auto* sidebar = account ? &account->conversations() : ConversationsManager::existing(*owner);
     if (!sidebar)
         return;
-    observeSidebarSignals(*owner, *sidebar);
+    observeSidebarSignals(*sidebar);
     for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
         if (it.key().first != accountId || !it.value())
             continue;
@@ -944,9 +945,8 @@ void ChannelTree::onSidebarCategoriesChanged(const QString& teamId)
     }
 }
 
-void ChannelTree::observeSidebarSignals(Backend& backend, ConversationsManager& sidebar)
+void ChannelTree::observeSidebarSignals(ConversationsManager& sidebar)
 {
-    Q_UNUSED(backend);
     connect(&sidebar, &ConversationsManager::channelMutedChanged,
             this, &ChannelTree::setChannelMutedVisual, Qt::UniqueConnection);
     connect(&sidebar, &ConversationsManager::channelActivityChanged,
@@ -975,7 +975,7 @@ void ChannelTree::populateSidebars(Backend& backend)
     if (!backendForSidebar)
         backendForSidebar = &backend;
     auto& sidebar = ConversationsManager::instance(backend);
-    observeSidebarSignals(backend, sidebar);
+    observeSidebarSignals(sidebar);
 
     for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
         // Multiple servers can legitimately use the same remote team ID.
@@ -1003,7 +1003,8 @@ void ChannelTree::observeAccountSidebar(Backend& owner)
 {
     if (!backendForSidebar)
         backendForSidebar = &owner;
-    observeSidebarSignals(owner, ConversationsManager::instance(owner));
+    if (auto* sidebar = sidebarContext(accountIdForBackend(&owner)).model)
+        observeSidebarSignals(*sidebar);
 }
 
 void ChannelTree::refreshSidebarTeam(const ScopedId& teamKey)

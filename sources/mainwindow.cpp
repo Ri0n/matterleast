@@ -989,16 +989,28 @@ void MainWindow::refreshChannelUnreadFilter()
     const bool channelsTabVisible = channelTabs && channelsPage
         && channelTabs->currentWidget() == channelsPage;
     auto* tree = ui->channelList;
-    const auto filterChannel = [&](QTreeWidgetItem* row, Backend& owner,
+    struct FilterContext {
+        Storage* storage = nullptr;
+        ConversationsManager* conversations = nullptr;
+    };
+    const auto resolve = [tree](const QString& id) -> FilterContext {
+        if (auto* account = tree->accountForId(id))
+            return {account->storage(), &account->conversations()};
+        // Compatibility for standalone widget fixtures.
+        if (auto* owner = tree->backendForAccount(id))
+            return {&owner->getStorage(), &ConversationsManager::instance(*owner)};
+        return {};
+    };
+    const auto filterChannel = [&](QTreeWidgetItem* row, const FilterContext& context,
                                    bool directMessages) {
         const QString channelId = row->data(0, SidebarItem::IdRole).toString();
         const QString accountId = row->data(0, SidebarItem::AccountIdRole).toString();
-        const auto* channel = owner.getStorage().getChannelById(channelId);
-        auto& sidebar = ConversationsManager::instance(owner);
+        const auto* channel = context.storage->getChannelById(channelId);
+        auto& sidebar = *context.conversations;
         bool matchesText = !textFilterActive
             || row->text(0).contains(filterText, Qt::CaseInsensitive);
         if (channel && channel->type == BackendChannel::directChannel && textFilterActive) {
-            if (const auto* user = owner.getStorage().getUserById(channel->name)) {
+            if (const auto* user = context.storage->getUserById(channel->name)) {
                 matchesText = matchesText
                     || user->getDisplayName().contains(filterText, Qt::CaseInsensitive)
                     || user->username.contains(filterText, Qt::CaseInsensitive)
@@ -1019,12 +1031,12 @@ void MainWindow::refreshChannelUnreadFilter()
 
     const auto filterTeam = [&](QTreeWidgetItem* team) {
         const QString accountId = team->data(0, SidebarItem::AccountIdRole).toString();
-        auto* owner = tree->backendForAccount(accountId);
-        if (!owner || !tree->accountVisible(accountId)) {
+        const auto context = resolve(accountId);
+        if (!context.storage || !context.conversations || !tree->accountVisible(accountId)) {
             team->setHidden(true);
             return false;
         }
-        auto& sidebar = ConversationsManager::instance(*owner);
+        auto& sidebar = *context.conversations;
         bool hasVisibleRows = false;
         for (int i = 0; i < team->childCount(); ++i) {
             auto* row = team->child(i);
@@ -1047,7 +1059,7 @@ void MainWindow::refreshChannelUnreadFilter()
                 : (channels ? tr("Browse public channels") : QString()));
             bool visibleChannels = false;
             for (int j = 0; j < row->childCount(); ++j)
-                visibleChannels = filterChannel(row->child(j), *owner, direct) || visibleChannels;
+                visibleChannels = filterChannel(row->child(j), context, direct) || visibleChannels;
             row->setHidden(anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }
@@ -1069,10 +1081,11 @@ void MainWindow::refreshChannelUnreadFilter()
             bool visible = false;
             for (int j = 0; j < root->childCount(); ++j) {
                 auto* row = root->child(j);
-                auto* owner = tree->backendForAccount(
-                    row->data(0, SidebarItem::AccountIdRole).toString());
-                if (owner) visible = filterChannel(row, *owner, true) || visible;
-                else row->setHidden(true);
+                const auto context = resolve(row->data(0, SidebarItem::AccountIdRole).toString());
+                if (context.storage && context.conversations)
+                    visible = filterChannel(row, context, true) || visible;
+                else
+                    row->setHidden(true);
             }
             root->setHidden(anyFilterActive && !visible);
         }

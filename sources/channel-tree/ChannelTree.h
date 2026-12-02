@@ -234,7 +234,7 @@ protected:
 private:
     static void tagAccount(QTreeWidgetItem* item, const QString& accountId);
     void attachTeamToAccountRoot(QTreeWidgetItem* team);
-    void observeSidebarSignals(Backend& backend, ConversationsManager& sidebar);
+    void observeSidebarSignals(ConversationsManager& sidebar);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.

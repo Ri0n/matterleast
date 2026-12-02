@@ -2930,6 +2930,39 @@ private slots:
         secondSession.reset();
         QVERIFY(!accountB.backend());
         QCOMPARE(teamRow(), retainedTeam);
+
+        // Cached category reconciliation and filtering must not depend on a
+        // Backend. Both accounts deliberately use the same remote team ID.
+        auto& offlineSidebar = accountB.conversations();
+        const auto* originalState = offlineSidebar.teamState("team");
+        QVERIFY(originalState);
+        const SidebarTeamState original = *originalState;
+        SidebarTeamState cached = original;
+        SidebarCategory local;
+        local.id = QStringLiteral("offline-category");
+        local.teamId = QStringLiteral("team");
+        local.type = QStringLiteral("custom");
+        local.displayName = QStringLiteral("Offline cached category");
+        cached.categories.insert(local.id, local);
+        cached.order.append(local.id);
+        offlineSidebar.applyLocalTeamState("team", cached);
+        auto* offlineCategory = static_cast<QTreeWidgetItem*>(nullptr);
+        for (int i = 0; i < retainedTeam->childCount(); ++i) {
+            auto* row = retainedTeam->child(i);
+            if (row->data(0, SidebarItem::IdRole).toString() == local.id)
+                offlineCategory = row;
+        }
+        QVERIFY(offlineCategory);
+        QCOMPARE(offlineCategory->data(0, SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QVERIFY(!accountA.conversations().teamState("team")->category(local.id));
+        tree->setConversationSearchTerm(QStringLiteral("offline query"));
+        QVERIFY(offlineSidebar.conversationSearchActive());
+        QVERIFY(accountA.conversations().conversationSearchActive());
+        tree->setConversationSearchTerm({});
+        QVERIFY(!offlineSidebar.conversationSearchActive());
+        QVERIFY(!accountA.conversations().conversationSearchActive());
+        offlineSidebar.applyLocalTeamState("team", original);
+        QCOMPARE(teamRow(), retainedTeam);
         QVERIFY(!retainedNavigation->isNavigationCurrent(generation));
         QVERIFY(window.navigationAccounts().contains(&accountB));
         secondSession = AccountTestSession::create(accountB);
