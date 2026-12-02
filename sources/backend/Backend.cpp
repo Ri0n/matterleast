@@ -883,7 +883,7 @@ void Backend::retrieveUserPreferences ()
 void Backend::setPostSaved(const QString& postId, bool saved)
 {
     if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
-        || postId.isEmpty() || isPostFlagged(postId) == saved) {
+        || postId.isEmpty() || (saved && isPostFlagged(postId))) {
         return;
     }
     const BackendUserPreferences preference{

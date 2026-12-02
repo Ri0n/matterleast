@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -58,6 +59,10 @@ public:
     static QString newClipboardFilePath();
     static bool isManagedLocalFile(const QString& path);
     static void removeManagedLocalFile(const QString& path);
+    // Call once under the single-instance lock, before opening accounts.
+    // Abort cleanup if any durable draft/outbox store cannot be inspected.
+    static int pruneOrphanedLocalFiles(const QString& dataRoot, const QString& localRoot,
+                                       const QDateTime& olderThan);
 
     QString stage(BackendChannel& channel,
                   const QString& path,

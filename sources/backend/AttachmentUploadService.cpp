@@ -6,6 +6,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -25,6 +29,78 @@ QString localAttachmentDirectory(const QString& name)
     const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     return root.isEmpty() ? QString() : QDir(root).filePath(name);
 }
+
+bool managedLocalFile(const QString& path, const QString& localRoot)
+{
+    const QFileInfo info(path);
+    if (localRoot.isEmpty() || !info.isAbsolute() || info.isSymLink())
+        return false;
+    const QString directory = QDir::cleanPath(info.absolutePath());
+    static const QRegularExpression clipboardPattern(QStringLiteral(
+        R"(^clipboard-image-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$)"));
+    static const QRegularExpression voicePattern(QStringLiteral(
+        R"(^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$)"));
+    const QDir root(localRoot);
+    return (directory == QDir::cleanPath(root.filePath(QStringLiteral("clipboard-attachments")))
+            && clipboardPattern.match(info.fileName()).hasMatch())
+        || (directory == QDir::cleanPath(root.filePath(QStringLiteral("voice-recordings")))
+            && voicePattern.match(info.fileName()).hasMatch());
+}
+
+// Only paths are needed; DraftStore's encrypted message contents remain
+// untouched. Inspect every account, including disconnected/removed ones.
+// Unknown format, unreadable file or malformed attachment metadata is a
+// reason to retain files, not to assume that they are unreferenced.
+bool durableAttachmentPaths(const QString& dataRoot, QSet<QString>& paths)
+{
+    if (dataRoot.isEmpty())
+        return false;
+    for (const auto& collection : {QStringLiteral("drafts"), QStringLiteral("outbox")}) {
+        const QString directory = QDir(dataRoot).filePath(collection);
+        const QFileInfo info(directory);
+        if (!info.exists())
+            continue;
+        if (!info.isDir() || !info.isReadable() || info.isSymLink())
+            return false;
+        const QDir dir(directory);
+        for (const auto& entry : dir.entryInfoList({QStringLiteral("*.json")},
+                                                   QDir::Files | QDir::Hidden | QDir::System)) {
+            if (entry.isSymLink() || !entry.isFile())
+                return false;
+            QFile file(entry.absoluteFilePath());
+            if (!file.open(QIODevice::ReadOnly))
+                return false;
+            QJsonParseError error;
+            const auto document = QJsonDocument::fromJson(file.readAll(), &error);
+            if (file.error() != QFileDevice::NoError
+                || error.error != QJsonParseError::NoError || !document.isObject())
+                return false;
+            const auto object = document.object();
+            const int version = object.value(QStringLiteral("version")).toInt();
+            const auto records = object.value(collection == QStringLiteral("drafts")
+                ? QStringLiteral("drafts") : QStringLiteral("posts"));
+            if ((version != 1 && version != 2) || !records.isArray())
+                return false;
+            for (const auto& record : records.toArray()) {
+                if (!record.isObject())
+                    return false;
+                const auto values = record.toObject().value(QStringLiteral("attachment_paths"));
+                if (values.isUndefined())
+                    continue;
+                if (!values.isArray())
+                    return false;
+                for (const auto& value : values.toArray()) {
+                    if (!value.isString())
+                        return false;
+                    const QString path = value.toString();
+                    if (!path.isEmpty())
+                        paths.insert(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+                }
+            }
+        }
+    }
+    return true;
+}
 } // namespace
 
 QString AttachmentUploadService::newClipboardFilePath()
@@ -38,26 +114,44 @@ QString AttachmentUploadService::newClipboardFilePath()
 
 bool AttachmentUploadService::isManagedLocalFile(const QString& path)
 {
-    const QFileInfo info(path);
-    if (!info.isAbsolute())
-        return false;
-    const QString directory = QDir::cleanPath(info.absolutePath());
-    // Recognize only filenames produced by the app, never arbitrary files
-    // selected by a user. Voice recorder UUID names predate this helper.
-    static const QRegularExpression clipboardPattern(QStringLiteral(
-        "^clipboard-image-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.png$"));
-    static const QRegularExpression voicePattern(QStringLiteral(
-        "^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]+$"));
-    return (directory == QDir::cleanPath(localAttachmentDirectory(QStringLiteral("clipboard-attachments")))
-            && clipboardPattern.match(info.fileName()).hasMatch())
-        || (directory == QDir::cleanPath(localAttachmentDirectory(QStringLiteral("voice-recordings")))
-            && voicePattern.match(info.fileName()).hasMatch());
+    return managedLocalFile(path, QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
 }
 
 void AttachmentUploadService::removeManagedLocalFile(const QString& path)
 {
-    if (isManagedLocalFile(path))
+    if (!isManagedLocalFile(path))
+        return;
+    QSet<QString> referenced;
+    if (durableAttachmentPaths(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), referenced)
+        && !referenced.contains(QDir::cleanPath(QFileInfo(path).absoluteFilePath()))) {
         QFile::remove(path);
+    }
+}
+
+int AttachmentUploadService::pruneOrphanedLocalFiles(const QString& dataRoot,
+    const QString& localRoot, const QDateTime& olderThan)
+{
+    if (localRoot.isEmpty() || !olderThan.isValid())
+        return 0;
+    QSet<QString> referenced;
+    if (!durableAttachmentPaths(dataRoot, referenced))
+        return 0;
+
+    int removed = 0;
+    for (const auto& name : {QStringLiteral("clipboard-attachments"), QStringLiteral("voice-recordings")}) {
+        const QDir dir(QDir(localRoot).filePath(name));
+        if (QFileInfo(dir.absolutePath()).isSymLink())
+            continue;
+        for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::NoSymLinks)) {
+            const QString path = entry.absoluteFilePath();
+            if (entry.lastModified().isValid() && entry.lastModified() < olderThan
+                && managedLocalFile(path, localRoot)
+                && !referenced.contains(QDir::cleanPath(path)) && QFile::remove(path)) {
+                ++removed;
+            }
+        }
+    }
+    return removed;
 }
 
 AttachmentUploadService& AttachmentUploadService::instance(Backend& backend)

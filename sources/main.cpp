@@ -53,6 +53,7 @@
 #include "login/LoginDialog.h"
 #include "mainwindow.h"
 #include "backend/Backend.h"
+#include "backend/AttachmentUploadService.h"
 #include "backend/AccountManager.h"
 #include "plugins/PluginManager.h"
 #include "application/ApplicationRuntime.h"
@@ -595,6 +596,12 @@ int main( int argc, char *argv[])
     }
 #endif
 
+    // Account recovery may need any old generated file. Under the existing
+    // process lock, preserve all durable references and a seven-day grace
+    // period for recent files left by an interrupted editor or save.
+    Mattermost::AttachmentUploadService::pruneOrphanedLocalFiles(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+        stateDir, QDateTime::currentDateTimeUtc().addDays(-7));
     app.start();
     return app.exec();
 }
