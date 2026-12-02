@@ -6,7 +6,6 @@
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
-#include "backend/CustomEmojiService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
 #include "backend/ConversationsManager.h"
@@ -45,16 +44,10 @@ public:
         auto session = std::unique_ptr<Backend>(account.createPendingBackend());
         if (!session)
             qFatal("AccountTestSession requires an empty account session");
-        account.setState(AccountConnectionState::Connected);
         account.storage()->attachSession(&session->networkSession());
-        CustomEmojiService::instance(*session).setRegistry(&account.emojiRegistry());
-        account.posts().setBackend(session.get());
-        account.conversations().setBackend(session.get());
-        account.following().setBackend(session.get());
-        account.outbox().setBackend(session.get());
-        account.drafts().setBackend(session.get());
-        account.navigation().setBackend(session.get());
-        account.attachments().setBackend(session.get());
+        account.bindSessionServices(session.get());
+        account.observeBackend(session.get());
+        account.setState(AccountConnectionState::Connected);
         emit account.sessionChanged(session.get());
         return session;
     }

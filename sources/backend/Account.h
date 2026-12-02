@@ -101,6 +101,7 @@ private:
     void cancelRetry(bool resetFailures = true);
     void retryNow();
     void onNetworkChanged();
+    void bindSessionServices(Backend* session);
     void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();

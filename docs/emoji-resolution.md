@@ -39,7 +39,7 @@ explicit registry rather than looking it up through Backend. Account activates
 this binding only after accepting the authenticated identity. Retirement
 disconnects that resolver and cancels its requests before a replacement can
 subscribe. Completion emits `customEmojiAdded` only to UI bound to the same
-registry. Backend's compatibility registry getter is transitional.
+registry. Backend's remaining compatibility registry getter is transitional; picker and status editor APIs no longer use it.
 
 Consumers that retain presentation/search state refresh on
 `EmojiRegistry::customEmojiAdded`. The picker updates its searchable/custom
@@ -47,8 +47,8 @@ views and post widgets re-render matching unresolved reaction names. The
 embedded picker binds the catalog and the optional network session separately.
 Replacing the session with the same catalog does not rebuild category pages or
 discard local search results; switching accounts does refresh the custom catalog.
-Server search and browsing require a live session. Standalone chooser requests
-still close with their originating session.
+Server search and browsing require a live session. Chooser requests use the explicit registry and optional current session;
+requests associated with a network session close on its retirement.
 
 Suspension preserves the bounded registry and its cache-directory classification,
 so existing rendered documents keep their registry identity. Resolver transient

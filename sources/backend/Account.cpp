@@ -423,6 +423,24 @@ void Account::onNetworkChanged()
         retryNow();
 }
 
+void Account::bindSessionServices(Backend* session)
+{
+    // The owner binds retained application services to the verified session.
+    // Backend only publishes protocol events; it never attaches these services.
+    CustomEmojiService::instance(*session).setRegistry(_emojiRegistry.get());
+    posts().setBackend(session);
+    navigation().setBackend(session);
+    attachments().setBackend(session);
+    // Outbox startup may recover unsent messages into the draft store.
+    drafts().setBackend(session);
+    outbox().setBackend(session);
+    conversations().setBackend(session);
+    following().setBackend(session);
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    _avatars->setBackend(session);
+#endif
+}
+
 void Account::observeBackend(Backend* session)
 {
     connect(session, &Backend::userTyping, this,
@@ -488,20 +506,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
         return false;
 
-    // The owner binds retained application services to the verified session.
-    // Backend only publishes protocol events; it never attaches these services.
-    CustomEmojiService::instance(*session).setRegistry(_emojiRegistry.get());
-    posts().setBackend(session);
-    navigation().setBackend(session);
-    attachments().setBackend(session);
-    // Outbox startup may recover unsent messages into the draft store.
-    drafts().setBackend(session);
-    outbox().setBackend(session);
-    conversations().setBackend(session);
-    following().setBackend(session);
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars->setBackend(session);
-#endif
+    bindSessionServices(session);
     _manuallyDisconnected = false;
     cancelRetry();
     observeBackend(session);
