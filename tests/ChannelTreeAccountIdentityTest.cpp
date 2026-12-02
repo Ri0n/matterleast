@@ -580,7 +580,7 @@ private slots:
         SidebarTreeModel model;
         sources.bindActivity(model);
         const QString channelId = QStringLiteral("same-id");
-        const auto addRow = [&](const QString& accountId) {
+        const auto appendChannel = [&](const QString& accountId) {
             auto* row = new SidebarTreeNode;
             row->setData(SidebarItem::KindRole, SidebarItem::Channel);
             row->setData(SidebarItem::AccountIdRole, accountId);
@@ -588,8 +588,8 @@ private slots:
             model.rootNode()->addChild(row);
             return row;
         };
-        auto* rowA = addRow(first.id());
-        auto* rowB = addRow(second.id());
+        auto* rowA = appendChannel(first.id());
+        auto* rowB = appendChannel(second.id());
         QVERIFY(sources.attach(first, *firstSession));
         QVERIFY(sources.attach(second, *secondSession));
         QVERIFY(sources.attach(first, *firstSession));
@@ -632,6 +632,55 @@ private slots:
         emit second.conversations().channelMutedChanged(channelId, true);
         QCOMPARE(muted.count(), 5);
         QVERIFY(rowB->data(SidebarItem::MutedRole).toBool());
+    }
+
+    void accountSourcesReconcileCanonicalStorageWithoutAWidget()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto session = AccountTestSession::create(account);
+        auto& storage = *account.storage();
+        storage.addUser({{"id", "self"}, {"username", "self"}}, true);
+        auto* channel = storage.addOwnChannel({
+            {"id", "group"}, {"type", "G"}, {"display_name", "Group"}});
+        QVERIFY(channel);
+        SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        QVERIFY(sources.attach(account, *session));
+
+        auto* team = model.rootNode()->appendChild();
+        team->setData(SidebarItem::KindRole, SidebarItem::Team);
+        team->setData(SidebarItem::AccountIdRole, account.id());
+        team->setData(SidebarItem::IdRole, QStringLiteral("team"));
+        team->setData(SidebarItem::TeamIdRole, QStringLiteral("team"));
+        SidebarCategory category;
+        category.id = QStringLiteral("custom");
+        category.type = QStringLiteral("custom");
+        category.teamId = QStringLiteral("team");
+        category.channelIds = QStringList{channel->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        account.conversations().applyLocalTeamState(category.teamId, state);
+        sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});
+        const SidebarTreeModel::ScopedId key{account.id(), channel->id};
+        QCOMPARE(model.channelRows().value(key).size(), 1);
+        auto* row = model.channelRows().value(key).first();
+        QCOMPARE(row->text(), channel->display_name);
+        const QPersistentModelIndex retained(model.indexForNode(row));
+        QVERIFY(sources.reconcileTeam(account.id(), *team, state, false, nullptr, {}).created.isEmpty());
+        QCOMPARE(model.node(retained), row);
+
+        QSignalSpy updates(&sources, &SidebarChannelSources::channelChanged);
+        emit channel->onUpdated();
+        QCOMPARE(updates.count(), 1);
+        QCOMPARE(updates.first().at(0).toString(), account.id());
+        category.channelIds.clear();
+        state.categories[category.id] = category;
+        sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});
+        QVERIFY(!retained.isValid());
+        QVERIFY(!model.channelRows().contains(key));
     }
 
     void sidebarEventsAffectOnlyTheirOriginatingAccount()

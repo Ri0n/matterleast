@@ -583,29 +583,11 @@ void ChannelTree::refreshMergedConversations()
         || sidebarDragActive)
         return;
 
-    QVector<SidebarMergedConversation> desired;
-    for (const QString& accountId : _visibleAccountRootIds) {
-        if (!_sources.contains(accountId))
-            continue;
-        const auto context = sidebarContext(accountId);
-        auto* storage = context.storage;
-        auto* sidebar = context.model;
-        if (!storage || !sidebar)
-            continue;
-        for (const QString& id : sidebar->visibleDirectConversationIds(currentChannelFor(*storage))) {
-            const auto* channel = storage->getChannelById(id);
-            if (!channel)
-                continue;
-            const quint64 recentAt = std::max<quint64>(
-                std::max<quint64>(channel->last_post_at, channel->create_at),
-                sidebar->channelRecentTime(*channel));
-            desired.push_back({accountId, id, recentAt, channelRowData(*channel, *sidebar)});
-        }
-    }
+    auto* page = getCurrentPage();
     const QSignalBlocker suppressSelectionSignals(this);
     const QScopedValueRollback<bool> restoring(renderingSidebar, true);
-    const auto changes = reconcileSidebarMergedConversations(*_sharedConversationsRoot,
-        std::move(desired), _mergedConversationSorting == QLatin1String("alpha"));
+    const auto changes = _sources.reconcileMerged(*_sharedConversationsRoot, _visibleAccountRootIds,
+        _mergedConversationSorting == QLatin1String("alpha"), page ? &page->getChannel() : nullptr);
     for (auto* row : changes.created) {
         const auto context = sidebarContext(row->data(ItemAccountIdRole).toString());
         if (auto* channel = context.storage
@@ -854,34 +836,14 @@ void ChannelTree::refreshPersonalItems(const QString& accountId)
     }
 }
 
-SidebarChannelData ChannelTree::channelRowData(const BackendChannel& channel,
-                                               ConversationsManager& sidebar)
-{
-    SidebarChannelData data;
-    data.label = channel.display_name;
-    data.type = channel.type;
-    data.muted = sidebar.isChannelMuted(channel);
-    data.unread = sidebar.isChannelUnread(channel);
-    data.mentioned = sidebar.hasUnreadMention(channel.id);
-    if (channel.type == BackendChannel::directChannel)
-        if (const auto* user = channel.storage.getUserById(channel.name))
-            data.presence = user->status;
-    return data;
-}
-
 SidebarTreeNode* ChannelTree::createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
                                             SidebarTreeNode& categoryItem, BackendChannel& channel)
 {
-    auto* account = accountForId(accountId);
-    if (!account || &channel.storage != account->storage())
-        return nullptr;
-    if (!teamItem && channel.type != BackendChannel::directChannel
-        && channel.type != BackendChannel::groupChannel)
-        return nullptr;
-    auto* item = insertSidebarChannel(categoryItem, accountId,
+    auto* item = _sources.insertChannel(accountId,
         teamItem ? teamItem->data(ItemTeamIdRole).toString() : QString(),
-        channel.id, channelRowData(channel, account->conversations()));
-    decorateChannelItem(*item, channel);
+        categoryItem, channel);
+    if (item)
+        decorateChannelItem(*item, channel);
     return item;
 }
 
@@ -891,7 +853,6 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
     if (!account || account->storage() != &channel.storage)
         return;
     auto* backend = backendForAccount(account->id());
-    _sources.observeChannel(account->id(), channel);
     if (channel.type == BackendChannel::directChannel) {
         if (auto* user = account->storage()->getUserById(channel.name)) {
             if (backend)

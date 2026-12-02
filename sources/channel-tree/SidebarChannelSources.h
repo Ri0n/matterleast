@@ -6,6 +6,8 @@
 #include <QSet>
 #include <QStringList>
 
+#include "SidebarTeamReconcile.h"
+
 namespace Mattermost {
 
 class Account;
@@ -13,7 +15,7 @@ class Backend;
 class BackendChannel;
 class BackendTeam;
 class BackendUser;
-class SidebarTreeModel;
+class ConversationsManager;
 
 // Subscriptions for one Channels projection, independent of QWidget and
 // model nodes. Account-owned state survives transport replacement; session
@@ -38,6 +40,17 @@ public:
     QStringList observedUserIds(const QString& id) const;
     // Connect semantic activity updates directly to the projection model.
     void bindActivity(SidebarTreeModel& model);
+    static SidebarChannelData channelData(const BackendChannel& channel,
+                                          ConversationsManager& conversations);
+    SidebarTeamReconcileResult reconcileTeam(
+        const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
+        bool merged, const BackendChannel* current,
+        const QHash<int, QString>& destinationLabels);
+    SidebarTeamReconcileResult reconcileMerged(
+        SidebarTreeNode& root, const QStringList& accountIds, bool alphabetical,
+        const BackendChannel* current);
+    SidebarTreeNode* insertChannel(const QString& accountId, const QString& teamId,
+                                   SidebarTreeNode& parent, BackendChannel& channel);
 
 signals:
     void catalogReady(const QString& accountId);
@@ -66,6 +79,8 @@ private:
         QSet<BackendChannel*> channels;
         QMap<QString, QPointer<BackendUser>> users;
     };
+    Account* account(const QString& id) const;
+    void observeCreatedRows(const SidebarTeamReconcileResult& changes);
     QMap<QString, Source> _sources;
 };
 

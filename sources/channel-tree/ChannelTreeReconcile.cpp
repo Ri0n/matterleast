@@ -118,40 +118,12 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     const QSignalBlocker suppressTransientSelection(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
 
-    BackendChannel* personalChannel = storage.loginUser
-        ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
-
-    const auto* current = currentChannelFor(storage);
-    const auto projection = projectSidebarTeam(
-        state, _visibleAccountRootIds.size() > 1, sidebar.conversationSearchActive(),
-        personalChannel ? personalChannel->id : QString(),
-        [&sidebar, current](const SidebarCategory& category, bool applySearch) {
-            return sidebar.visibleChannelIds(category, applySearch, current);
-        },
-        [&storage](const QString& id) {
-            const auto* channel = storage.getChannelById(id);
-            return channel && (channel->type == BackendChannel::directChannel
-                               || channel->type == BackendChannel::groupChannel);
-        });
-
-    SidebarTeamReconcileInput input;
-    input.destinationLabels = {
-        {SidebarItem::PersonalDestination, tr("Personal")},
-        {SidebarItem::SavedDestination, tr("Saved")},
-        {SidebarItem::DraftsDestination, tr("Drafts")},
-        {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")},
-    };
-    input.personalChannelId = personalChannel ? personalChannel->id : QString();
-    input.personalChannelType = BackendChannel::directChannel;
-    if (storage.loginUser)
-        input.personalPresence = storage.loginUser->status;
-    input.channel = [&storage, &sidebar](const QString& channelId) -> std::optional<SidebarChannelData> {
-        if (const auto* channel = storage.getChannelById(channelId))
-            return channelRowData(*channel, sidebar);
-        return std::nullopt;
-    };
-
-    const auto changes = reconcileSidebarTeam(teamItem, state, projection, input);
+    const auto changes = _sources.reconcileTeam(accountId, teamItem, state,
+        _visibleAccountRootIds.size() > 1, currentChannelFor(storage),
+        {{SidebarItem::PersonalDestination, tr("Personal")},
+         {SidebarItem::SavedDestination, tr("Saved")},
+         {SidebarItem::DraftsDestination, tr("Drafts")},
+         {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
     for (auto* row : changes.created) {
         switch (row->data(ItemKindRole).toInt()) {
         case ChannelItemKind:
