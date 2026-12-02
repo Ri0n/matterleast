@@ -2,6 +2,8 @@
 #include "SidebarItem.h"
 #include "VirtualDestinationBlock.h"
 
+#include <QPair>
+
 #include <algorithm>
 #include <utility>
 

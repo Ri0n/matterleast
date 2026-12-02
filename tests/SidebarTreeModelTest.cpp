@@ -12,6 +12,103 @@ class SidebarTreeModelTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void accountGroupingAndMergedConversationsKeepStableOccurrences()
+    {
+        SidebarTreeModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        const QString a = QStringLiteral("a");
+        const QString b = QStringLiteral("b");
+        const QString channelId = QStringLiteral("same-id");
+        const auto addTeam = [&](const QString& account, const QString& id) {
+            auto* team = new SidebarTreeNode;
+            team->setData(SidebarItem::KindRole, SidebarItem::Team);
+            team->setData(SidebarItem::AccountIdRole, account);
+            team->setData(SidebarItem::IdRole, id);
+            model.rootNode()->addChild(team);
+            return team;
+        };
+        auto* a1 = addTeam(a, QStringLiteral("a1"));
+        auto* b1 = addTeam(b, QStringLiteral("b1"));
+        auto* a2 = addTeam(a, QStringLiteral("a2"));
+        const QPersistentModelIndex a1Index(model.indexForNode(a1));
+        const QPersistentModelIndex b1Index(model.indexForNode(b1));
+        auto groups = reconcileSidebarAccountRoots(model, {a, b},
+            {{a, QStringLiteral("Alpha")}, {b, QStringLiteral("Beta")}},
+            QStringLiteral("Direct Messages"));
+        QCOMPARE(groups.created.size(), 3);
+        QCOMPARE(sidebarAccountRoot(model, a)->childNode(0), a1);
+        QCOMPARE(sidebarAccountRoot(model, a)->childNode(1), a2);
+        QCOMPARE(sidebarAccountRoot(model, b)->childNode(0), b1);
+        QCOMPARE(model.node(a1Index), a1);
+        QCOMPARE(model.node(b1Index), b1);
+        auto* shared = groups.sharedConversations;
+        QVERIFY(shared);
+        const QPersistentModelIndex sharedIndex(model.indexForNode(shared));
+        updateSidebarAccountLabels(model, {{a, QStringLiteral("Renamed")}});
+        QCOMPARE(sidebarAccountRoot(model, a)->text(), QStringLiteral("Renamed"));
+        QCOMPARE(sidebarAccountRoot(model, b)->text(), b);
+
+        SidebarChannelData zebra;
+        zebra.label = QStringLiteral("Zebra");
+        zebra.unread = true;
+        SidebarChannelData alpha;
+        alpha.label = QStringLiteral("Alpha");
+        QVector<SidebarMergedConversation> desired{
+            {a, channelId, 300, zebra}, {b, channelId, 100, alpha}
+        };
+        const auto initial = reconcileSidebarMergedConversations(*shared, desired, false);
+        QCOMPARE(initial.created.size(), 2);
+        auto* zebraNode = shared->childNode(0);
+        auto* alphaNode = shared->childNode(1);
+        const QPersistentModelIndex zebraIndex(model.indexForNode(zebraNode));
+        const QPersistentModelIndex alphaIndex(model.indexForNode(alphaNode));
+        QCOMPARE(zebraIndex.data(SidebarItem::AccountIdRole).toString(), a);
+        QCOMPARE(alphaIndex.data(SidebarItem::AccountIdRole).toString(), b);
+        QVERIFY(zebraIndex.data(SidebarItem::UnreadRole).toBool());
+        QVERIFY(!alphaIndex.data(SidebarItem::UnreadRole).toBool());
+        QVERIFY(!(zebraNode->flags() & Qt::ItemIsDragEnabled));
+
+        QSignalSpy moves(&model, &QAbstractItemModel::rowsMoved);
+        const auto sorted = reconcileSidebarMergedConversations(*shared, desired, true);
+        QVERIFY(sorted.created.isEmpty());
+        QCOMPARE(moves.count(), 1);
+        QCOMPARE(shared->childNode(0), alphaNode);
+        QCOMPARE(shared->childNode(1), zebraNode);
+        QCOMPARE(model.node(zebraIndex), zebraNode);
+        QCOMPARE(model.node(alphaIndex), alphaNode);
+        QStringList retired;
+        const auto retiring = [&](SidebarTreeNode& row) {
+            QVERIFY(!row.ownerModel());
+            retired.append(row.data(SidebarItem::AccountIdRole).toString());
+        };
+        desired.removeLast();
+        reconcileSidebarMergedConversations(*shared, desired, true, retiring);
+        QCOMPARE(retired, QStringList{b});
+        QVERIFY(!alphaIndex.isValid());
+        QVERIFY(zebraIndex.isValid());
+
+        // Switching merged account order keeps the shared occurrence and
+        // each team's persistent index; returning to singleton retires it.
+        auto reordered = reconcileSidebarAccountRoots(model, {b, a}, {},
+            QStringLiteral("Direct Messages"), retiring);
+        QCOMPARE(reordered.sharedConversations, shared);
+        QVERIFY(sharedIndex.isValid());
+        QVERIFY(zebraIndex.isValid());
+        QCOMPARE(model.node(a1Index), a1);
+        QCOMPARE(model.node(b1Index), b1);
+        const auto singleton = reconcileSidebarAccountRoots(model, {a}, {},
+            QStringLiteral("Direct Messages"), retiring);
+        QVERIFY(!singleton.sharedConversations);
+        QVERIFY(!sharedIndex.isValid());
+        QVERIFY(!zebraIndex.isValid());
+        QCOMPARE(retired, (QStringList{b, a}));
+        QVERIFY(a1Index.isValid() && b1Index.isValid());
+        QVERIFY(!a1->parentNode() && !b1->parentNode() && !a2->parentNode());
+        QVERIFY(model.rootNode()->indexOfChild(a1) < model.rootNode()->indexOfChild(a2));
+        QCOMPARE(resets.count(), 0);
+    }
+
     void teamProjectionReconcilesTheActualHeadlessTree()
     {
         SidebarTreeModel model;
