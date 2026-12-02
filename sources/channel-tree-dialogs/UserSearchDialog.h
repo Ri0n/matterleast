@@ -84,6 +84,7 @@ private:
                                  std::function<void()> callback = {});
 
     Backend& backend;
+    bool sessionActive_ = true;
     FilterListDialogConfig cfg;
     UserSearchOptions searchOptions;
     QSet<QString> disabledUserIds;

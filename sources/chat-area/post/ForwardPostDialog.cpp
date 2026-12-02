@@ -210,6 +210,21 @@ ForwardPostDialog::ForwardPostDialog(
             &UserProfileService::profileResolved,
             this, [this](const QString& userId) { updateResolvedUser(userId); });
 
+    const auto retire = [this] {
+        if (!sessionActive_) return;
+        sessionActive_ = false;
+        searchTimer_.stop();
+        ++searchGeneration_;
+        setEnabled(false);
+        reject();
+    };
+    connect(&backend_, &Backend::sessionEnding, this, retire);
+    connect(&backend_, &QObject::destroyed, this, retire);
+    if (source) {
+        connect(source, &BackendChannel::onLeave, this, retire);
+        connect(source, &QObject::destroyed, this, retire);
+    }
+
     populateDestinations();
     updateSubmitEnabled();
     if (search_) {
@@ -234,6 +249,7 @@ void ForwardPostDialog::showEvent(QShowEvent* event)
 
 void ForwardPostDialog::populateDestinations()
 {
+    if (!sessionActive_) return;
     // Keep a stable row order for this dialog's lifetime. Unknown DM names go
     // after already-readable rows; when a profile resolves, only that item's
     // text changes, never its position or the selection/scroll offset.
@@ -293,6 +309,7 @@ void ForwardPostDialog::populateDestinations()
 
 void ForwardPostDialog::filterDestinations(const QString& text)
 {
+    if (!sessionActive_) return;
     // Stale remote search callbacks cannot inject results for an older query.
     ++searchGeneration_;
     searchTimer_.stop();
@@ -337,6 +354,7 @@ void ForwardPostDialog::removeRemoteResults()
 
 void ForwardPostDialog::resolveVisibleDirectNames()
 {
+    if (!sessionActive_) return;
     if (!destinations_ || inFlightProfiles_.size() >= MaxVisibleProfileRequests
         || destinations_->count() == 0) {
         return;
@@ -370,7 +388,7 @@ void ForwardPostDialog::resolveVisibleDirectNames()
         QPointer<ForwardPostDialog> guard(this);
         UserProfileService::instance(backend_).ensureUser(
             userId, [guard, userId](const BackendUser*) {
-            if (!guard) {
+            if (!guard || !guard->sessionActive_) {
                 return;
             }
             guard->inFlightProfiles_.remove(userId);
@@ -382,6 +400,7 @@ void ForwardPostDialog::resolveVisibleDirectNames()
 
 void ForwardPostDialog::updateResolvedUser(const QString& userId)
 {
+    if (!sessionActive_) return;
     auto it = directRows_.find(userId);
     if (it == directRows_.end()) {
         return;
@@ -415,6 +434,7 @@ void ForwardPostDialog::updateResolvedUser(const QString& userId)
 
 void ForwardPostDialog::searchRemoteUsers()
 {
+    if (!sessionActive_) return;
     if (!search_ || submitting_
         || sourceType_ != BackendChannel::publicChannel) {
         return;
@@ -430,7 +450,7 @@ void ForwardPostDialog::searchRemoteUsers()
     QPointer<ForwardPostDialog> guard(this);
     UserProfileService::instance(backend_).searchUsers(
         options, [guard, generation](QVector<const BackendUser*> users) {
-        if (!guard || guard->submitting_
+        if (!guard || !guard->sessionActive_ || guard->submitting_
             || guard->searchGeneration_ != generation) {
             return;
         }
@@ -441,6 +461,7 @@ void ForwardPostDialog::searchRemoteUsers()
 void ForwardPostDialog::showRemoteUsers(
     const QVector<const BackendUser*>& users)
 {
+    if (!sessionActive_) return;
     removeRemoteResults();
 
     const Storage& storage = backend_.getStorage();
@@ -477,13 +498,14 @@ void ForwardPostDialog::updateSubmitEnabled()
 {
     const QListWidgetItem* selected = destinations_->currentItem();
     forwardButton_->setEnabled(
-        !submitting_ && !sourcePostId_.isEmpty()
+        sessionActive_ && !submitting_ && !sourcePostId_.isEmpty()
         && (!usePermalink_ || !sourceTeamSlug_.isEmpty())
         && selected && !selected->isHidden());
 }
 
 void ForwardPostDialog::showFailure(const QString& message)
 {
+    if (!sessionActive_) return;
     submitting_ = false;
     destinations_->setEnabled(true);
     if (search_) {
@@ -498,6 +520,7 @@ void ForwardPostDialog::showFailure(const QString& message)
 
 void ForwardPostDialog::submit()
 {
+    if (!sessionActive_) return;
     if (submitting_ || sourcePostId_.isEmpty()
         || (usePermalink_ && sourceTeamSlug_.isEmpty())) {
         return;
@@ -550,7 +573,7 @@ void ForwardPostDialog::submit()
         sourcePostId_, sourceTeamSlug_, true,
         [guard, targetId, userId, newDirect](const QString& link,
                                               const QString& error) {
-        if (!guard) return;
+        if (!guard || !guard->sessionActive_) return;
         if (link.isEmpty()) {
             guard->showFailure(error + ForwardPostDialog::tr(" No message was sent."));
             return;
@@ -564,6 +587,7 @@ void ForwardPostDialog::deliverToDestination(const QString& targetId,
                                              const QString& userId,
                                              bool newDirect)
 {
+    if (!sessionActive_) return;
     if (!newDirect) {
         sendToChannel(targetId);
         return;
@@ -585,7 +609,7 @@ void ForwardPostDialog::deliverToDestination(const QString& targetId,
     backend_.createDirectChannelDetailed(
         *targetUser,
         [guard](BackendChannel* channel, const QString& error) {
-            if (!guard) {
+            if (!guard || !guard->sessionActive_) {
                 return;
             }
             if (channel) {
@@ -598,6 +622,7 @@ void ForwardPostDialog::deliverToDestination(const QString& targetId,
 
 void ForwardPostDialog::sendToChannel(const QString& channelId)
 {
+    if (!sessionActive_) return;
     BackendChannel* target = backend_.getStorage().getChannelById(channelId);
     if (!target || !canForwardPostTo(sourceType_, sourceChannelId_, channelId)) {
         showFailure(tr("The destination conversation is no longer available."));
@@ -620,7 +645,7 @@ void ForwardPostDialog::sendToChannel(const QString& channelId)
     PostCreateService::instance(backend_).createPostDetailed(
         *target, message, {}, {}, props, {},
         [guard, channelId, publicSource](PostCreateService::CreatePostResult result) {
-        if (!guard) {
+        if (!guard || !guard->sessionActive_) {
             return;
         }
         if (result.success()) {

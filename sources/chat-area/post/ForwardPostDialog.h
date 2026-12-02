@@ -55,6 +55,7 @@ private:
     void showFailure(const QString& message);
 
     Backend& backend_;
+    bool sessionActive_ = true;
     QPointer<Account> account_;
     QString sourceChannelId_;
     QString sourcePostId_;

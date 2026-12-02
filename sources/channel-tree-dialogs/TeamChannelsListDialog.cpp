@@ -253,6 +253,19 @@ TeamChannelsListDialog::TeamChannelsListDialog(
     pageChannels.resize(pagedItemCount);
     channelList->setItemCount(pagedItemCount);
     ui->usersCountLabel->setText(tr("Loading channels…"));
+    const auto retire = [this] {
+        if (!sessionActive_) return;
+        sessionActive_ = false;
+        searchTimer->stop();
+        ++searchGeneration;
+        finishAllRequests();
+        setEnabled(false);
+        reject();
+    };
+    connect(&backend, &Backend::sessionEnding, this, retire);
+    connect(&backend, &QObject::destroyed, this, retire);
+    connect(&team, &BackendTeam::onLeave, this, retire);
+    connect(&team, &QObject::destroyed, this, retire);
 }
 
 TeamChannelsListDialog::~TeamChannelsListDialog()
@@ -315,7 +328,7 @@ void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
 
 QWidget* TeamChannelsListDialog::createChannelRow(int index)
 {
-    BackendChannel* channel = channelAt(index);
+    BackendChannel* channel = sessionActive_ ? channelAt(index) : nullptr;
     if (!channel) {
         return nullptr;
     }
@@ -339,11 +352,12 @@ BackendChannel* TeamChannelsListDialog::channelAt(int index) const
 
 bool TeamChannelsListDialog::isJoinedChannel(const BackendChannel& channel) const
 {
-    return backend.getStorage().getChannelById(channel.id) != nullptr;
+    return sessionActive_ && backend.getStorage().getChannelById(channel.id) != nullptr;
 }
 
 void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
 {
+    if (!sessionActive_) return;
     if (!channel) {
         return;
     }
@@ -357,12 +371,12 @@ void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
     const QString channelId = channel->id;
     QPointer<TeamChannelsListDialog> guard(this);
     backend.joinChannel(*channel, [guard, channelId] {
-        if (!guard) {
+        if (!guard || !guard->sessionActive_) {
             return;
         }
         guard->backend.retrieveChannel(
             guard->team, channelId, [guard, channelId](BackendChannel&) {
-                if (!guard) {
+                if (!guard || !guard->sessionActive_) {
                     return;
                 }
                 if (guard->account_) guard->account_->navigation().openChannel(channelId);
@@ -373,8 +387,10 @@ void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
 
 void TeamChannelsListDialog::openCreateChannelDialog()
 {
+    if (!sessionActive_) return;
     auto* dialog = new CreateChannelDialog(team, this);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        if (!sessionActive_) return;
         const QString name = dialog->channelName();
         const QString displayName = dialog->displayName();
         const QString purpose = dialog->purpose();
@@ -384,7 +400,7 @@ void TeamChannelsListDialog::openCreateChannelDialog()
         backend.createChannel(
             team, name, displayName, purpose, privateChannel,
             [guard](BackendChannel& channel) {
-                if (!guard) {
+                if (!guard || !guard->sessionActive_) {
                     return;
                 }
                 if (guard->account_) guard->account_->navigation().openChannel(channel.id);
@@ -397,6 +413,7 @@ void TeamChannelsListDialog::openCreateChannelDialog()
 void TeamChannelsListDialog::requestMemberCounts(
     const QVector<BackendChannel*>& channels)
 {
+    if (!sessionActive_) return;
     QStringList ids;
     ids.reserve(channels.size());
     for (BackendChannel* channel : channels) {
@@ -412,7 +429,7 @@ void TeamChannelsListDialog::requestMemberCounts(
     QPointer<TeamChannelsListDialog> guard(this);
     backend.retrieveChannelsMemberCounts(
         ids, [guard](QJsonObject counts) {
-            if (guard) {
+            if (guard && guard->sessionActive_) {
                 guard->applyMemberCounts(counts);
             }
         });
@@ -420,6 +437,7 @@ void TeamChannelsListDialog::requestMemberCounts(
 
 void TeamChannelsListDialog::applyMemberCounts(const QJsonObject& counts)
 {
+    if (!sessionActive_) return;
     if (counts.isEmpty()) {
         return;
     }
@@ -452,23 +470,20 @@ void TeamChannelsListDialog::applyMemberCounts(const QJsonObject& counts)
 void TeamChannelsListDialog::showChannelContextMenu(BackendChannel* channel,
                                                      const QPoint& globalPos)
 {
+    if (!sessionActive_) return;
     if (!channel) {
         return;
     }
-    QMenu menu(this);
-    menu.addAction(isJoinedChannel(*channel) ? tr("Open channel")
-                                             : tr("Join this channel"),
-                   this, [this, channel] { activateChannel(channel); });
-    menu.addAction(tr("View channel details"), this, [this, channel] {
-        auto* dialog = new ChannelInfoDialog(*channel, this);
-        dialog->show();
-    });
-    menu.exec(globalPos);
+    auto* menu = new QMenu(this);
+    addContextMenuActions(*menu, QVariant::fromValue(channel));
+    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    menu->popup(globalPos);
 }
 
 void TeamChannelsListDialog::addContextMenuActions(QMenu& menu,
                                                     const QVariant& selectedItemData)
 {
+    if (!sessionActive_) return;
     BackendChannel* channel = selectedItemData.value<BackendChannel*>();
     if (!channel) {
         return;
@@ -477,6 +492,7 @@ void TeamChannelsListDialog::addContextMenuActions(QMenu& menu,
                                              : tr("Join this channel"),
                    this, [this, channel] { activateChannel(channel); });
     menu.addAction(tr("View channel details"), this, [this, channel] {
+        if (!sessionActive_) return;
         auto* dialog = new ChannelInfoDialog(*channel, this);
         dialog->show();
     });
@@ -497,6 +513,7 @@ void TeamChannelsListDialog::updatePagedCountLabel(bool hasMore)
 
 void TeamChannelsListDialog::requestChannelRange(int first, int last)
 {
+    if (!sessionActive_) return;
     if (!channelList || first < 0 || last < first) {
         return;
     }
@@ -526,6 +543,7 @@ void TeamChannelsListDialog::requestChannelRange(int first, int last)
 
 void TeamChannelsListDialog::loadPage(int page)
 {
+    if (!sessionActive_) return;
     if (page < 0 || loadedPages.contains(page) || inFlightPages.contains(page)) {
         return;
     }
@@ -534,7 +552,7 @@ void TeamChannelsListDialog::loadPage(int page)
     backend.retrieveTeamPublicChannelsPage(
         team.id, page, PublicChannelsPerPage,
         [guard, page](QJsonArray values) {
-            if (!guard) {
+            if (!guard || !guard->sessionActive_) {
                 return;
             }
 
@@ -630,6 +648,7 @@ void TeamChannelsListDialog::reapplyLoadedPages()
 
 void TeamChannelsListDialog::filterEdited(const QString& text)
 {
+    if (!sessionActive_) return;
     searchTerm = text.trimmed();
     ++searchGeneration;
     searchTimer->stop();
@@ -650,6 +669,7 @@ void TeamChannelsListDialog::filterEdited(const QString& text)
 
 void TeamChannelsListDialog::performSearch()
 {
+    if (!sessionActive_) return;
     if (searchTerm.isEmpty()) {
         return;
     }
@@ -658,7 +678,7 @@ void TeamChannelsListDialog::performSearch()
     QPointer<TeamChannelsListDialog> guard(this);
     backend.searchTeamPublicChannels(team.id, term,
         [guard, generation](QJsonArray results) {
-            if (guard) {
+            if (guard && guard->sessionActive_) {
                 guard->enterSearchResults(std::move(results), generation);
             }
         });
@@ -666,6 +686,7 @@ void TeamChannelsListDialog::performSearch()
 
 void TeamChannelsListDialog::enterSearchResults(QJsonArray results, int generation)
 {
+    if (!sessionActive_) return;
     if (generation != searchGeneration || searchTerm.isEmpty()) {
         return;
     }
@@ -693,6 +714,7 @@ void TeamChannelsListDialog::enterSearchResults(QJsonArray results, int generati
 
 void TeamChannelsListDialog::restorePagedMode()
 {
+    if (!sessionActive_) return;
     finishAllRequests();
     searchMode = false;
     channelList->setItemCount(0);

@@ -68,6 +68,7 @@ private:
     void restorePagedMode();
 
     Backend& backend;
+    bool sessionActive_ = true;
     QPointer<Account> account_;
     BackendTeam& team;
     LongListWidget* channelList = nullptr;
