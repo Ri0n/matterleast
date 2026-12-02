@@ -103,9 +103,11 @@ inline std::optional<SidebarTeamState> prepareSidebarChannelMove(
 {
     const auto* source = before.category(sourceCategoryId);
     const auto* target = before.category(targetCategoryId);
-    if (!source || !target || target->teamId != teamId || channelId.isEmpty()
+    if (!source || !target || teamId.isEmpty() || source->teamId != teamId
+        || target->teamId != teamId || channelId.isEmpty()
         || !source->channelIds.contains(channelId)
-        || (!targetChannelId.isEmpty() && !target->channelIds.contains(targetChannelId)))
+        || (!targetChannelId.isEmpty() && (targetChannelId == channelId
+            || !target->channelIds.contains(targetChannelId))))
         return std::nullopt;
 
     SidebarTeamState next = before;

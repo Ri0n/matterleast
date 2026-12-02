@@ -1355,24 +1355,24 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
     model->updateCategory(*category);
 }
 
-void ChannelTree::moveChannel(SidebarTreeNode* item,
+bool ChannelTree::moveChannel(SidebarTreeNode* item,
                               const QString& targetCategoryId,
                               const QString& targetChannelId,
                               bool afterTarget,
                               bool explicitPosition)
 {
     if (!item || !item->parentNode() || targetCategoryId.isEmpty())
-        return;
+        return false;
     auto* owner = backendForRow(item);
     if (!owner)
-        return;
+        return false;
     const auto* parent = item->parentNode();
     const QString teamId = parent->data(ItemTeamIdRole).toString();
     auto* model = sidebarContext(scopedId(teamId, item).first).model;
     if (!model)
-        return;
+        return false;
     const auto* current = currentChannelFor(owner->getStorage());
-    model->moveChannelRelative(teamId, parent->data(ItemIdRole).toString(),
+    return model->moveChannelRelative(teamId, parent->data(ItemIdRole).toString(),
         targetCategoryId, item->data(ItemIdRole).toString(), targetChannelId,
         afterTarget, explicitPosition, current ? current->id : QString());
 }
@@ -1424,18 +1424,19 @@ bool ChannelTree::resolveChannelDropTarget(SidebarTreeNode* source,
         && targetCategoryItem->parentNode() == sourceTeamItem;
 }
 
-void ChannelTree::moveCategory(SidebarTreeNode* item,
+bool ChannelTree::moveCategory(SidebarTreeNode* item,
                                const QString& targetCategoryId,
                                bool afterTarget)
 {
     if (!item || targetCategoryId.isEmpty()
         || item->data(ItemKindRole).toInt() != CategoryItemKind
         || !backendForRow(item))
-        return;
+        return false;
     const QString teamId = item->data(ItemTeamIdRole).toString();
     if (auto* model = sidebarContext(scopedId(teamId, item).first).model)
-        model->moveCategoryRelative(teamId, item->data(ItemIdRole).toString(),
+        return model->moveCategoryRelative(teamId, item->data(ItemIdRole).toString(),
                                     targetCategoryId, afterTarget);
+    return false;
 }
 
 bool ChannelTree::resolveCategoryDropTarget(SidebarTreeNode* source,
@@ -1575,7 +1576,10 @@ void ChannelTree::dropEvent(QDropEvent* event)
             return;
         }
         resetDragVisuals(false);
-        moveCategory(source, targetCategoryId, afterTarget);
+        if (!moveCategory(source, targetCategoryId, afterTarget)) {
+            event->ignore();
+            return;
+        }
         event->setDropAction(Qt::MoveAction);
         event->accept();
         return;
@@ -1600,8 +1604,11 @@ void ChannelTree::dropEvent(QDropEvent* event)
         return;
     }
     resetDragVisuals(false);
-    moveChannel(source, targetCategoryId, targetChannelId,
-                afterTarget, !targetChannelId.isEmpty());
+    if (!moveChannel(source, targetCategoryId, targetChannelId,
+                     afterTarget, !targetChannelId.isEmpty())) {
+        event->ignore();
+        return;
+    }
     event->setDropAction(Qt::MoveAction);
     event->accept();
 }

@@ -334,39 +334,40 @@ void SidebarQueueSources::reconcile(const Projection& projection)
         if (channel)
             sources_.observeChannel(row.accountId, *channel);
 
-        auto* item = rows.place(row.key(), position++);
-        item->setData(SidebarItem::AccountIdRole, row.accountId);
-        item->setData(SidebarItem::ChannelIdRole, entry.channelId);
-        item->setData(SidebarItem::ThreadIdRole, entry.threadId);
-        item->setData(SidebarItem::TeamIdRole, entry.teamId);
-        item->setData(SidebarItem::UnreadRole, row.attention);
-        item->setData(SidebarItem::MentionedRole, entry.mentioned || entry.unreadMentions > 0);
-        item->setData(SidebarItem::MutedRole, entry.muted);
-        item->setData(SidebarItem::UrgentRole, entry.urgent);
-        item->setData(SidebarItem::ChannelTypeRole,
-                      channel ? channel->type : BackendChannel::publicChannel);
-        if (entry.isThread()) {
-            const QString channelName = channel ? channel->display_name : entry.channelId;
-            const QString prefix = projection.attentionMode ? QString()
-                : (entry.synthetic || entry.unreadMentions > 0
-                    ? QStringLiteral("@ ") : QStringLiteral("\u21aa "));
-            item->setText(prefix + followingThreadLabel(channelName, entry.message));
-            item->setData(SidebarItem::KindRole, SidebarItem::Thread);
-            item->setData(SidebarItem::IdRole, entry.threadId);
-            item->setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
-            applySidebarUserData(*item, {});
-        } else {
-            item->setText(channel->display_name);
-            item->setData(SidebarItem::KindRole, SidebarItem::Channel);
-            item->setData(SidebarItem::IdRole, channel->id);
-            item->setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
-            const auto* user = channel->type == BackendChannel::directChannel
-                ? owner->storage()->getUserById(channel->name) : nullptr;
-            auto data = SidebarChannelSources::userData(user);
-            if (channel->type == BackendChannel::directChannel)
-                data.id = channel->name;
-            applySidebarUserData(*item, data);
-        }
+        rows.place(row.key(), position++, [&](SidebarTreeNode& item) {
+            item.setData(SidebarItem::AccountIdRole, row.accountId);
+            item.setData(SidebarItem::ChannelIdRole, entry.channelId);
+            item.setData(SidebarItem::ThreadIdRole, entry.threadId);
+            item.setData(SidebarItem::TeamIdRole, entry.teamId);
+            item.setData(SidebarItem::UnreadRole, row.attention);
+            item.setData(SidebarItem::MentionedRole, entry.mentioned || entry.unreadMentions > 0);
+            item.setData(SidebarItem::MutedRole, entry.muted);
+            item.setData(SidebarItem::UrgentRole, entry.urgent);
+            item.setData(SidebarItem::ChannelTypeRole,
+                          channel ? channel->type : BackendChannel::publicChannel);
+            if (entry.isThread()) {
+                const QString channelName = channel ? channel->display_name : entry.channelId;
+                const QString prefix = projection.attentionMode ? QString()
+                    : (entry.synthetic || entry.unreadMentions > 0
+                        ? QStringLiteral("@ ") : QStringLiteral("\u21aa "));
+                item.setText(prefix + followingThreadLabel(channelName, entry.message));
+                item.setData(SidebarItem::KindRole, SidebarItem::Thread);
+                item.setData(SidebarItem::IdRole, entry.threadId);
+                item.setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
+                applySidebarUserData(item, {});
+            } else {
+                item.setText(channel->display_name);
+                item.setData(SidebarItem::KindRole, SidebarItem::Channel);
+                item.setData(SidebarItem::IdRole, channel->id);
+                item.setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
+                const auto* user = channel->type == BackendChannel::directChannel
+                    ? owner->storage()->getUserById(channel->name) : nullptr;
+                auto data = SidebarChannelSources::userData(user);
+                if (channel->type == BackendChannel::directChannel)
+                    data.id = channel->name;
+                applySidebarUserData(item, data);
+            }
+        });
     }
 }
 

@@ -72,21 +72,38 @@ private slots:
     {
         SidebarTreeModel model;
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const auto initialize = [](const QString& id) {
+            return [id](SidebarTreeNode& row) {
+                row.setData(SidebarItem::KindRole, SidebarItem::Channel);
+                row.setData(SidebarItem::AccountIdRole, id);
+                row.setData(SidebarItem::IdRole, QStringLiteral("same"));
+                row.setText(id);
+            };
+        };
+        int inserted = 0;
+        connect(&model, &QAbstractItemModel::rowsInserted, &model,
+            [&](const QModelIndex& parent, int first, int) {
+                const auto index = model.index(first, 0, parent);
+                QVERIFY(!index.data(SidebarItem::AccountIdRole).toString().isEmpty());
+                QCOMPARE(index.data(SidebarItem::IdRole).toString(), QStringLiteral("same"));
+                ++inserted;
+            });
         SidebarQueueRows initial(model, {QStringLiteral("a"), QStringLiteral("b")});
-        auto* a = initial.place(QStringLiteral("a"), 0);
-        auto* b = initial.place(QStringLiteral("b"), 1);
+        auto* a = initial.place(QStringLiteral("a"), 0, initialize(QStringLiteral("a")));
+        auto* b = initial.place(QStringLiteral("b"), 1, initialize(QStringLiteral("b")));
+        QCOMPARE(inserted, 2);
         const QPersistentModelIndex retained(model.indexForNode(a));
         const QPersistentModelIndex retired(model.indexForNode(b));
         QSignalSpy moves(&model, &QAbstractItemModel::rowsMoved);
         QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
         SidebarQueueRows reordered(model, {QStringLiteral("a"), QStringLiteral("b")});
-        QCOMPARE(reordered.place(QStringLiteral("b"), 0), b);
-        QCOMPARE(reordered.place(QStringLiteral("a"), 1), a);
+        QCOMPARE(reordered.place(QStringLiteral("b"), 0, initialize(QStringLiteral("b"))), b);
+        QCOMPARE(reordered.place(QStringLiteral("a"), 1, initialize(QStringLiteral("a"))), a);
         QCOMPARE(moves.count(), 1);
         QCOMPARE(retained.row(), 1);
         QCOMPARE(model.node(retained), a);
         SidebarQueueRows reduced(model, {QStringLiteral("a")});
-        QCOMPARE(reduced.place(QStringLiteral("a"), 0), a);
+        QCOMPARE(reduced.place(QStringLiteral("a"), 0, initialize(QStringLiteral("a"))), a);
         QVERIFY(!retired.isValid());
         QCOMPARE(retained.row(), 0);
         QCOMPARE(resets.count(), 0);

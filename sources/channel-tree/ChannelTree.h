@@ -293,10 +293,10 @@ private:
                                             bool afterTarget, bool& gapAfter) const;
     SidebarTreeNode* categoryDropGapAnchor(SidebarTreeNode* targetCategoryItem,
                                              bool afterTarget, bool& gapAfter) const;
-	void moveChannel(SidebarTreeNode* item, const QString& targetCategoryId,
+	bool moveChannel(SidebarTreeNode* item, const QString& targetCategoryId,
 	                 const QString& targetChannelId, bool afterTarget,
 	                 bool explicitPosition);
-    void moveCategory(SidebarTreeNode* item, const QString& targetCategoryId,
+    bool moveCategory(SidebarTreeNode* item, const QString& targetCategoryId,
                       bool afterTarget);
 	void refreshSidebarTeam(const ScopedId& teamKey);
     void flushDeferredSidebarReconciles();

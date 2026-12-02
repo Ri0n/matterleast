@@ -27,7 +27,8 @@ public:
         }
     }
 
-    SidebarTreeNode* place(const QString& key, int index)
+    template<typename Initialize>
+    SidebarTreeNode* place(const QString& key, int index, Initialize initialize)
     {
         auto* row = rows_.value(key);
         if (!row) {
@@ -36,6 +37,8 @@ public:
             row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             rows_.insert(key, row);
         }
+        // New occurrences are fully scoped and populated before rowsInserted.
+        initialize(*row);
         root_.insertChild(index, row);
         return row;
     }
