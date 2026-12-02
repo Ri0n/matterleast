@@ -140,7 +140,7 @@ private slots:
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), dmRow);
         QVERIFY(!category->channelIds.contains(channelId));
-        QVERIFY(dmRow->treeWidget() == &tree);
+        QVERIFY(dmRow->treeView() == &tree);
         QCOMPARE(visibleSearchIds(), initialRows);
 
         tree.setCurrentItem(gmRow, 0, QItemSelectionModel::ClearAndSelect);
@@ -152,7 +152,7 @@ private slots:
         QCOMPARE(tree.currentItem()->data(0, ChannelTree::ItemIdRole).toString(),
                  groupId);
         QVERIFY(!category->channelIds.contains(groupId));
-        QVERIFY(gmRow->treeWidget() == &tree);
+        QVERIFY(gmRow->treeView() == &tree);
         QCOMPARE(visibleSearchIds(), initialRows);
 
         // This test deliberately has no ChatArea stack: it checks the real
