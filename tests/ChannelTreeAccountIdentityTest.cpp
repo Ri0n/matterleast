@@ -141,6 +141,8 @@ private slots:
         QVERIFY(tree.registerAccount(secondAccount));
         auto& a = first.getStorage();
         auto& b = second.getStorage();
+        QVERIFY(a.addUser({{"id", "self"}, {"username", "self"}}, true));
+        QVERIFY(b.addUser({{"id", "self"}, {"username", "self"}}, true));
         QVERIFY(a.addTeam({{"id", "same-team"}}));
         QVERIFY(b.addTeam({{"id", "same-team"}}));
         QVERIFY(b.addTeam({{"id", "first-team"}}));
@@ -789,8 +791,9 @@ private slots:
             QVERIFY(team);
             QVERIFY(storage.addOwnChannel({
                 {QStringLiteral("id"), QStringLiteral("same-channel")},
-                {QStringLiteral("type"), QStringLiteral("G")},
-                {QStringLiteral("display_name"), title + QStringLiteral(" DM")}}));
+                {QStringLiteral("team_id"), team->id},
+                {QStringLiteral("type"), QStringLiteral("O")},
+                {QStringLiteral("display_name"), title + QStringLiteral(" Channel")}}));
         };
         setup(first, QStringLiteral("Alpha"));
         setup(second, QStringLiteral("Beta"));
@@ -860,6 +863,8 @@ private slots:
         auto& bAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
         auto aSession = AccountTestSession::create(aAccount);
         auto bSession = AccountTestSession::create(bAccount);
+        QVERIFY(aAccount.storage()->addUser({{"id", "self"}, {"username", "self"}}, true));
+        QVERIFY(bAccount.storage()->addUser({{"id", "self"}, {"username", "self"}}, true));
         ChannelTree tree;
         QVERIFY(tree.registerAccount(aAccount));
         QVERIFY(tree.registerAccount(bAccount));

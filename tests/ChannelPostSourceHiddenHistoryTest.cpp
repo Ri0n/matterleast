@@ -92,14 +92,22 @@ public:
                         return;
                     }
                     socket->setProperty("answered", true);
-                    ++requests;
-
                     const QUrl url(QString::fromUtf8(received.split(' ').value(1)));
-                    requestUrls.push_back(url.toString());
-                    const QJsonObject payload = postsResponse(QUrlQuery(url));
-                    const QByteArray body =
-                        QJsonDocument(payload).toJson(QJsonDocument::Compact);
-                    const bool failed = failNextCursor
+                    // Account now initializes independent preference/config
+                    // services. Measure only the timeline HTTP workload; do
+                    // not accidentally serve history JSON to those services.
+                    const bool history = url.path() == QStringLiteral("/api/v4/channels/channel/posts");
+                    QByteArray body;
+                    if (history) {
+                        ++requests;
+                        requestUrls.push_back(url.toString());
+                        body = QJsonDocument(postsResponse(QUrlQuery(url))).toJson(QJsonDocument::Compact);
+                    } else if (url.path().endsWith(QStringLiteral("/preferences"))) {
+                        body = QByteArrayLiteral("[]");
+                    } else {
+                        body = QByteArrayLiteral("{}");
+                    }
+                    const bool failed = history && failNextCursor
                         && QUrlQuery(url).hasQueryItem(QStringLiteral("before"));
                     if (failed) failNextCursor = false;
                     const QByteArray response =
@@ -358,7 +366,8 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(settled(), 5000);
         qInfo() << "Mixed navigation requests/widgets/destroyed:"
-                << server.requests << list.created << list.destroyed;
+                << server.requests << list.created << list.destroyed
+                << server.requestUrls;
         // Each ten-row cursor page adds only one ordinary row here. Six
         // viewport rows plus the normal neighbour margin need at most twelve
         // requests, independent of the distant newest page at raw row 590.

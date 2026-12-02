@@ -2,6 +2,7 @@
 #include <memory>
 
 #include <QApplication>
+#include <QImage>
 #include <QPointer>
 #include <QTemporaryDir>
 #include <QPushButton>
@@ -103,7 +104,13 @@ private slots:
         auto& registry = account.emojiRegistry();
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        registry.addCustomEmoji("retained_emoji", dir.filePath("retained.png"));
+        // A replacement resolver correctly drops missing cache files. The
+        // retained-catalog test needs a real cached image, not a dangling path.
+        const QString imagePath = dir.filePath("retained.png");
+        QImage image(16, 16, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(imagePath));
+        registry.addCustomEmoji("retained_emoji", imagePath);
         EmojiPickerWidget picker;
         auto first = AccountTestSession::create(account);
         picker.setContext(&registry, first.get());
