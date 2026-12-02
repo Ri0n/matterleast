@@ -352,8 +352,6 @@ private:
     SidebarTreeNode* _sharedConversationsRoot = nullptr;
     QString _mergedConversationSorting = QStringLiteral("recent");
     QStringList                         _visibleAccountRootIds;
-    QHash<QString, QString>             _accountRootLabels;
-    QHash<QString, SidebarTreeNode*>    _accountRootItems;
 	bool							renderingSidebar;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.

@@ -222,102 +222,39 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         seen.insert(id);
     }
     if (_visibleAccountRootIds == accountIds) {
-        _accountRootLabels = labels;
-        for (auto it = _accountRootItems.cbegin(); it != _accountRootItems.cend(); ++it) {
-            const QString name = labels.value(it.key(), it.key());
-            if (it.value()->text() != name)
-                it.value()->setText(name);
-        }
+        updateSidebarAccountLabels(*sidebarModel(), labels);
         return true;
     }
 
-    // Qt item ownership/parenting changes; channel, team, page and model
-    // addresses remain stable. Suppress temporary selection-as-navigation.
-    SidebarTreeNode* const selectedRow = currentItem();
-    // Account headers are destroyed when switching presentation modes.
-    // Never keep their raw pointers alive across the reparenting.
-    SidebarTreeNode* const selected = selectedRow
+    // Preserve the semantic selection across structural moves. Group headings
+    // and the shared DM branch are presentation-only and may be retired.
+    const auto* selectedRow = currentItem();
+    const bool retainSelection = selectedRow
         && selectedRow->data(ItemKindRole).toInt() != AccountRootItemKind
         && selectedRow != _sharedConversationsRoot
-        && selectedRow->parentNode() != _sharedConversationsRoot
-        ? selectedRow : nullptr;
-    const bool selectedBefore = selected && isNodeSelected(selected);
+        && (!_sharedConversationsRoot || selectedRow->parentNode() != _sharedConversationsRoot);
+    const QPersistentModelIndex selectedIndex(retainSelection
+        ? indexFromItem(selectedRow) : QModelIndex());
+    const bool selectedBefore = retainSelection && isNodeSelected(selectedRow);
     const QSignalBlocker selectionBlock(this);
     const QScopedValueRollback<bool> renderGuard(renderingSidebar, true);
 
-    // QHash iteration would scramble account groups. Retire roots in the
-    // View's defined order, preserving each account's team ordering.
-    for (const QString& accountId : _visibleAccountRootIds) {
-        SidebarTreeNode* root = _accountRootItems.value(accountId, nullptr);
-        if (!root)
-            continue;
-        while (root->childCount())
-            addTopLevelItem(root->childNode(0));
-        const int index = indexOfTopLevelItem(root);
-        if (index >= 0)
-            takeTopLevelItem(index);
-        delete root;
-    }
-    _accountRootItems.clear();
-    if (_sharedConversationsRoot && accountIds.size() < 2) {
-        // Shared rows are presentation-only; singleton restores the original
-        // server category hierarchy instead of keeping duplicate DM rows.
-        while (_sharedConversationsRoot->childCount())
-            destroySidebarRow(_sharedConversationsRoot->takeChild(0));
-        const int index = indexOfTopLevelItem(_sharedConversationsRoot);
-        if (index >= 0)
-            takeTopLevelItem(index);
-        delete _sharedConversationsRoot;
-        _sharedConversationsRoot = nullptr;
-    }
     _visibleAccountRootIds = accountIds;
-    _accountRootLabels = labels;
+    const auto roots = reconcileSidebarAccountRoots(*sidebarModel(), accountIds, labels,
+        tr("Direct Messages"), [this](SidebarTreeNode& row) {
+            removeChannelToItem(row.data(ItemIdRole).toString(), &row);
+        });
+    _sharedConversationsRoot = roots.sharedConversations;
+    for (auto* row : roots.created) {
+        QFont bold;
+        bold.setBold(true);
+        row->setData(Qt::FontRole, bold);
+        setNodeExpanded(row, true);
+    }
+    for (auto* team : roots.teams)
+        setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
 
-    if (accountIds.size() > 1) {
-        int index = 0;
-        for (const QString& accountId : accountIds) {
-            auto* root = new SidebarTreeNode;
-            root->setData(ItemKindRole, AccountRootItemKind);
-            root->setData(ItemIdRole, accountId);
-            root->setData(ItemAccountIdRole, accountId);
-            root->setText(labels.value(accountId, accountId));
-            root->setFlags(root->flags()
-                           & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled
-                               | Qt::ItemIsEditable));
-            QFont font = root->data(Qt::FontRole).value<QFont>();
-            font.setBold(true);
-            root->setData(Qt::FontRole, font);
-            insertTopLevelItem(index++, root);
-            setNodeExpanded(root, true);
-            _accountRootItems.insert(accountId, root);
-        }
-    }
-    // Collect before moving: traversing top-level items backwards reverses
-    // sibling teams when a singleton sidebar becomes a merged View.
-    QVector<SidebarTreeNode*> teams;
-    teams.reserve(topLevelItemCount());
-    for (int i = 0; i < topLevelItemCount(); ++i) {
-        SidebarTreeNode* row = topLevelItem(i);
-        if (row && row->data(ItemKindRole).toInt() == TeamItemKind)
-            teams.push_back(row);
-    }
-    for (SidebarTreeNode* row : teams)
-        attachTeamToAccountRoot(row);
-    if (accountIds.size() > 1 && !_sharedConversationsRoot) {
-        _sharedConversationsRoot = new SidebarTreeNode;
-        _sharedConversationsRoot->setText(tr("Direct Messages"));
-        _sharedConversationsRoot->setData(ItemKindRole,
-                                          int(SidebarItem::SharedConversations));
-        _sharedConversationsRoot->setFlags(
-            _sharedConversationsRoot->flags()
-            & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-        QFont font = _sharedConversationsRoot->data(Qt::FontRole).value<QFont>();
-        font.setBold(true);
-        _sharedConversationsRoot->setData(Qt::FontRole, font);
-        addTopLevelItem(_sharedConversationsRoot);
-        setNodeExpanded(_sharedConversationsRoot, true);
-    }
-
+    auto* selected = itemFromIndex(selectedIndex);
     bool stillVisible = selected && selected->ownerModel() == sidebarModel();
     for (SidebarTreeNode* ancestor = selected; stillVisible && ancestor;
          ancestor = ancestor->parentNode()) {
@@ -344,14 +281,8 @@ void ChannelTree::attachTeamToAccountRoot(SidebarTreeNode* team)
 {
     if (!team || team->data(ItemKindRole).toInt() != TeamItemKind)
         return;
-    const QString accountId = team->data(ItemAccountIdRole).toString();
-    const bool visible = _visibleAccountRootIds.isEmpty()
-        || _visibleAccountRootIds.contains(accountId);
-    if (SidebarTreeNode* root = _accountRootItems.value(accountId, nullptr)) {
-        if (team->parentNode() != root)
-            root->addChild(team);
-    }
-    setNodeHidden(team, !visible);
+    attachSidebarTeamToAccountRoot(*sidebarModel(), *team);
+    setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
 }
 
 bool ChannelTree::registerAccount(Account& account)
@@ -701,14 +632,7 @@ void ChannelTree::refreshMergedConversations()
         || sidebarDragActive)
         return;
 
-    struct Entry {
-        ScopedId key;
-        QPointer<ConversationsManager> sidebar;
-        QPointer<BackendChannel> channel;
-        quint64 recentAt = 0;
-        QString title;
-    };
-    QVector<Entry> desired;
+    QVector<SidebarMergedConversation> desired;
     for (const QString& accountId : _visibleAccountRootIds) {
         if (!_accountBackends.contains(accountId))
             continue;
@@ -718,70 +642,33 @@ void ChannelTree::refreshMergedConversations()
         if (!storage || !sidebar)
             continue;
         for (const QString& id : sidebar->visibleDirectConversationIds(currentChannelFor(*storage))) {
-            BackendChannel* channel = storage->getChannelById(id);
+            const auto* channel = storage->getChannelById(id);
             if (!channel)
                 continue;
             const quint64 recentAt = std::max<quint64>(
                 std::max<quint64>(channel->last_post_at, channel->create_at),
                 sidebar->channelRecentTime(*channel));
-            desired.push_back({{accountId, id}, sidebar, channel,
-                               recentAt, channel->display_name});
+            desired.push_back({accountId, id, recentAt, channelRowData(*channel, *sidebar)});
         }
     }
-    const bool alpha = _mergedConversationSorting == QLatin1String("alpha");
-    std::sort(desired.begin(), desired.end(),
-              [alpha](const Entry& lhs, const Entry& rhs) {
-        if (!alpha && lhs.recentAt != rhs.recentAt)
-            return lhs.recentAt > rhs.recentAt;
-        const int names = QString::compare(lhs.title, rhs.title, Qt::CaseInsensitive);
-        if (names != 0)
-            return names < 0;
-        return lhs.key < rhs.key;
-    });
-
     const QSignalBlocker suppressSelectionSignals(this);
     const QScopedValueRollback<bool> restoring(renderingSidebar, true);
-    QMap<ScopedId, SidebarTreeNode*> retained;
-    for (int row = 0; row < _sharedConversationsRoot->childCount(); ++row) {
-        SidebarTreeNode* item = _sharedConversationsRoot->childNode(row);
-        retained.insert({item->data(ItemAccountIdRole).toString(),
-                         item->data(ItemIdRole).toString()}, item);
+    const auto changes = reconcileSidebarMergedConversations(*_sharedConversationsRoot,
+        std::move(desired), _mergedConversationSorting == QLatin1String("alpha"),
+        [this](SidebarTreeNode& row) {
+            removeChannelToItem(row.data(ItemIdRole).toString(), &row);
+        });
+    for (auto* row : changes.created) {
+        const auto context = sidebarContext(row->data(ItemAccountIdRole).toString());
+        if (auto* channel = context.storage
+                ? context.storage->getChannelById(row->data(ItemIdRole).toString()) : nullptr)
+            decorateChannelItem(*row, *channel);
     }
-    int row = 0;
-    for (const Entry& entry : desired) {
-        SidebarTreeNode* item = retained.take(entry.key);
-        if (!item) {
-            item = createChannelItem(entry.key.first, nullptr,
-                                     *_sharedConversationsRoot, *entry.channel);
-            if (!item)
-                continue;
-            // This row is not a server-owned category member; cross-server DnD
-            // has no server-side order to persist.
-            item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
-        }
-        if (item->data(ItemAccountIdRole).toString() != entry.key.first)
-            item->setData(ItemAccountIdRole, entry.key.first);
-        if (item->text() != entry.title)
-            updateChannelLabel(*item, *entry.channel, entry.title);
-        auto* sidebar = entry.sidebar.data();
-        if (sidebar) {
-            const bool muted = sidebar->isChannelMuted(*entry.channel);
-            const bool unread = sidebar->isChannelUnread(*entry.channel);
-            const bool mentioned = sidebar->hasUnreadMention(entry.key.second);
-            if (item->data(ItemMutedRole).toBool() != muted)
-                item->setData(ItemMutedRole, muted);
-            if (item->data(ItemUnreadRole).toBool() != unread)
-                item->setData(ItemUnreadRole, unread);
-            if (item->data(ItemMentionedRole).toBool() != mentioned)
-                item->setData(ItemMentionedRole, mentioned);
-        }
-        const int previous = _sharedConversationsRoot->indexOfChild(item);
-        if (previous != row)
-            _sharedConversationsRoot->insertChild(row, item);
-        ++row;
+    for (auto* row : changes.typeChanged) {
+        const int type = row->data(ItemChannelTypeRole).toInt();
+        if (type != BackendChannel::directChannel)
+            row->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
     }
-    while (_sharedConversationsRoot->childCount() > row)
-        destroySidebarRow(_sharedConversationsRoot->takeChild(row));
 }
 
 QSet<QString> ChannelTree::sidebarAccountIds() const

@@ -47,4 +47,34 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
     const SidebarTeamProjection& projection, const SidebarTeamReconcileInput& input,
     const std::function<void(SidebarTreeNode&)>& retiring = {});
 
+struct SidebarMergedConversation {
+    QString accountId;
+    QString channelId;
+    quint64 recentAt = 0;
+    SidebarChannelData data;
+};
+
+// The shared branch is ordered across accounts, not by a server category.
+// Input contains only admitted conversations, including any retained current DM.
+SidebarTeamReconcileResult reconcileSidebarMergedConversations(
+    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical,
+    const std::function<void(SidebarTreeNode&)>& retiring = {});
+
+struct SidebarAccountRoots {
+    SidebarTreeNode* sharedConversations = nullptr;
+    QVector<SidebarTreeNode*> created;
+    QVector<SidebarTreeNode*> teams;
+};
+
+SidebarTreeNode* sidebarAccountRoot(SidebarTreeModel& model, const QString& accountId);
+void updateSidebarAccountLabels(SidebarTreeModel& model, const QHash<QString, QString>& labels);
+void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& team);
+
+// Reparent existing team occurrences without a model reset. Only the
+// presentation grouping nodes are created/retired on a View change.
+SidebarAccountRoots reconcileSidebarAccountRoots(
+    SidebarTreeModel& model, const QStringList& accountIds,
+    const QHash<QString, QString>& labels, const QString& sharedLabel,
+    const std::function<void(SidebarTreeNode&)>& retiring = {});
+
 } // namespace Mattermost

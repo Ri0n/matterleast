@@ -2,6 +2,9 @@
 #include "SidebarItem.h"
 #include "VirtualDestinationBlock.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace Mattermost {
 namespace {
 
@@ -323,6 +326,155 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         }
     }
 
+    return result;
+}
+
+SidebarTeamReconcileResult reconcileSidebarMergedConversations(
+    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical,
+    const std::function<void(SidebarTreeNode&)>& retiring)
+{
+    using Key = QPair<QString, QString>;
+    std::sort(desired.begin(), desired.end(),
+              [alphabetical](const auto& lhs, const auto& rhs) {
+        if (!alphabetical && lhs.recentAt != rhs.recentAt)
+            return lhs.recentAt > rhs.recentAt;
+        const int names = QString::compare(lhs.data.label, rhs.data.label, Qt::CaseInsensitive);
+        if (names != 0)
+            return names < 0;
+        return Key{lhs.accountId, lhs.channelId} < Key{rhs.accountId, rhs.channelId};
+    });
+
+    SidebarTeamReconcileResult result;
+    QMap<Key, SidebarTreeNode*> retained;
+    for (int i = 0; i < root.childCount(); ++i) {
+        auto* row = root.childNode(i);
+        retained.insert({row->data(SidebarItem::AccountIdRole).toString(),
+                         row->data(SidebarItem::IdRole).toString()}, row);
+    }
+    QSet<Key> seen;
+    int position = 0;
+    for (const auto& entry : desired) {
+        const Key key{entry.accountId, entry.channelId};
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        auto* row = retained.take(key);
+        if (!row) {
+            row = insertSidebarChannel(root, entry.accountId, {}, entry.channelId, entry.data);
+            row->setFlags(row->flags() & ~Qt::ItemIsDragEnabled);
+            result.created.push_back(row);
+        } else {
+            if (row->data(SidebarItem::ChannelTypeRole).toInt() != entry.data.type)
+                result.typeChanged.push_back(row);
+            applyChannelData(*row, entry.data);
+        }
+        root.insertChild(position++, row);
+    }
+    while (root.childCount() > position) {
+        auto* row = root.takeChild(position);
+        if (retiring)
+            retiring(*row);
+        delete row;
+    }
+    return result;
+}
+
+SidebarTreeNode* sidebarAccountRoot(SidebarTreeModel& model, const QString& accountId)
+{
+    auto* root = model.rootNode();
+    for (int i = 0; i < root->childCount(); ++i) {
+        auto* row = root->childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot
+            && row->data(SidebarItem::AccountIdRole).toString() == accountId)
+            return row;
+    }
+    return nullptr;
+}
+
+void updateSidebarAccountLabels(SidebarTreeModel& model, const QHash<QString, QString>& labels)
+{
+    auto* root = model.rootNode();
+    for (int i = 0; i < root->childCount(); ++i) {
+        auto* row = root->childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
+            const QString id = row->data(SidebarItem::AccountIdRole).toString();
+            row->setText(labels.value(id, id));
+        }
+    }
+}
+
+void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& team)
+{
+    if (team.data(SidebarItem::KindRole).toInt() != SidebarItem::Team)
+        return;
+    if (auto* root = sidebarAccountRoot(model, team.data(SidebarItem::AccountIdRole).toString()))
+        if (team.parentNode() != root)
+            root->addChild(&team);
+}
+
+SidebarAccountRoots reconcileSidebarAccountRoots(
+    SidebarTreeModel& model, const QStringList& accountIds,
+    const QHash<QString, QString>& labels, const QString& sharedLabel,
+    const std::function<void(SidebarTreeNode&)>& retiring)
+{
+    SidebarAccountRoots result;
+    auto* root = model.rootNode();
+    QVector<SidebarTreeNode*> oldRoots;
+    for (int i = 0; i < root->childCount(); ++i) {
+        auto* row = root->childNode(i);
+        const int kind = row->data(SidebarItem::KindRole).toInt();
+        if (kind == SidebarItem::AccountRoot)
+            oldRoots.push_back(row);
+        else if (kind == SidebarItem::SharedConversations)
+            result.sharedConversations = row;
+    }
+    // Iterate in model order to preserve relative ordering of each team's
+    // occurrences when returning to a singleton View.
+    for (auto* row : oldRoots) {
+        while (row->childCount())
+            root->addChild(row->childNode(0));
+        delete root->takeChild(root->indexOfChild(row));
+    }
+    if (result.sharedConversations && accountIds.size() < 2) {
+        auto* shared = result.sharedConversations;
+        while (shared->childCount()) {
+            auto* row = shared->takeChild(0);
+            if (retiring)
+                retiring(*row);
+            delete row;
+        }
+        delete root->takeChild(root->indexOfChild(shared));
+        result.sharedConversations = nullptr;
+    }
+    const auto createGroup = [&](int kind, const QString& label, const QString& accountId, int index) {
+        auto* row = new SidebarTreeNode;
+        row->setData(SidebarItem::KindRole, kind);
+        if (!accountId.isEmpty()) {
+            row->setData(SidebarItem::IdRole, accountId);
+            row->setData(SidebarItem::AccountIdRole, accountId);
+        }
+        row->setText(label);
+        row->setFlags(row->flags()
+            & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
+        root->insertChild(index, row);
+        result.created.push_back(row);
+        return row;
+    };
+    if (accountIds.size() > 1) {
+        int index = 0;
+        for (const QString& id : accountIds)
+            createGroup(SidebarItem::AccountRoot, labels.value(id, id), id, index++);
+    }
+    for (int i = 0; i < root->childCount(); ++i) {
+        auto* row = root->childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Team)
+            result.teams.push_back(row);
+    }
+    for (auto* team : result.teams)
+        attachSidebarTeamToAccountRoot(model, *team);
+    if (accountIds.size() > 1 && !result.sharedConversations)
+        result.sharedConversations = createGroup(SidebarItem::SharedConversations,
+                                                 sharedLabel, {}, root->childCount());
     return result;
 }
 

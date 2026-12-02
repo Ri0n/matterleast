@@ -35,15 +35,26 @@ private slots:
             view->setRootIsDecorated(false);
             view->resize(360, 180);
 
-            auto* active = new Row(view);
-            active->setText(0, QStringLiteral("Current conversation"));
-            active->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            active->setData(0, SidebarItem::IdRole, QStringLiteral("current"));
-
-            auto* other = new Row(view);
-            other->setText(0, QStringLiteral("Other conversation"));
-            other->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            other->setData(0, SidebarItem::IdRole, QStringLiteral("other"));
+            const auto addConversation = [view](const QString& label, const QString& id) -> Row* {
+                if constexpr (std::is_same_v<Row, SidebarTreeNode>) {
+                    auto* row = new SidebarTreeNode;
+                    row->setText(label);
+                    row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+                    row->setData(SidebarItem::IdRole, id);
+                    view->addTopLevelItem(row);
+                    return row;
+                } else {
+                    auto* row = new Row(view);
+                    row->setText(0, label);
+                    row->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
+                    row->setData(0, SidebarItem::IdRole, id);
+                    return row;
+                }
+            };
+            auto* active = addConversation(QStringLiteral("Current conversation"),
+                                           QStringLiteral("current"));
+            auto* other = addConversation(QStringLiteral("Other conversation"),
+                                          QStringLiteral("other"));
 
             view->show();
             view->setCurrentItem(active);
