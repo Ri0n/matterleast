@@ -635,6 +635,26 @@ private slots:
         QVERIFY(rowB->data(SidebarItem::MutedRole).toBool());
     }
 
+    void watchedQueueAccountRetainsOfflineUserSubscriptions()
+    {
+        AccountManager manager;
+        auto& owner = AccountTestSession::createAccount(manager, QStringLiteral("queue"));
+        auto* user = owner.storage()->addUser({{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(user);
+        SidebarChannelSources source;
+        QVERIFY(source.watchAccount(owner));
+        QVERIFY(source.watchAccount(owner));
+        QVERIFY(!source.backend(owner.id()));
+        QVERIFY(source.observeUser(owner.id(), *user));
+        QVERIFY(!source.observeUser(owner.id(), *user));
+        QSignalSpy visuals(&source, &SidebarChannelSources::userVisualsChanged);
+        emit user->onStatusChanged();
+        QCOMPARE(visuals.count(), 1);
+        source.detach(owner.id(), false);
+        emit user->onStatusChanged();
+        QCOMPARE(visuals.count(), 1);
+    }
+
     void accountSourcesReconcileCanonicalStorageWithoutAWidget()
     {
         AccountManager manager;

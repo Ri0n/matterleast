@@ -28,6 +28,7 @@ class AccountManager;
 class Account;
 class Backend;
 class BackendUser;
+class ChannelPageHost;
 
 class AttentionList : public QTreeWidget
 {
@@ -38,7 +39,7 @@ public:
     void initialize(Account& account);
     void setAccountManager(AccountManager& manager);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
-    void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
+    void setPageHost(ChannelPageHost& host);
     void refresh();
     void refreshThreads();
     void releaseSelectionRetention();
@@ -73,6 +74,7 @@ private:
     QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
 
     SidebarQueueSources sources_;
+    QPointer<ChannelPageHost> pageHost_;
     QPointer<AccountManager> _accountManager;
 
     // Presentation-only snapshot for keeping the selected row visible.

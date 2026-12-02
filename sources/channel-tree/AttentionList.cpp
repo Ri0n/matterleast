@@ -41,6 +41,8 @@
 #include "channel-tree/FollowingNavigation.h"
 #include "channel-tree/FollowingPresentation.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/ChannelPageHost.h"
+#include "chat-area/ChatArea.h"
 
 namespace Mattermost {
 namespace {
@@ -93,6 +95,11 @@ AttentionList::AttentionList(QWidget* parent)
         selectionRefreshTimer_->start();
         activateItem(current);
     });
+}
+
+void AttentionList::setPageHost(ChannelPageHost& host)
+{
+    pageHost_ = &host;
 }
 
 void AttentionList::initialize(Account& account)
@@ -266,7 +273,9 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*account);
+    auto* page = pageHost_ ? pageHost_->currentPage() : nullptr;
+    const BackendChannel* currentChannel = page && page->account() == account
+        ? &page->getChannel() : nullptr;
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,

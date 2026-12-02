@@ -37,6 +37,8 @@
 #include "channel-tree/SidebarItem.h"
 #include "ui/UserStatusEmoji.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/ChannelPageHost.h"
+#include "chat-area/ChatArea.h"
 
 namespace Mattermost {
 namespace {
@@ -103,6 +105,11 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
                 emit channelContextMenuRequested(channelId, viewport()->mapToGlobal(pos), owner);
         }
     });
+}
+
+void ChannelQuickList::setPageHost(ChannelPageHost& host)
+{
+    pageHost_ = &host;
 }
 
 void ChannelQuickList::initialize(Account& account, Mode)
@@ -288,7 +295,9 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*account);
+    auto* page = pageHost_ ? pageHost_->currentPage() : nullptr;
+    const BackendChannel* currentChannel = page && page->account() == account
+        ? &page->getChannel() : nullptr;
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,

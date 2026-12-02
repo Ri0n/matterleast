@@ -25,6 +25,7 @@ class Account;
 class Backend;
 class BackendChannel;
 class BackendUser;
+class ChannelPageHost;
 
 class ChannelQuickList : public QTreeWidget
 {
@@ -38,7 +39,7 @@ public:
 
     void initialize(Account& account, Mode mode = Following);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
-    void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
+    void setPageHost(ChannelPageHost& host);
     void refresh();
     void refreshThreads();
     void releaseSelectionRetention();
@@ -61,6 +62,7 @@ private:
     QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
+    QPointer<ChannelPageHost> pageHost_;
     bool refreshing_ = false;
     uint32_t lastUnreadCount_ = 0;
     UnreadViewFilters unreadFilters_;

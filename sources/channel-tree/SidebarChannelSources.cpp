@@ -8,6 +8,7 @@
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
+#include "backend/FollowingModel.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendUser.h"
@@ -54,56 +55,98 @@ QString SidebarChannelSources::accountId(const Backend* session) const
     return {};
 }
 
+bool SidebarChannelSources::admitAccount(Account& account)
+{
+    const QString id = account.id();
+    if (id.isEmpty())
+        return false;
+    auto it = _sources.find(id);
+    if (it != _sources.end())
+        return it->account == &account;
+    Source source;
+    source.account = &account;
+    source.context = new QObject(this);
+    it = _sources.insert(id, source);
+    auto* context = it->context;
+    connect(&account, &QObject::destroyed, context, [this, id] {
+        detach(id, false);
+        emit accountRemoved(id);
+    });
+    auto& sidebar = account.conversations();
+    connect(&sidebar, &ConversationsManager::categoriesChanged, context,
+        [this, id](const QString& teamId) {
+            emit categoriesChanged(id, teamId);
+            emit directConversationsChanged(id);
+        });
+    connect(&sidebar, &ConversationsManager::channelMutedChanged, context,
+        [this, id](const QString& channelId, bool muted) {
+            emit channelMutedChanged(id, channelId, muted);
+        });
+    connect(&sidebar, &ConversationsManager::channelMentionedChanged, context,
+        [this, id](const QString& channelId, bool mentioned) {
+            emit channelMentionedChanged(id, channelId, mentioned);
+        });
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
+        [this, id](const QString& channelId) {
+            emit channelActivityChanged(id, channelId);
+            emit directConversationsChanged(id);
+        });
+    connect(&sidebar, &ConversationsManager::channelActivityReset, context,
+        [this, id] {
+            emit channelActivityReset(id);
+            emit directConversationsChanged(id);
+        });
+    connect(&sidebar, &ConversationsManager::conversationSearchChanged, context,
+        [this, id] { emit directConversationsChanged(id); });
+    connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, context,
+        [this, id](const QString& name) { emit customEmojiAdded(id, name); });
+
+    return true;
+}
+
+bool SidebarChannelSources::watchAccount(Account& owner)
+{
+    if (!admitAccount(owner))
+        return false;
+    const QString id = owner.id();
+    auto it = _sources.find(id);
+    if (it->watched)
+        return true;
+    it->watched = true;
+    connect(&owner.following(), &FollowingModel::changed, it->context,
+        [this, id] { emit followingChanged(id); });
+    connect(&owner, &Account::sessionChanged, it->context,
+        [this, id](Backend* session) {
+            auto* owner = account(id);
+            if (!owner)
+                return;
+            detach(id, true);
+            if (session && attach(*owner, *session))
+                owner->following().ensureThreadsFresh();
+            emit sessionChanged(id);
+        });
+    if (auto* session = owner.backend()) {
+        if (attach(owner, *session))
+            owner.following().ensureThreadsFresh();
+    }
+    return true;
+}
+
 bool SidebarChannelSources::attach(Account& account, Backend& session)
 {
     const QString id = account.id();
-    if (id.isEmpty() || account.backend() != &session)
+    if (account.backend() != &session)
         return false;
     const QString existingId = accountId(&session);
     if (!existingId.isEmpty() && existingId != id)
         return false;
+    if (!admitAccount(account))
+        return false;
     auto it = _sources.find(id);
-    if (it != _sources.end()) {
-        if (it->account != &account || (it->backend && it->backend != &session))
-            return false;
-        if (it->backend == &session && it->sessionContext)
-            return true;
-    } else {
-        Source source;
-        source.account = &account;
-        source.context = new QObject(this);
-        it = _sources.insert(id, source);
-        auto* context = it->context;
-        connect(&account, &QObject::destroyed, context, [this, id] { detach(id, false); });
-        auto& sidebar = account.conversations();
-        connect(&sidebar, &ConversationsManager::categoriesChanged, context,
-            [this, id](const QString& teamId) {
-                emit categoriesChanged(id, teamId);
-                emit directConversationsChanged(id);
-            });
-        connect(&sidebar, &ConversationsManager::channelMutedChanged, context,
-            [this, id](const QString& channelId, bool muted) {
-                emit channelMutedChanged(id, channelId, muted);
-            });
-        connect(&sidebar, &ConversationsManager::channelMentionedChanged, context,
-            [this, id](const QString& channelId, bool mentioned) {
-                emit channelMentionedChanged(id, channelId, mentioned);
-            });
-        connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
-            [this, id](const QString& channelId) {
-                emit channelActivityChanged(id, channelId);
-                emit directConversationsChanged(id);
-            });
-        connect(&sidebar, &ConversationsManager::channelActivityReset, context,
-            [this, id] {
-                emit channelActivityReset(id);
-                emit directConversationsChanged(id);
-            });
-        connect(&sidebar, &ConversationsManager::conversationSearchChanged, context,
-            [this, id] { emit directConversationsChanged(id); });
-        connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, context,
-            [this, id](const QString& name) { emit customEmojiAdded(id, name); });
-    }
+    if (it->backend && it->backend != &session)
+        return false;
+    if (it->backend == &session && it->sessionContext)
+        return true;
 
     delete it->sessionContext;
     it->teams.clear();
@@ -136,12 +179,23 @@ bool SidebarChannelSources::attach(Account& account, Backend& session)
             // Keep the identity until the presenter processes detach.
             auto found = _sources.find(id);
             if (found != _sources.end()) {
-                delete found->sessionContext;
-                found->sessionContext = nullptr;
-                found->teams.clear();
+                if (found->watched) {
+                    detach(id, true);
+                    emit sessionChanged(id);
+                } else {
+                    delete found->sessionContext;
+                    found->sessionContext = nullptr;
+                    found->teams.clear();
+                }
             }
         }
     });
+    if (it->watched) {
+        connect(&session, &QObject::destroyed, context, [this, id] {
+            detach(id, true);
+            emit sessionChanged(id);
+        });
+    }
     return true;
 }
 

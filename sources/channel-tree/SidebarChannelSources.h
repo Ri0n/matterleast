@@ -28,6 +28,10 @@ public:
     ~SidebarChannelSources() override;
 
     bool attach(Account& account, Backend& backend);
+    // Queues watch the account even when no transport is admitted.
+    bool watchAccount(Account& account);
+    Account* account(const QString& id) const;
+    bool observeUser(const QString& id, BackendUser& user);
     void detach(const QString& id, bool retainAccount);
     bool contains(const QString& id) const { return _sources.contains(id); }
     QSet<QString> ids() const;
@@ -55,6 +59,9 @@ public:
                                    SidebarTreeNode& parent, BackendChannel& channel);
 
 signals:
+    void accountRemoved(const QString& accountId);
+    void sessionChanged(const QString& accountId);
+    void followingChanged(const QString& accountId);
     void catalogReady(const QString& accountId);
     void directConversationsChanged(const QString& accountId);
     void categoriesChanged(const QString& accountId, const QString& teamId);
@@ -77,12 +84,12 @@ private:
         QPointer<Backend> backend;
         QObject* context = nullptr;
         QObject* sessionContext = nullptr;
+        bool watched = false;
         QMap<QString, QPointer<BackendTeam>> teams;
         QSet<BackendChannel*> channels;
         QMap<QString, QPointer<BackendUser>> users;
     };
-    Account* account(const QString& id) const;
-    bool observeUser(const QString& id, BackendUser& user);
+    bool admitAccount(Account& account);
     void observeDirectUser(const QString& id, const BackendChannel& channel);
     void updatePresence(SidebarTreeModel& model, const QString& id, const QString& userId);
     void observeCreatedRows(const SidebarTeamReconcileResult& changes);

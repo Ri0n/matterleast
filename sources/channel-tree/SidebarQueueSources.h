@@ -1,21 +1,16 @@
 #pragma once
 
 #include <functional>
-#include <QMap>
-#include <QObject>
-#include <QPointer>
-#include <QSet>
+
+#include "SidebarChannelSources.h"
 
 namespace Mattermost {
 
 class Account;
 class Backend;
-class BackendChannel;
 class BackendUser;
-class ChannelPageHost;
 
-// A queue observes the existing per-account models. This object owns only
-// subscriptions to visible accounts and their replaceable sessions, not read cursors or copied model state.
+// Queue-specific policy over the common account/session/profile subscriptions.
 class SidebarQueueSources final : public QObject
 {
 public:
@@ -24,33 +19,17 @@ public:
 
     SidebarQueueSources(QObject* parent, std::function<void()> changed,
                         UserChanged userChanged);
-    ~SidebarQueueSources() override;
 
     static QString key(const QString& accountId, const QString& destination);
-    Account* account(const QString& accountId) const;
-    Backend* backend(const QString& accountId) const;
+    Account* account(const QString& id) const { return sources_.account(id); }
+    Backend* backend(const QString& id) const { return sources_.backend(id); }
     Accounts accounts() const;
-    void setPageHost(ChannelPageHost& host);
-    const BackendChannel* currentChannel(const Account& owner) const;
     void setAccounts(const Accounts& accounts);
-    void observeUser(const QString& id, BackendUser& user);
+    void observeUser(const QString& id, BackendUser& user) { sources_.observeUser(id, user); }
     void refreshThreads();
 
 private:
-    struct Source {
-        QPointer<Account> account;
-        QPointer<Backend> backend;
-        QObject* context = nullptr;
-        QObject* sessionContext = nullptr;
-        QSet<const BackendUser*> users;
-    };
-    void bindSession(const QString& id, Backend* backend);
-    void remove(const QString& id);
-
-    QPointer<ChannelPageHost> pageHost_;
-    QMap<QString, Source> sources_;
-    std::function<void()> changed_;
-    UserChanged userChanged_;
+    SidebarChannelSources sources_;
 };
 
 } // namespace Mattermost
