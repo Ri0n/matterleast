@@ -684,17 +684,10 @@ void ChatArea::updateUsersButton()
     ui->usersButton->setAccessibleName(tooltip);
 }
 
-void ChatArea::retainTimelineForReconnect()
-{
-    if (postSource)
-        account_.retainPostSource(channel, root_id, *postSource, *this);
-}
-
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        bool restored = false;
-        postSource = account_.acquirePostSource(channel, root_id, *this, restored);
+        postSource = account_.createPostSource(channel, root_id, *this);
         if (!postSource)
             return;
         auto* source = postSource->authoritativeSource();

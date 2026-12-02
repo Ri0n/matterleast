@@ -58,12 +58,9 @@ public:
     AttachmentService& attachments();
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
     const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
-    // Acquire the existing retained source, or create a new presentation chain.
-    AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
-                                          QObject& owner, bool& restored);
-    void retainPostSource(BackendChannel& channel, const QString& rootId,
-                          AbstractPostSource& source, QObject& owner);
-    bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
+    // The frontend owns its source chain, independently of the network session.
+    AbstractPostSource* createPostSource(BackendChannel& channel, const QString& rootId,
+                                         QObject& owner);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -80,7 +77,6 @@ signals:
     void stateChanged();
     // Published only for authenticated sessions, and cleared on retirement.
     void sessionChanged(Backend* session);
-    void openTimelinesChanged();
     void typingReset();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
@@ -108,7 +104,6 @@ private:
     void releaseBackend();
     void retireSession();
     void clearSessionServices();
-    void clearRetainedPostSources();
 
     const QString _accountId;
     AccountManager& _manager;

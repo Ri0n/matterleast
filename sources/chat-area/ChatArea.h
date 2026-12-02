@@ -148,7 +148,6 @@ public:
 	/** Re-evaluate read progress from the current concrete timeline viewport. */
 	void refreshReadState ();
     // Preserve the source chain of an open semantic destination.
-    void retainTimelineForReconnect();
 
 signals:
     /** Emitted before an active channel timeline is detached. */

@@ -1029,13 +1029,12 @@ private slots:
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
-        page->retainTimelineForReconnect();
-        page.reset();
+        manager.finishSessionRetirement(account, oldBackend);
         QVERIFY(persistentSource);
         QVERIFY(presentationSource);
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(account));
+        QVERIFY(!page->session());
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(page.get()));
         QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
-        manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->conversations(), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
@@ -1049,19 +1048,6 @@ private slots:
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
         QCOMPARE(persistentSource->postAt(0), post);
-        // A non-Widget frontend can acquire the same offline source chain.
-        {
-            QObject offlinePresentation;
-            bool restored = false;
-            auto* attached = account->acquirePostSource(*cachedChannel, {}, offlinePresentation, restored);
-            QVERIFY(restored);
-            QCOMPARE(attached, static_cast<AbstractPostSource*>(presentationSource.data()));
-            QCOMPARE(attached->parent(), &offlinePresentation);
-            QCOMPARE(attached->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
-            QCOMPARE(attached->postAt(0), post);
-            account->retainPostSource(*cachedChannel, {}, *attached, offlinePresentation);
-        }
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(account));
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
@@ -1129,7 +1115,7 @@ private slots:
         QVERIFY(outbox->cancel(pendingId));
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(persistentSource->postAt(0), post);
-        page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QCOMPARE(page->session(), account->backend());
         QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
         QCOMPARE(page->findChild<OutboxPostSource*>(), presentationSource.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
@@ -1144,8 +1130,8 @@ private slots:
         QVERIFY(channelUpdated.count() > 0);
         QCOMPARE(storage->serverEndpoint(), server.origin());
 
-        // Reopening a timeline should display the cached body immediately,
-        // then validate the normal server tail and edit that same body.
+        // The surviving timeline still exposes its cached body; a fresh
+        // server tail updates that exact object.
         server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited offline"));
         server.cachedPost.insert(QStringLiteral("update_at"), 2000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
@@ -1169,16 +1155,15 @@ private slots:
         QCOMPARE(newPosts.size(), 0);
         QCOMPARE(persistentSource->postAt(0), post);
 
-        // Closing the last semantic tab offline releases the retained mapping
-        // without deleting the account's canonical channel or cached bodies.
+        // Suspension keeps the real view and its source; destroying the
+        // frontend releases both without touching canonical cached bodies.
         auto* replacement = account->backend();
         QVERIFY(manager.disconnectAccount(account->id()));
-        page->retainTimelineForReconnect();
-        page.reset();
         manager.finishSessionRetirement(account, replacement);
         QVERIFY(persistentSource);
-        QVERIFY(view->closeTab(0));
-        QTRY_VERIFY(persistentSource.isNull());
+        QVERIFY(!page->session());
+        page.reset();
+        QVERIFY(persistentSource.isNull());
         QVERIFY(presentationSource.isNull());
         QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
         QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
@@ -1229,10 +1214,9 @@ private slots:
         // Real Account routing: channel and thread receive independent
         // typing signals, even with no QWidget or Backend view registration.
         QObject timelineOwner;
-        bool restored = false;
-        auto* channelSource = account->acquirePostSource(*channel, {}, timelineOwner, restored)
+        auto* channelSource = account->createPostSource(*channel, {}, timelineOwner)
                                   ->authoritativeSource();
-        auto* threadSource = account->acquirePostSource(*channel, postId, timelineOwner, restored)
+        auto* threadSource = account->createPostSource(*channel, postId, timelineOwner)
                                  ->authoritativeSource();
         channelSource->setTypingRequested(true);
         threadSource->setTypingRequested(true);
