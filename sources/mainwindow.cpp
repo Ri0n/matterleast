@@ -49,8 +49,6 @@
 #include "ui/SidebarTabWidget.h"
 #include <QTimer>
 #include <QToolButton>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -99,27 +97,6 @@
 #include "ui/ThinSplitter.h"
 
 namespace Mattermost {
-namespace {
-
-bool filterTreeItem(QTreeWidgetItem* item, const QString& term)
-{
-	if (!item) {
-		return false;
-	}
-
-	bool childMatches = false;
-	for (int i = 0; i < item->childCount(); ++i) {
-		childMatches = filterTreeItem(item->child(i), term) || childMatches;
-	}
-
-	const bool ownMatch = term.isEmpty()
-		|| item->text(0).contains(term, Qt::CaseInsensitive);
-	const bool visible = ownMatch || childMatches;
-	item->setHidden(!visible);
-	return visible;
-}
-
-} // namespace
 
 MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     : QMainWindow(parent)
@@ -175,19 +152,19 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 	createMenu();
 
 	connect(ui->channelList, &ChannelTree::currentItemChanged, this,
-	        [this](SidebarTreeRow* current, SidebarTreeRow*) {
+	        [this](SidebarTreeNode* current, SidebarTreeNode*) {
         if (current
-            && current->data(0, SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
-            emit serverOpenRequested(current->data(0, SidebarItem::AccountIdRole).toString());
+            && current->data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
+            emit serverOpenRequested(current->data(SidebarItem::AccountIdRole).toString());
             return;
         }
 		if (!current
-			|| current->data(0, ChannelTree::ItemKindRole).toInt()
+			|| current->data(ChannelTree::ItemKindRole).toInt()
 				!= ChannelTree::ChannelItemKind) {
 			return;
 		}
 
-		const QString channelId = current->data(0, ChannelTree::ItemIdRole).toString();
+		const QString channelId = current->data(ChannelTree::ItemIdRole).toString();
 		if (channelId.isEmpty()) {
 			return;
 		}
@@ -196,7 +173,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 			&& channelTabs->currentWidget() == channelsPage;
 		if (channelsTabVisible && unreadFilterButton && unreadFilterButton->isChecked()) {
 			retainedUnreadFilterChannelId = channelId;
-            retainedUnreadFilterAccountId = current->data(0, SidebarItem::AccountIdRole).toString();
+            retainedUnreadFilterAccountId = current->data(SidebarItem::AccountIdRole).toString();
 			QTimer::singleShot(0, this, &MainWindow::refreshChannelUnreadFilter);
 		} else if (channelsTabVisible) {
 			retainedUnreadFilterChannelId.clear();
@@ -376,7 +353,6 @@ bool MainWindow::synchronizeAccountSession(Account& account)
     });
     installRealtimeUiSync(source, context);
     ui->channelList->synchronizeAccountSidebar(accountId);
-    ui->channelList->observeAccountSidebar(source);
     // The active View may have restored its tabs before this session was
     // admitted. Its cached catalog may already be complete, so no further
     // categoriesChanged or onAllTeamChannelsPopulated signal is guaranteed.
@@ -889,7 +865,7 @@ void MainWindow::setupChannelTabs()
             ui->channelList->openStoredChannelForAccount(
                 channelId, ui->channelList->accountIdForBackend(owner));
     });
-	connect(attentionList, &QTreeWidget::customContextMenuRequested, this,
+	connect(attentionList, &SidebarTreeView::customContextMenuRequested, this,
 	        [this](const QPoint& pos) {
 		const QString channelId = attentionList->channelIdAt(pos);
         if (Backend* owner = attentionList->backendAt(pos); owner && !channelId.isEmpty()) {
@@ -969,16 +945,14 @@ void MainWindow::refreshSidebarViews()
 	refreshChannelUnreadFilter();
 }
 
-void MainWindow::applySidebarTextFilter(QTreeWidget* tree) const
+void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 {
 	if (!tree) {
 		return;
 	}
 
 	const QString term = sidebarFilterEdit ? sidebarFilterEdit->text().trimmed() : QString();
-	for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-		filterTreeItem(tree->topLevelItem(i), term);
-	}
+	tree->setFlatTextFilter(term);
 }
 
 void MainWindow::refreshChannelUnreadFilter()
@@ -1012,14 +986,14 @@ void MainWindow::refreshChannelUnreadFilter()
             return {account->storage(), &account->conversations()};
         return {};
     };
-    const auto filterChannel = [&](SidebarTreeRow* row, const FilterContext& context,
+    const auto filterChannel = [&](SidebarTreeNode* row, const FilterContext& context,
                                    bool directMessages) {
-        const QString channelId = row->data(0, SidebarItem::IdRole).toString();
-        const QString accountId = row->data(0, SidebarItem::AccountIdRole).toString();
+        const QString channelId = row->data(SidebarItem::IdRole).toString();
+        const QString accountId = row->data(SidebarItem::AccountIdRole).toString();
         const auto* channel = context.storage->getChannelById(channelId);
         auto& sidebar = *context.conversations;
         bool matchesText = !textFilterActive
-            || row->text(0).contains(filterText, Qt::CaseInsensitive);
+            || row->text().contains(filterText, Qt::CaseInsensitive);
         if (channel && channel->type == BackendChannel::directChannel && textFilterActive) {
             if (const auto* user = context.storage->getUserById(channel->name)) {
                 matchesText = matchesText
@@ -1034,71 +1008,71 @@ void MainWindow::refreshChannelUnreadFilter()
             && !sidebar.isChannelMuted(*channel)
             && (sidebar.isChannelUnread(*channel) || retained));
         const bool excluded = directMessages && textFilterActive
-            && row->data(0, SidebarItem::ConversationSearchExcludedRole).toBool();
+            && row->data(SidebarItem::ConversationSearchExcludedRole).toBool();
         const bool visible = matchesText && matchesUnread && !excluded;
-        row->setHidden(!visible);
+        tree->setNodeHidden(row, !visible);
         return visible;
     };
 
-    const auto filterTeam = [&](SidebarTreeRow* team) {
-        const QString accountId = team->data(0, SidebarItem::AccountIdRole).toString();
+    const auto filterTeam = [&](SidebarTreeNode* team) {
+        const QString accountId = team->data(SidebarItem::AccountIdRole).toString();
         const auto context = resolve(accountId);
         if (!context.storage || !context.conversations || !tree->accountVisible(accountId)) {
-            team->setHidden(true);
+            tree->setNodeHidden(team, true);
             return false;
         }
         auto& sidebar = *context.conversations;
         bool hasVisibleRows = false;
         for (int i = 0; i < team->childCount(); ++i) {
-            auto* row = team->child(i);
-            const int kind = row->data(0, SidebarItem::KindRole).toInt();
+            auto* row = team->childNode(i);
+            const int kind = row->data(SidebarItem::KindRole).toInt();
             if (kind == SidebarItem::VirtualDestination) {
                 const bool visible = SidebarUnreadPolicy::virtualDestinationVisible(
-                    textFilterActive, row->text(0).contains(filterText, Qt::CaseInsensitive));
-                row->setHidden(!visible);
+                    textFilterActive, row->text().contains(filterText, Qt::CaseInsensitive));
+                tree->setNodeHidden(row, !visible);
                 hasVisibleRows = hasVisibleRows || visible;
                 continue;
             }
             if (kind != SidebarItem::Category) continue;
-            const auto* state = sidebar.teamState(row->data(0, SidebarItem::TeamIdRole).toString());
+            const auto* state = sidebar.teamState(row->data(SidebarItem::TeamIdRole).toString());
             const auto* category = state
-                ? state->category(row->data(0, SidebarItem::IdRole).toString()) : nullptr;
+                ? state->category(row->data(SidebarItem::IdRole).toString()) : nullptr;
             const bool direct = category && category->type == QStringLiteral("direct_messages");
             const bool channels = category && category->type == QStringLiteral("channels");
-            row->setData(0, SidebarItem::CategoryActionRole, direct || channels);
-            row->setToolTip(0, direct ? tr("Start conversation")
+            row->setData(SidebarItem::CategoryActionRole, direct || channels);
+            row->setData(Qt::ToolTipRole, direct ? tr("Start conversation")
                 : (channels ? tr("Browse public channels") : QString()));
             bool visibleChannels = false;
             for (int j = 0; j < row->childCount(); ++j)
-                visibleChannels = filterChannel(row->child(j), context, direct) || visibleChannels;
-            row->setHidden(anyFilterActive && !visibleChannels);
+                visibleChannels = filterChannel(row->childNode(j), context, direct) || visibleChannels;
+            tree->setNodeHidden(row, anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }
-        team->setHidden(anyFilterActive && !hasVisibleRows);
+        tree->setNodeHidden(team, anyFilterActive && !hasVisibleRows);
         return hasVisibleRows;
     };
 
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {
         auto* root = tree->topLevelItem(i);
-        const int kind = root->data(0, SidebarItem::KindRole).toInt();
+        const int kind = root->data(SidebarItem::KindRole).toInt();
         if (kind == SidebarItem::Team) {
             filterTeam(root);
         } else if (kind == SidebarItem::AccountRoot) {
             bool visible = false;
             for (int j = 0; j < root->childCount(); ++j)
-                visible = filterTeam(root->child(j)) || visible;
-            root->setHidden(anyFilterActive && !visible);
+                visible = filterTeam(root->childNode(j)) || visible;
+            tree->setNodeHidden(root, anyFilterActive && !visible);
         } else if (kind == SidebarItem::SharedConversations) {
             bool visible = false;
             for (int j = 0; j < root->childCount(); ++j) {
-                auto* row = root->child(j);
-                const auto context = resolve(row->data(0, SidebarItem::AccountIdRole).toString());
+                auto* row = root->childNode(j);
+                const auto context = resolve(row->data(SidebarItem::AccountIdRole).toString());
                 if (context.storage && context.conversations)
                     visible = filterChannel(row, context, true) || visible;
                 else
-                    row->setHidden(true);
+                    tree->setNodeHidden(row, true);
             }
-            root->setHidden(anyFilterActive && !visible);
+            tree->setNodeHidden(root, anyFilterActive && !visible);
         }
     }
 }

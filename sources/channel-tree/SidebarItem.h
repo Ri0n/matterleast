@@ -58,7 +58,7 @@ enum Role {
     MutedRole,
     MentionedRole,
     PresenceRole,
-    CustomStatusEmojiRole, // Presentation only: never include emoji in sort/filter keys
+    CustomStatusEmojiRole, // Optional desktop decoration; semantic status is below
     UnreadRole,
     LifetimeRole,
     ChannelTypeRole,
@@ -67,28 +67,22 @@ enum Role {
     DestinationRole,
     // Paint-only accessory action on category rows; does not consume a tree column.
     CategoryActionRole,
-    CategoryActionHoveredRole,
-    CategoryMenuRole,
-    CategoryMenuHoveredRole,
+    CategoryMenuRole = CategoryActionRole + 2,
 
-    // Transient geometry roles used only while a ChannelTree drag is active.
-    // Values are view-local: gap roles are pixels, collapse is [0, 1].
-    DropGapBeforeRole,
-    DropGapAfterRole,
-    DragCollapseRole,
-    // Visual source suppression is intentionally independent from collapse:
-    // AnyKeep-style DnD hides the source immediately while its layout extent
-    // is still animated out in lockstep with the destination gap. This role is
-    // paint-only and must not affect sizeHint/layout geometry.
-    DragSourceHiddenRole,
-
+    // Keep the numeric slots of retired desktop-only hover/drag roles unused.
     // Regular DM/GM rows can stay materialized outside the current search.
-    ConversationSearchExcludedRole,
+    ConversationSearchExcludedRole = CategoryMenuRole + 6,
 
     // Durable local account identity of a row. The same remote team/channel
     // IDs may exist on different Mattermost servers. Append rather than
     // renumber existing delegate/drag roles.
     AccountIdRole,
+    CategoryCollapsedRole,
+    UrgentRole,
+    UserIdRole,
+    CustomStatusNameRole,
+    CustomStatusTextRole,
+    CategoryTypeRole,
 };
 
 } // namespace SidebarItem

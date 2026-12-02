@@ -103,6 +103,9 @@ public:
     /** Load a group DM's small member set and rebuild its client-side title. */
     void ensureGroupChannelMembers(BackendChannel& channel,
                                    std::function<void()> callback = {});
+    // Idempotent title hydration for admitted sidebar conversations. Other
+    // consumers can still request a fresh membership page explicitly.
+    void ensureSidebarGroupDisplayName(BackendChannel& channel);
 
 signals:
     // A profile may arrive after the first lookup of an already-visible post.
@@ -126,6 +129,7 @@ private:
 
     QSet<QString> queuedUserIds;
     QSet<QString> inFlightUserIds;
+    QSet<const BackendChannel*> sidebarGroupTitles;
     quint64 _profileGeneration = 0;
     QMap<QString, QVector<std::function<void(const BackendUser*)>>> waiters;
     qint64 disconnectedAt = 0;

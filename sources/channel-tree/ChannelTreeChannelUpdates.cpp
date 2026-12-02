@@ -10,38 +10,37 @@
  */
 
 #include "ChannelTree.h"
+#include "ChannelIcons.h"
 
 #include "backend/types/BackendChannel.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendUser.h"
-#include "channel-tree/ChannelItem.h"
 
 namespace Mattermost {
 
-void ChannelTree::handleChannelUpdated()
+void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& channelId)
 {
-    auto* channel = qobject_cast<BackendChannel*>(sender());
-    if (!channel) {
+    const auto context = sidebarContext(accountId);
+    auto* channel = context.storage ? context.storage->getChannelById(channelId) : nullptr;
+    if (!channel)
         return;
-    }
-
-    Backend* owner = backendForStorage(channel->storage);
-    if (!owner)
-        return;
-    const auto items = channelToItemMap.value({accountIdForBackend(owner), channel->id});
-    for (SidebarTreeRow* row : items) {
-        if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    const auto items = sidebarModel()->channelRows().value({accountId, channelId});
+    for (SidebarTreeNode* row : items) {
+        if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
             continue;
         }
-        static_cast<ChannelItem*>(row)->setLabel(channel->display_name);
+        // The source has already updated semantic roles. Only desktop decoration remains.
+        if (channel->type != BackendChannel::directChannel
+            && row->data(Qt::DecorationRole).value<QIcon>().isNull())
+            row->setData(Qt::DecorationRole, ChannelIcons::conversation(channel->type));
     }
     if (channel->type == BackendChannel::directChannel
         || channel->type == BackendChannel::groupChannel)
         refreshMergedConversations();
     if (channel->type == BackendChannel::directChannel) {
-        if (const BackendUser* user = owner->getStorage().getUserById(channel->name)) {
-            updateDirectCustomStatus(*user);
+        if (const BackendUser* user = context.storage->getUserById(channel->name)) {
+            updateDirectCustomStatusForAccount(accountId, *user);
         }
     }
 }

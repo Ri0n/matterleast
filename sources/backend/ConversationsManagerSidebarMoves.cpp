@@ -14,7 +14,8 @@ bool ConversationsManager::moveChannelRelative(
 {
     const auto* state = teamState(teamId);
     if (!backend || !sessionConnections || !httpConnector || !state
-        || !storage_.getTeamById(teamId))
+        || !storage_.getTeamById(teamId) || !storage_.getChannelById(channelId)
+        || (!targetChannelId.isEmpty() && !storage_.getChannelById(targetChannelId)))
         return false;
 
     const SidebarTeamState before = *state;
@@ -42,7 +43,9 @@ bool ConversationsManager::moveCategoryRelative(
     const auto* state = teamState(teamId);
     if (!backend || !sessionConnections || !httpConnector || !state
         || !storage_.getTeamById(teamId)
-        || !state->category(categoryId) || !state->category(targetCategoryId))
+        || !state->category(categoryId) || !state->category(targetCategoryId)
+        || state->category(categoryId)->teamId != teamId
+        || state->category(targetCategoryId)->teamId != teamId)
         return false;
     const SidebarTeamState before = *state;
     SidebarTeamState next = before;

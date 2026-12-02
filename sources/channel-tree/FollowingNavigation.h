@@ -1,8 +1,10 @@
 #pragma once
 
 #include "backend/FollowingModel.h"
+#include <functional>
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
+#include "backend/ChannelUnreadPostSelection.h"
 
 namespace Mattermost {
 
@@ -69,5 +71,34 @@ inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
     }
     return result ? result->id : QString();
 }
+
+// Resolve an existing Following cursor only when it obeys the channel's
+// current CRT/root boundary. Offline navigation additionally requires a
+// cached post, since no resolver can retrieve a missing one.
+inline QString followingConversationResumePostId(const BackendChannel& channel,
+                                                const FollowingModel::Entry& entry,
+                                                bool rootsOnly, bool requireCached = false)
+{
+    if (entry.resumeState != FollowingModel::ResumeState::FirstUnread
+        || entry.firstUnreadPostId.isEmpty())
+        return {};
+    const auto* post = channel.postIdToPost.value(entry.firstUnreadPostId, nullptr);
+    if ((requireCached && !post)
+        || !isConversationTargetCompatible(rootsOnly, post != nullptr,
+                                           post ? post->root_id : QString()))
+        return {};
+    return entry.firstUnreadPostId;
+}
+
+class Account;
+class Backend;
+void openFollowingThread(Account& owner, const FollowingModel::Entry& entry);
+
+// Selection/visibility is a frontend policy; cursor validation, root-only
+// handling, transport fencing and actual navigation are shared.
+void openFollowingConversation(Account& owner, Backend* session,
+                               const FollowingModel::Entry& entry, bool fromFollowing,
+                               const QString& currentChannelId,
+                               std::function<bool()> stillSelected);
 
 } // namespace Mattermost

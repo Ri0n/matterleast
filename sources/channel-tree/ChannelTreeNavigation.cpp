@@ -16,8 +16,6 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
-#include "channel-tree/ChannelItem.h"
-#include "channel-tree/team-item/TeamItem.h"
 #include "chat-area/ChatArea.h"
 
 namespace Mattermost {
@@ -48,12 +46,12 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
     if (sidebarDragActive) {
-        pendingStoredChannelOpens.insert(key);
+        deferredChanges.openChannel(key);
         return;
     }
 
-    auto existing = channelToItemMap.constFind(key);
-    if ((existing != channelToItemMap.cend() && !existing.value().isEmpty())
+    auto existing = sidebarModel()->channelRows().constFind(key);
+    if ((existing != sidebarModel()->channelRows().cend() && !existing.value().isEmpty())
         || hasChannelPage(key.first, channelID)) {
         openChannelForAccount(std::move(channelID), key.first);
         return;
@@ -85,8 +83,8 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     if (channel->type == BackendChannel::directChannel
         || channel->type == BackendChannel::groupChannel) {
         admitStoredConversation(*channel);
-        existing = channelToItemMap.constFind(key);
-        if (existing != channelToItemMap.cend() && !existing.value().isEmpty()) {
+        existing = sidebarModel()->channelRows().constFind(key);
+        if (existing != sidebarModel()->channelRows().cend() && !existing.value().isEmpty()) {
             openChannelForAccount(std::move(channelID), key.first);
             return;
         }
@@ -103,17 +101,17 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     // one server category. A materialized current DM is retained by the sidebar
     // policy on subsequent refreshes even when it is outside the normal limit.
     struct Candidate {
-        TeamItem* teamItem = nullptr;
-        SidebarTreeRow* categoryItem = nullptr;
+        SidebarTreeNode* teamItem = nullptr;
+        SidebarTreeNode* categoryItem = nullptr;
         bool directMessages = false;
     };
     Candidate fallback;
 
-    for (auto teamIt = teamToItemMap.cbegin(); teamIt != teamToItemMap.cend(); ++teamIt) {
+    for (auto teamIt = sidebarModel()->teamRows().cbegin(); teamIt != sidebarModel()->teamRows().cend(); ++teamIt) {
         if (teamIt.key().first != key.first)
             continue;
-        TeamItem* teamItem = teamIt.value();
-        if (!teamItem || &teamItem->storage != &owner->getStorage())
+        SidebarTreeNode* teamItem = teamIt.value();
+        if (!teamItem)
             continue;
         const SidebarTeamState* state = sidebar.teamState(teamIt.key().second);
         if (!teamItem || !state) {
@@ -126,11 +124,11 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                 continue;
             }
 
-            SidebarTreeRow* categoryItem = nullptr;
+            SidebarTreeNode* categoryItem = nullptr;
             for (int i = 0; i < teamItem->childCount(); ++i) {
-                SidebarTreeRow* child = teamItem->child(i);
-                if (child && child->data(0, ItemKindRole).toInt() == CategoryItemKind
-                    && child->data(0, ItemIdRole).toString() == categoryId) {
+                SidebarTreeNode* child = teamItem->childNode(i);
+                if (child && child->data(ItemKindRole).toInt() == CategoryItemKind
+                    && child->data(ItemIdRole).toString() == categoryId) {
                     categoryItem = child;
                     break;
                 }
@@ -183,11 +181,11 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                 if (containsChannel(refreshedState, channelID)) {
                     guard->pendingChannelAdmissions.remove(key);
                     guard->openStoredChannelForAccount(channelID, key.first);
-                    SidebarTreeRow* current = guard->currentItem();
+                    SidebarTreeNode* current = guard->currentItem();
                     const bool opened = current
-                        && current->data(0, ItemKindRole).toInt() == ChannelItemKind
-                        && current->data(0, ItemIdRole).toString() == channelID
-                        && current->data(0, ItemAccountIdRole).toString() == key.first;
+                        && current->data(ItemKindRole).toInt() == ChannelItemKind
+                        && current->data(ItemIdRole).toString() == channelID
+                        && current->data(ItemAccountIdRole).toString() == key.first;
                     emit guard->storedChannelOpenFinished(key.first, channelID, opened);
                     return;
                 }
@@ -258,11 +256,11 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                                 }
 
                                 guard->openStoredChannelForAccount(channelID, key.first);
-                                SidebarTreeRow* current = guard->currentItem();
+                                SidebarTreeNode* current = guard->currentItem();
                                 const bool opened = current
-                                    && current->data(0, ItemKindRole).toInt() == ChannelItemKind
-                                    && current->data(0, ItemIdRole).toString() == channelID
-                        && current->data(0, ItemAccountIdRole).toString() == key.first;
+                                    && current->data(ItemKindRole).toInt() == ChannelItemKind
+                                    && current->data(ItemIdRole).toString() == channelID
+                        && current->data(ItemAccountIdRole).toString() == key.first;
                                 emit guard->storedChannelOpenFinished(key.first, channelID, opened);
                             });
                     }));
@@ -270,7 +268,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    ChannelItem* item = createChannelItem(key.first,
+    SidebarTreeNode* item = createChannelItem(key.first,
                                           fallback.teamItem,
                                           *fallback.categoryItem,
                                           *channel);
@@ -279,7 +277,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    fallback.categoryItem->setExpanded(true);
+    setNodeExpanded(fallback.categoryItem, true);
     if (currentItem() == item) {
         activateChannelItem(item);
     } else {

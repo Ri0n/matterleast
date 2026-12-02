@@ -68,6 +68,11 @@ private slots:
                                            "d", "missing", false, true, visible));
         QVERIFY(!prepareSidebarChannelMove(state, "other-team", "source", "target",
                                            "d", "c", false, true, visible));
+        auto foreignSource = state;
+        foreignSource.categories[QStringLiteral("source")].teamId = QStringLiteral("other-team");
+        QVERIFY(!prepareSidebarChannelMove(foreignSource, "team", "source", "target",
+            source.channelIds.first(), QString(), false, false,
+            [](const SidebarCategory& category, bool) { return category.channelIds; }));
         QVERIFY(!prepareSidebarChannelMove(state, "team", "source", "source",
                                            "b", "d", false, true, visible));
     }

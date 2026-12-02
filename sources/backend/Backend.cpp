@@ -1513,25 +1513,28 @@ void Backend::retrieveChannelUnreadPost(
     NetworkRequest request(_networkSession, "users/me/channels/" + channel.id
                            + "/posts/unread?limit_before=0&limit_after=1");
 
+    const QPointer<Backend> ownerGuard(this);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    const QString channelId = channel.id;
     httpConnector.get(request, HttpResponseCallback(
-        [this, &channel, responseHandler = std::move(responseHandler), rootsOnly](
-            const QJsonDocument& doc) {
+        [ownerGuard, channelGuard, channelId, responseHandler = std::move(responseHandler),
+         rootsOnly](const QJsonDocument& doc) {
+            if (!ownerGuard)
+                return;
+            if (!channelGuard
+                || ownerGuard->getStorage().getChannelById(channelId) != channelGuard.data()) {
+                if (responseHandler)
+                    responseHandler({});
+                return;
+            }
 
-		//LOG_DEBUG ("retrieveChannelUnreadPost reply for " << channel.display_name << " (" << channel.id << ")");
-
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
-
-        const QString firstUnreadPost =
-            selectChannelUnreadPostId(doc.object(), rootsOnly);
-
-		responseHandler (firstUnreadPost);
-		if (!firstUnreadPost.isEmpty()) {
-			emit onUnreadPostsAtStartup (channel);
-		}
-    }));
+            const QString firstUnreadPost = selectChannelUnreadPostId(doc.object(), rootsOnly);
+            if (responseHandler)
+                responseHandler(firstUnreadPost);
+            if (!firstUnreadPost.isEmpty() && ownerGuard && channelGuard
+                && ownerGuard->getStorage().getChannelById(channelId) == channelGuard.data())
+                emit ownerGuard->onUnreadPostsAtStartup(*channelGuard.data());
+        }));
 }
 
 void Backend::retrieveChannelMember (BackendChannel& channel, const BackendUser& user)

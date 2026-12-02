@@ -338,12 +338,12 @@ private slots:
         ChannelQuickList unread;
         unread.initialize(account);
 
-        auto countRows = [channel](const QTreeWidget& list, int kind) {
+        auto countRows = [channel](const SidebarTreeView& list, int kind) {
             int count = 0;
             for (int i = 0; i < list.topLevelItemCount(); ++i) {
-                const QTreeWidgetItem* item = list.topLevelItem(i);
-                if (item->data(0, SidebarItem::ChannelIdRole).toString() == channel->id
-                    && item->data(0, SidebarItem::KindRole).toInt() == kind) {
+                const SidebarTreeNode* item = list.topLevelItem(i);
+                if (item->data(SidebarItem::ChannelIdRole).toString() == channel->id
+                    && item->data(SidebarItem::KindRole).toInt() == kind) {
                     ++count;
                 }
             }
@@ -398,8 +398,8 @@ private slots:
             int count = 0;
             for (int i = 0; i < unread.topLevelItemCount(); ++i) {
                 const auto* item = unread.topLevelItem(i);
-                if (item->data(0, SidebarItem::ChannelIdRole).toString() == channel->id
-                    && (item->data(0, SidebarItem::KindRole).toInt()
+                if (item->data(SidebarItem::ChannelIdRole).toString() == channel->id
+                    && (item->data(SidebarItem::KindRole).toInt()
                         == (thread ? SidebarItem::Thread : SidebarItem::Channel))) {
                     ++count;
                 }

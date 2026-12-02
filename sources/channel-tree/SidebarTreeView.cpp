@@ -1,62 +1,37 @@
 #include "SidebarTreeView.h"
 
+#include <QSignalBlocker>
+
 namespace Mattermost {
 
-SidebarTreeRow::SidebarTreeRow(SidebarTreeView* view, const QStringList& text)
+bool SidebarTreeView::isNodeExpanded(const SidebarTreeNode* node) const
 {
-    if (!text.isEmpty())
-        setText(0, text.first());
-    if (view)
-        view->addTopLevelItem(this);
+    return isExpanded(indexFromItem(node));
 }
 
-SidebarTreeRow::SidebarTreeRow(SidebarTreeRow* parent, const QStringList& text)
+void SidebarTreeView::setNodeExpanded(const SidebarTreeNode* node, bool expanded)
 {
-    if (!text.isEmpty())
-        setText(0, text.first());
-    if (parent)
-        parent->addChild(this);
+    const auto index = indexFromItem(node);
+    if (index.isValid())
+        setExpanded(index, expanded);
 }
 
-SidebarTreeView* SidebarTreeRow::treeView() const
+bool SidebarTreeView::isNodeHidden(const SidebarTreeNode* node) const
 {
-    return ownerModel() ? qobject_cast<SidebarTreeView*>(ownerModel()->QObject::parent()) : nullptr;
+    const auto index = indexFromItem(node);
+    return index.isValid() && isRowHidden(index.row(), index.parent());
 }
 
-bool SidebarTreeRow::isExpanded() const
+void SidebarTreeView::setNodeHidden(const SidebarTreeNode* node, bool hidden)
 {
-    auto* view = treeView();
-    return view && view->isExpanded(view->indexFromItem(this));
+    const auto index = indexFromItem(node);
+    if (index.isValid())
+        setRowHidden(index.row(), index.parent(), hidden);
 }
 
-void SidebarTreeRow::setExpanded(bool expanded)
+bool SidebarTreeView::isNodeSelected(const SidebarTreeNode* node) const
 {
-    if (auto* view = treeView())
-        view->setExpanded(view->indexFromItem(this), expanded);
-}
-
-bool SidebarTreeRow::isHidden() const
-{
-    if (auto* view = treeView()) {
-        const auto index = view->indexFromItem(this);
-        return index.isValid() && view->isRowHidden(index.row(), index.parent());
-    }
-    return false;
-}
-
-void SidebarTreeRow::setHidden(bool hidden)
-{
-    if (auto* view = treeView()) {
-        const auto index = view->indexFromItem(this);
-        if (index.isValid())
-            view->setRowHidden(index.row(), index.parent(), hidden);
-    }
-}
-
-bool SidebarTreeRow::isSelected() const
-{
-    auto* view = treeView();
-    return view && view->selectionModel()->isSelected(view->indexFromItem(this));
+    return selectionModel()->isSelected(indexFromItem(node));
 }
 
 SidebarTreeView::SidebarTreeView(QWidget* parent)
@@ -69,6 +44,21 @@ SidebarTreeView::SidebarTreeView(QWidget* parent)
     connect(this, &QTreeView::collapsed, this, [this](const QModelIndex& index) {
         emit itemCollapsed(itemFromIndex(index));
     });
+    connect(_model, &QAbstractItemModel::rowsInserted, this,
+        [this](const QModelIndex& parent, int first, int last) {
+            if (!_flatTextFilter.isEmpty() && !parent.isValid())
+                applyFlatTextFilter(first, last);
+        });
+    connect(_model, &QAbstractItemModel::rowsMoved, this, [this] {
+        if (!_flatTextFilter.isEmpty())
+            applyFlatTextFilter(0, topLevelItemCount() - 1);
+    });
+    connect(_model, &QAbstractItemModel::dataChanged, this,
+        [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>& roles) {
+            if (!_flatTextFilter.isEmpty() && !first.parent().isValid()
+                && (roles.isEmpty() || roles.contains(Qt::DisplayRole)))
+                applyFlatTextFilter(first.row(), last.row());
+        });
 }
 
 SidebarTreeView::~SidebarTreeView()
@@ -77,61 +67,83 @@ SidebarTreeView::~SidebarTreeView()
     QTreeView::setModel(nullptr);
 }
 
-SidebarTreeRow* SidebarTreeView::topLevelItem(int row) const
+void SidebarTreeView::setFlatTextFilter(const QString& term)
 {
-    return static_cast<SidebarTreeRow*>(_model->rootNode()->childNode(row));
+    if (_flatTextFilter == term)
+        return;
+    _flatTextFilter = term;
+    applyFlatTextFilter(0, topLevelItemCount() - 1);
 }
 
-int SidebarTreeView::indexOfTopLevelItem(const SidebarTreeRow* row) const
+void SidebarTreeView::applyFlatTextFilter(int first, int last)
+{
+    const QSignalBlocker guard(this);
+    for (int i = first; i <= last; ++i) {
+        const auto* row = topLevelItem(i);
+        if (!row)
+            continue;
+        const bool hidden = !_flatTextFilter.isEmpty()
+            && !row->text().contains(_flatTextFilter, Qt::CaseInsensitive);
+        if (isRowHidden(i, QModelIndex()) != hidden)
+            setRowHidden(i, QModelIndex(), hidden);
+    }
+}
+
+SidebarTreeNode* SidebarTreeView::topLevelItem(int row) const
+{
+    return _model->rootNode()->childNode(row);
+}
+
+int SidebarTreeView::indexOfTopLevelItem(const SidebarTreeNode* row) const
 {
     return _model->rootNode()->indexOfChild(row);
 }
 
-void SidebarTreeView::insertTopLevelItem(int index, SidebarTreeRow* row)
+void SidebarTreeView::insertTopLevelItem(int index, SidebarTreeNode* row)
 {
     _model->rootNode()->insertChild(index, row);
 }
 
-SidebarTreeRow* SidebarTreeView::takeTopLevelItem(int index)
+SidebarTreeNode* SidebarTreeView::takeTopLevelItem(int index)
 {
-    return static_cast<SidebarTreeRow*>(_model->rootNode()->takeChild(index));
+    return _model->rootNode()->takeChild(index);
 }
 
-QModelIndex SidebarTreeView::indexFromItem(const SidebarTreeRow* row, int column) const
+QModelIndex SidebarTreeView::indexFromItem(const SidebarTreeNode* row, int column) const
 {
     return column == 0 ? _model->indexForNode(row) : QModelIndex();
 }
 
-SidebarTreeRow* SidebarTreeView::itemFromIndex(const QModelIndex& index) const
+SidebarTreeNode* SidebarTreeView::itemFromIndex(const QModelIndex& index) const
 {
-    return static_cast<SidebarTreeRow*>(_model->node(index));
+    return _model->node(index);
 }
 
-QList<SidebarTreeRow*> SidebarTreeView::selectedItems() const
+QList<SidebarTreeNode*> SidebarTreeView::selectedItems() const
 {
-    QList<SidebarTreeRow*> result;
+    QList<SidebarTreeNode*> result;
     for (const auto& index : selectionModel()->selectedRows())
         if (auto* row = itemFromIndex(index))
             result.append(row);
     return result;
 }
 
-void SidebarTreeView::setCurrentItem(SidebarTreeRow* row, int column,
+void SidebarTreeView::setCurrentItem(SidebarTreeNode* row, int column,
                                      QItemSelectionModel::SelectionFlags command)
 {
     selectionModel()->setCurrentIndex(indexFromItem(row, column), command);
 }
 
-QList<SidebarTreeRow*> SidebarTreeView::allItems() const
+QList<SidebarTreeNode*> SidebarTreeView::allItems() const
 {
-    QList<SidebarTreeRow*> result;
+    QList<SidebarTreeNode*> result;
     for (int i = 0; i < topLevelItemCount(); ++i)
         result.append(topLevelItem(i));
     // Only used for selection recovery; no duplicate persistent index.
     for (int i = 0; i < result.size(); ++i) {
         auto* item = result.at(i);
         for (int j = 0; j < item->childCount(); ++j)
-            result.append(item->child(j));
+            result.append(item->childNode(j));
     }
     return result;
 }

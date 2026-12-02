@@ -11,7 +11,6 @@
 #include "AccountTestSession.h"
 #include "backend/Storage.h"
 #include "channel-tree/ChannelTree.h"
-#include "channel-tree/team-item/GroupTeamItem.h"
 #include "options/MLOptions.h"
 #include "ui/TeamSelectorLabel.h"
 #include "ui/SidebarTabWidget.h"
@@ -103,13 +102,7 @@ private slots:
                 {"id", id}, {"name", display}, {"display_name", display}
             });
             QVERIFY(team);
-            // The real tree contains TeamItem-derived roots; generic
-            // SidebarTreeRow stubs violate its navigation assumptions.
-            auto* root = new GroupTeamItem(*tree, backend.getStorage(), display, id);
-            root->setText(0, display);
-            root->setData(0, ChannelTree::ItemKindRole,
-                          ChannelTree::TeamItemKind);
-            root->setData(0, ChannelTree::ItemTeamIdRole, id);
+            tree->addTeam(backend, *team);
         };
         addRoot(QStringLiteral("team-alpha"), QStringLiteral("Alpha team"));
         addRoot(QStringLiteral("team-beta"), QStringLiteral("Beta team"));

@@ -814,8 +814,8 @@ if(TARGET matterleast-core)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-# The existing ChannelTree / QTreeWidget model is the sole Channels
-# presentation. Account identity must survive its in-place row reconciliation.
+# ChannelTree renders the shared incremental sidebar model. Account identity
+# must survive in-place row reconciliation.
 if(TARGET matterleast-core)
     add_executable(channel-tree-account-identity-test
         ChannelTreeAccountIdentityTest.cpp)

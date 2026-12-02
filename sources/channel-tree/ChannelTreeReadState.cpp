@@ -1,9 +1,9 @@
 #include "ChannelTree.h"
+#include "ChannelItemDelegate.h"
 
 #include <QMouseEvent>
 #include <QTimer>
 
-#include "ChannelItem.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -14,17 +14,17 @@
 
 namespace Mattermost {
 
-void ChannelTree::refreshCurrentChannelReadState(SidebarTreeRow* item)
+void ChannelTree::refreshCurrentChannelReadState(SidebarTreeNode* item)
 {
-    if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    if (!item || item->data(ItemKindRole).toInt() != ChannelItemKind) {
         return;
     }
 
-    const QString channelId = item->data(0, ItemIdRole).toString();
+    const QString channelId = item->data(ItemIdRole).toString();
     ChatArea* page = getCurrentPage();
     if (!page || page->getChannel().id != channelId)
         return;
-    auto* account = accountForId(item->data(0, ItemAccountIdRole).toString());
+    auto* account = accountForId(item->data(ItemAccountIdRole).toString());
     if (!account || page->account() != account)
         return;
 
@@ -43,13 +43,13 @@ void ChannelTree::currentChanged(const QModelIndex& current, const QModelIndex& 
         return;
     }
 
-    SidebarTreeRow* item = itemFromIndex(current);
-    if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    SidebarTreeNode* item = itemFromIndex(current);
+    if (!item || item->data(ItemKindRole).toInt() != ChannelItemKind) {
         return;
     }
 
-    const QString channelId = item->data(0, ItemIdRole).toString();
-    const QString accountId = item->data(0, ItemAccountIdRole).toString();
+    const QString channelId = item->data(ItemIdRole).toString();
+    const QString accountId = item->data(ItemAccountIdRole).toString();
     if (channelId.isEmpty()) {
         return;
     }
@@ -64,11 +64,11 @@ void ChannelTree::currentChanged(const QModelIndex& current, const QModelIndex& 
     // re-check until that synchronous navigation path has completed, and resolve
     // the item again so category/sidebar rebuilds cannot leave a stale pointer.
     QTimer::singleShot(0, this, [this, accountId, channelId] {
-        SidebarTreeRow* currentItemPtr = currentItem();
+        SidebarTreeNode* currentItemPtr = currentItem();
         if (!currentItemPtr
-            || currentItemPtr->data(0, ItemKindRole).toInt() != ChannelItemKind
-            || currentItemPtr->data(0, ItemIdRole).toString() != channelId
-            || currentItemPtr->data(0, ItemAccountIdRole).toString() != accountId) {
+            || currentItemPtr->data(ItemKindRole).toInt() != ChannelItemKind
+            || currentItemPtr->data(ItemIdRole).toString() != channelId
+            || currentItemPtr->data(ItemAccountIdRole).toString() != accountId) {
             return;
         }
         refreshCurrentChannelReadState(currentItemPtr);
@@ -96,18 +96,18 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
 #endif
 
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
-        SidebarTreeRow* clickedItem = itemAt(eventPos);
+        SidebarTreeNode* clickedItem = itemAt(eventPos);
         auto* account = clickedItem
-            ? accountForId(clickedItem->data(0, ItemAccountIdRole).toString()) : nullptr;
+            ? accountForId(clickedItem->data(ItemAccountIdRole).toString()) : nullptr;
         if (account) {
             QString channelId;
-            const int kind = clickedItem->data(0, ItemKindRole).toInt();
+            const int kind = clickedItem->data(ItemKindRole).toInt();
             if (kind == ChannelItemKind) {
-                channelId = clickedItem->data(0, ItemIdRole).toString();
+                channelId = clickedItem->data(ItemIdRole).toString();
             } else if (kind == VirtualDestinationItemKind
-                       && clickedItem->data(0, ItemDestinationRole).toInt()
+                       && clickedItem->data(ItemDestinationRole).toInt()
                            == SidebarItem::PersonalDestination) {
-                channelId = clickedItem->data(0, ItemChannelIdRole).toString();
+                channelId = clickedItem->data(ItemChannelIdRole).toString();
                 if (channelId.isEmpty() && account->storage()->loginUser) {
                     if (auto* personal = account->storage()->getDirectChannelByUserId(
                             account->storage()->loginUser->id))
@@ -123,7 +123,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         }
     }
 
-    SidebarTreeRow* previousItem = currentItem();
+    SidebarTreeNode* previousItem = currentItem();
     SidebarTreeView::mousePressEvent(event);
 
     // currentChanged() handles normal navigation. A click on the already-current
@@ -131,9 +131,9 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     // page mismatch. Re-present it and then re-evaluate the resulting viewport;
     // neither action acknowledges read state by itself.
     if (!renderingSidebar && previousItem && previousItem == currentItem()) {
-        SidebarTreeRow* clickedItem = itemAt(eventPos);
+        SidebarTreeNode* clickedItem = itemAt(eventPos);
         if (clickedItem == previousItem
-            && clickedItem->data(0, ItemKindRole).toInt() == ChannelItemKind) {
+            && clickedItem->data(ItemKindRole).toInt() == ChannelItemKind) {
             activateChannelItem(clickedItem);
             refreshCurrentChannelReadState(clickedItem);
         }
@@ -164,22 +164,8 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
     // the pointer finds its otherwise invisible 30 px click target.
     const bool menuHovered = hasMenu && rowRect.contains(event->pos());
 
-    if (index != categoryActionHoverIndex
-        || addHovered != categoryActionHovered
-        || menuHovered != categoryMenuHovered) {
-        const QPersistentModelIndex previous = categoryActionHoverIndex;
-        if (previous.isValid() && previous != index) {
-            model()->setData(previous, false, SidebarItem::CategoryActionHoveredRole);
-            model()->setData(previous, false, SidebarItem::CategoryMenuHoveredRole);
-        }
-        categoryActionHoverIndex = index;
-        categoryActionHovered = addHovered;
-        categoryMenuHovered = menuHovered;
-        if (index.isValid()) {
-            model()->setData(index, addHovered, SidebarItem::CategoryActionHoveredRole);
-            model()->setData(index, menuHovered, SidebarItem::CategoryMenuHoveredRole);
-        }
-    }
+    if (_channelDelegate->setCategoryHover(index, addHovered, menuHovered))
+        viewport()->update();
 
     SidebarTreeView::mouseMoveEvent(event);
 }
@@ -201,15 +187,8 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
 
 void ChannelTree::leaveEvent(QEvent* event)
 {
-    if (categoryActionHoverIndex.isValid()) {
-        model()->setData(categoryActionHoverIndex, false,
-                         SidebarItem::CategoryActionHoveredRole);
-        model()->setData(categoryActionHoverIndex, false,
-                         SidebarItem::CategoryMenuHoveredRole);
-    }
-    categoryActionHoverIndex = QPersistentModelIndex();
-    categoryActionHovered = false;
-    categoryMenuHovered = false;
+    if (_channelDelegate->setCategoryHover({}, false, false))
+        viewport()->update();
     SidebarTreeView::leaveEvent(event);
 }
 

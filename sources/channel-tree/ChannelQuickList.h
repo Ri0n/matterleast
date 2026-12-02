@@ -9,7 +9,7 @@
 
 #include <QMap>
 #include <QSet>
-#include <QTreeWidget>
+#include "SidebarTreeView.h"
 
 #include "backend/FollowingModel.h"
 #include "channel-tree/UnreadProjectionPolicy.h"
@@ -25,8 +25,9 @@ class Account;
 class Backend;
 class BackendChannel;
 class BackendUser;
+class ChannelPageHost;
 
-class ChannelQuickList : public QTreeWidget
+class ChannelQuickList : public SidebarTreeView
 {
     Q_OBJECT
 public:
@@ -38,7 +39,7 @@ public:
 
     void initialize(Account& account, Mode mode = Following);
     void setAccounts(const SidebarQueueSources::Accounts& accounts);
-    void setPageHost(ChannelPageHost& host) { sources_.setPageHost(host); }
+    void setPageHost(ChannelPageHost& host);
     void refresh();
     void refreshThreads();
     void releaseSelectionRetention();
@@ -56,15 +57,13 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    void activateItem(QTreeWidgetItem* item);
-    void openThread(Account& owner, const FollowingModel::Entry& entry);
-    QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
+    void activateItem(SidebarTreeNode* item);
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
+    QPointer<ChannelPageHost> pageHost_;
     bool refreshing_ = false;
     uint32_t lastUnreadCount_ = 0;
     UnreadViewFilters unreadFilters_;
-    QMap<QString, QTreeWidgetItem*> channelItems_;
 
     QString retainedAccountId_;
     QString retainedKey_;

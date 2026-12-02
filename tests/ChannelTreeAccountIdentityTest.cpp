@@ -2,45 +2,33 @@
 
 
 #include "channel-tree/ChannelTree.h"
-#include "channel-tree/ChannelTreeItem.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
-#include "channel-tree/team-item/GroupTeamItem.h"
 #include <QJsonObject>
-#include "channel-tree/channel-item/DirectChannelItem.h"
+#include <QMenu>
+#include <QTimer>
+#include <QAction>
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/types/BackendTeam.h"
+#include "backend/types/BackendUser.h"
 #include "channel-tree/SidebarItem.h"
 
 using namespace Mattermost;
 
 namespace {
 
-class RecordingMenuItem final : public ChannelTreeItem
-{
-public:
-    explicit RecordingMenuItem(int& calls) : calls_(calls) {}
-    void showContextMenu(const QPoint&) override { ++calls_; }
-
-private:
-    int& calls_;
-};
-
-SidebarTreeRow* addRow(SidebarTreeRow* parent, SidebarItem::Kind kind,
+SidebarTreeNode* addRow(SidebarTreeNode* parent, SidebarItem::Kind kind,
                          const QString& remoteId)
 {
-    auto* row = new SidebarTreeRow(parent);
-    row->setData(0, SidebarItem::KindRole, int(kind));
-    row->setData(0, SidebarItem::IdRole, remoteId);
+    auto* row = new SidebarTreeNode;
+    row->setData(SidebarItem::KindRole, int(kind));
+    row->setData(SidebarItem::IdRole, remoteId);
+    row->setData(SidebarItem::AccountIdRole, parent->data(SidebarItem::AccountIdRole));
+    parent->addChild(row);
     return row;
-}
-
-void verifyBranch(SidebarTreeRow* row, const QString& accountId)
-{
-    QVERIFY(row);
-    QCOMPARE(row->data(0, SidebarItem::AccountIdRole).toString(), accountId);
-    for (int i = 0; i < row->childCount(); ++i)
-        verifyBranch(row->child(i), accountId);
 }
 
 } // namespace
@@ -53,14 +41,14 @@ private slots:
     {
         ChannelTree tree;
         tree.resize(420, 180);
-        auto* category = new SidebarTreeRow(&tree);
-        category->setText(0, QStringLiteral("Category"));
-        category->setData(0, SidebarItem::KindRole, int(SidebarItem::Category));
-        category->setData(0, SidebarItem::AccountIdRole, QStringLiteral("server-b"));
-        category->setData(0, SidebarItem::TeamIdRole, QStringLiteral("same-team-id"));
-        category->setData(0, SidebarItem::IdRole, QStringLiteral("same-category-id"));
-        category->setData(0, SidebarItem::CategoryActionRole, true);
-        category->setData(0, SidebarItem::CategoryMenuRole, true);
+        auto* category = tree.appendNode();
+        category->setText(QStringLiteral("Category"));
+        category->setData(SidebarItem::KindRole, int(SidebarItem::Category));
+        category->setData(SidebarItem::AccountIdRole, QStringLiteral("server-b"));
+        category->setData(SidebarItem::TeamIdRole, QStringLiteral("same-team-id"));
+        category->setData(SidebarItem::IdRole, QStringLiteral("same-category-id"));
+        category->setData(SidebarItem::CategoryActionRole, true);
+        category->setData(SidebarItem::CategoryMenuRole, true);
         auto* delegate = qobject_cast<ChannelItemDelegate*>(tree.itemDelegate());
         QVERIFY(delegate);
         QSignalSpy menuSpy(delegate, &ChannelItemDelegate::categoryMenuRequested);
@@ -148,9 +136,9 @@ private slots:
         auto* dmA = a.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
         auto* dmB = b.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
         QVERIFY(dmA && dmB);
-        auto* root = new SidebarTreeRow(&tree);
-        root->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        root->setData(0, SidebarItem::TeamIdRole, QStringLiteral("same-team"));
+        auto* root = tree.appendNode();
+        root->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
+        root->setData(SidebarItem::TeamIdRole, QStringLiteral("same-team"));
         tree.setRootIndex(tree.indexFromItem(root));
         QCOMPARE(tree.teamContextFor(*dmA), QStringLiteral("same-team"));
         // Identical remote team ID is not evidence of a shared selection.
@@ -169,12 +157,12 @@ private slots:
         Backend& first = *firstSession;
         Backend& second = *secondSession;
         ChannelTree tree;
-        auto* firstRow = new SidebarTreeRow(&tree);
-        auto* secondRow = new SidebarTreeRow(&tree);
-        firstRow->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        secondRow->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
-        firstRow->setData(0, SidebarItem::IdRole, QStringLiteral("same-id"));
-        secondRow->setData(0, SidebarItem::IdRole, QStringLiteral("same-id"));
+        auto* firstRow = tree.appendNode();
+        auto* secondRow = tree.appendNode();
+        firstRow->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
+        secondRow->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
+        firstRow->setData(SidebarItem::IdRole, QStringLiteral("same-id"));
+        secondRow->setData(SidebarItem::IdRole, QStringLiteral("same-id"));
 
         QVERIFY(tree.registerAccount(firstAccount));
         QVERIFY(tree.registerAccount(secondAccount));
@@ -372,11 +360,10 @@ private slots:
         QVERIFY(tree.backendInstance() == nullptr);
         // Even an explicit API cannot guess a missing account ID in a
         // merged View; only the old singleton slots allow omission.
-        auto* row = new SidebarTreeRow(&tree);
-        row->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        row->setData(0, SidebarItem::IdRole, QStringLiteral("sample"));
-        row->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        tree.addChannelToItem(QStringLiteral("sample"), row);
+        auto* row = tree.appendNode();
+        row->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
+        row->setData(SidebarItem::IdRole, QStringLiteral("sample"));
+        row->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
         tree.openChannelForAccount(QStringLiteral("sample"), {});
         QVERIFY(tree.currentItem() == nullptr);
         tree.openStoredChannelForAccount(QStringLiteral("sample"), {});
@@ -410,26 +397,26 @@ private slots:
     {
         ChannelTree tree;
         auto addTeam = [&tree](const QString& account, const QString& id) {
-            auto* team = new SidebarTreeRow(&tree);
-            team->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-            team->setData(0, SidebarItem::AccountIdRole, account);
-            team->setData(0, SidebarItem::IdRole, id);
+            auto* team = tree.appendNode();
+            team->setData(SidebarItem::KindRole, int(SidebarItem::Team));
+            team->setData(SidebarItem::AccountIdRole, account);
+            team->setData(SidebarItem::IdRole, id);
             return team;
         };
-        SidebarTreeRow* a1 = addTeam(QStringLiteral("a"), QStringLiteral("a1"));
-        SidebarTreeRow* b1 = addTeam(QStringLiteral("b"), QStringLiteral("b1"));
-        SidebarTreeRow* a2 = addTeam(QStringLiteral("a"), QStringLiteral("a2"));
-        SidebarTreeRow* b2 = addTeam(QStringLiteral("b"), QStringLiteral("b2"));
+        SidebarTreeNode* a1 = addTeam(QStringLiteral("a"), QStringLiteral("a1"));
+        SidebarTreeNode* b1 = addTeam(QStringLiteral("b"), QStringLiteral("b1"));
+        SidebarTreeNode* a2 = addTeam(QStringLiteral("a"), QStringLiteral("a2"));
+        SidebarTreeNode* b2 = addTeam(QStringLiteral("b"), QStringLiteral("b2"));
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
         for (int cycle = 0; cycle < 3; ++cycle) {
             QVERIFY(tree.setVisibleAccountRoots(
                 {QStringLiteral("a"), QStringLiteral("b")}));
             QCOMPARE(tree.topLevelItem(0)->childCount(), 2);
             QCOMPARE(tree.topLevelItem(1)->childCount(), 2);
-            QCOMPARE(tree.topLevelItem(0)->child(0), a1);
-            QCOMPARE(tree.topLevelItem(0)->child(1), a2);
-            QCOMPARE(tree.topLevelItem(1)->child(0), b1);
-            QCOMPARE(tree.topLevelItem(1)->child(1), b2);
+            QCOMPARE(tree.topLevelItem(0)->childNode(0), a1);
+            QCOMPARE(tree.topLevelItem(0)->childNode(1), a2);
+            QCOMPARE(tree.topLevelItem(1)->childNode(0), b1);
+            QCOMPARE(tree.topLevelItem(1)->childNode(1), b2);
             QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
             QVERIFY(tree.indexOfTopLevelItem(a1) < tree.indexOfTopLevelItem(a2));
             QVERIFY(tree.indexOfTopLevelItem(b1) < tree.indexOfTopLevelItem(b2));
@@ -440,16 +427,16 @@ private slots:
     void accountRootsPreserveLiveRowsAndSelection()
     {
         ChannelTree tree;
-        auto* first = new SidebarTreeRow(&tree);
-        first->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-        first->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        first->setData(0, SidebarItem::IdRole, QStringLiteral("shared-team"));
+        auto* first = tree.appendNode();
+        first->setData(SidebarItem::KindRole, int(SidebarItem::Team));
+        first->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
+        first->setData(SidebarItem::IdRole, QStringLiteral("shared-team"));
         auto* category = addRow(first, SidebarItem::Category, QStringLiteral("category"));
         auto* channel = addRow(category, SidebarItem::Channel, QStringLiteral("shared-id"));
-        auto* second = new SidebarTreeRow(&tree);
-        second->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-        second->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
-        second->setData(0, SidebarItem::IdRole, QStringLiteral("shared-team"));
+        auto* second = tree.appendNode();
+        second->setData(SidebarItem::KindRole, int(SidebarItem::Team));
+        second->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
+        second->setData(SidebarItem::IdRole, QStringLiteral("shared-team"));
         auto* secondChannel = addRow(second, SidebarItem::Channel,
                                      QStringLiteral("shared-id"));
         tree.setCurrentItem(channel);
@@ -460,19 +447,19 @@ private slots:
                                              {QStringLiteral("b"), QStringLiteral("Beta")}}));
         QCOMPARE(tree.model(), oldModel);
         QCOMPARE(tree.topLevelItemCount(), 3);
-        QCOMPARE(tree.topLevelItem(2)->data(0, SidebarItem::KindRole).toInt(),
+        QCOMPARE(tree.topLevelItem(2)->data(SidebarItem::KindRole).toInt(),
                  int(SidebarItem::SharedConversations));
         auto* aRoot = tree.topLevelItem(0);
         auto* bRoot = tree.topLevelItem(1);
-        QCOMPARE(aRoot->data(0, SidebarItem::KindRole).toInt(),
+        QCOMPARE(aRoot->data(SidebarItem::KindRole).toInt(),
                  int(SidebarItem::AccountRoot));
-        QCOMPARE(aRoot->text(0), QStringLiteral("Alpha"));
-        QCOMPARE(bRoot->text(0), QStringLiteral("Beta"));
-        QCOMPARE(first->parent(), aRoot);
-        QCOMPARE(second->parent(), bRoot);
-        QCOMPARE(category->parent(), first);
-        QCOMPARE(channel->parent(), category);
-        QCOMPARE(secondChannel->parent(), second);
+        QCOMPARE(aRoot->text(), QStringLiteral("Alpha"));
+        QCOMPARE(bRoot->text(), QStringLiteral("Beta"));
+        QCOMPARE(first->parentNode(), aRoot);
+        QCOMPARE(second->parentNode(), bRoot);
+        QCOMPARE(category->parentNode(), first);
+        QCOMPARE(channel->parentNode(), category);
+        QCOMPARE(secondChannel->parentNode(), second);
         QCOMPARE(tree.currentItem(), channel);
         QCOMPARE(resets.count(), 0);
 
@@ -480,26 +467,26 @@ private slots:
                                             {{QStringLiteral("a"), QStringLiteral("A")},
                                              {QStringLiteral("b"), QStringLiteral("B")}}));
         QCOMPARE(tree.topLevelItem(0), aRoot);
-        QCOMPARE(aRoot->text(0), QStringLiteral("A"));
+        QCOMPARE(aRoot->text(), QStringLiteral("A"));
         QCOMPARE(tree.currentItem(), channel);
         QCOMPARE(resets.count(), 0);
 
         // A team materialized after the first snapshot goes under its server.
-        auto* late = new SidebarTreeRow(&tree);
-        late->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-        late->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
+        auto* late = tree.appendNode();
+        late->setData(SidebarItem::KindRole, int(SidebarItem::Team));
+        late->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
         tree.attachTeamToAccountRoot(late);
-        QCOMPARE(late->parent(), bRoot);
+        QCOMPARE(late->parentNode(), bRoot);
 
         // A singleton View restores the original team-root hierarchy.
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.topLevelItemCount(), 3);
-        QVERIFY(first->parent() == nullptr);
-        QVERIFY(second->parent() == nullptr);
-        QVERIFY(late->parent() == nullptr);
-        QVERIFY(!first->isHidden());
-        QVERIFY(second->isHidden());
-        QVERIFY(late->isHidden());
+        QVERIFY(first->parentNode() == nullptr);
+        QVERIFY(second->parentNode() == nullptr);
+        QVERIFY(late->parentNode() == nullptr);
+        QVERIFY(!tree.isNodeHidden(first));
+        QVERIFY(tree.isNodeHidden(second));
+        QVERIFY(tree.isNodeHidden(late));
         QCOMPARE(tree.currentItem(), channel);
         QCOMPARE(resets.count(), 0);
 
@@ -531,32 +518,232 @@ private slots:
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QVERIFY(tree.registerAccount(secondAccount));
 
-        int firstCalls = 0;
-        int secondCalls = 0;
-        auto* a = new RecordingMenuItem(firstCalls);
-        auto* b = new RecordingMenuItem(secondCalls);
-        a->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        b->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        a->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        b->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
-        tree.addTopLevelItem(a);
-        tree.addTopLevelItem(b);
-        tree.addChannelToItem(QStringLiteral("shared-channel"), a);
-        tree.addChannelToItem(QStringLiteral("shared-channel"), b);
+        const QString channelId = QStringLiteral("shared-channel");
+        auto& firstStorage = firstSession->getStorage();
+        auto& secondStorage = second.getStorage();
+        firstStorage.addUser(QJsonObject{{"id", "self"}, {"username", "first"}}, true);
+        secondStorage.addUser(QJsonObject{{"id", "self"}, {"username", "second"}}, true);
+        secondStorage.addUser(QJsonObject{{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(firstStorage.addGroupChannel(QJsonObject{{"id", channelId}, {"type", "G"}}));
+        QVERIFY(secondStorage.addDirectChannel(
+            QJsonObject{{"id", channelId}, {"type", "D"}, {"name", "self__peer"}}));
 
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("b"), {});
-        QCOMPARE(firstCalls, 0);
-        QCOMPARE(secondCalls, 1);
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("a"), {});
-        QCOMPARE(firstCalls, 1);
-        QCOMPARE(secondCalls, 1);
+        for (const QString& accountId : {QStringLiteral("a"), QStringLiteral("b")}) {
+            auto* row = new SidebarTreeNode;
+            row->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
+            row->setData(SidebarItem::IdRole, channelId);
+            row->setData(SidebarItem::AccountIdRole, accountId);
+            tree.addTopLevelItem(row);
+        }
+
+        // Exercise the real menu instead of overriding a legacy item method.
+        const auto actionsFor = [&](const QString& accountId) {
+            QStringList actions;
+            QTimer closeMenu;
+            closeMenu.setSingleShot(true);
+            QObject::connect(&closeMenu, &QTimer::timeout, &tree, [&] {
+                if (auto* menu = tree.findChild<QMenu*>(QStringLiteral("conversationActionsMenu"))) {
+                    for (auto* action : menu->actions())
+                        actions.append(action->objectName());
+                    menu->close();
+                }
+            });
+            closeMenu.start(0);
+            tree.showChannelContextMenuForAccount(channelId, accountId, {});
+            closeMenu.stop();
+            return actions;
+        };
+        const auto secondActions = actionsFor(QStringLiteral("b"));
+        QVERIFY(secondActions.contains(QStringLiteral("viewConversationProfileAction")));
+        QVERIFY(!secondActions.contains(QStringLiteral("convertGroupMessageAction")));
+        const auto firstActions = actionsFor(QStringLiteral("a"));
+        QVERIFY(firstActions.contains(QStringLiteral("convertGroupMessageAction")));
+        QVERIFY(!firstActions.contains(QStringLiteral("viewConversationProfileAction")));
 
         tree.unregisterAccountBackend(QStringLiteral("b"), &second);
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("b"), {});
-        QCOMPARE(secondCalls, 1);
+        QVERIFY(actionsFor(QStringLiteral("b")).isEmpty());
+    }
+
+    void channelSourcesRetainAccountSignalsButRetireSessionConnections()
+    {
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(first);
+        auto secondSession = AccountTestSession::create(second);
+        SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        const QString channelId = QStringLiteral("same-id");
+        const auto appendChannel = [&](const QString& accountId) {
+            auto* row = new SidebarTreeNode;
+            row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            row->setData(SidebarItem::AccountIdRole, accountId);
+            row->setData(SidebarItem::IdRole, channelId);
+            model.rootNode()->addChild(row);
+            return row;
+        };
+        auto* rowA = appendChannel(first.id());
+        auto* rowB = appendChannel(second.id());
+        QVERIFY(sources.attach(first, *firstSession));
+        QVERIFY(sources.attach(second, *secondSession));
+        QVERIFY(sources.attach(first, *firstSession));
+        QSignalSpy muted(&sources, &SidebarChannelSources::channelMutedChanged);
+        QSignalSpy ready(&sources, &SidebarChannelSources::catalogReady);
+        emit first.conversations().channelMutedChanged(channelId, true);
+        emit second.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(muted.count(), 2);
+        QCOMPARE(muted.at(0).at(0).toString(), first.id());
+        QCOMPARE(muted.at(1).at(0).toString(), second.id());
+        QVERIFY(rowA->data(SidebarItem::MutedRole).toBool());
+        QVERIFY(!rowB->data(SidebarItem::MutedRole).toBool());
+        emit second.conversations().channelMentionedChanged(channelId, true);
+        QVERIFY(!rowA->data(SidebarItem::MentionedRole).toBool());
+        QVERIFY(rowB->data(SidebarItem::MentionedRole).toBool());
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 1);
+
+        sources.detach(first.id(), true);
+        QVERIFY(sources.contains(first.id()));
+        QVERIFY(!sources.backend(first.id()));
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 1);
+        emit first.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(muted.count(), 3);
+        QVERIFY(!rowA->data(SidebarItem::MutedRole).toBool());
+        QVERIFY(sources.attach(first, *firstSession));
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 2);
+        emit first.conversations().channelMutedChanged(channelId, true);
+        QCOMPARE(muted.count(), 4);
+
+        sources.detach(first.id(), false);
+        QVERIFY(!sources.contains(first.id()));
+        emit firstSession->onAllTeamChannelsPopulated();
+        emit first.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(ready.count(), 2);
+        QCOMPARE(muted.count(), 4);
+        QVERIFY(rowA->data(SidebarItem::MutedRole).toBool());
+        emit second.conversations().channelMutedChanged(channelId, true);
+        QCOMPARE(muted.count(), 5);
+        QVERIFY(rowB->data(SidebarItem::MutedRole).toBool());
+    }
+
+    void watchedQueueAccountRetainsOfflineUserSubscriptions()
+    {
+        AccountManager manager;
+        auto& owner = AccountTestSession::createAccount(manager, QStringLiteral("queue"));
+        auto* user = owner.storage()->addUser({{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(user);
+        SidebarChannelSources source;
+        QVERIFY(source.watchAccount(owner));
+        QVERIFY(source.watchAccount(owner));
+        QVERIFY(!source.backend(owner.id()));
+        QVERIFY(source.observeUser(owner.id(), *user));
+        QVERIFY(!source.observeUser(owner.id(), *user));
+        QSignalSpy visuals(&source, &SidebarChannelSources::userPresenceChanged);
+        emit user->onStatusChanged();
+        QCOMPARE(visuals.count(), 1);
+        source.detach(owner.id(), false);
+        emit user->onStatusChanged();
+        QCOMPARE(visuals.count(), 1);
+    }
+
+    void accountSourcesReconcileCanonicalStorageWithoutAWidget()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto session = AccountTestSession::create(account);
+        auto& storage = *account.storage();
+        storage.addUser({{"id", "self"}, {"username", "self"}}, true);
+        auto* channel = storage.addOwnChannel({
+            {"id", "group"}, {"type", "G"}, {"display_name", "Group"}});
+        QVERIFY(channel);
+        SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        QVERIFY(sources.attach(account, *session));
+
+        auto* team = model.rootNode()->appendChild();
+        team->setData(SidebarItem::KindRole, SidebarItem::Team);
+        team->setData(SidebarItem::AccountIdRole, account.id());
+        team->setData(SidebarItem::IdRole, QStringLiteral("team"));
+        team->setData(SidebarItem::TeamIdRole, QStringLiteral("team"));
+        SidebarCategory category;
+        category.id = QStringLiteral("custom");
+        category.type = QStringLiteral("custom");
+        category.teamId = QStringLiteral("team");
+        category.channelIds = QStringList{channel->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        account.conversations().applyLocalTeamState(category.teamId, state);
+        sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});
+        const SidebarTreeModel::ScopedId key{account.id(), channel->id};
+        QCOMPARE(model.channelRows().value(key).size(), 1);
+        auto* row = model.channelRows().value(key).first();
+        QCOMPARE(row->text(), channel->display_name);
+        const QPersistentModelIndex retained(model.indexForNode(row));
+        QVERIFY(sources.reconcileTeam(account.id(), *team, state, false, nullptr, {}).created.isEmpty());
+        QCOMPARE(model.node(retained), row);
+
+        auto* duplicate = sources.insertChannel(account.id(), category.teamId,
+                                                *model.rootNode(), *channel);
+        QVERIFY(duplicate);
+        QSignalSpy updates(&sources, &SidebarChannelSources::channelChanged);
+        channel->display_name = QStringLiteral("Renamed group");
+        emit channel->onUpdated();
+        QCOMPARE(updates.count(), 1);
+        QCOMPARE(updates.first().at(0).toString(), account.id());
+        QCOMPARE(retained.data(Qt::DisplayRole).toString(), channel->display_name);
+        QCOMPARE(duplicate->text(), channel->display_name);
+        QCOMPARE(model.node(retained), row);
+        delete duplicate;
+
+        // Presence and Personal are semantic data, not decoration side effects.
+        auto* peer = storage.addUser({{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(peer);
+        auto* dm = storage.addDirectChannel({{"id", "dm"}, {"name", "self__peer"}, {"type", "D"}});
+        QVERIFY(dm);
+        auto* dmRow = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
+        auto* dmDuplicate = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
+        QVERIFY(dmRow && dmDuplicate);
+        peer->status = QStringLiteral("away");
+        emit peer->onStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::PresenceRole).toString(), peer->status);
+        QCOMPARE(dmDuplicate->data(SidebarItem::PresenceRole).toString(), peer->status);
+        QCOMPARE(dmRow->data(SidebarItem::UserIdRole).toString(), peer->id);
+        QCOMPARE(dmRow->data(SidebarItem::ChannelIdRole).toString(), dm->id);
+        peer->props.customStatus.emoji = QStringLiteral(":coffee:");
+        peer->props.customStatus.text = QStringLiteral("Coffee break");
+        emit peer->onCustomStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::CustomStatusNameRole).toString(), QStringLiteral("coffee"));
+        QCOMPARE(dmDuplicate->data(SidebarItem::CustomStatusTextRole).toString(), QStringLiteral("Coffee break"));
+        QSignalSpy presence(&sources, &SidebarChannelSources::userPresenceChanged);
+        emit peer->onAvatarChanged();
+        QCOMPARE(presence.count(), 0);
+        auto* personal = sidebarPersonalRow(*team);
+        QVERIFY(personal);
+        QCOMPARE(personal->data(SidebarItem::UserIdRole).toString(), storage.loginUser->id);
+        storage.loginUser->status = QStringLiteral("dnd");
+        emit storage.loginUser->onStatusChanged();
+        QCOMPARE(personal->data(SidebarItem::PresenceRole).toString(), storage.loginUser->status);
+        auto* selfDm = storage.addDirectChannel({{"id", "personal"}, {"name", "self__self"}, {"type", "D"}});
+        QVERIFY(selfDm);
+        // Storage admission itself is silent; Backend publishes this event.
+        emit storage.directChannels.onNewChannel(*selfDm);
+        QCOMPARE(personal->data(SidebarItem::ChannelIdRole).toString(), selfDm->id);
+        sources.detach(account.id(), true);
+        peer->status = QStringLiteral("offline");
+        emit peer->onStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::PresenceRole).toString(), peer->status);
+        delete dmRow;
+        delete dmDuplicate;
+        category.channelIds.clear();
+        state.categories[category.id] = category;
+        sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});
+        QVERIFY(!retained.isValid());
+        QVERIFY(!model.channelRows().contains(key));
     }
 
     void sidebarEventsAffectOnlyTheirOriginatingAccount()
@@ -571,15 +758,14 @@ private slots:
         ChannelTree tree;
         QVERIFY(tree.registerAccount(firstAccount));
         QVERIFY(tree.registerAccount(secondAccount));
-        auto* a = new DirectChannelItem(first.getStorage(), nullptr);
-        auto* b = new DirectChannelItem(second.getStorage(), nullptr);
-        for (const auto& entry : {qMakePair(static_cast<SidebarTreeRow*>(a), QStringLiteral("a")),
-                                  qMakePair(static_cast<SidebarTreeRow*>(b), QStringLiteral("b"))}) {
-            entry.first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-            entry.first->setData(0, SidebarItem::IdRole, QStringLiteral("shared-remote-id"));
-            entry.first->setData(0, SidebarItem::AccountIdRole, entry.second);
+        auto* a = new SidebarTreeNode;
+        auto* b = new SidebarTreeNode;
+        for (const auto& entry : {qMakePair(static_cast<SidebarTreeNode*>(a), QStringLiteral("a")),
+                                  qMakePair(static_cast<SidebarTreeNode*>(b), QStringLiteral("b"))}) {
+            entry.first->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
+            entry.first->setData(SidebarItem::IdRole, QStringLiteral("shared-remote-id"));
+            entry.first->setData(SidebarItem::AccountIdRole, entry.second);
             tree.addTopLevelItem(entry.first);
-            tree.addChannelToItem(QStringLiteral("shared-remote-id"), entry.first);
         }
 
         tree.populateSidebars(first);
@@ -587,93 +773,17 @@ private slots:
         auto& firstSidebar = firstAccount.conversations();
         auto& secondSidebar = secondAccount.conversations();
         emit secondSidebar.channelMutedChanged(QStringLiteral("shared-remote-id"), true);
-        QVERIFY(!a->data(0, SidebarItem::MutedRole).toBool());
-        QVERIFY(b->data(0, SidebarItem::MutedRole).toBool());
+        QVERIFY(!a->data(SidebarItem::MutedRole).toBool());
+        QVERIFY(b->data(SidebarItem::MutedRole).toBool());
 
         emit firstSidebar.channelMentionedChanged(QStringLiteral("shared-remote-id"), true);
-        QVERIFY(a->data(0, SidebarItem::MentionedRole).toBool());
-        QVERIFY(!b->data(0, SidebarItem::MentionedRole).toBool());
+        QVERIFY(a->data(SidebarItem::MentionedRole).toBool());
+        QVERIFY(!b->data(SidebarItem::MentionedRole).toBool());
 
         emit secondSidebar.channelMutedChanged(QStringLiteral("shared-remote-id"), false);
-        QVERIFY(!a->data(0, SidebarItem::MutedRole).toBool());
-        QVERIFY(!b->data(0, SidebarItem::MutedRole).toBool());
+        QVERIFY(!a->data(SidebarItem::MutedRole).toBool());
+        QVERIFY(!b->data(SidebarItem::MutedRole).toBool());
     }
-
-    void incomingRowsAndMovedBranchesKeepAccountIdentity()
-    {
-        ChannelTree tree;
-        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
-        QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
-
-        // A server snapshot can insert a subtree that was built off-tree.
-        auto* team = new SidebarTreeRow;
-        team->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-        auto* category = addRow(team, SidebarItem::Category,
-                                QStringLiteral("category"));
-        addRow(category, SidebarItem::Channel, QStringLiteral("channel"));
-        tree.addTopLevelItem(team);
-        verifyBranch(team, QStringLiteral("account-a"));
-
-        // New DMs and categories are materialized after the first login.
-        auto* added = addRow(category, SidebarItem::Channel,
-                             QStringLiteral("new-dm"));
-        verifyBranch(added, QStringLiteral("account-a"));
-
-        // Existing reconciliation moves real rows, preserving their metadata
-        // and identity instead of reconstructing ChannelItems/ChatAreas.
-        auto* another = addRow(team, SidebarItem::Category,
-                               QStringLiteral("other"));
-        auto* moved = category->takeChild(0);
-        another->addChild(moved);
-        QCOMPARE(moved->data(0, SidebarItem::IdRole).toString(),
-                 QStringLiteral("channel"));
-        verifyBranch(moved, QStringLiteral("account-a"));
-        verifyBranch(team, QStringLiteral("account-a"));
-
-        // A second account root, prepared off-tree, must never inherit the
-        // primary account when it is inserted into the same widget.
-        auto* foreign = new SidebarTreeRow;
-        foreign->setData(0, SidebarItem::AccountIdRole, QStringLiteral("account-b"));
-        addRow(foreign, SidebarItem::Category, QStringLiteral("shared-category"));
-        tree.addTopLevelItem(foreign);
-        verifyBranch(foreign, QStringLiteral("account-b"));
-        QCOMPARE(resets.count(), 0);
-    }
-
-    void liveRowIndexesScopeCollidingChannelIds()
-    {
-        ChannelTree tree;
-        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
-        auto* rowA = new SidebarTreeRow(&tree);
-        rowA->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        rowA->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
-        tree.addChannelToItem(QStringLiteral("same-channel"), rowA);
-        QVERIFY(!tree.channelToItemMap.contains({QString(), QStringLiteral("same-channel")}));
-        QVERIFY(tree.channelToItemMap.contains(
-            {QStringLiteral("account-a"), QStringLiteral("same-channel")}));
-
-        // Before the shared tree is enabled, verify that the same remote ID
-        // cannot alias another account's local index. This is the keying
-        // contract needed by subsequent multi-backend reconciliation.
-        auto* rowB = new SidebarTreeRow(&tree);
-        rowB->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        rowB->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
-        rowB->setData(0, SidebarItem::AccountIdRole, QStringLiteral("account-b"));
-        tree.addChannelToItem(QStringLiteral("same-channel"), rowB);
-        QCOMPARE(tree.channelToItemMap.size(), 2);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-a"), QStringLiteral("same-channel")}).first(), rowA);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-b"), QStringLiteral("same-channel")}).first(), rowB);
-
-        tree.removeChannelToItem(QStringLiteral("same-channel"), rowA);
-        QCOMPARE(tree.channelToItemMap.size(), 1);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-b"), QStringLiteral("same-channel")}).first(), rowB);
-        tree.removeChannelToItem(QStringLiteral("same-channel"), rowB);
-        QVERIFY(tree.channelToItemMap.isEmpty());
-    }
-
 
     void accountRootsSynchronizeLoadedTeamsWithoutExtraModel()
     {
@@ -699,18 +809,18 @@ private slots:
         QVERIFY(tree.registerAccount(bAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(tree.topLevelItemCount(), 3); // two accounts + shared DM/GM
-        QCOMPARE(tree.topLevelItem(2)->data(0, SidebarItem::KindRole).toInt(),
+        QCOMPARE(tree.topLevelItem(2)->data(SidebarItem::KindRole).toInt(),
                  int(SidebarItem::SharedConversations));
         QCOMPARE(tree.topLevelItem(0)->childCount(), 1);
         QCOMPARE(tree.topLevelItem(1)->childCount(), 1);
-        SidebarTreeRow* const oldA = tree.topLevelItem(0)->child(0);
-        SidebarTreeRow* const oldB = tree.topLevelItem(1)->child(0);
+        SidebarTreeNode* const oldA = tree.topLevelItem(0)->childNode(0);
+        SidebarTreeNode* const oldB = tree.topLevelItem(1)->childNode(0);
         teamA->display_name = QStringLiteral("Renamed Alpha");
         emit a.onAllTeamChannelsPopulated();
-        QCOMPARE(tree.topLevelItem(0)->child(0), oldA);
-        QCOMPARE(tree.topLevelItem(1)->child(0), oldB);
-        QCOMPARE(oldA->text(0), QStringLiteral("Renamed Alpha"));
-        QCOMPARE(oldB->text(0), QStringLiteral("Beta"));
+        QCOMPARE(tree.topLevelItem(0)->childNode(0), oldA);
+        QCOMPARE(tree.topLevelItem(1)->childNode(0), oldB);
+        QCOMPARE(oldA->text(), QStringLiteral("Renamed Alpha"));
+        QCOMPARE(oldB->text(), QStringLiteral("Beta"));
         QCOMPARE(tree.model(), originalModel);
         QCOMPARE(resets.count(), 0);
     }
@@ -743,17 +853,21 @@ private slots:
         auto* const rootB = tree.topLevelItem(1);
         QCOMPARE(rootA->childCount(), 1);
         QCOMPARE(rootB->childCount(), 1);
-        auto* const oldA = rootA->child(0);
-        auto* const oldB = rootB->child(0);
-        QPointer<QObject> lifetime(dynamic_cast<QObject*>(oldA));
-        QVERIFY(lifetime);
+        auto* const oldA = rootA->childNode(0);
+        auto* const oldB = rootB->childNode(0);
+        const QPersistentModelIndex oldIndex(tree.indexFromItem(oldA));
+        QVERIFY(oldIndex.isValid());
         bool removedWhileAlive = false;
         bool currentClearedBeforeRemoval = false;
         const auto removalConnection = connect(
             model, &QAbstractItemModel::rowsAboutToBeRemoved, &tree,
-            [&](const QModelIndex& parent, int, int) {
-                if (parent.data(SidebarItem::AccountIdRole).toString() == accountA) {
-                    removedWhileAlive = dynamic_cast<GroupTeamItem*>(oldA) != nullptr;
+            [&](const QModelIndex& parent, int first, int last) {
+                if (parent.data(SidebarItem::AccountIdRole).toString() == accountA
+                    && oldIndex.parent() == parent && oldIndex.row() >= first
+                    && oldIndex.row() <= last) {
+                    removedWhileAlive = oldIndex.isValid()
+                        && oldIndex.data(SidebarItem::KindRole).toInt() == SidebarItem::Team
+                        && tree.itemFromIndex(oldIndex) == oldA;
                     currentClearedBeforeRemoval = !tree.currentIndex().isValid();
                 }
             });
@@ -763,10 +877,10 @@ private slots:
         disconnect(removalConnection);
         QVERIFY(removedWhileAlive);
         QVERIFY(currentClearedBeforeRemoval);
-        QVERIFY(lifetime.isNull());
+        QVERIFY(!oldIndex.isValid());
         QCOMPARE(rootA->childCount(), 0);
         QCOMPARE(rootB->childCount(), 1);
-        QCOMPARE(rootB->child(0), oldB);
+        QCOMPARE(rootB->childNode(0), oldB);
         QCOMPARE(tree.model(), model);
         QCOMPARE(resets.count(), 0);
     }
@@ -813,8 +927,8 @@ private slots:
         tree.addTeam(second, *secondTeam);
         QCOMPARE(tree.topLevelItem(0)->childCount(), 1);
         QCOMPARE(tree.topLevelItem(1)->childCount(), 1);
-        auto* firstRow = tree.topLevelItem(0)->child(0);
-        auto* secondRow = tree.topLevelItem(1)->child(0);
+        auto* firstRow = tree.topLevelItem(0)->childNode(0);
+        auto* secondRow = tree.topLevelItem(1)->childNode(0);
         QVERIFY(firstRow != secondRow);
 
         // A repeated team snapshot updates the existing node in place.
@@ -823,17 +937,16 @@ private slots:
         tree.addTeam(second, *secondTeam);
         QCOMPARE(tree.topLevelItem(0)->childCount(), 1);
         QCOMPARE(tree.topLevelItem(1)->childCount(), 1);
-        QCOMPARE(tree.topLevelItem(0)->child(0), firstRow);
-        QCOMPARE(tree.topLevelItem(1)->child(0), secondRow);
-        QCOMPARE(firstRow->text(0), QStringLiteral("Renamed Alpha"));
+        QCOMPARE(tree.topLevelItem(0)->childNode(0), firstRow);
+        QCOMPARE(tree.topLevelItem(1)->childNode(0), secondRow);
+        QCOMPARE(firstRow->text(), QStringLiteral("Renamed Alpha"));
 
         // The same remote channel ID must resolve through the account in
         // the original ChannelTree, without creating another chat widget.
-        auto addChannelRow = [&tree](SidebarTreeRow* parent, const QString& account) {
+        auto addChannelRow = [&tree](SidebarTreeNode* parent, const QString& account) {
             auto* row = addRow(parent, SidebarItem::Channel,
                                QStringLiteral("same-channel"));
-            row->setData(0, SidebarItem::AccountIdRole, account);
-            tree.addChannelToItem(QStringLiteral("same-channel"), row);
+            row->setData(SidebarItem::AccountIdRole, account);
             return row;
         };
         auto* a = addChannelRow(firstRow, QStringLiteral("a"));
@@ -870,12 +983,12 @@ private slots:
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         auto* team = addRow(tree.topLevelItem(1), SidebarItem::Team,
                             QStringLiteral("team-b"));
-        team->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
+        team->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
         auto* saved = addRow(team, SidebarItem::VirtualDestination,
                              QStringLiteral("saved"));
-        saved->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
-        saved->setData(0, SidebarItem::TeamIdRole, QStringLiteral("team-b"));
-        saved->setData(0, SidebarItem::DestinationRole,
+        saved->setData(SidebarItem::AccountIdRole, QStringLiteral("b"));
+        saved->setData(SidebarItem::TeamIdRole, QStringLiteral("team-b"));
+        saved->setData(SidebarItem::DestinationRole,
                        int(SidebarItem::SavedDestination));
         QSignalSpy shared(&tree, &ChannelTree::virtualDestinationRequestedForAccount);
         tree.setCurrentItem(saved);
@@ -913,21 +1026,21 @@ private slots:
         QVERIFY(tree.registerAccount(secondAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(tree.topLevelItemCount(), 3);
-        SidebarTreeRow* root = tree.topLevelItem(2);
-        QCOMPARE(root->data(0, SidebarItem::KindRole).toInt(),
+        SidebarTreeNode* root = tree.topLevelItem(2);
+        QCOMPARE(root->data(SidebarItem::KindRole).toInt(),
                  int(SidebarItem::SharedConversations));
         QCOMPARE(root->childCount(), 2);
-        SidebarTreeRow* zebra = root->child(0);
-        SidebarTreeRow* alpha = root->child(1);
-        QCOMPARE(zebra->data(0, SidebarItem::AccountIdRole).toString(),
+        SidebarTreeNode* zebra = root->childNode(0);
+        SidebarTreeNode* alpha = root->childNode(1);
+        QCOMPARE(zebra->data(SidebarItem::AccountIdRole).toString(),
                  QStringLiteral("a"));
-        QCOMPARE(alpha->data(0, SidebarItem::AccountIdRole).toString(),
+        QCOMPARE(alpha->data(SidebarItem::AccountIdRole).toString(),
                  QStringLiteral("b"));
-        QCOMPARE(zebra->data(0, SidebarItem::IdRole),
-                 alpha->data(0, SidebarItem::IdRole));
+        QCOMPARE(zebra->data(SidebarItem::IdRole),
+                 alpha->data(SidebarItem::IdRole));
         QVERIFY(tree.setMergedConversationSorting(QStringLiteral("alpha")));
-        QCOMPARE(root->child(0), alpha);
-        QCOMPARE(root->child(1), zebra);
+        QCOMPARE(root->childNode(0), alpha);
+        QCOMPARE(root->childNode(1), zebra);
         QVERIFY(!tree.setMergedConversationSorting(QStringLiteral("invalid")));
         QSignalSpy opened(&tree, &ChannelTree::conversationOpenRequested);
         tree.openChannelForAccount(QStringLiteral("same-dm"), QStringLiteral("b"));
@@ -941,41 +1054,53 @@ private slots:
         secondAccount.conversations().setConversationSearchTerm(
             QStringLiteral("Zebra"));
         QCOMPARE(root->childCount(), 1);
-        QCOMPARE(root->child(0), zebra);
+        QCOMPARE(root->childNode(0), zebra);
+        tree.sidebarDragActive = true;
         secondAccount.conversations().setConversationSearchTerm({});
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(tree.deferredChanges.mergedRefresh);
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        QVERIFY(!tree.deferredChanges.mergedRefresh);
         QCOMPARE(root->childCount(), 2);
-        QCOMPARE(root->child(1), zebra);
+        QCOMPARE(root->childNode(1), zebra);
+
+        // A catalog event during drag must not add/reparent team rows yet.
+        tree.sidebarDragActive = true;
+        auto* team = first.getStorage().addTeam({{"id", "new-team"}, {"display_name", "New team"}});
+        QVERIFY(team);
+        tree.synchronizeAccountSidebar(QStringLiteral("a"));
+        QVERIFY(!tree.sidebarModel()->teamRows().contains({QStringLiteral("a"), QStringLiteral("new-team")}));
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        const auto teamKey = SidebarTreeModel::ScopedId{QStringLiteral("a"), QStringLiteral("new-team")};
+        QVERIFY(tree.sidebarModel()->teamRows().contains(teamKey));
+
+        // Leave is emitted before storage erasure. It must remove the row even
+        // if the session has gone offline by the time the drag finishes.
+        tree.sidebarDragActive = true;
+        auto* channel = second.getStorage().getChannelById(QStringLiteral("same-dm"));
+        QVERIFY(channel);
+        const QPersistentModelIndex retired(tree.indexFromItem(root->childNode(0)));
+        emit channel->onLeave();
+        second.getStorage().eraseChannel(*channel);
+        tree.unregisterAccountBackend(QStringLiteral("b"), &second, true);
+        QCOMPARE(root->childCount(), 2);
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(!retired.isValid());
+        QCOMPARE(root->childNode(0), zebra);
+        // Remove the test-only team before restoring the original single view.
+        emit team->onLeave();
+        first.getStorage().eraseTeam(QStringLiteral("new-team"));
+        QVERIFY(!tree.sidebarModel()->teamRows().contains(teamKey));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.topLevelItemCount(), 0);
         QCOMPARE(tree.model(), model);
         QCOMPARE(resets.count(), 0);
     }
 
-    void identicalRemoteIdsRemainDistinguishableAcrossExistingTrees()
-    {
-        ChannelTree alpha;
-        ChannelTree beta;
-        QVERIFY(alpha.setVisibleAccountRoots({QStringLiteral("alpha")}));
-        QVERIFY(beta.setVisibleAccountRoots({QStringLiteral("beta")}));
-
-        auto* first = new SidebarTreeRow(&alpha);
-        auto* second = new SidebarTreeRow(&beta);
-        first->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
-        second->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
-        first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        second->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-
-        QCOMPARE(first->data(0, SidebarItem::IdRole),
-                 second->data(0, SidebarItem::IdRole));
-        QCOMPARE(first->data(0, SidebarItem::AccountIdRole).toString(),
-                 QStringLiteral("alpha"));
-        QCOMPARE(second->data(0, SidebarItem::AccountIdRole).toString(),
-                 QStringLiteral("beta"));
-        QCOMPARE(alpha.model()->index(0, 0).data(SidebarItem::AccountIdRole),
-                 first->data(0, SidebarItem::AccountIdRole));
-        QCOMPARE(beta.model()->index(0, 0).data(SidebarItem::AccountIdRole),
-                 second->data(0, SidebarItem::AccountIdRole));
-    }
 };
 
 QTEST_MAIN(ChannelTreeAccountIdentityTest)

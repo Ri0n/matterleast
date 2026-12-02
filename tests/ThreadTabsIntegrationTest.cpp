@@ -615,6 +615,19 @@ private slots:
         backend.retrieveChannelUnreadPost(*channel,
             [&legacyTarget](const QString& id) { legacyTarget = id; });
         QTRY_COMPARE(legacyTarget, QStringLiteral("reply-1"));
+
+        // The response must not dereference a retired channel or announce an
+        // unread target for a new object reusing the same remote identity.
+        int startupCount = 0;
+        connect(&backend, &Backend::onUnreadPostsAtStartup, &backend,
+            [&startupCount](const BackendChannel&) { ++startupCount; });
+        QString retiredTarget = QStringLiteral("unresolved");
+        backend.retrieveChannelUnreadPost(*channel,
+            [&retiredTarget](const QString& id) { retiredTarget = id; });
+        backend.getStorage().eraseChannel(*channel);
+        QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
+        QVERIFY(retiredTarget.isEmpty());
+        QCOMPARE(startupCount, 0);
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
@@ -1375,6 +1388,18 @@ private slots:
                  QStringLiteral("root-latest"));
         QVERIFY(firstCachedUnreadRootPostId(*channel, 165).isEmpty());
         QVERIFY(firstCachedUnreadRootPostId(*channel, 110, 160, "root-latest").isEmpty());
+
+        FollowingModel::Entry cursor;
+        cursor.resumeState = FollowingModel::ResumeState::FirstUnread;
+        cursor.firstUnreadPostId = QStringLiteral("reply-newer");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("root-first");
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, true), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("not-cached");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QVERIFY(followingConversationResumePostId(*channel, cursor, false, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
     }
 
     void crtReplyMentionDoesNotMakeParentDmUnread()
@@ -2807,6 +2832,19 @@ private slots:
         auto& secondModel = accountB.following();
         firstModel.markPostUnread("channel", "same-thread", "first-post", 1000);
         secondModel.markPostUnread("channel", "same-thread", "second-post", 2000);
+        SidebarTreeModel queueModel;
+        SidebarQueueSources projection(nullptr, queueModel, [] {}, [](const QString&, const BackendUser&) {});
+        projection.setAccounts({{"a", &accountA}, {"b", &accountB}});
+        const auto unreadProjection = projection.projectUnread({true, false, false}, {}, nullptr);
+        QCOMPARE(unreadProjection.count, 2u);
+        projection.reconcile(unreadProjection);
+        QCOMPARE(queueModel.rowCount(), 2);
+        QCOMPARE(queueModel.index(0, 0).data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QCOMPARE(queueModel.index(0, 0).data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
+        const auto attentionProjection = projection.projectAttention({}, nullptr);
+        QCOMPARE(attentionProjection.count, 2u);
+        projection.reconcile(attentionProjection);
+        QCOMPARE(queueModel.rowCount(), 2);
         ChannelQuickList list;
         list.setUnreadFilters({true, false, false});
         list.setAccounts({{"a", &accountA}, {"b", &accountB}});
@@ -2817,13 +2855,13 @@ private slots:
         QCOMPARE(list.topLevelItemCount(), 2);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
-        const auto findRow = [](const QTreeWidget& queue, const QString& account) {
+        const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
             for (int i = 0; i < queue.topLevelItemCount(); ++i) {
                 auto* row = queue.topLevelItem(i);
-                if (row->data(0, SidebarItem::AccountIdRole).toString() == account)
+                if (row->data(SidebarItem::AccountIdRole).toString() == account)
                     return row;
             }
-            return static_cast<QTreeWidgetItem*>(nullptr);
+            return static_cast<SidebarTreeNode*>(nullptr);
         };
         auto* a = findRow(list, "a");
         auto* b = findRow(list, "b");
@@ -2831,6 +2869,8 @@ private slots:
         auto* attentionB = findRow(attention, "b");
         QVERIFY(attentionA && attentionB && attentionA != attentionB);
         QVERIFY(a && b && a != b);
+        const QPersistentModelIndex unreadA(list.indexFromItem(a));
+        const QPersistentModelIndex attentionIndex(attention.indexFromItem(attentionA));
         list.setCurrentItem(a);
         firstModel.markPostUnread("channel", "same-thread", "new-post", 3000);
         QCOMPARE(findRow(list, "a"), a);
@@ -2838,6 +2878,8 @@ private slots:
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
+        QCOMPARE(list.itemFromIndex(unreadA), a);
+        QCOMPARE(attention.itemFromIndex(attentionIndex), attentionA);
 
         // Suspending one account must preserve its queue rows, selection and
         // account-qualified model subscriptions even after session destruction.
@@ -2922,10 +2964,10 @@ private slots:
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
         QTRY_VERIFY(account.conversations().teamState("team"));
-        auto findRow = [tree](const QString& channelId) -> SidebarTreeRow* {
+        auto findRow = [tree](const QString& channelId) -> SidebarTreeNode* {
             for (auto* row : tree->allItems()) {
-                if (row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel
-                    && row->data(0, SidebarItem::IdRole).toString() == channelId)
+                if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+                    && row->data(SidebarItem::IdRole).toString() == channelId)
                     return row;
             }
             return nullptr;
@@ -3084,11 +3126,11 @@ private slots:
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
         const auto teamRow = [tree] {
             for (auto* row : tree->allItems()) {
-                if (row->data(0, ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
-                    && row->data(0, ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
+                if (row->data(ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
+                    && row->data(ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
                     return row;
             }
-            return static_cast<SidebarTreeRow*>(nullptr);
+            return static_cast<SidebarTreeNode*>(nullptr);
         };
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
@@ -3153,14 +3195,14 @@ private slots:
         cached.categories.insert(local.id, local);
         cached.order.append(local.id);
         offlineSidebar.applyLocalTeamState("team", cached);
-        auto* offlineCategory = static_cast<SidebarTreeRow*>(nullptr);
+        auto* offlineCategory = static_cast<SidebarTreeNode*>(nullptr);
         for (int i = 0; i < retainedTeam->childCount(); ++i) {
-            auto* row = retainedTeam->child(i);
-            if (row->data(0, SidebarItem::IdRole).toString() == local.id)
+            auto* row = retainedTeam->childNode(i);
+            if (row->data(SidebarItem::IdRole).toString() == local.id)
                 offlineCategory = row;
         }
         QVERIFY(offlineCategory);
-        QCOMPARE(offlineCategory->data(0, SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QCOMPARE(offlineCategory->data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
         QVERIFY(!accountA.conversations().teamState("team")->category(local.id));
         tree->setConversationSearchTerm(QStringLiteral("offline query"));
         QVERIFY(offlineSidebar.conversationSearchActive());

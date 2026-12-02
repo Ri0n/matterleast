@@ -1,11 +1,9 @@
 #include <QtTest>
-#include <type_traits>
 
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QJsonObject>
 #include <QSignalSpy>
-#include <QTreeWidgetItem>
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
@@ -22,28 +20,53 @@ class SidebarRightClickTest : public QObject
     Q_OBJECT
 
 private slots:
+    void flatSearchRemainsAppliedDuringIncrementalChanges()
+    {
+        SidebarTreeView view;
+        auto* alpha = view.appendNode();
+        alpha->setText(QStringLiteral("Alpha"));
+        view.setFlatTextFilter(QStringLiteral("alp"));
+        QVERIFY(!view.isNodeHidden(alpha));
+        auto* beta = view.appendNode();
+        beta->setText(QStringLiteral("Beta"));
+        QVERIFY(view.isNodeHidden(beta));
+        const QPersistentModelIndex retained(view.indexFromItem(alpha));
+        QVERIFY(view.sidebarModel()->rootNode()->insertChild(0, beta));
+        QVERIFY(view.isNodeHidden(beta));
+        QVERIFY(!view.isNodeHidden(alpha));
+        QCOMPARE(view.itemFromIndex(retained), alpha);
+        beta->setText(QStringLiteral("Alpine"));
+        QVERIFY(!view.isNodeHidden(beta));
+        alpha->setText(QStringLiteral("Other"));
+        QVERIFY(view.isNodeHidden(alpha));
+        view.setFlatTextFilter({});
+        QVERIFY(!view.isNodeHidden(alpha));
+        QVERIFY(!view.isNodeHidden(beta));
+    }
+
     void rightClickDoesNotSelectOrOpenAnotherConversation()
     {
         ChannelTree channels;
         ChannelQuickList unread;
         AttentionList attention;
-        const auto check = [](auto* view) {
-            using Row = std::remove_pointer_t<decltype(view->currentItem())>;
+        const auto check = [](SidebarTreeView* view) {
             // Exercise mouse routing without opening a modal context menu.
             view->setContextMenuPolicy(Qt::NoContextMenu);
             view->setHeaderHidden(true);
             view->setRootIsDecorated(false);
             view->resize(360, 180);
 
-            auto* active = new Row(view);
-            active->setText(0, QStringLiteral("Current conversation"));
-            active->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            active->setData(0, SidebarItem::IdRole, QStringLiteral("current"));
-
-            auto* other = new Row(view);
-            other->setText(0, QStringLiteral("Other conversation"));
-            other->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            other->setData(0, SidebarItem::IdRole, QStringLiteral("other"));
+            const auto addConversation = [view](const QString& label, const QString& id) {
+                auto* row = view->appendNode();
+                row->setText(label);
+                row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+                row->setData(SidebarItem::IdRole, id);
+                return row;
+            };
+            auto* active = addConversation(QStringLiteral("Current conversation"),
+                                           QStringLiteral("current"));
+            auto* other = addConversation(QStringLiteral("Other conversation"),
+                                          QStringLiteral("other"));
 
             view->show();
             view->setCurrentItem(active);
@@ -99,9 +122,9 @@ private slots:
         QCOMPARE(view.topLevelItemCount(), 2);
         auto* active = view.topLevelItem(0);
         auto* target = view.topLevelItem(1);
-        QVERIFY(active->data(0, SidebarItem::AccountIdRole)
-                != target->data(0, SidebarItem::AccountIdRole));
-        Backend* expected = target->data(0, SidebarItem::AccountIdRole).toString() == "a"
+        QVERIFY(active->data(SidebarItem::AccountIdRole)
+                != target->data(SidebarItem::AccountIdRole));
+        Backend* expected = target->data(SidebarItem::AccountIdRole).toString() == "a"
             ? firstSession.get() : secondSession.get();
         view.setCurrentItem(active);
 
