@@ -241,3 +241,5 @@ index. A matching custom catalog size alone is not a cache identity. Backend
 or requester destruction invalidates the pending selection; no custom emoji
 from the previous session may remain selectable. Embedded composer pickers
 continue to use their own chat's Backend.
+
+The image-backed built-in path classification is a single lazy immutable set shared by all EmojiRegistry instances. Only runtime name/path cache entries and their directories belong to an account.

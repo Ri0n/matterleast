@@ -343,7 +343,10 @@ private slots:
         QVERIFY(server.start());
         server.failRoles = failure == 0;
         server.deletedRole = failure == 1;
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -351,7 +354,7 @@ private slots:
         bool done = false;
         backend.canAddChannelMembers(*channel, [&](bool allowed) { QVERIFY(!allowed); done = true; });
         QTRY_VERIFY(done);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         auto* add = dialog.findChild<QPushButton*>("addChannelMembersButton");
         QVERIFY(add);
         QTest::qWait(100);
@@ -362,11 +365,14 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         auto* add = dialog.findChild<QPushButton*>("addChannelMembersButton");
         QVERIFY(add);
         QTRY_VERIFY(!add->isHidden());
@@ -386,13 +392,16 @@ private slots:
         server.roleFixture = true;
         server.count = 4;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
 
@@ -435,13 +444,16 @@ private slots:
         server.roleFixture = true;
         server.existingMembers.insert(QStringLiteral("person04"));
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
         QVERIFY(!channel->members.contains(QStringLiteral("person04")));
@@ -504,13 +516,16 @@ private slots:
         server.count = 4;
         server.extraPermissions.append(QStringLiteral("manage_channel_roles"));
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
         QTRY_VERIFY(dialog.property("channelRolePermissionReady").toBool());
@@ -731,11 +746,14 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.show();
         QTRY_VERIFY(dialog.findChild<QLabel*>("memberCustomStatus"));
         auto* label = dialog.findChild<QLabel*>("memberCustomStatus");

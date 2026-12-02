@@ -578,10 +578,10 @@ void ConversationActionsMenu::populate(
         });
         addAction(menu, QStringLiteral("viewChannelMembersAction"),
                   QObject::tr("View channel members"), QStringLiteral(":/icons/members"),
-                  [backendPtr, activeChannel, parentGuard] {
-            if (BackendChannel* channel = activeChannel()) {
+                  [owner, backendPtr, activeChannel, parentGuard] {
+            if (BackendChannel* channel = activeChannel(); owner && channel) {
                 auto* dialog =
-                    new ViewChannelMembersListDialog(*backendPtr, *channel, parentGuard);
+                    new ViewChannelMembersListDialog(*owner, *backendPtr, *channel, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }

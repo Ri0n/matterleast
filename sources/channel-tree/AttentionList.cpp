@@ -439,9 +439,9 @@ void AttentionList::openThread(Account& owner, const FollowingModel::Entry& entr
 
 void AttentionList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
-    auto* owner = sources_.backend(accountId);
+    auto* owner = sources_.account(accountId);
     if (!owner || refreshing_) return;
-    const auto* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = owner->storage()->getDirectChannelByUserId(user.id);
     if (!channel) return;
     for (int i = 0; i < topLevelItemCount(); ++i) {
         auto* item = topLevelItem(i);
@@ -449,7 +449,7 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
             || item->data(0, SidebarItem::KindRole).toInt() != SidebarItem::Channel
             || item->data(0, SidebarItem::IdRole).toString() != channel->id)
             continue;
-        if (auto* current = owner->getStorage().getUserById(user.id))
+        if (auto* current = owner->storage()->getUserById(user.id))
             sources_.observeUser(accountId, *current);
         item->setData(0, SidebarItem::PresenceRole, user.status);
         item->setData(0, SidebarItem::CustomStatusEmojiRole,
@@ -570,7 +570,8 @@ void AttentionList::refresh()
 
     for (const DisplayEntry& display : std::as_const(displayEntries)) {
         Backend* owner = sources_.backend(display.accountId);
-        if (!owner || !desired.contains(display.key())) continue;
+        auto* account = sources_.account(display.accountId);
+        if (!owner || !account || !desired.contains(display.key())) continue;
         const FollowingModel::Entry& entry = display.entry;
         auto* item = rows.place(display.key(), row++);
         item->setData(0, SidebarItem::AccountIdRole, display.accountId);
@@ -604,7 +605,7 @@ void AttentionList::refresh()
                 if (user) {
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
-                                      owner->emojiRegistry(), *user, 18, this->font()));
+                                      account->emojiRegistry(), *user, 18, this->font()));
                     item->setData(0, SidebarItem::PresenceRole, user->status);
                     sources_.observeUser(display.accountId, *user);
                 }

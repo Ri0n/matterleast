@@ -45,7 +45,7 @@ private:
 
     QCache<QString, QString> _customEmojiPathsByName;
     QSet<QString> _customEmojiDirectories;
-    QSet<QString> _builtInCustomEmojiPaths;
+    static const QSet<QString>& builtInCustomEmojiPaths();
 };
 
 } // namespace Mattermost
