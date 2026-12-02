@@ -637,6 +637,11 @@ PostWidget::PostWidget(Account& account,
     bindSession(account.backend());
 }
 
+Account* PostWidget::account() const
+{
+    return _account.data();
+}
+
 Backend* PostWidget::session() const
 {
     return session_.data();

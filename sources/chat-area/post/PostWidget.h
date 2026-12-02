@@ -135,6 +135,7 @@ public:
     void clearMessageText ();
 
     void addThreadButton();
+    Account* account() const;
     Backend* session() const;
     EmojiRegistry& emojiRegistry() const;
 
