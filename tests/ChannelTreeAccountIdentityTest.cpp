@@ -571,6 +571,51 @@ private slots:
         QVERIFY(actionsFor(QStringLiteral("b")).isEmpty());
     }
 
+    void channelSourcesRetainAccountSignalsButRetireSessionConnections()
+    {
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(first);
+        auto secondSession = AccountTestSession::create(second);
+        SidebarChannelSources sources;
+        QVERIFY(sources.attach(first, *firstSession));
+        QVERIFY(sources.attach(second, *secondSession));
+        QVERIFY(sources.attach(first, *firstSession));
+        QSignalSpy muted(&sources, &SidebarChannelSources::channelMutedChanged);
+        QSignalSpy ready(&sources, &SidebarChannelSources::catalogReady);
+        const QString channelId = QStringLiteral("same-id");
+        emit first.conversations().channelMutedChanged(channelId, true);
+        emit second.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(muted.count(), 2);
+        QCOMPARE(muted.at(0).at(0).toString(), first.id());
+        QCOMPARE(muted.at(1).at(0).toString(), second.id());
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 1);
+
+        sources.detach(first.id(), true);
+        QVERIFY(sources.contains(first.id()));
+        QVERIFY(!sources.backend(first.id()));
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 1);
+        emit first.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(muted.count(), 3);
+        QVERIFY(sources.attach(first, *firstSession));
+        emit firstSession->onAllTeamChannelsPopulated();
+        QCOMPARE(ready.count(), 2);
+        emit first.conversations().channelMutedChanged(channelId, true);
+        QCOMPARE(muted.count(), 4);
+
+        sources.detach(first.id(), false);
+        QVERIFY(!sources.contains(first.id()));
+        emit firstSession->onAllTeamChannelsPopulated();
+        emit first.conversations().channelMutedChanged(channelId, false);
+        QCOMPARE(ready.count(), 2);
+        QCOMPARE(muted.count(), 4);
+        emit second.conversations().channelMutedChanged(channelId, true);
+        QCOMPARE(muted.count(), 5);
+    }
+
     void sidebarEventsAffectOnlyTheirOriginatingAccount()
     {
         AccountManager manager;

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 
 namespace Mattermost {
 
@@ -32,6 +33,8 @@ public:
     void observeTeam(const QString& id, BackendTeam& team);
     void forgetTeam(const QString& id, const QString& teamId);
     void observeChannel(const QString& id, BackendChannel& channel);
+    bool observeUser(const QString& id, BackendUser& user);
+    QStringList observedUserIds(const QString& id) const;
 
 signals:
     void catalogReady(const QString& accountId);
@@ -45,6 +48,10 @@ signals:
     void teamLeft(const QString& accountId, const QString& teamId);
     void channelChanged(const QString& accountId, const QString& channelId);
     void channelLeft(const QString& accountId, const QString& channelId);
+    void profileResolved(const QString& accountId, const QString& userId);
+    void userVisualsChanged(const QString& accountId, const QString& userId);
+    void userCustomStatusChanged(const QString& accountId, const QString& userId);
+    void customEmojiAdded(const QString& accountId, const QString& name);
 
 private:
     struct Source {
@@ -54,6 +61,7 @@ private:
         QObject* sessionContext = nullptr;
         QMap<QString, QPointer<BackendTeam>> teams;
         QSet<BackendChannel*> channels;
+        QMap<QString, QPointer<BackendUser>> users;
     };
     QMap<QString, Source> _sources;
 };

@@ -4,6 +4,8 @@
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
+#include "backend/UserProfileService.h"
+#include "backend/types/BackendUser.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendChannel.h"
 
@@ -88,6 +90,8 @@ bool SidebarChannelSources::attach(Account& account, Backend& session)
             });
         connect(&sidebar, &ConversationsManager::conversationSearchChanged, context,
             [this, id] { emit directConversationsChanged(id); });
+        connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, context,
+            [this, id](const QString& name) { emit customEmojiAdded(id, name); });
     }
 
     delete it->sessionContext;
@@ -105,6 +109,11 @@ bool SidebarChannelSources::attach(Account& account, Backend& session)
             emit directConversationsChanged(id);
     };
     connect(&session, &Backend::onAllTeamChannelsPopulated, context, ready);
+    connect(&UserProfileService::instance(session), &UserProfileService::profileResolved,
+        context, [this, id, guard](const QString& userId) {
+            if (guard && backend(id) == guard.data())
+                emit profileResolved(id, userId);
+        });
     connect(&session.getStorage().directChannels, &BackendDirectChannelsTeam::onNewChannel,
             context, directsChanged);
     connect(&session.getStorage().groupChannels, &BackendDirectChannelsTeam::onNewChannel,
@@ -198,7 +207,11 @@ void SidebarChannelSources::observeChannel(const QString& id, BackendChannel& ch
             emit channelChanged(id, channelId);
     });
     connect(&channel, &BackendChannel::onLeave, context, [this, id, channelId, guard] {
-        if (guard)
+        const auto current = _sources.constFind(id);
+        if (!guard || current == _sources.cend() || !current->account)
+            return;
+        const auto* live = current->account->storage()->getChannelById(channelId);
+        if (!live || live == guard.data())
             emit channelLeft(id, channelId);
     });
     connect(&channel, &QObject::destroyed, context, [this, id, key = &channel] {
@@ -206,6 +219,48 @@ void SidebarChannelSources::observeChannel(const QString& id, BackendChannel& ch
         if (current != _sources.end())
             current->channels.remove(key);
     });
+}
+
+bool SidebarChannelSources::observeUser(const QString& id, BackendUser& user)
+{
+    auto it = _sources.find(id);
+    if (it == _sources.end() || !it->account
+        || it->account->storage()->getUserById(user.id) != &user
+        || it->users.value(user.id) == &user)
+        return false;
+    if (auto* old = it->users.value(user.id).data())
+        disconnect(old, nullptr, it->context, nullptr);
+    const QString userId = user.id;
+    it->users.insert(userId, &user);
+    auto* context = it->context;
+    const QPointer<BackendUser> guard(&user);
+    const auto active = [this, id, userId, guard] {
+        const auto current = _sources.constFind(id);
+        return guard && current != _sources.cend() && current->account
+            && current->account->storage()->getUserById(userId) == guard.data();
+    };
+    const auto visuals = [this, id, userId, active] {
+        if (active())
+            emit userVisualsChanged(id, userId);
+    };
+    connect(&user, &BackendUser::onStatusChanged, context, visuals);
+    connect(&user, &BackendUser::onAvatarChanged, context, visuals);
+    connect(&user, &BackendUser::onCustomStatusChanged, context, [this, id, userId, active] {
+        if (active())
+            emit userCustomStatusChanged(id, userId);
+    });
+    connect(&user, &QObject::destroyed, context, [this, id, userId] {
+        auto current = _sources.find(id);
+        if (current != _sources.end() && !current->users.value(userId))
+            current->users.remove(userId);
+    });
+    return true;
+}
+
+QStringList SidebarChannelSources::observedUserIds(const QString& id) const
+{
+    const auto it = _sources.constFind(id);
+    return it == _sources.cend() ? QStringList{} : it->users.keys();
 }
 
 } // namespace Mattermost

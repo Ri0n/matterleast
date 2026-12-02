@@ -249,9 +249,9 @@ private:
                                    const QString& label);
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
     void handleChannelUpdated(const QString& accountId, const QString& channelId);
-    void onDirectCustomStatusChanged();
     void bindDirectUser(Backend& backend, BackendUser& user);
-    void updateDirectUserVisuals(const BackendUser& user);
+    void updateDirectUserVisuals(const QString& accountId, const BackendUser& user);
+    void updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user);
 	void refreshTeamSidebar(Backend& backend, BackendTeam& team);
 	void renderTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
 	                       const SidebarTeamState& state);
@@ -269,7 +269,7 @@ private:
     void decorateVirtualDestination(SidebarTreeNode& row);
     SidebarTreeNode* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
-    void refreshPersonalItems();
+    void refreshPersonalItems(const QString& accountId = {});
     bool hasChannelPage(const QString& accountId, const QString& channelId) const;
     void activateConversation(const QString& channelId, const QString& teamId = {},
                               const QString& accountId = {});
@@ -340,8 +340,6 @@ private:
     QPointer<ChannelPageHost>          _channelPages;
     QMap<ScopedId, QList<SidebarTreeNode*>> channelToItemMap;
     QMap<ScopedId, SidebarTreeNode*>            teamToItemMap;
-    QSet<ScopedId>                      connectedSidebarUsers;
-    QSet<Backend*>                      profileSourcesConnected;
     QSet<ScopedId>                        pendingChannelAdmissions;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;

@@ -193,6 +193,45 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(&_sources, &SidebarChannelSources::channelLeft,
             this, &ChannelTree::handleChannelLeaveForAccount);
 
+    connect(&_sources, &SidebarChannelSources::profileResolved, this,
+        [this](const QString& id, const QString& userId) {
+            auto* owner = backendForAccount(id);
+            auto* user = owner ? owner->getStorage().getUserById(userId) : nullptr;
+            const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
+            if (!channel || !channelToItemMap.contains({id, channel->id}))
+                return;
+            bindDirectUser(*owner, *user);
+            updateDirectUserVisuals(id, *user);
+            updateDirectCustomStatusForAccount(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::userVisualsChanged, this,
+        [this](const QString& id, const QString& userId) {
+            auto* account = accountForId(id);
+            const auto* user = account ? account->storage()->getUserById(userId) : nullptr;
+            if (!user)
+                return;
+            if (account->storage()->loginUser == user)
+                refreshPersonalItems(id);
+            updateDirectUserVisuals(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::userCustomStatusChanged, this,
+        [this](const QString& id, const QString& userId) {
+            auto* account = accountForId(id);
+            if (const auto* user = account ? account->storage()->getUserById(userId) : nullptr)
+                updateDirectCustomStatusForAccount(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::customEmojiAdded, this,
+        [this](const QString& id, const QString& name) {
+            auto* account = accountForId(id);
+            if (!account)
+                return;
+            for (const QString& userId : _sources.observedUserIds(id)) {
+                const auto* user = account->storage()->getUserById(userId);
+                if (user && UserStatusEmoji::name(*user) == name)
+                    updateDirectCustomStatusForAccount(id, *user);
+            }
+        });
+
     auto* categoryDelegate = new ChannelItemDelegate(this);
     setItemDelegate(categoryDelegate);
     connect(categoryDelegate, &ChannelItemDelegate::categoryMenuRequested,
@@ -360,13 +399,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         }
     }
     _sources.detach(accountId, false);
-    for (auto userIt = connectedSidebarUsers.begin();
-         userIt != connectedSidebarUsers.end();) {
-        if (userIt->first == accountId)
-            userIt = connectedSidebarUsers.erase(userIt);
-        else
-            ++userIt;
-    }
     refreshMergedConversations();
 }
 
@@ -455,45 +487,6 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
     if (!account || account->backend() != &backend)
         return;
     SidebarTreeNode* teamList = teamToItemMap.value(key, nullptr);
-    if (!profileSourcesConnected.contains(&backend)) {
-        profileSourcesConnected.insert(&backend);
-        QPointer<Backend> ownerGuard(&backend);
-        connect(&backend, &QObject::destroyed, this, [this, source = &backend] {
-            profileSourcesConnected.remove(source);
-        });
-        connect(&UserProfileService::instance(backend),
-                &UserProfileService::profileResolved, this,
-                [this, ownerGuard](const QString& userId) {
-            if (!ownerGuard)
-                return;
-            auto& storage = ownerGuard->getStorage();
-            auto* user = storage.getUserById(userId);
-            const auto* channel = storage.getDirectChannelByUserId(userId);
-            const ScopedId key {accountIdForBackend(ownerGuard.data()),
-                                channel ? channel->id : QString()};
-            if (!user || !channel || !channelToItemMap.contains(key))
-                return;
-            bindDirectUser(*ownerGuard.data(), *user);
-            updateDirectUserVisuals(*user);
-            updateDirectCustomStatus(*user);
-        });
-        const QPointer<ChannelTree> treeGuard(this);
-        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
-                &backend, [treeGuard, ownerGuard](const QString& name) {
-            if (!treeGuard || !ownerGuard)
-                return;
-            const QString accountId = treeGuard->accountIdForBackend(ownerGuard.data());
-            for (const ScopedId& entry : treeGuard->connectedSidebarUsers) {
-                if (entry.first != accountId)
-                    continue;
-                const BackendUser* user =
-                    ownerGuard->getStorage().getUserById(entry.second);
-                if (user && UserStatusEmoji::name(*user) == name)
-                    treeGuard->updateDirectCustomStatus(*user);
-            }
-        });
-    }
-
     if (!teamList) {
         teamList = new SidebarTreeNode;
         teamList->setText(team.display_name);
@@ -822,15 +815,12 @@ void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
     switch (row.data(ItemDestinationRole).toInt()) {
     case SidebarItem::PersonalDestination: {
         auto* account = accountForId(row.data(ItemAccountIdRole).toString());
-        const auto* self = account ? account->storage()->loginUser : nullptr;
+        auto* self = account ? account->storage()->loginUser : nullptr;
         if (!self)
             return;
         if (!self->avatar.isNull())
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
-        connect(self, &BackendUser::onAvatarChanged, this,
-                &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
-        connect(self, &BackendUser::onStatusChanged, this,
-                &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
+        _sources.observeUser(account->id(), *self);
         if (account->avatars())
             account->avatars()->ensureAvatar(*self);
         break;
@@ -870,9 +860,11 @@ SidebarTreeNode* ChannelTree::personalItemForTeam(const QString& teamId,
     return nullptr;
 }
 
-void ChannelTree::refreshPersonalItems()
+void ChannelTree::refreshPersonalItems(const QString& accountId)
 {
     for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
+        if (!accountId.isEmpty() && it.key().first != accountId)
+            continue;
         const auto context = sidebarContext(it.key().first);
         if (!context.storage)
             continue;
@@ -956,39 +948,27 @@ void ChannelTree::updateChannelLabel(SidebarTreeNode& row, const BackendChannel&
 
 void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
 {
-    const ScopedId key {accountIdForBackend(&owner), user.id};
-    if (connectedSidebarUsers.contains(key))
+    const QString accountId = accountIdForBackend(&owner);
+    if (!_sources.observeUser(accountId, user))
         return;
-    connectedSidebarUsers.insert(key);
-    connect(&user, &QObject::destroyed, this, [this, key] {
-        connectedSidebarUsers.remove(key);
-    });
-    connect(&user, &BackendUser::onCustomStatusChanged,
-            this, &ChannelTree::onDirectCustomStatusChanged);
-    connect(&user, &BackendUser::onStatusChanged, this, [this, &user] {
-        updateDirectUserVisuals(user);
-    });
-    connect(&user, &BackendUser::onAvatarChanged, this, [this, &user] {
-        updateDirectUserVisuals(user);
-    });
     auto& profiles = UserProfileService::instance(owner);
-    if (auto* account = accountForId(key.first); account && account->avatars())
+    if (auto* account = accountForId(accountId); account && account->avatars())
         account->avatars()->ensureAvatar(user);
     if (user.status.isEmpty() && owner.loggedIn())
         profiles.ensureStatuses({user.id});
 }
 
-void ChannelTree::updateDirectUserVisuals(const BackendUser& user)
+void ChannelTree::updateDirectUserVisuals(const QString& accountId, const BackendUser& user)
 {
-    Backend* owner = backendForUser(user);
-    if (!owner)
+    auto* account = accountForId(accountId);
+    if (!account || account->storage()->getUserById(user.id) != &user)
         return;
-    const auto* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
     const QIcon avatar(avatarPixmap(user.avatar));
     for (SidebarTreeNode* row : channelToItemMap.value(
-             {accountIdForBackend(owner), channel->id})) {
+             {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
             row->setData(ItemStatusRole, user.status);
             row->setData(Qt::DecorationRole, avatar);
@@ -996,27 +976,24 @@ void ChannelTree::updateDirectUserVisuals(const BackendUser& user)
     }
 }
 
-void ChannelTree::onDirectCustomStatusChanged()
-{
-    auto* user = qobject_cast<BackendUser*>(sender());
-    if (user) updateDirectCustomStatus(*user);
-}
-
 void ChannelTree::updateDirectCustomStatus(const BackendUser& user)
 {
-    Backend* owner = backendForUser(user);
-    if (!owner)
+    if (auto* owner = backendForUser(user))
+        updateDirectCustomStatusForAccount(accountIdForBackend(owner), user);
+}
+
+void ChannelTree::updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user)
+{
+    auto* account = accountForId(accountId);
+    if (!account || account->storage()->getUserById(user.id) != &user)
         return;
-    const BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
-        return;
-    auto* account = accountForId(accountIdForBackend(owner));
-    if (!account)
         return;
     const QPixmap image = UserStatusEmoji::pixmap(
         account->emojiRegistry(), user, 18, font());
     for (SidebarTreeNode* row : channelToItemMap.value(
-             {accountIdForBackend(owner), channel->id})) {
+             {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
             row->setData(SidebarItem::CustomStatusEmojiRole, image);
         }
