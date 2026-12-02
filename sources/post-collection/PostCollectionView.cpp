@@ -25,7 +25,7 @@
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
-#include "backend/RecentMentionsService.h"
+#include "backend/RecentMentionsPolicy.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -807,13 +807,22 @@ void PostCollectionView::loadNextPage()
         guard->updateStatus();
     };
 
-    if (mode == Mode::RecentMentions) {
-        RecentMentionsService::instance(backend).loadPage(
-            page, PageSize, std::move(callback));
+    if (!_account) {
+        callback({});
         return;
     }
 
-    auto& repository = PostRepository::instance(backend);
+    auto& repository = _account->posts();
+    if (mode == Mode::RecentMentions) {
+        const auto* user = _account->storage()->loginUser;
+        if (!user) {
+            callback({});
+            return;
+        }
+        repository.searchRecentMentions(RecentMentionsPolicy::searchTerms(*user),
+                                        page, PageSize, std::move(callback));
+        return;
+    }
     if (mode == Mode::Saved) {
         repository.loadFlaggedPosts(page, PageSize, std::move(callback));
     } else {
