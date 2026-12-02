@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing. A9 ownership corrections in [#458](https://github.com/Ri0n/matterleast/pull/458) are under CI; desktop acceptance is not complete.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing. A9 ownership corrections in [#458](https://github.com/Ri0n/matterleast/pull/458) are merged; full desktop acceptance is tracked in [#460](https://github.com/Ri0n/matterleast/issues/460). A4 sidebar separation is in progress.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -70,11 +70,11 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 | A1 | Partial: QtCore model subset and CI accepted (#428); final target separation and full headless closure remain. |
 | A2 | Implementation accepted (#430–437, revised Account ownership in #442); manual platform checks deferred to A9. |
 | A3 | Active: avatar extraction and stable account-local data/services/source chains accepted (#438–443); server dialog correlation accepted (#444). Plugin runtime/desktop adapter split and removal of legacy Backend reset callback accepted (#445). Retained account emoji registry and account-owned semantic navigation accepted (#455). Encoded avatar residency, Widgets session independence, remaining platform boundaries and real headless linkage remain. |
-| A4 | Planned; stable ConversationsManager and FollowingModel provide prerequisites. |
+| A4 | In progress: QtCore team projection, account-owned drop transactions and incremental QTreeView-backed Channels tree; desktop presentation cleanup and queue views pending. |
 | A5 | Started: semantic navigation/presentation boundary accepted (#445); shared timeline composition, recovery and read dispatch accepted (#446; obsolete source parking removed in #458); stable read/outbox/repository bindings and explicit per-view team context accepted (#454); account-owned navigation accepted (#455); cached reaction presentation, mandatory Account context, persistent materialized views and offline navigation implemented in #458; cleanup CI and manual review pending. |
 | A6 | Active: shared semantic read dispatch accepted (#446); generic QtCore height index, viewport ranges and anchor arithmetic accepted (#448). Logical state, demand and eviction planning accepted (#449); seek generation, sticky-end intent and persistent viewport lock state accepted (#450). Test suite consolidation accepted (#451). Shared sync/restore priority, geometry visibility, unread queries, sparse availability reconciliation and manual-unread gate accepted (#453). Keep per-view navigation/read coordination in the frontend until a concrete second consumer justifies shared state. Account-owned unread completion, stable service bindings and source replacement fixes accepted (#454); session-independent views and manual desktop regression remain. |
 | A7 | Started: direct account draft binding, shared quote/priority submission and explicit Backend-owned upload/mutation services accepted (#447); ranked emoji presentation bound to retained registry and missing-session send guard pending CI; remaining editor/view lifetime and upload orchestration pending. |
-| A8–A9 | In progress (#458): retained account data, frontend-owned timelines, offline navigation, session-scoped protocol services and bounded recovery implemented; cleanup CI and manual desktop acceptance pending. |
+| A8–A9 | #458 merged; retained account data, frontend-owned timelines, offline navigation, session-scoped protocol services and bounded recovery implemented. Full desktop acceptance pending (#460). |
 | B1–B7 | Pending; no Android frontend yet. |
 
 ## Phase A — frontend separation (no QML)

@@ -379,7 +379,7 @@ void BackendChannel::addPinnedPosts (const QJsonArray& orderArray, const QJsonOb
 
 	for (const auto& newPostEl: orderArray) {
 		QString newPostId = newPostEl.toString();
-		pinnedPosts.emplace_back (postsObject.find (newPostId).value().toObject(), storage);
+		pinnedPosts.push_back(std::make_shared<BackendPost>(postsObject.value(newPostId).toObject(), storage));
 	}
 
 	// Consumers also need the empty response so a previously visible pinned-post

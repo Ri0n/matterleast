@@ -409,16 +409,12 @@ void PostCollectionView::refreshDrafts()
         recoveredDraftPostIds.remove(posts[index]->id);
         postIds.remove(posts[index]->id);
         posts.erase(posts.begin() + index);
-        ownedPosts.erase(ownedPosts.begin() + index);
     };
 
     const auto insertAt = [&](int index, const DraftEntry& draft) {
         index = std::max(0, std::min(index, static_cast<int>(posts.size())));
-        auto owned = makeSnapshot(draft);
-        BackendPost* post = owned.get();
-
+        auto post = makeSnapshot(draft);
         posts.insert(posts.begin() + index, post);
-        ownedPosts.insert(ownedPosts.begin() + index, std::move(owned));
         postIds.insert(post->id);
         draftKeyByPostId.insert(post->id, draft.key());
         if (draft.isRecovered()) {
@@ -502,12 +498,12 @@ void PostCollectionView::activatePinned(BackendChannel& channel)
     pinnedChannel = &channel;
     resetCollection();
 
-    for (BackendPost& post : channel.pinnedPosts) {
-        if (post.id.isEmpty() || postIds.contains(post.id)) {
+    for (const auto& post : channel.pinnedPosts) {
+        if (!post || post->id.isEmpty() || postIds.contains(post->id)) {
             continue;
         }
-        postIds.insert(post.id);
-        posts.push_back(&post);
+        postIds.insert(post->id);
+        posts.push_back(post);
     }
 
     if (list) {
@@ -690,7 +686,6 @@ void PostCollectionView::resetCollection()
         list->setItemCount(0);
     }
     posts.clear();
-    ownedPosts.clear();
     postIds.clear();
     bufferedPosts.clear();
     bufferedOffset = 0;
@@ -717,9 +712,7 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
             continue;
         }
         postIds.insert(postId);
-        auto owned = std::make_shared<BackendPost>(raw, *_account->storage());
-        posts.push_back(owned.get());
-        ownedPosts.push_back(std::move(owned));
+        posts.push_back(std::make_shared<BackendPost>(raw, *_account->storage()));
     }
 
     const int newCount = static_cast<int>(posts.size());
@@ -876,7 +869,8 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         return nullptr;
     }
 
-    BackendPost& post = *posts[index];
+    const auto postLease = posts[index];
+    BackendPost& post = *postLease;
     const QString postId = post.id;
 
     auto* row = new QFrame(parent);
@@ -1011,12 +1005,8 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
     const auto presentationMode = mode == Mode::Drafts
         ? PostWidget::PresentationMode::ReadOnlySnapshot
         : PostWidget::PresentationMode::Interactive;
-    std::shared_ptr<BackendPost> postLease;
-    if (mode != Mode::Pinned && index < static_cast<int>(ownedPosts.size())) {
-        postLease = ownedPosts[index];
-    }
     auto* postWidget = new PostWidget(
-        *_account, post, row, nullptr, nullptr, presentationMode, std::move(postLease));
+        *_account, post, row, nullptr, nullptr, presentationMode, postLease);
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);
@@ -1102,7 +1092,6 @@ void PostCollectionView::removeSavedPostLocally(const QString& postId)
         list->removeItems(index, 1);
     }
     posts.erase(posts.begin() + index);
-    ownedPosts.erase(ownedPosts.begin() + index);
     postIds.remove(postId);
     updateStatus();
 }

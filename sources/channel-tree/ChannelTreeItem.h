@@ -24,13 +24,14 @@
 
 #pragma once
 
-#include <QTreeWidgetItem>
+#include "SidebarTreeView.h"
+
 
 namespace Mattermost {
 
-class ChannelTreeItem: public QTreeWidgetItem {
+class ChannelTreeItem: public SidebarTreeRow {
 public:
-	using QTreeWidgetItem::QTreeWidgetItem;
+	using SidebarTreeRow::SidebarTreeRow;
 public:
 	virtual void showContextMenu (const QPoint& pos) = 0;
 };

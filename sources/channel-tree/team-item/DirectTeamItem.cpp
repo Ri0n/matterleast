@@ -47,7 +47,7 @@ void DirectTeamItem::showContextMenu (const QPoint& pos)
     const QPointer<DirectTeamItem> row(this);
     myMenu.addAction("Start conversation", [row] {
         if (auto* backend = row ? row->session() : nullptr)
-            UserSearchDialog::showConversationPicker(*backend, row->treeWidget());
+            UserSearchDialog::showConversationPicker(*backend, row->treeView());
     });
 
 	myMenu.exec (pos);

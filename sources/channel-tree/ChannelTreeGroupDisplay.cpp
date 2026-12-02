@@ -40,7 +40,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
                 return;
 
             const auto rows = treeGuard->channelToItemMap.value(key);
-            for (QTreeWidgetItem* row : rows) {
+            for (SidebarTreeRow* row : rows) {
                 if (!row || treeGuard->backendForRow(row) != ownerGuard.data()
                     || row->data(0, SidebarItem::KindRole).toInt() != SidebarItem::Channel)
                     continue;

@@ -32,9 +32,9 @@ class ThemeIconButton;
  *
  * Saved/Recent Mentions/Search entries own endpoint snapshots, Drafts owns
  * local synthetic snapshots, and all modes keep their original channel/thread
- * identity without becoming a fake BackendChannel timeline. Pinned mode borrows
- * the current channel's authoritative pinned-post objects; LongListWidget only
- * virtualizes collection presentation in all modes.
+ * identity without becoming a fake BackendChannel timeline. Pinned mode shares
+ * the channel's pinned-post snapshots; LongListWidget only virtualizes the
+ * collection presentation in all modes.
  *
  * Collection snapshots use shared ownership because LongListWidget destroys
  * evicted row widgets with deleteLater(). A materialized PostWidget therefore
@@ -118,8 +118,7 @@ private:
     QLabel* _titleLabel = nullptr;
     ThemeIconButton* _refreshButton = nullptr;
 
-    std::vector<std::shared_ptr<BackendPost>> ownedPosts;
-    std::vector<BackendPost*> posts;
+    std::vector<std::shared_ptr<BackendPost>> posts;
     QSet<QString> postIds;
     QHash<QString, QString> draftKeyByPostId;
     QSet<QString> recoveredDraftPostIds;

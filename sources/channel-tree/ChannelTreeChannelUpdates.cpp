@@ -30,7 +30,7 @@ void ChannelTree::handleChannelUpdated()
     if (!owner)
         return;
     const auto items = channelToItemMap.value({accountIdForBackend(owner), channel->id});
-    for (QTreeWidgetItem* row : items) {
+    for (SidebarTreeRow* row : items) {
         if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
             continue;
         }

@@ -174,8 +174,8 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 
 	createMenu();
 
-	connect(ui->channelList, &QTreeWidget::currentItemChanged, this,
-	        [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+	connect(ui->channelList, &ChannelTree::currentItemChanged, this,
+	        [this](SidebarTreeRow* current, SidebarTreeRow*) {
         if (current
             && current->data(0, SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
             emit serverOpenRequested(current->data(0, SidebarItem::AccountIdRole).toString());
@@ -1012,7 +1012,7 @@ void MainWindow::refreshChannelUnreadFilter()
             return {account->storage(), &account->conversations()};
         return {};
     };
-    const auto filterChannel = [&](QTreeWidgetItem* row, const FilterContext& context,
+    const auto filterChannel = [&](SidebarTreeRow* row, const FilterContext& context,
                                    bool directMessages) {
         const QString channelId = row->data(0, SidebarItem::IdRole).toString();
         const QString accountId = row->data(0, SidebarItem::AccountIdRole).toString();
@@ -1040,7 +1040,7 @@ void MainWindow::refreshChannelUnreadFilter()
         return visible;
     };
 
-    const auto filterTeam = [&](QTreeWidgetItem* team) {
+    const auto filterTeam = [&](SidebarTreeRow* team) {
         const QString accountId = team->data(0, SidebarItem::AccountIdRole).toString();
         const auto context = resolve(accountId);
         if (!context.storage || !context.conversations || !tree->accountVisible(accountId)) {

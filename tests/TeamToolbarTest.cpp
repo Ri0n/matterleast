@@ -5,7 +5,6 @@
 #include <QMenu>
 #include <QStandardPaths>
 #include <QToolButton>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
@@ -105,7 +104,7 @@ private slots:
             });
             QVERIFY(team);
             // The real tree contains TeamItem-derived roots; generic
-            // QTreeWidgetItem stubs violate its navigation assumptions.
+            // SidebarTreeRow stubs violate its navigation assumptions.
             auto* root = new GroupTeamItem(*tree, backend.getStorage(), display, id);
             root->setText(0, display);
             root->setData(0, ChannelTree::ItemKindRole,

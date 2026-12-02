@@ -31,7 +31,7 @@ namespace Mattermost {
 
 void ChannelTree::changeEvent(QEvent* event)
 {
-    QTreeWidget::changeEvent(event);
+    SidebarTreeView::changeEvent(event);
     if (!event || (event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::ApplicationPaletteChange
                    && event->type() != QEvent::StyleChange)) {
@@ -47,7 +47,7 @@ void ChannelTree::changeEvent(QEvent* event)
 void ChannelTree::refreshPaletteDependentIcons()
 {
     for (auto mapIt = channelToItemMap.cbegin(); mapIt != channelToItemMap.cend(); ++mapIt) {
-        for (QTreeWidgetItem* row : mapIt.value()) {
+        for (SidebarTreeRow* row : mapIt.value()) {
             if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
                 continue;
             }
@@ -70,7 +70,7 @@ void ChannelTree::refreshPaletteDependentIcons()
             continue;
         }
         for (int rowIndex = 0; rowIndex < teamItem->childCount(); ++rowIndex) {
-            QTreeWidgetItem* row = teamItem->child(rowIndex);
+            SidebarTreeRow* row = teamItem->child(rowIndex);
             if (!row
                 || row->data(0, ItemKindRole).toInt() != VirtualDestinationItemKind
                 || row->data(0, ItemDestinationRole).toInt()

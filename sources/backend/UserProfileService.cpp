@@ -655,9 +655,9 @@ void UserProfileService::resolveReferences(BackendUser& user)
                 post.author = &user;
             }
         }
-        for (BackendPost& post : channel->pinnedPosts) {
-            if (!post.author && post.user_id == user.id) {
-                post.author = &user;
+        for (const auto& post : channel->pinnedPosts) {
+            if (post && !post->author && post->user_id == user.id) {
+                post->author = &user;
             }
         }
     }
