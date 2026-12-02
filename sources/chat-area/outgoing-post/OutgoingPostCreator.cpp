@@ -732,8 +732,10 @@ void OutgoingPostCreator::sendPostButtonAction()
 
 		auto* pollDialog = new NewPollDialog(this, initialPollData);
 		QPointer<NewPollDialog> pollDialogGuard(pollDialog);
-		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard] {
-			if (!pollDialogGuard || !backend || outgoingPostData || postToEdit) {
+		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard, message] {
+			if (!pollDialogGuard || !backend || outgoingPostData || postToEdit
+                || attachmentList || !property(PostProps::ReplyToPostId).toString().isEmpty()
+                || (!toPlainText().isEmpty() && toPlainText() != message)) {
 				return;
 			}
 			outgoingPostData = std::make_unique<OutgoingPostData>();

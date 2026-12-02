@@ -28,6 +28,7 @@
 #include "PostProps.h"
 #include "QByteArrayCreator.h"
 #include "Storage.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "types/BackendTeam.h"
 #include "types/BackendUser.h"
 
@@ -45,6 +46,12 @@ qint64 nextUpdateTime(const DraftEntry* previous)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     return previous ? std::max(now, previous->updateAt + 1) : now;
+}
+
+bool localAttachmentIntent(const DraftEntry& entry)
+{
+    return !entry.attachmentPaths.isEmpty()
+        || entry.message.contains(QString::fromLatin1(LocalAttachmentMarkdown::SchemePrefix));
 }
 
 int httpStatus(const QNetworkReply& reply)
@@ -401,7 +408,7 @@ void DraftService::flushDraft(const QString& channelId, const QString& rootId)
     // Neither local paths nor text containing unresolved inline attachment
     // markers can be synchronized safely. Retain the last remote-copy flag
     // for eventual removal or resumption of text-only synchronization.
-    if (!current->attachmentPaths.isEmpty() || !current->dirty || remoteSyncDisabled) {
+    if (localAttachmentIntent(current.value()) || !current->dirty || remoteSyncDisabled) {
         return;
     }
 
@@ -590,7 +597,7 @@ void DraftService::syncEntry(const DraftEntry& draft)
 {
     ensureIdentity();
     if (!backend || !connector || draft.isRecovered() || remoteSyncDisabled || draft.channelId.isEmpty()
-        || !draft.attachmentPaths.isEmpty() || !draft.syncRequested) {
+        || localAttachmentIntent(draft) || !draft.syncRequested) {
         return;
     }
 
@@ -647,7 +654,7 @@ void DraftService::syncEntry(const DraftEntry& draft)
             || current->replyToPostId != draft.replyToPostId
             || current->attachmentPaths != draft.attachmentPaths
             || current->deleted != draft.deleted) {
-            if (!draft.deleted && !current->attachmentPaths.isEmpty()) {
+            if (!draft.deleted && localAttachmentIntent(current.value())) {
                 // A text-only request completed after adding a local file.
                 current->remotePresent = true;
                 persist();
@@ -727,7 +734,7 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
             return;
         }
 
-        if ((local->dirty || !local->attachmentPaths.isEmpty()) && !local->deleted) {
+        if ((local->dirty || localAttachmentIntent(local.value())) && !local->deleted) {
             local->remotePresent = false;
             persist();
             return;
@@ -757,7 +764,7 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
             return;
         }
 
-        if (!local->attachmentPaths.isEmpty()) {
+        if (localAttachmentIntent(local.value())) {
             local->remotePresent = true;
             persist();
             return;
@@ -857,7 +864,7 @@ void DraftService::syncAllTeams()
                     remote.syncRequested = false;
 
                     auto local = entries.find(key);
-                    if (local != entries.end() && (local->dirty || !local->attachmentPaths.isEmpty())) {
+                    if (local != entries.end() && (local->dirty || localAttachmentIntent(local.value()))) {
                         if (!local->remotePresent) {
                             local->remotePresent = true;
                             changed = true;
@@ -919,7 +926,7 @@ void DraftService::finishTeamSync(quint64 generation)
             stateChanged = true;
         }
 
-        if (!it->attachmentPaths.isEmpty()) {
+        if (localAttachmentIntent(it.value())) {
             continue;
         }
         if (it->dirty) {

@@ -173,7 +173,8 @@ public:
                     const bool sidebarPut = !sidebarMutationSnapshot.isEmpty()
                         && input.startsWith("PUT ") && url.path().contains("/channels/categories");
                     QJsonDocument sidebarPayload;
-                    if (sidebarPut) {
+                    if (sidebarPut || url.path() == "/api/v4/files"
+                        || url.path() == "/api/v4/commands/execute") {
                         const int end = input.indexOf("\r\n\r\n");
                         int length = 0;
                         for (const auto& line : input.left(end).split('\n')) {
@@ -181,7 +182,9 @@ public:
                                 length = line.mid(line.indexOf(':') + 1).trimmed().toInt();
                         }
                         if (input.size() < end + 4 + length) return;
-                        sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
+                        if (sidebarPut) {
+                            sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
+                        }
                     }
                     socket->setProperty("replied", true);
                     const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);

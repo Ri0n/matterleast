@@ -274,7 +274,7 @@ PostCreateService::ForwardSource PostCreateService::forwardSource(
     source.message = post.message;
     source.authorId = post.user_id;
     source.hasAttachments = !post.files.empty();
-    const auto& storage = backend.getStorage();
+    auto& storage = backend.getStorage();
     const auto* channel = storage.getChannelById(post.channel_id);
     source.channelType = channel ? channel->type : BackendChannel::unknown;
     source.teamId = channel && channel->team ? channel->team->id : QString();
