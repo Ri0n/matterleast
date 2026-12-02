@@ -10,7 +10,6 @@
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/Storage.h"
@@ -23,6 +22,7 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
                     std::function<void()> changed, UserChanged userChanged)
     : QObject(parent), sources_(this), model_(model), changed_(std::move(changed))
 {
+    sources_.bindUserData(model_);
     const auto refresh = [this](const QString&) { changed_(); };
     connect(&sources_, &SidebarChannelSources::accountRemoved, this, refresh);
     connect(&sources_, &SidebarChannelSources::sessionChanged, this, refresh);
@@ -35,18 +35,12 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
         auto* user = owner ? owner->storage()->getUserById(userId) : nullptr;
         if (!user)
             return;
-        if (const auto* channel = owner->storage()->getDirectChannelByUserId(userId)) {
-            const auto key = SidebarTreeModel::ScopedId{id, channel->id};
-            if (model_.channelRows().contains(key)) {
-                sources_.observeUser(id, *user);
-                model_.setChannelRole(key, SidebarItem::PresenceRole, user->status);
-                model_.setChannelRole(key, Qt::DisplayRole, channel->display_name);
-            }
-        }
-        userChanged(id, *user);
+        if (const auto* channel = owner->storage()->getDirectChannelByUserId(userId);
+            channel && model_.channelRows().contains({id, channel->id}))
+            userChanged(id, *user);
     };
     connect(&sources_, &SidebarChannelSources::profileResolved, this, notify);
-    connect(&sources_, &SidebarChannelSources::userVisualsChanged, this, notify);
+    connect(&sources_, &SidebarChannelSources::userAvatarChanged, this, notify);
     connect(&sources_, &SidebarChannelSources::userCustomStatusChanged, this, notify);
     connect(&sources_, &SidebarChannelSources::customEmojiAdded, this,
         [this, notify](const QString& id, const QString& name) {
@@ -360,27 +354,18 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             item->setData(SidebarItem::KindRole, SidebarItem::Thread);
             item->setData(SidebarItem::IdRole, entry.threadId);
             item->setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
-            item->setData(SidebarItem::PresenceRole, QVariant());
+            applySidebarUserData(*item, {});
         } else {
             item->setText(channel->display_name);
             item->setData(SidebarItem::KindRole, SidebarItem::Channel);
             item->setData(SidebarItem::IdRole, channel->id);
             item->setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
-            auto* user = channel->type == BackendChannel::directChannel
+            const auto* user = channel->type == BackendChannel::directChannel
                 ? owner->storage()->getUserById(channel->name) : nullptr;
-            item->setData(SidebarItem::PresenceRole, user ? QVariant(user->status) : QVariant());
-            if (user) {
-                sources_.observeUser(row.accountId, *user);
-            } else if (projection.attentionMode && channel->type == BackendChannel::directChannel) {
-                if (auto* session = backend(row.accountId)) {
-                    const QPointer<SidebarQueueSources> guard(this);
-                    UserProfileService::instance(*session).ensureUser(channel->name,
-                        [guard](const BackendUser*) {
-                            if (guard)
-                                guard->changed_();
-                        });
-                }
-            }
+            auto data = SidebarChannelSources::userData(user);
+            if (channel->type == BackendChannel::directChannel)
+                data.id = channel->name;
+            applySidebarUserData(*item, data);
         }
     }
 }

@@ -335,10 +335,8 @@ void ChannelQuickList::refresh()
             continue;
         const int type = item->data(SidebarItem::ChannelTypeRole).toInt();
         const bool thread = item->data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
-        const auto* channel = account->storage()->getChannelById(
-            item->data(SidebarItem::ChannelIdRole).toString());
-        auto* user = !thread && type == BackendChannel::directChannel && channel
-            ? account->storage()->getUserById(channel->name) : nullptr;
+        auto* user = !thread && type == BackendChannel::directChannel
+            ? account->storage()->getUserById(item->data(SidebarItem::UserIdRole).toString()) : nullptr;
         item->setData(SidebarItem::CustomStatusEmojiRole,
             user ? QVariant::fromValue(UserStatusEmoji::pixmap(
                 account->emojiRegistry(), *user, 18, font())) : QVariant());

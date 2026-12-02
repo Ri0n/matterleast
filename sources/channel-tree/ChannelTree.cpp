@@ -204,7 +204,7 @@ ChannelTree::ChannelTree (QWidget* parent)
             updateDirectUserVisuals(id, *user);
             updateDirectCustomStatusForAccount(id, *user);
         });
-    connect(&_sources, &SidebarChannelSources::userVisualsChanged, this,
+    connect(&_sources, &SidebarChannelSources::userAvatarChanged, this,
         [this](const QString& id, const QString& userId) {
             auto* account = accountForId(id);
             const auto* user = account ? account->storage()->getUserById(userId) : nullptr;

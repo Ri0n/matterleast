@@ -350,10 +350,8 @@ void AttentionList::refresh()
         rowFont.setBold(item->data(SidebarItem::UnreadRole).toBool());
         rowFont.setUnderline(item->data(SidebarItem::UrgentRole).toBool());
         item->setData(Qt::FontRole, rowFont);
-        const auto* channel = account->storage()->getChannelById(
-            item->data(SidebarItem::ChannelIdRole).toString());
-        auto* user = !thread && type == BackendChannel::directChannel && channel
-            ? account->storage()->getUserById(channel->name) : nullptr;
+        auto* user = !thread && type == BackendChannel::directChannel
+            ? account->storage()->getUserById(item->data(SidebarItem::UserIdRole).toString()) : nullptr;
         item->setData(SidebarItem::CustomStatusEmojiRole,
             user ? QVariant::fromValue(UserStatusEmoji::pixmap(
                 account->emojiRegistry(), *user, 18, font())) : QVariant());

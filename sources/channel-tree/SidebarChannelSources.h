@@ -42,10 +42,12 @@ public:
     void observeChannel(const QString& id, BackendChannel& channel);
     QStringList observedUserIds(const QString& id) const;
     // Connect live semantic updates directly to the projection model.
+    void bindUserData(SidebarTreeModel& model);
     void bindActivity(SidebarTreeModel& model);
     void refreshTeam(const QString& accountId, const QString& teamId);
     void refreshPersonalRows(SidebarTreeModel& model, const QString& accountId);
     void ensureGroupChannelDisplayName(const QString& accountId, const QString& channelId);
+    static SidebarUserData userData(const BackendUser* user);
     static SidebarChannelData channelData(const BackendChannel& channel,
                                           ConversationsManager& conversations);
     SidebarTeamReconcileResult reconcileTeam(
@@ -74,7 +76,8 @@ signals:
     void channelChanged(const QString& accountId, const QString& channelId);
     void channelLeft(const QString& accountId, const QString& channelId);
     void profileResolved(const QString& accountId, const QString& userId);
-    void userVisualsChanged(const QString& accountId, const QString& userId);
+    void userPresenceChanged(const QString& accountId, const QString& userId);
+    void userAvatarChanged(const QString& accountId, const QString& userId);
     void userCustomStatusChanged(const QString& accountId, const QString& userId);
     void customEmojiAdded(const QString& accountId, const QString& name);
 
@@ -91,7 +94,7 @@ private:
     };
     bool admitAccount(Account& account);
     void observeDirectUser(const QString& id, const BackendChannel& channel);
-    void updatePresence(SidebarTreeModel& model, const QString& id, const QString& userId);
+    void updateUserData(SidebarTreeModel& model, const QString& id, const QString& userId);
     QMap<QString, Source> _sources;
 };
 

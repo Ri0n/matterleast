@@ -10,16 +10,24 @@ namespace Mattermost {
 
 // Semantic row data only. The caller reads the canonical account state;
 // neither the model nor its rows retain Storage, transport or view pointers.
+struct SidebarUserData {
+    QString id;
+    QString presence;
+    QString customStatusName;
+    QString customStatusText;
+};
+
 struct SidebarChannelData {
     QString label;
     int type = 0;
-    QString presence;
+    SidebarUserData user;
     bool muted = false;
     bool unread = false;
     bool mentioned = false;
 };
 
 // Update the same semantic roles for newly reconciled and live channel rows.
+void applySidebarUserData(SidebarTreeNode& row, const SidebarUserData& data);
 void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& data);
 SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team);
 
@@ -27,7 +35,7 @@ struct SidebarTeamReconcileInput {
     QHash<int, QString> destinationLabels;
     QString personalChannelId;
     int personalChannelType = 0;
-    QString personalPresence;
+    SidebarUserData personalUser;
     std::function<std::optional<SidebarChannelData>(const QString&)> channel;
 };
 

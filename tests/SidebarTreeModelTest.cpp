@@ -244,6 +244,7 @@ private slots:
         SidebarChannelData data;
         data.label = QStringLiteral("Alice");
         data.type = 2;
+        data.user = {QStringLiteral("alice"), QStringLiteral("online"), QStringLiteral("coffee"), QStringLiteral("Break")};
         data.unread = true;
         input.channel = [&](const QString& id) -> std::optional<SidebarChannelData> {
             return id == channelId ? std::optional<SidebarChannelData>(data) : std::nullopt;
@@ -261,6 +262,10 @@ private slots:
         auto* channel = directNode->childNode(0);
         QVERIFY(channel);
         const QPersistentModelIndex index(model.indexForNode(channel));
+        QCOMPARE(index.data(SidebarItem::ChannelIdRole).toString(), channelId);
+        QCOMPARE(index.data(SidebarItem::UserIdRole).toString(), QStringLiteral("alice"));
+        QCOMPARE(index.data(SidebarItem::CustomStatusNameRole).toString(), QStringLiteral("coffee"));
+        QCOMPARE(model.roleNames().value(SidebarItem::CustomStatusTextRole), QByteArray("customStatusText"));
         QVERIFY(index.data(SidebarItem::UnreadRole).toBool());
         QCOMPARE(index.data(SidebarItem::AccountIdRole).toString(), QStringLiteral("a"));
         QCOMPARE(index.data(SidebarItem::TeamIdRole).toString(), QStringLiteral("team"));

@@ -12,6 +12,7 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendUser.h"
+#include "backend/types/UserCustomStatus.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendChannel.h"
 
@@ -299,12 +300,17 @@ void SidebarChannelSources::observeDirectUser(const QString& id, const BackendCh
         return;
     auto* owner = account(id);
     auto* user = owner ? owner->storage()->getUserById(channel.name) : nullptr;
-    if (!user || !observeUser(id, *user))
-        return;
     const auto source = _sources.constFind(id);
     auto* session = source != _sources.cend() && source->sessionContext
         ? source->backend.data() : nullptr;
-    if (session && owner->backend() == session && session->loggedIn() && user->status.isEmpty())
+    if (session && (!owner || owner->backend() != session || !session->loggedIn()))
+        session = nullptr;
+    if (!user) {
+        if (session)
+            UserProfileService::instance(*session).ensureUser(channel.name);
+        return;
+    }
+    if (observeUser(id, *user) && session && user->status.isEmpty())
         UserProfileService::instance(*session).ensureStatuses({user->id});
 }
 
@@ -326,12 +332,14 @@ bool SidebarChannelSources::observeUser(const QString& id, BackendUser& user)
         return guard && current != _sources.cend() && current->account
             && current->account->storage()->getUserById(userId) == guard.data();
     };
-    const auto visuals = [this, id, userId, active] {
+    connect(&user, &BackendUser::onStatusChanged, context, [this, id, userId, active] {
         if (active())
-            emit userVisualsChanged(id, userId);
-    };
-    connect(&user, &BackendUser::onStatusChanged, context, visuals);
-    connect(&user, &BackendUser::onAvatarChanged, context, visuals);
+            emit userPresenceChanged(id, userId);
+    });
+    connect(&user, &BackendUser::onAvatarChanged, context, [this, id, userId, active] {
+        if (active())
+            emit userAvatarChanged(id, userId);
+    });
     connect(&user, &BackendUser::onCustomStatusChanged, context, [this, id, userId, active] {
         if (active())
             emit userCustomStatusChanged(id, userId);
@@ -361,13 +369,13 @@ void SidebarChannelSources::refreshPersonalRows(SidebarTreeModel& model, const Q
         if (it.key().first != id || !it.value())
             continue;
         if (auto* row = sidebarPersonalRow(*it.value())) {
-            row->setData(SidebarItem::PresenceRole, self->status);
+            applySidebarUserData(*row, userData(self));
             row->setData(SidebarItem::ChannelIdRole, channel ? channel->id : QString());
         }
     }
 }
 
-void SidebarChannelSources::updatePresence(SidebarTreeModel& model, const QString& id,
+void SidebarChannelSources::updateUserData(SidebarTreeModel& model, const QString& id,
                                            const QString& userId)
 {
     auto* owner = account(id);
@@ -376,8 +384,11 @@ void SidebarChannelSources::updatePresence(SidebarTreeModel& model, const QStrin
         return;
     if (owner->storage()->loginUser == user)
         refreshPersonalRows(model, id);
-    if (const auto* channel = owner->storage()->getDirectChannelByUserId(userId))
-        model.setChannelRole({id, channel->id}, SidebarItem::PresenceRole, user->status);
+    if (const auto* channel = owner->storage()->getDirectChannelByUserId(userId)) {
+        const auto data = userData(user);
+        for (auto* row : model.channelRows().value({id, channel->id}))
+            applySidebarUserData(*row, data);
+    }
 }
 
 void SidebarChannelSources::refreshTeam(const QString& id, const QString& teamId)
@@ -392,12 +403,13 @@ void SidebarChannelSources::refreshTeam(const QString& id, const QString& teamId
     // per-view reconciliation callback.
 }
 
-void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
+void SidebarChannelSources::bindUserData(SidebarTreeModel& model)
 {
-    connect(this, &SidebarChannelSources::userVisualsChanged, &model,
-        [this, &model](const QString& id, const QString& userId) {
-            updatePresence(model, id, userId);
-        });
+    const auto update = [this, &model](const QString& id, const QString& userId) {
+        updateUserData(model, id, userId);
+    };
+    connect(this, &SidebarChannelSources::userPresenceChanged, &model, update);
+    connect(this, &SidebarChannelSources::userCustomStatusChanged, &model, update);
     connect(this, &SidebarChannelSources::profileResolved, &model,
         [this, &model](const QString& id, const QString& userId) {
             auto* owner = account(id);
@@ -405,10 +417,15 @@ void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
             if (!channel || !model.channelRows().contains({id, channel->id}))
                 return;
             observeDirectUser(id, *channel);
-            updatePresence(model, id, userId);
+            updateUserData(model, id, userId);
         });
     connect(this, &SidebarChannelSources::directConversationsChanged, &model,
         [this, &model](const QString& id) { refreshPersonalRows(model, id); });
+}
+
+void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
+{
+    bindUserData(model);
     connect(this, &SidebarChannelSources::channelChanged, &model,
         [this, &model](const QString& id, const QString& channelId) {
             auto* owner = account(id);
@@ -470,6 +487,12 @@ void SidebarChannelSources::ensureGroupChannelDisplayName(const QString& id, con
         UserProfileService::instance(*session).ensureSidebarGroupDisplayName(*channel);
 }
 
+SidebarUserData SidebarChannelSources::userData(const BackendUser* user)
+{
+    return user ? SidebarUserData{user->id, user->status,
+        UserCustomStatus::name(*user), UserCustomStatus::text(*user)} : SidebarUserData{};
+}
+
 SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& channel,
                                                ConversationsManager& sidebar)
 {
@@ -479,9 +502,10 @@ SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& chan
     data.muted = sidebar.isChannelMuted(channel);
     data.unread = sidebar.isChannelUnread(channel);
     data.mentioned = sidebar.hasUnreadMention(channel.id);
-    if (channel.type == BackendChannel::directChannel)
-        if (const auto* user = channel.storage.getUserById(channel.name))
-            data.presence = user->status;
+    if (channel.type == BackendChannel::directChannel) {
+        data.user = userData(channel.storage.getUserById(channel.name));
+        data.user.id = channel.name;
+    }
     return data;
 }
 
@@ -516,7 +540,7 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     input.personalChannelType = BackendChannel::directChannel;
     if (storage.loginUser) {
         observeUser(accountId, *storage.loginUser);
-        input.personalPresence = storage.loginUser->status;
+        input.personalUser = userData(storage.loginUser);
     }
     input.channel = [this, &storage, &sidebar, &accountId](const QString& channelId) -> std::optional<SidebarChannelData> {
         if (auto* channel = storage.getChannelById(channelId)) {

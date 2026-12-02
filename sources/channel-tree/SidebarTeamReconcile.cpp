@@ -82,11 +82,19 @@ QString destinationId(int destination)
 
 } // namespace
 
+void applySidebarUserData(SidebarTreeNode& row, const SidebarUserData& data)
+{
+    row.setData(SidebarItem::UserIdRole, data.id);
+    row.setData(SidebarItem::PresenceRole, data.presence);
+    row.setData(SidebarItem::CustomStatusNameRole, data.customStatusName);
+    row.setData(SidebarItem::CustomStatusTextRole, data.customStatusText);
+}
+
 void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& data)
 {
     row.setText(data.label);
     row.setData(SidebarItem::ChannelTypeRole, data.type);
-    row.setData(SidebarItem::PresenceRole, data.presence);
+    applySidebarUserData(row, data.user);
     row.setData(SidebarItem::MutedRole, data.muted);
     row.setData(SidebarItem::UnreadRole, data.unread);
     row.setData(SidebarItem::MentionedRole, data.mentioned);
@@ -104,6 +112,7 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
     auto* row = new SidebarTreeNode;
     row->setData(SidebarItem::KindRole, SidebarItem::Channel);
     row->setData(SidebarItem::IdRole, channelId);
+    row->setData(SidebarItem::ChannelIdRole, channelId);
     row->setData(SidebarItem::AccountIdRole, accountId);
     row->setData(SidebarItem::TeamIdRole, teamId);
     row->setFlags((row->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
@@ -151,7 +160,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         if (destination == SidebarItem::PersonalDestination) {
             row->setData(SidebarItem::ChannelTypeRole, input.personalChannelType);
             row->setData(SidebarItem::ChannelIdRole, input.personalChannelId);
-            row->setData(SidebarItem::PresenceRole, input.personalPresence);
+            applySidebarUserData(*row, input.personalUser);
         }
         if (created) {
             teamItem.addChild(row);
@@ -241,9 +250,9 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         }
         categoryItem->setText(categoryDisplayName(*category));
         categoryItem->setData(SidebarItem::TeamIdRole, teamId);
-        // Both controls are paint-only accessories in the existing row.
-        // Keep the quick + for Channels/DMs; every server category also gets
-        // a menu button in the adjacent slot, without changing row height.
+        // Expose the category kind and action capabilities, not their desktop
+        // button geometry; any frontend can choose how to present them.
+        categoryItem->setData(SidebarItem::CategoryTypeRole, category->type);
         const bool quickAdd = category->type == QLatin1String("channels")
             || category->type == QLatin1String("direct_messages");
         categoryItem->setData(SidebarItem::CategoryActionRole, quickAdd);

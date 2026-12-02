@@ -281,6 +281,12 @@ QHash<int, QByteArray> SidebarTreeModel::roleNames() const
     names.insert(SidebarItem::ConversationSearchExcludedRole, "searchExcluded");
     names.insert(SidebarItem::CategoryCollapsedRole, "categoryCollapsed");
     names.insert(SidebarItem::UrgentRole, "urgent");
+    names.insert(SidebarItem::UserIdRole, "userId");
+    names.insert(SidebarItem::CustomStatusNameRole, "customStatusName");
+    names.insert(SidebarItem::CustomStatusTextRole, "customStatusText");
+    names.insert(SidebarItem::CategoryTypeRole, "categoryType");
+    names.insert(SidebarItem::CategoryActionRole, "categoryAction");
+    names.insert(SidebarItem::CategoryMenuRole, "categoryMenu");
     return names;
 }
 

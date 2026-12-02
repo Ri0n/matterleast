@@ -58,7 +58,7 @@ enum Role {
     MutedRole,
     MentionedRole,
     PresenceRole,
-    CustomStatusEmojiRole, // Presentation only: never include emoji in sort/filter keys
+    CustomStatusEmojiRole, // Optional desktop decoration; semantic status is below
     UnreadRole,
     LifetimeRole,
     ChannelTypeRole,
@@ -79,6 +79,10 @@ enum Role {
     AccountIdRole,
     CategoryCollapsedRole,
     UrgentRole,
+    UserIdRole,
+    CustomStatusNameRole,
+    CustomStatusTextRole,
+    CategoryTypeRole,
 };
 
 } // namespace SidebarItem

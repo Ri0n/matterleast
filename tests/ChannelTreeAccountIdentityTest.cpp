@@ -647,7 +647,7 @@ private slots:
         QVERIFY(!source.backend(owner.id()));
         QVERIFY(source.observeUser(owner.id(), *user));
         QVERIFY(!source.observeUser(owner.id(), *user));
-        QSignalSpy visuals(&source, &SidebarChannelSources::userVisualsChanged);
+        QSignalSpy visuals(&source, &SidebarChannelSources::userPresenceChanged);
         emit user->onStatusChanged();
         QCOMPARE(visuals.count(), 1);
         source.detach(owner.id(), false);
@@ -718,8 +718,19 @@ private slots:
         emit peer->onStatusChanged();
         QCOMPARE(dmRow->data(SidebarItem::PresenceRole).toString(), peer->status);
         QCOMPARE(dmDuplicate->data(SidebarItem::PresenceRole).toString(), peer->status);
+        QCOMPARE(dmRow->data(SidebarItem::UserIdRole).toString(), peer->id);
+        QCOMPARE(dmRow->data(SidebarItem::ChannelIdRole).toString(), dm->id);
+        peer->props.customStatus.emoji = QStringLiteral(":coffee:");
+        peer->props.customStatus.text = QStringLiteral("Coffee break");
+        emit peer->onCustomStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::CustomStatusNameRole).toString(), QStringLiteral("coffee"));
+        QCOMPARE(dmDuplicate->data(SidebarItem::CustomStatusTextRole).toString(), QStringLiteral("Coffee break"));
+        QSignalSpy presence(&sources, &SidebarChannelSources::userPresenceChanged);
+        emit peer->onAvatarChanged();
+        QCOMPARE(presence.count(), 0);
         auto* personal = sidebarPersonalRow(*team);
         QVERIFY(personal);
+        QCOMPARE(personal->data(SidebarItem::UserIdRole).toString(), storage.loginUser->id);
         storage.loginUser->status = QStringLiteral("dnd");
         emit storage.loginUser->onStatusChanged();
         QCOMPARE(personal->data(SidebarItem::PresenceRole).toString(), storage.loginUser->status);
