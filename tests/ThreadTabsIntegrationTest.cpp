@@ -1,6 +1,7 @@
 #include <memory>
 #include <QtTest>
 #include <QJsonArray>
+#include <QFile>
 #include <QAction>
 #include <QComboBox>
 #include <QTimer>
@@ -37,6 +38,10 @@
 #include "backend/ThreadFollowService.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCreateService.h"
+#include "backend/AttachmentUploadService.h"
+#include "backend/types/BackendNewPollData.h"
+#include "backend/types/BackendPoll.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/ChannelQuickList.h"
@@ -138,6 +143,8 @@ public:
     int accountChannelResponses = 0;
     int sidebarCategoryRequests = 0;
     int delayMs = 0;
+    int pollCommands = 0;
+    int attachmentUploads = 0;
     int replyCount = 3;
     int returnedReplies = 0;
     bool failPost = false;
@@ -184,7 +191,15 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (sidebarPut) {
+                    if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
+                        body = R"({"trigger":"poll"})";
+                    } else if (url.path() == "/api/v4/commands/execute") {
+                        ++pollCommands;
+                        body = "{}";
+                    } else if (url.path() == "/api/v4/files") {
+                        ++attachmentUploads;
+                        body = R"({"file_infos":[{"id":"file-1"}]})";
+                    } else if (sidebarPut) {
                         sidebarMutations.append(sidebarPayload);
                         failed = rejectSidebarMutation;
                         if (!failed) {
@@ -392,6 +407,100 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void pollSubmissionIsConfirmedByServiceWithoutComposer()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("poll-service"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto data = PostCreateService::parsePollCommand(
+            QStringLiteral("/poll \\"Question --anonymous\\" \\"one\\" \\"two\\" --anonymous-creator --progress --votes=2"),
+            rootId(1), QStringLiteral("team"));
+        QCOMPARE(data.question, QStringLiteral("Question --anonymous"));
+        QVERIFY(!data.isAnonymous);
+        QVERIFY(data.isAnonymousCreator);
+        QVERIFY(data.showProgress);
+        QCOMPARE(data.maxVotes, 2);
+        QCOMPARE(data.options.size(), 2);
+        int completions = 0;
+        bool success = false;
+        backend.postCreator().submitPoll(*channel, data, [&](bool ok) {
+            ++completions;
+            success = ok;
+        });
+        QTRY_COMPARE(server.pollCommands, 1);
+        QTest::qWait(50);
+        QCOMPARE(completions, 0); // Command HTTP 200 is not acknowledgement.
+        auto* generated = channel->addPost(post(1, 1));
+        QVERIFY(generated);
+        generated->poll = std::make_unique<BackendPoll>(QStringLiteral("poll-id"), QJsonObject{});
+        generated->poll->title = data.question;
+        generated->poll->options = {{QStringLiteral("one (0)"), {}, {}},
+                                    {QStringLiteral("two (0)"), {}, {}}};
+        generated->root_id = rootId(2);
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 0);
+        generated->root_id = data.rootId;
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 1);
+        QVERIFY(success);
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 1);
+    }
+
+    void attachmentBatchReusesStagedUploadWithoutComposer()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("upload-batch"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("attachment.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("attachment"), qint64(10));
+        file.close();
+        auto& uploads = backend.attachmentUploads();
+        const QString id = uploads.stage(*channel, path);
+        QVERIFY(!id.isEmpty());
+        QObject receiver;
+        int completions = 0;
+        QString error;
+        QList<PendingAttachment> result;
+        uploads.resolveBatch(*channel, {{id, path, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 1);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(result.size(), 1);
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 1);
+        uploads.resolveBatch(*channel, {{id, path, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 1);
+    }
+
     void navigationServiceUsesOptionalPresentationBinding()
     {
         Backend backend;

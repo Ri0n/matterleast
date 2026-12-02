@@ -7,6 +7,9 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QStringList>
+#include <QRegularExpression>
+#include <QTimer>
+#include <utility>
 
 #include "Backend.h"
 #include "NetworkRequest.h"
@@ -14,6 +17,8 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/BackendPoll.h"
+#include "backend/types/BackendTeam.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/QuotedReplyFormat.h"
 
@@ -49,6 +54,43 @@ QString buildMatterpollCommand(const QString& trigger, const BackendNewPollData&
     }
     parts.push_back(QStringLiteral("--votes=%1").arg(pollData.maxVotes));
     return parts.join(QLatin1Char(' '));
+}
+
+// The service owns acknowledgement even when the initiating widget disappears.
+class PollSubmission final : public QObject
+{
+public:
+    PollSubmission(QObject* parent, PostCreateService::ResultCallback callback)
+        : QObject(parent), callback_(std::move(callback)) {}
+    bool finished = false;
+    void finish(bool success)
+    {
+        if (finished)
+            return;
+        finished = true;
+        auto callback = std::move(callback_);
+        deleteLater();
+        if (callback)
+            callback(success);
+    }
+private:
+    PostCreateService::ResultCallback callback_;
+};
+
+bool matchesPoll(const BackendPost& post, const QString& channelId,
+                 const BackendNewPollData& data)
+{
+    if (post.channel_id != channelId || post.root_id != data.rootId
+        || !post.poll || post.poll->title != data.question
+        || post.poll->options.size() < data.options.size())
+        return false;
+    for (int i = 0; i < data.options.size(); ++i) {
+        const QString expected = data.options.at(i)
+            + (data.showProgress ? QStringLiteral(" (0)") : QString());
+        if (post.poll->options.at(i).name != expected)
+            return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -219,98 +261,124 @@ void PostCreateService::editPost(const BackendPost& post, const QString& message
              attachments, std::move(callback));
 }
 
+BackendNewPollData PostCreateService::parsePollCommand(
+    const QString& command, const QString& rootId, const QString& teamId)
+{
+    BackendNewPollData data;
+    data.rootId = rootId;
+    data.commandTeamId = teamId;
+    int position = 5;
+    // Preserve the existing quoted question/options syntax. Flags are parsed
+    // outside the quoted arguments, never from the question itself.
+    while (true) {
+        const int first = command.indexOf(QLatin1Char('"'), position);
+        const int last = first < 0 ? -1 : command.indexOf(QLatin1Char('"'), first + 1);
+        if (first < 0 || last < 0)
+            break;
+        const QString argument = command.mid(first + 1, last - first - 1);
+        position = last + 1;
+        if (argument.isEmpty())
+            break;
+        if (data.question.isEmpty())
+            data.question = argument;
+        else
+            data.options.push_back(argument);
+    }
+    const QString flags = command.mid(position);
+    const auto hasFlag = [&flags](const QString& flag) {
+        return QRegularExpression(QStringLiteral("(?:^|\\s)--%1(?:\\s|$)")
+            .arg(QRegularExpression::escape(flag))).match(flags).hasMatch();
+    };
+    data.isAnonymous = hasFlag(QStringLiteral("anonymous"));
+    data.isAnonymousCreator = hasFlag(QStringLiteral("anonymous-creator"));
+    data.showProgress = hasFlag(QStringLiteral("progress"));
+    data.allowAddOptions = hasFlag(QStringLiteral("public-add-option"));
+    const auto votes = QRegularExpression(QStringLiteral("(?:^|\\s)--votes=(\\d+)(?:\\s|$)")).match(flags);
+    if (votes.hasMatch())
+        data.maxVotes = votes.captured(1).toInt();
+    return data;
+}
+
 void PostCreateService::submitPoll(BackendChannel& channel,
                                    const BackendNewPollData& pollData,
                                    ResultCallback callback)
 {
-    // Matterpoll's interactive-dialog API is intentionally not used here: its
-    // create handler is hard-coded to option1..option3. The slash-command path
-    // accepts an arbitrary option list and supports the same poll settings.
     const QString channelId = channel.id;
-    QString teamId = pollData.commandTeamId;
-    if (teamId.isEmpty() && channel.team) {
-        teamId = channel.team->id;
-    }
-    if (teamId.isEmpty()) {
-        qWarning().noquote() << "Poll command has no team execution context: channel="
-                             << channelId;
-        if (callback) {
+    QString teamId = channel.team ? channel.team->id : pollData.commandTeamId;
+    const QString key = channelId + QLatin1Char('/') + pollData.rootId;
+    QSet<QString> uniqueOptions;
+    for (const QString& option : pollData.options)
+        if (!option.trimmed().isEmpty())
+            uniqueOptions.insert(option.trimmed());
+    if (&channel.storage != &backend.getStorage() || channelId.isEmpty()
+        || teamId.isEmpty() || pollData.question.trimmed().isEmpty()
+        || uniqueOptions.size() != pollData.options.size() || uniqueOptions.size() < 2
+        || activePolls_.contains(key)) {
+        if (callback)
             callback(false);
-        }
         return;
     }
 
-    const BackendNewPollData commandPollData = pollData;
-    QPointer<PostCreateService> guard(this);
-
+    // Matterpoll has no pending_post_id. Serialize submissions in one thread
+    // so two local requests cannot consume the same matching bot post.
+    activePolls_.insert(key);
+    auto* operation = new PollSubmission(this,
+        [this, key, callback = std::move(callback)](bool success) mutable {
+            activePolls_.remove(key);
+            if (callback)
+                callback(success);
+        });
+    QPointer<PollSubmission> pending(operation);
+    QPointer<BackendChannel> channelGuard(&channel);
+    connect(&backend, &Backend::sessionEnding, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
+    connect(&channel, &QObject::destroyed, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
+    QTimer::singleShot(60000, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
     NetworkRequest configurationRequest(backend.networkSession(), NetworkRequest::matterpoll,
                                         QStringLiteral("configuration"));
     httpConnector.get(configurationRequest, HttpResponseCallback(
-        [guard, channelId, teamId, commandPollData,
-         callback = std::move(callback)](QVariant configurationStatus,
-                                         const QJsonDocument& configurationDocument) mutable {
-            if (!guard) {
+        [this, pending, channelGuard, channelId, teamId, pollData](
+            QVariant status, const QJsonDocument& document) {
+            if (!pending || pending->finished || !channelGuard)
                 return;
-            }
-            if (configurationStatus.toInt() != QNetworkReply::NoError
-                || !configurationDocument.isObject()) {
-                qWarning().noquote()
-                    << "Matterpoll configuration request failed: networkError="
-                    << configurationStatus.toInt();
-                if (callback) {
-                    callback(false);
-                }
+            const QString trigger = document.object().value(QStringLiteral("trigger")).toString().trimmed();
+            if (status.toInt() != QNetworkReply::NoError || trigger.isEmpty()) {
+                pending->finish(false);
                 return;
             }
 
-            const QString trigger = configurationDocument.object()
-                .value(QStringLiteral("trigger")).toString().trimmed();
-            if (trigger.isEmpty()) {
-                qWarning() << "Matterpoll configuration returned an empty trigger";
-                if (callback) {
-                    callback(false);
-                }
-                return;
-            }
-
-            NetworkRequest request(guard->backend.networkSession(), QStringLiteral("commands/execute"));
-            QJsonObject json {
+            // Arm before issuing the command: the websocket post may win the
+            // race with its HTTP response. A 200 alone proves no poll creation.
+            connect(channelGuard.data(), &BackendChannel::onNewPost, pending.data(),
+                    [pending, channelId, pollData](const BackendPost& post) {
+                        if (pending && !pending->finished && matchesPoll(post, channelId, pollData))
+                            pending->finish(true);
+                    });
+            NetworkRequest request(backend.networkSession(), QStringLiteral("commands/execute"));
+            const QJsonObject json {
                 {QStringLiteral("channel_id"), channelId},
-                {QStringLiteral("command"), buildMatterpollCommand(trigger, commandPollData)},
-                {QStringLiteral("root_id"), commandPollData.rootId},
+                {QStringLiteral("command"), buildMatterpollCommand(trigger, pollData)},
+                {QStringLiteral("root_id"), pollData.rootId},
                 {QStringLiteral("team_id"), teamId},
             };
-
-            qInfo().noquote() << "Poll command submit: channel=" << channelId
-                              << "root=" << commandPollData.rootId
-                              << "team=" << teamId
-                              << "trigger=/" << trigger
-                              << "options=" << commandPollData.options.size();
-
             const QByteArrayCreator payload(json);
-            guard->httpConnector.post(request, payload, HttpResponseCallback(
-                [callback = std::move(callback)](QVariant status,
-                                                 QByteArray response,
-                                                 const QNetworkReply& reply) mutable {
-                    const bool transportSuccess = status.toInt() == QNetworkReply::NoError;
-                    const int httpStatus = reply.attribute(
-                        QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                    qInfo().noquote() << "Poll command submit finished: networkError="
-                                      << status.toInt()
-                                      << "httpStatus=" << httpStatus
-                                      << "bytes=" << response.size()
-                                      << "transportSuccess=" << transportSuccess;
-                    if (!transportSuccess && !response.trimmed().isEmpty()) {
-                        qWarning().noquote() << "Poll command submit response:"
+            httpConnector.post(request, payload, HttpResponseCallback(
+                [pending](QVariant status, QByteArray response, const QNetworkReply& reply) {
+                    if (!pending || pending->finished)
+                        return;
+                    const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                    if (status.toInt() != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
+                        qWarning().noquote() << "Matterpoll command failed:" << httpStatus
                                              << QString::fromUtf8(response.left(1024));
-                    }
-
-                    // A successful command HTTP response is not a reliable poll
-                    // acknowledgement: plugins may return HTTP 200 while posting
-                    // an ephemeral error. Successful creation is confirmed by the
-                    // correlated Matterpoll bot post in OutgoingPostCreator.
-                    if (!transportSuccess && callback) {
-                        callback(false);
+                        pending->finish(false);
                     }
                 }));
         }));

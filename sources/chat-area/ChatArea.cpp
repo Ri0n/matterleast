@@ -851,13 +851,6 @@ void ChatArea::init()
     }
 
     auto& composer = *ui->outgoingPostCreator;
-    signalConnections.push_back(connect(&channel, &BackendChannel::onNewPost,
-                                        &composer,
-                                        &OutgoingPostCreator::onPostReceived));
-    signalConnections.push_back(connect(&channel, &BackendChannel::onPostEdited,
-                                        &composer,
-                                        &OutgoingPostCreator::onPostReceived));
-
     signalConnections.push_back(connect(ui->listWidget,
                                         &ChatLogWidget::postEditInitiated,
                                         &composer,

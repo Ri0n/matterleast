@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <QHash>
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -8,6 +10,14 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+
+// Immutable input identity shared by the editor and the durable outbox.
+struct PendingAttachment
+{
+    QString uploadId;
+    QString path;
+    QString fileId;
+};
 
 enum class AttachmentUploadState {
     Uploading,
@@ -49,6 +59,13 @@ public:
     const AttachmentUpload* upload(const QString& uploadId) const;
     bool retry(const QString& uploadId);
     void release(const QString& uploadId);
+
+    // Resolve an edit's staged files in their original order, reusing ready
+    // IDs and retrying failed uploads through the same service. The observer
+    // is independent of the upload lifetime and cancelled with receiver/session.
+    using BatchCallback = std::function<void(QList<PendingAttachment>, QString)>;
+    void resolveBatch(BackendChannel& channel, QList<PendingAttachment> attachments,
+                      QObject& receiver, BatchCallback callback);
 
 signals:
     void changed(const QString& uploadId);

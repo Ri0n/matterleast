@@ -291,6 +291,14 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     return id;
 }
 
+QString PendingPostService::newPendingPostId()
+{
+    if (!backend || !storage.loginUser)
+        return {};
+    lastPendingPostTime_ = qMax(QDateTime::currentMSecsSinceEpoch(), lastPendingPostTime_ + 1);
+    return storage.loginUser->id + QLatin1Char(':') + QString::number(lastPendingPostTime_);
+}
+
 QString PendingPostService::enqueueMessage(BackendChannel& channel, const QString& message,
                                            const QList<PendingAttachment>& attachments,
                                            const QString& rootId, const QString& replyToPostId,

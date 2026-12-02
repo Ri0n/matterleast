@@ -81,7 +81,6 @@ public:
     void restorePersistentDraft(const QString& draftKey = QString());
     void flushPersistentDraft();
 	QString pollCommandTeamId() const;
-	void armPollRealtimeAcknowledgement(const BackendNewPollData& pollData);
 	void onDragEnterEvent (QDragEnterEvent* event);
 	void onDragMoveEvent (QDragMoveEvent* event);
 	void onDropEvent (QDropEvent* event);
@@ -94,8 +93,6 @@ public slots:
     void insertImages();
 	void createPoll ();
     void showMessagePriorityMenu();
-	void onPollPostReceived(BackendPost& post);
-	void onPostReceived (BackendPost& post);
 	void sendPostButtonAction ();
 	void postEditInitiated (BackendPost& post);
 	void cancelPostEdit ();

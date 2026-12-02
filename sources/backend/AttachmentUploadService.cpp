@@ -1,6 +1,8 @@
 #include "AttachmentUploadService.h"
 
 #include <utility>
+#include <memory>
+#include <QTimer>
 
 #include <QUuid>
 #include <QPointer>
@@ -73,6 +75,86 @@ void AttachmentUploadService::release(const QString& uploadId)
     if (!uploadId.isEmpty()) {
         uploads.remove(uploadId);
     }
+}
+
+void AttachmentUploadService::resolveBatch(
+    BackendChannel& channel, QList<PendingAttachment> attachments,
+    QObject& receiver, BatchCallback callback)
+{
+    if (!callback)
+        return;
+    if (&channel.storage != &backend.getStorage()) {
+        callback({}, tr("Conversation is no longer available"));
+        return;
+    }
+    // An observer, not another upload owner. Queued evaluation permits stage()
+    // and retry() to emit synchronously without observing half a batch.
+    auto* observer = new QObject(this);
+    const QPointer<QObject> guard(observer);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    auto pending = std::make_shared<QList<PendingAttachment>>(std::move(attachments));
+    auto completion = std::make_shared<BatchCallback>(std::move(callback));
+    const auto finish = [guard, pending, completion](const QString& error) {
+        if (!guard || !*completion)
+            return;
+        auto done = std::move(*completion);
+        *completion = {};
+        guard->deleteLater();
+        done(*pending, error);
+    };
+    connect(&receiver, &QObject::destroyed, observer, [guard, completion] {
+        *completion = {};
+        if (guard)
+            guard->deleteLater();
+    });
+    connect(&backend, &Backend::sessionEnding, observer, [guard, completion] {
+        *completion = {};
+        if (guard)
+            guard->deleteLater();
+    });
+    connect(&channel, &QObject::destroyed, observer, [finish, this] {
+        finish(tr("Conversation is no longer available"));
+    });
+    const auto evaluate = [this, pending, completion, channelGuard, finish] {
+        if (!*completion)
+            return;
+        if (!channelGuard) {
+            finish(tr("Conversation is no longer available"));
+            return;
+        }
+        bool waiting = false;
+        QString error;
+        for (auto& attachment : *pending) {
+            if (!attachment.fileId.isEmpty())
+                continue;
+            const auto* record = upload(attachment.uploadId);
+            if (!record || record->channelId != channelGuard->id
+                || record->path != attachment.path) {
+                error = tr("Attachment upload could not be started");
+            } else if (record->state == AttachmentUploadState::Ready) {
+                attachment.fileId = record->fileId;
+            } else if (record->state == AttachmentUploadState::Failed) {
+                if (error.isEmpty())
+                    error = record->error.isEmpty() ? tr("Attachment upload failed") : record->error;
+            } else {
+                waiting = true;
+            }
+        }
+        if (!waiting)
+            finish(error);
+    };
+    connect(this, &AttachmentUploadService::changed, observer,
+            [evaluate](const QString&) { evaluate(); }, Qt::QueuedConnection);
+    for (auto& attachment : *pending) {
+        if (!attachment.fileId.isEmpty())
+            continue;
+        const auto* existing = upload(attachment.uploadId);
+        if (!existing || existing->channelId != channel.id || existing->path != attachment.path)
+            attachment.uploadId = stage(channel, attachment.path, attachment.uploadId);
+        else if (existing->state == AttachmentUploadState::Failed)
+            retry(attachment.uploadId);
+    }
+    QTimer::singleShot(0, observer, evaluate);
 }
 
 void AttachmentUploadService::start(const QString& uploadId)

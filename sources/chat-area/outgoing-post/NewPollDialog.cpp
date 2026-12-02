@@ -23,11 +23,9 @@
  */
 
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QSet>
 
 #include "NewPollDialog.h"
-#include "OutgoingPostCreator.h"
 #include "ui_NewPollDialog.h"
 
 namespace Mattermost {
@@ -46,51 +44,16 @@ QStringList pollOptionsFromText(const QString& text)
     return options;
 }
 
-bool hasPollFlag(const QString& command, const QString& flag)
-{
-    const QRegularExpression expression(
-        QStringLiteral("(?:^|\\s)--%1(?:\\s|$)")
-            .arg(QRegularExpression::escape(flag)));
-    return expression.match(command).hasMatch();
-}
-
 } // namespace
 
 NewPollDialog::NewPollDialog(QWidget* parent, BackendNewPollData initialPollData)
     : QDialog(parent)
     , ui(new Ui::NewPollDialog)
     , rootId(initialPollData.rootId)
+    , commandTeamId(initialPollData.commandTeamId)
 {
     ui->setupUi(this);
     ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Create"));
-
-    // The legacy /poll path constructs BackendNewPollData inside the composer.
-    // Preserve the thread root from that composer so Matterpoll can create the
-    // generated post as a real thread reply. Also normalize settings here so
-    // older substring-based command parsing cannot confuse --anonymous with
-    // --anonymous-creator and can prefill newer Matterpoll settings.
-    if (const auto* creator = qobject_cast<const OutgoingPostCreator*>(parent)) {
-        if (rootId.isEmpty()) {
-            rootId = creator->rootId();
-        }
-
-        const QString command = creator->toPlainText();
-        if (command.startsWith(QStringLiteral("/poll"))) {
-            initialPollData.isAnonymous = hasPollFlag(command, QStringLiteral("anonymous"));
-            initialPollData.isAnonymousCreator =
-                hasPollFlag(command, QStringLiteral("anonymous-creator"));
-            initialPollData.showProgress = hasPollFlag(command, QStringLiteral("progress"));
-            initialPollData.allowAddOptions =
-                hasPollFlag(command, QStringLiteral("public-add-option"));
-
-            const QRegularExpression votesExpression(
-                QStringLiteral("(?:^|\\s)--votes=(\\d+)(?:\\s|$)"));
-            const QRegularExpressionMatch votesMatch = votesExpression.match(command);
-            if (votesMatch.hasMatch()) {
-                initialPollData.maxVotes = votesMatch.captured(1).toInt();
-            }
-        }
-    }
 
     connect(ui->questionValue, &QLineEdit::textChanged,
             this, &NewPollDialog::validateInput);
@@ -167,16 +130,12 @@ BackendNewPollData NewPollDialog::getData()
     }
 
     ret.rootId = rootId;
+    ret.commandTeamId = commandTeamId;
     ret.isAnonymous = ui->checkBoxAnonymous->isChecked();
     ret.isAnonymousCreator = ui->checkBoxAnonymousCreator->isChecked();
     ret.showProgress = ui->checkBoxProgress->isChecked();
     ret.allowAddOptions = ui->checkBoxAllowAdditional->isChecked();
     ret.maxVotes = ui->maxVotesValue->value();
-
-    if (auto* creator = qobject_cast<OutgoingPostCreator*>(parentWidget())) {
-        ret.commandTeamId = creator->pollCommandTeamId();
-        creator->armPollRealtimeAcknowledgement(ret);
-    }
 
     return ret;
 }

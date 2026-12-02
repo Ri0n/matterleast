@@ -7,6 +7,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QSet>
 
 #include "HTTPConnector.h"
 
@@ -80,6 +81,10 @@ public:
     void editPost(const BackendPost& post, const QString& message,
                   const QList<QString>& attachments, PostCallback callback = {});
 
+    static BackendNewPollData parsePollCommand(const QString& command,
+                                              const QString& rootId,
+                                              const QString& teamId);
+    // Completion is the correlated realtime bot post, or failure/timeout.
     void submitPoll(BackendChannel& channel,
                     const BackendNewPollData& pollData,
                     ResultCallback callback = {});
@@ -93,6 +98,7 @@ private:
 
     Backend& backend;
     HTTPConnector& httpConnector;
+    QSet<QString> activePolls_;
 };
 
 } // namespace Mattermost
