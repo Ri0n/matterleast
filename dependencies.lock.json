@@ -1,7 +1,7 @@
 {
   "qca": {
-    "tag": "v3.1.2",
-    "commit": "c9c56c2c131c897e807cb417f986c071a9c53ac7",
+    "tag": "v3.4.0",
+    "commit": "af26977c71d21c112addcb891422793654a6ba27",
     "minimum_version": "3.0.10"
   },
   "qtkeychain": {
