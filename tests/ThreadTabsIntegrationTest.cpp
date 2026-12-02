@@ -244,9 +244,10 @@ public:
                         body = QJsonDocument(channels).toJson(QJsonDocument::Compact);
                     } else if (startupChannels && url.path().endsWith("/channels/categories")) {
                         ++sidebarCategoryRequests;
-                        body = !sidebarMutationSnapshot.isEmpty()
-                            ? QJsonDocument(sidebarMutationSnapshot).toJson(QJsonDocument::Compact)
-                            : malformedCategorySnapshot ? R"({"categories":[{"type":"custom"}],"order":[]})" : secondChannel
+                        if (!sidebarMutationSnapshot.isEmpty())
+                            body = QJsonDocument(sidebarMutationSnapshot).toJson(QJsonDocument::Compact);
+                        else
+                            body = malformedCategorySnapshot ? R"({"categories":[{"type":"custom"}],"order":[]})" : secondChannel
                             ? R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel","channel_other"]}],"order":["dm"]})"
                             : R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}],"order":["dm"]})";
                     }
