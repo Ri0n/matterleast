@@ -2927,6 +2927,12 @@ private slots:
         combined.setAllowedAccounts({"a", "b"});
         ViewNavigationSession onlyA("only-a");
         onlyA.setAllowedAccounts({"a"});
+        ViewNavigationSession onlyB("only-b");
+        onlyB.setAllowedAccounts({"b"});
+        ViewNavigationSession::Location savedChannel;
+        savedChannel.accountId = accountB.id();
+        savedChannel.channelId = QStringLiteral("channel");
+        QCOMPARE(onlyB.openTab(savedChannel), 0);
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
@@ -2936,7 +2942,27 @@ private slots:
         QVERIFY(tree && tabs && stack);
         const auto splitters = window.findChildren<QSplitter*>();
         QVERIFY(AccountTestSession::present(window, accountA));
+
+        // The incoming profile's View can be restored before its session is
+        // admitted to Widgets, even with a fully cached server catalog.
+        QTRY_VERIFY(accountB.conversations().teamState("team"));
+        QTRY_VERIFY(accountB.storage()->getChannelById("channel"));
+        window.setVisibleAccounts({"b"}, {}, "recent");
+        window.bindViewNavigation(&onlyB);
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(tabs->currentIndex(), 0);
+        QVERIFY(!tree->getCurrentPage());
         QVERIFY(AccountTestSession::present(window, accountB));
+        // No tab click or subsequent network signal may be required.
+        QVERIFY(tree->getCurrentPage());
+        QCOMPARE(tree->getCurrentPage()->account(), &accountB);
+        QCOMPARE(tree->getCurrentPage()->getChannel().id, savedChannel.channelId);
+        QCOMPARE(onlyB.activeTab(), 0);
+        QCOMPARE(onlyB.tabs().count(), 1);
+        QVERIFY(onlyB.currentLocation().sameDestination(savedChannel));
+
+        window.setVisibleAccounts({"a", "b"}, {}, "recent");
+        window.bindViewNavigation(&combined);
         window.selectPresentationBackend(&first);
         window.resize(1100, 700);
         window.show();

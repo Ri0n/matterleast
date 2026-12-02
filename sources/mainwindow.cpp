@@ -377,6 +377,10 @@ bool MainWindow::synchronizeAccountSession(Account& account)
     installRealtimeUiSync(source, context);
     ui->channelList->synchronizeAccountSidebar(accountId);
     ui->channelList->observeAccountSidebar(source);
+    // The active View may have restored its tabs before this session was
+    // admitted. Its cached catalog may already be complete, so no further
+    // categoriesChanged or onAllTeamChannelsPopulated signal is guaranteed.
+    NavigationUiController::instance(*this).refreshAttachedDestination(source);
     refreshQueueAccounts();
     return true;
 }
