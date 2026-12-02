@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <optional>
 
-#include <QTreeWidget>
+#include "SidebarTreeView.h"
 #include <QPointer>
 
 #include "SidebarItem.h"
@@ -30,7 +30,7 @@ class Backend;
 class BackendUser;
 class ChannelPageHost;
 
-class AttentionList : public QTreeWidget
+class AttentionList : public SidebarTreeView
 {
     Q_OBJECT
 public:
@@ -47,13 +47,13 @@ public:
     Backend* backendAt(const QPoint& pos) const
     {
         const auto* item = itemAt(pos);
-        return item ? sources_.backend(item->data(0, SidebarItem::AccountIdRole).toString()) : nullptr;
+        return item ? sources_.backend(item->data(SidebarItem::AccountIdRole).toString()) : nullptr;
     }
 
     QString channelIdAt(const QPoint& pos) const
     {
-        QTreeWidgetItem* item = itemAt(pos);
-        return item ? item->data(0, SidebarItem::ChannelIdRole).toString() : QString();
+        SidebarTreeNode* item = itemAt(pos);
+        return item ? item->data(SidebarItem::ChannelIdRole).toString() : QString();
     }
 
 signals:
@@ -68,8 +68,8 @@ protected:
 
 private:
     void updateDirectUser(const QString& accountId, const BackendUser& user);
-    void activateItem(QTreeWidgetItem* item);
-    void retainSelection(QTreeWidgetItem* item);
+    void activateItem(SidebarTreeNode* item);
+    void retainSelection(SidebarTreeNode* item);
     void openThread(Account& owner, const FollowingModel::Entry& entry);
     QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
 

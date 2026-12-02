@@ -39,8 +39,6 @@ class QSplitter;
 class QSystemTrayIcon;
 class QTabWidget;
 class QToolButton;
-class QTreeWidget;
-class QTreeWidgetItem;
 
 namespace Mattermost {
 
@@ -52,6 +50,7 @@ class BackendPost;
 class BackendTeam;
 class ChannelQuickList;
 class ChannelTree;
+class SidebarTreeView;
 class NotificationManager;
 class PostCollectionView;
 class SidebarUpdateBanner;
@@ -140,7 +139,7 @@ private:
 	void setupChannelTabs ();
 	void refreshSidebarViews ();
 	void refreshChannelUnreadFilter ();
-	void applySidebarTextFilter(QTreeWidget* tree) const;
+	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();
     void openMessageSearch();
     void openDraft(const QString& channelId, const QString& rootId,

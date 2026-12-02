@@ -49,8 +49,6 @@
 #include "ui/SidebarTabWidget.h"
 #include <QTimer>
 #include <QToolButton>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -99,27 +97,6 @@
 #include "ui/ThinSplitter.h"
 
 namespace Mattermost {
-namespace {
-
-bool filterTreeItem(QTreeWidgetItem* item, const QString& term)
-{
-	if (!item) {
-		return false;
-	}
-
-	bool childMatches = false;
-	for (int i = 0; i < item->childCount(); ++i) {
-		childMatches = filterTreeItem(item->child(i), term) || childMatches;
-	}
-
-	const bool ownMatch = term.isEmpty()
-		|| item->text(0).contains(term, Qt::CaseInsensitive);
-	const bool visible = ownMatch || childMatches;
-	item->setHidden(!visible);
-	return visible;
-}
-
-} // namespace
 
 MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     : QMainWindow(parent)
@@ -888,7 +865,7 @@ void MainWindow::setupChannelTabs()
             ui->channelList->openStoredChannelForAccount(
                 channelId, ui->channelList->accountIdForBackend(owner));
     });
-	connect(attentionList, &QTreeWidget::customContextMenuRequested, this,
+	connect(attentionList, &SidebarTreeView::customContextMenuRequested, this,
 	        [this](const QPoint& pos) {
 		const QString channelId = attentionList->channelIdAt(pos);
         if (Backend* owner = attentionList->backendAt(pos); owner && !channelId.isEmpty()) {
@@ -968,7 +945,7 @@ void MainWindow::refreshSidebarViews()
 	refreshChannelUnreadFilter();
 }
 
-void MainWindow::applySidebarTextFilter(QTreeWidget* tree) const
+void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 {
 	if (!tree) {
 		return;
@@ -976,7 +953,8 @@ void MainWindow::applySidebarTextFilter(QTreeWidget* tree) const
 
 	const QString term = sidebarFilterEdit ? sidebarFilterEdit->text().trimmed() : QString();
 	for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-		filterTreeItem(tree->topLevelItem(i), term);
+		auto* row = tree->topLevelItem(i);
+		tree->setNodeHidden(row, !term.isEmpty() && !row->text().contains(term, Qt::CaseInsensitive));
 	}
 }
 

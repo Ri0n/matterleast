@@ -1,54 +1,48 @@
 #pragma once
 
-#include <QTreeWidget>
 #include <QSet>
 #include <QMap>
 
+#include "SidebarTreeModel.h"
+
 namespace Mattermost {
 
-// Keep the actual QTreeWidget rows for unchanged destinations. Callers hold
-// the selection guard while applying a sorted projection, and set only roles
-// belonging to that row. No model reset is needed on read/profile changes.
+// Reconcile the actual flat model incrementally. Row identity and persistent
+// indexes survive reordering; no widget or selection state is needed here.
 class SidebarQueueRows
 {
 public:
     static constexpr int KeyRole = Qt::UserRole + 100;
 
-    SidebarQueueRows(QTreeWidget& tree, const QSet<QString>& desired)
-        : tree_(tree)
+    SidebarQueueRows(SidebarTreeModel& model, const QSet<QString>& desired)
+        : root_(*model.rootNode())
     {
-        for (int i = tree_.topLevelItemCount() - 1; i >= 0; --i) {
-            auto* row = tree_.topLevelItem(i);
-            const QString key = row->data(0, KeyRole).toString();
-            if (!desired.contains(key))
-                delete tree_.takeTopLevelItem(i);
+        for (int i = root_.childCount() - 1; i >= 0; --i) {
+            auto* row = root_.childNode(i);
+            const QString key = row->data(KeyRole).toString();
+            if (!desired.contains(key) || rows_.contains(key))
+                delete root_.takeChild(i);
             else
                 rows_.insert(key, row);
         }
     }
 
-    QTreeWidgetItem* place(const QString& key, int index)
+    SidebarTreeNode* place(const QString& key, int index)
     {
         auto* row = rows_.value(key);
         if (!row) {
-            row = new QTreeWidgetItem;
-            row->setData(0, KeyRole, key);
-            tree_.insertTopLevelItem(index, row);
-        } else {
-            const int previous = tree_.indexOfTopLevelItem(row);
-            if (previous != index) {
-                const bool hidden = row->isHidden();
-                tree_.takeTopLevelItem(previous);
-                tree_.insertTopLevelItem(index, row);
-                row->setHidden(hidden);
-            }
+            row = new SidebarTreeNode;
+            row->setData(KeyRole, key);
+            row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            rows_.insert(key, row);
         }
+        root_.insertChild(index, row);
         return row;
     }
 
 private:
-    QTreeWidget& tree_;
-    QMap<QString, QTreeWidgetItem*> rows_;
+    SidebarTreeNode& root_;
+    QMap<QString, SidebarTreeNode*> rows_;
 };
 
 } // namespace Mattermost

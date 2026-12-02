@@ -1,11 +1,9 @@
 #include <QtTest>
-#include <type_traits>
 
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QJsonObject>
 #include <QSignalSpy>
-#include <QTreeWidgetItem>
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
@@ -27,29 +25,19 @@ private slots:
         ChannelTree channels;
         ChannelQuickList unread;
         AttentionList attention;
-        const auto check = [](auto* view) {
-            using Row = std::remove_pointer_t<decltype(view->currentItem())>;
+        const auto check = [](SidebarTreeView* view) {
             // Exercise mouse routing without opening a modal context menu.
             view->setContextMenuPolicy(Qt::NoContextMenu);
             view->setHeaderHidden(true);
             view->setRootIsDecorated(false);
             view->resize(360, 180);
 
-            const auto addConversation = [view](const QString& label, const QString& id) -> Row* {
-                if constexpr (std::is_same_v<Row, SidebarTreeNode>) {
-                    auto* row = new SidebarTreeNode;
-                    row->setText(label);
-                    row->setData(SidebarItem::KindRole, SidebarItem::Channel);
-                    row->setData(SidebarItem::IdRole, id);
-                    view->addTopLevelItem(row);
-                    return row;
-                } else {
-                    auto* row = new Row(view);
-                    row->setText(0, label);
-                    row->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-                    row->setData(0, SidebarItem::IdRole, id);
-                    return row;
-                }
+            const auto addConversation = [view](const QString& label, const QString& id) {
+                auto* row = view->appendNode();
+                row->setText(label);
+                row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+                row->setData(SidebarItem::IdRole, id);
+                return row;
             };
             auto* active = addConversation(QStringLiteral("Current conversation"),
                                            QStringLiteral("current"));
@@ -110,9 +98,9 @@ private slots:
         QCOMPARE(view.topLevelItemCount(), 2);
         auto* active = view.topLevelItem(0);
         auto* target = view.topLevelItem(1);
-        QVERIFY(active->data(0, SidebarItem::AccountIdRole)
-                != target->data(0, SidebarItem::AccountIdRole));
-        Backend* expected = target->data(0, SidebarItem::AccountIdRole).toString() == "a"
+        QVERIFY(active->data(SidebarItem::AccountIdRole)
+                != target->data(SidebarItem::AccountIdRole));
+        Backend* expected = target->data(SidebarItem::AccountIdRole).toString() == "a"
             ? firstSession.get() : secondSession.get();
         view.setCurrentItem(active);
 

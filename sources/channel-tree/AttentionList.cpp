@@ -59,11 +59,10 @@ QString entryKey(const FollowingModel::Entry& entry)
 } // namespace
 
 AttentionList::AttentionList(QWidget* parent)
-    : QTreeWidget(parent)
+    : SidebarTreeView(parent)
     , sources_(this, [this] { refresh(); },
                [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); })
 {
-    setColumnCount(1);
     setHeaderHidden(true);
     setRootIsDecorated(false);
     setIndentation(0);
@@ -81,8 +80,8 @@ AttentionList::AttentionList(QWidget* parent)
         refresh();
     });
 
-    connect(this, &QTreeWidget::currentItemChanged, this,
-            [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+    connect(this, &SidebarTreeView::currentItemChanged, this,
+            [this](SidebarTreeNode* current, SidebarTreeNode*) {
         if (refreshing_ || !current) {
             return;
         }
@@ -132,7 +131,7 @@ void AttentionList::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    QTreeWidgetItem* pressedItem = nullptr;
+    SidebarTreeNode* pressedItem = nullptr;
     if (event) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         pressedItem = itemAt(event->position().toPoint());
@@ -142,14 +141,14 @@ void AttentionList::mousePressEvent(QMouseEvent* event)
     }
 
     const QString accountId = pressedItem
-        ? pressedItem->data(0, SidebarItem::AccountIdRole).toString() : QString();
+        ? pressedItem->data(SidebarItem::AccountIdRole).toString() : QString();
     auto* account = sources_.account(accountId);
     if (event && event->button() == Qt::MiddleButton && pressedItem && account) {
         auto* model = &account->following();
         const QString channelId =
-            pressedItem->data(0, SidebarItem::ChannelIdRole).toString();
+            pressedItem->data(SidebarItem::ChannelIdRole).toString();
         const QString threadId =
-            pressedItem->data(0, SidebarItem::ThreadIdRole).toString();
+            pressedItem->data(SidebarItem::ThreadIdRole).toString();
         const FollowingModel::Entry* entry =
             model->findEntry(channelId, threadId);
         if (!entry && retainedEntry_ && retainedAccountId_ == accountId
@@ -176,7 +175,7 @@ void AttentionList::mousePressEvent(QMouseEvent* event)
     const bool repeatActivation =
         event && event->button() == Qt::LeftButton
         && pressedItem && pressedItem == currentItem();
-    QTreeWidget::mousePressEvent(event);
+    SidebarTreeView::mousePressEvent(event);
     if (repeatActivation && pressedItem == currentItem()) {
         activateItem(pressedItem);
     }
@@ -188,17 +187,17 @@ void AttentionList::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    QTreeWidget::mouseReleaseEvent(event);
+    SidebarTreeView::mouseReleaseEvent(event);
 }
 
-void AttentionList::retainSelection(QTreeWidgetItem* item)
+void AttentionList::retainSelection(SidebarTreeNode* item)
 {
     retainedEntry_.reset();
-    retainedAccountId_ = item ? item->data(0, SidebarItem::AccountIdRole).toString() : QString();
+    retainedAccountId_ = item ? item->data(SidebarItem::AccountIdRole).toString() : QString();
     auto* account = item ? sources_.account(retainedAccountId_) : nullptr;
     if (!account) return;
-    const QString channelId = item->data(0, SidebarItem::ChannelIdRole).toString();
-    const QString threadId = item->data(0, SidebarItem::ThreadIdRole).toString();
+    const QString channelId = item->data(SidebarItem::ChannelIdRole).toString();
+    const QString threadId = item->data(SidebarItem::ThreadIdRole).toString();
     if (const auto* entry = account->following().findEntry(channelId, threadId)) {
         retainedEntry_ = *entry;
     }
@@ -225,18 +224,18 @@ void AttentionList::refreshThreads()
     sources_.refreshThreads();
 }
 
-void AttentionList::activateItem(QTreeWidgetItem* item)
+void AttentionList::activateItem(SidebarTreeNode* item)
 {
     if (refreshing_ || !item) return;
-    const QString accountId = item->data(0, SidebarItem::AccountIdRole).toString();
+    const QString accountId = item->data(SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
     if (!account) return;
     auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
 
-    const QString channelId = item->data(0, SidebarItem::ChannelIdRole).toString();
-    const QString threadId = item->data(0, SidebarItem::ThreadIdRole).toString();
+    const QString channelId = item->data(SidebarItem::ChannelIdRole).toString();
+    const QString threadId = item->data(SidebarItem::ThreadIdRole).toString();
     if (channelId.isEmpty()) {
         return;
     }
@@ -462,16 +461,16 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
     if (!channel) return;
     for (int i = 0; i < topLevelItemCount(); ++i) {
         auto* item = topLevelItem(i);
-        if (item->data(0, SidebarItem::AccountIdRole).toString() != accountId
-            || item->data(0, SidebarItem::KindRole).toInt() != SidebarItem::Channel
-            || item->data(0, SidebarItem::IdRole).toString() != channel->id)
+        if (item->data(SidebarItem::AccountIdRole).toString() != accountId
+            || item->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel
+            || item->data(SidebarItem::IdRole).toString() != channel->id)
             continue;
         if (auto* current = owner->storage()->getUserById(user.id))
             sources_.observeUser(accountId, *current);
-        item->setData(0, SidebarItem::PresenceRole, user.status);
-        item->setData(0, SidebarItem::CustomStatusEmojiRole,
+        item->setData(SidebarItem::PresenceRole, user.status);
+        item->setData(SidebarItem::CustomStatusEmojiRole,
                       UserStatusEmoji::pixmap(owner->emojiRegistry(), user, 18, font()));
-        item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
+        item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user.avatar)));
     }
 }
 
@@ -509,7 +508,7 @@ void AttentionList::refresh()
     if (selectionRefreshTimer_->isActive()) {
         bool obsoleteRows = false;
         for (int i = 0; i < topLevelItemCount(); ++i)
-            if (!sources_.account(topLevelItem(i)->data(0, SidebarItem::AccountIdRole).toString())) {
+            if (!sources_.account(topLevelItem(i)->data(SidebarItem::AccountIdRole).toString())) {
                 obsoleteRows = true;
                 break;
             }
@@ -580,8 +579,8 @@ void AttentionList::refresh()
             || owner->storage()->getChannelById(display.entry.channelId)))
             desired.insert(display.key());
     }
-    SidebarQueueRows rows(*this, desired);
-    QTreeWidgetItem* restoreItem = nullptr;
+    SidebarQueueRows rows(*sidebarModel(), desired);
+    SidebarTreeNode* restoreItem = nullptr;
     int row = 0;
 
     for (const DisplayEntry& display : std::as_const(displayEntries)) {
@@ -590,18 +589,18 @@ void AttentionList::refresh()
         if (!account || !desired.contains(display.key())) continue;
         const FollowingModel::Entry& entry = display.entry;
         auto* item = rows.place(display.key(), row++);
-        item->setData(0, SidebarItem::AccountIdRole, display.accountId);
-        QFont font = item->font(0);
+        item->setData(SidebarItem::AccountIdRole, display.accountId);
+        QFont font = this->font();
         font.setBold(display.attention);
         font.setUnderline(entry.urgent);
-        item->setFont(0, font);
-        item->setData(0, SidebarItem::ChannelIdRole, entry.channelId);
-        item->setData(0, SidebarItem::ThreadIdRole, entry.threadId);
-        item->setData(0, SidebarItem::TeamIdRole, entry.teamId);
-        item->setData(0, SidebarItem::UnreadRole, display.attention);
-        item->setData(0, SidebarItem::MentionedRole,
+        item->setData(Qt::FontRole, font);
+        item->setData(SidebarItem::ChannelIdRole, entry.channelId);
+        item->setData(SidebarItem::ThreadIdRole, entry.threadId);
+        item->setData(SidebarItem::TeamIdRole, entry.teamId);
+        item->setData(SidebarItem::UnreadRole, display.attention);
+        item->setData(SidebarItem::MentionedRole,
                       entry.mentioned || entry.unreadMentions > 0);
-        item->setData(0, SidebarItem::MutedRole, entry.muted);
+        item->setData(SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
             BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
@@ -610,25 +609,25 @@ void AttentionList::refresh()
                 continue;
             }
 
-            item->setText(0, channel->display_name);
-            item->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            item->setData(0, SidebarItem::IdRole, channel->id);
-            item->setData(0, SidebarItem::ChannelTypeRole, channel->type);
-            item->setToolTip(0, channel->getTeamAndChannelName());
+            item->setText(channel->display_name);
+            item->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            item->setData(SidebarItem::IdRole, channel->id);
+            item->setData(SidebarItem::ChannelTypeRole, channel->type);
+            item->setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
                 BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
-                    item->setData(0, SidebarItem::CustomStatusEmojiRole,
+                    item->setData(SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
                                       account->emojiRegistry(), *user, 18, this->font()));
-                    item->setData(0, SidebarItem::PresenceRole, user->status);
+                    item->setData(SidebarItem::PresenceRole, user->status);
                     sources_.observeUser(display.accountId, *user);
                 }
                 if (!user) {
-                    item->setIcon(0, QIcon());
-                    item->setData(0, SidebarItem::PresenceRole, QVariant());
-                    item->setData(0, SidebarItem::CustomStatusEmojiRole, QVariant());
+                    item->setData(Qt::DecorationRole, QIcon());
+                    item->setData(SidebarItem::PresenceRole, QVariant());
+                    item->setData(SidebarItem::CustomStatusEmojiRole, QVariant());
                     QPointer<AttentionList> guard(this);
                     if (owner) UserProfileService::instance(*owner).ensureUser(
                         channel->name, [guard](const BackendUser*) {
@@ -637,22 +636,22 @@ void AttentionList::refresh()
                             }
                         });
                 } else {
-                    item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
+                    item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
                     if (account->avatars())
                         account->avatars()->ensureAvatar(*user);
                 }
             } else {
-                item->setIcon(0, ChannelIcons::conversation(channel->type));
+                item->setData(Qt::DecorationRole, ChannelIcons::conversation(channel->type));
             }
         } else {
             BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*account, entry));
-            item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
-            item->setData(0, SidebarItem::IdRole, entry.threadId);
-            item->setData(0, SidebarItem::ChannelTypeRole,
+            item->setText(threadLabel(*account, entry));
+            item->setData(SidebarItem::KindRole, SidebarItem::Thread);
+            item->setData(SidebarItem::IdRole, entry.threadId);
+            item->setData(SidebarItem::ChannelTypeRole,
                           channel ? channel->type : BackendChannel::publicChannel);
-            item->setToolTip(0, followingMessageToolTip(entry.message));
-            item->setIcon(0, ChannelIcons::thread());
+            item->setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
+            item->setData(Qt::DecorationRole, ChannelIcons::thread());
         }
 
         if (!selectedKey.isEmpty() && display.key() == selectedKey) {

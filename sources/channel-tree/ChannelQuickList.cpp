@@ -66,11 +66,10 @@ QString compactMessage(QString message)
 } // namespace
 
 ChannelQuickList::ChannelQuickList(QWidget* parent)
-    : QTreeWidget(parent)
+    : SidebarTreeView(parent)
     , sources_(this, [this] { refresh(); },
                [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); })
 {
-    setColumnCount(1);
     setHeaderHidden(true);
     setRootIsDecorated(false);
     setIndentation(0);
@@ -81,27 +80,27 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
     setItemDelegate(new ChannelItemDelegate(this));
     header()->setSectionResizeMode(0, QHeaderView::Stretch);
 
-    connect(this, &QTreeWidget::currentItemChanged, this,
-            [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+    connect(this, &SidebarTreeView::currentItemChanged, this,
+            [this](SidebarTreeNode* current, SidebarTreeNode*) {
         if (refreshing_ || retainedKey_.isEmpty()) {
             return;
         }
         const QString currentKey = current
-            ? current->data(0, FollowingKeyRole).toString() : QString();
+            ? current->data(FollowingKeyRole).toString() : QString();
         if (currentKey != retainedKey_) {
             releaseSelectionRetention();
         }
     });
 
-    connect(this, &QTreeWidget::customContextMenuRequested, this,
+    connect(this, &SidebarTreeView::customContextMenuRequested, this,
             [this](const QPoint& pos) {
-        QTreeWidgetItem* item = itemAt(pos);
+        SidebarTreeNode* item = itemAt(pos);
         if (!item) {
             return;
         }
-        const QString channelId = item->data(0, SidebarItem::ChannelIdRole).toString();
+        const QString channelId = item->data(SidebarItem::ChannelIdRole).toString();
         if (!channelId.isEmpty()) {
-            if (auto* owner = sources_.backend(item->data(0, SidebarItem::AccountIdRole).toString()))
+            if (auto* owner = sources_.backend(item->data(SidebarItem::AccountIdRole).toString()))
                 emit channelContextMenuRequested(channelId, viewport()->mapToGlobal(pos), owner);
         }
     });
@@ -145,7 +144,7 @@ void ChannelQuickList::keyPressEvent(QKeyEvent* event)
         event->accept();
         return;
     }
-    QTreeWidget::keyPressEvent(event);
+    SidebarTreeView::keyPressEvent(event);
 }
 
 void ChannelQuickList::mousePressEvent(QMouseEvent* event)
@@ -155,7 +154,7 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    QTreeWidgetItem* pressedItem = nullptr;
+    SidebarTreeNode* pressedItem = nullptr;
     if (event) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         pressedItem = itemAt(event->position().toPoint());
@@ -165,13 +164,13 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
     }
 
     auto* account = pressedItem
-        ? sources_.account(pressedItem->data(0, SidebarItem::AccountIdRole).toString()) : nullptr;
+        ? sources_.account(pressedItem->data(SidebarItem::AccountIdRole).toString()) : nullptr;
     if (event && event->button() == Qt::MiddleButton && pressedItem && account) {
         auto* model = &account->following();
         const QString channelId =
-            pressedItem->data(0, SidebarItem::ChannelIdRole).toString();
+            pressedItem->data(SidebarItem::ChannelIdRole).toString();
         const QString threadId =
-            pressedItem->data(0, SidebarItem::ThreadIdRole).toString();
+            pressedItem->data(SidebarItem::ThreadIdRole).toString();
         const FollowingModel::Entry* entry =
             model->findEntry(channelId, threadId);
         if (entry || (threadId.isEmpty() && !channelId.isEmpty())) {
@@ -192,9 +191,10 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
     }
 
     const bool leftActivation = event && event->button() == Qt::LeftButton;
-    QTreeWidget::mousePressEvent(event);
-    if (leftActivation && pressedItem) {
-        activateItem(pressedItem);
+    const QPersistentModelIndex pressed(indexFromItem(pressedItem));
+    SidebarTreeView::mousePressEvent(event);
+    if (leftActivation && pressed.isValid()) {
+        activateItem(itemFromIndex(pressed));
     }
 }
 
@@ -204,12 +204,12 @@ void ChannelQuickList::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    QTreeWidget::mouseReleaseEvent(event);
+    SidebarTreeView::mouseReleaseEvent(event);
 }
 
 void ChannelQuickList::showEvent(QShowEvent* event)
 {
-    QTreeWidget::showEvent(event);
+    SidebarTreeView::showEvent(event);
     sources_.refreshThreads();
 }
 
@@ -218,16 +218,16 @@ void ChannelQuickList::refreshThreads()
     sources_.refreshThreads();
 }
 
-void ChannelQuickList::activateItem(QTreeWidgetItem* current)
+void ChannelQuickList::activateItem(SidebarTreeNode* current)
 {
     if (refreshing_ || !current) return;
-    const QString accountId = current->data(0, SidebarItem::AccountIdRole).toString();
+    const QString accountId = current->data(SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
     if (!account) return;
     auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
-    const QString key = current->data(0, FollowingKeyRole).toString();
+    const QString key = current->data(FollowingKeyRole).toString();
     const bool repeatedActivation =
         !key.isEmpty() && lastActivatedKey_ == key;
     if (retainedKey_ != key) {
@@ -237,8 +237,8 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     retainedKey_ = key;
     retainedAccountId_ = accountId;
 
-    const QString channelId = current->data(0, SidebarItem::ChannelIdRole).toString();
-    const QString threadId = current->data(0, SidebarItem::ThreadIdRole).toString();
+    const QString channelId = current->data(SidebarItem::ChannelIdRole).toString();
+    const QString threadId = current->data(SidebarItem::ThreadIdRole).toString();
     // Only treat this row as a Following destination when that source is
     // enabled. The same channel may be present through Channels alone.
     const FollowingModel::Entry* modelEntry = unreadFilters_.following
@@ -602,7 +602,7 @@ void ChannelQuickList::refresh()
     });
 
     const QString selectedKey = currentItem()
-        ? currentItem()->data(0, FollowingKeyRole).toString() : QString();
+        ? currentItem()->data(FollowingKeyRole).toString() : QString();
 
     QSet<QString> desired;
     uint32_t unreadCount = 0;
@@ -620,9 +620,8 @@ void ChannelQuickList::refresh()
         emit unreadCountChanged(unreadCount);
     }
     QSignalBlocker blockSelection(this);
-    channelItems_.clear();
-    SidebarQueueRows rows(*this, desired);
-    QTreeWidgetItem* itemToRestore = nullptr;
+    SidebarQueueRows rows(*sidebarModel(), desired);
+    SidebarTreeNode* itemToRestore = nullptr;
     int row = 0;
 
     for (const Candidate& candidate : std::as_const(candidates)) {
@@ -630,15 +629,15 @@ void ChannelQuickList::refresh()
         if (!account || !desired.contains(candidate.key)) continue;
         const FollowingModel::Entry& entry = candidate.entry;
         auto* item = rows.place(candidate.key, row++);
-        item->setData(0, SidebarItem::AccountIdRole, candidate.accountId);
-        item->setData(0, FollowingKeyRole, candidate.key);
-        item->setData(0, SidebarItem::UnreadRole, entry.requiresAttention());
-        item->setData(0, SidebarItem::MentionedRole,
+        item->setData(SidebarItem::AccountIdRole, candidate.accountId);
+        item->setData(FollowingKeyRole, candidate.key);
+        item->setData(SidebarItem::UnreadRole, entry.requiresAttention());
+        item->setData(SidebarItem::MentionedRole,
                       entry.mentioned || entry.unreadMentions > 0);
-        item->setData(0, SidebarItem::ChannelIdRole, entry.channelId);
-        item->setData(0, SidebarItem::ThreadIdRole, entry.threadId);
-        item->setData(0, SidebarItem::TeamIdRole, entry.teamId);
-        item->setData(0, SidebarItem::MutedRole, entry.muted);
+        item->setData(SidebarItem::ChannelIdRole, entry.channelId);
+        item->setData(SidebarItem::ThreadIdRole, entry.threadId);
+        item->setData(SidebarItem::TeamIdRole, entry.teamId);
+        item->setData(SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
             BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
@@ -647,42 +646,41 @@ void ChannelQuickList::refresh()
                 continue;
             }
 
-            item->setText(0, channel->display_name);
-            item->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
-            item->setData(0, SidebarItem::IdRole, channel->id);
-            item->setData(0, SidebarItem::ChannelTypeRole, channel->type);
-            item->setToolTip(0, channel->getTeamAndChannelName());
+            item->setText(channel->display_name);
+            item->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            item->setData(SidebarItem::IdRole, channel->id);
+            item->setData(SidebarItem::ChannelTypeRole, channel->type);
+            item->setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
                 BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
-                    item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
-                    item->setData(0, SidebarItem::PresenceRole, user->status);
-                    item->setData(0, SidebarItem::CustomStatusEmojiRole,
+                    item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+                    item->setData(SidebarItem::PresenceRole, user->status);
+                    item->setData(SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
                                       account->emojiRegistry(), *user, 18, font()));
                     sources_.observeUser(candidate.accountId, *user);
                 } else {
-                    item->setIcon(0, QIcon());
-                    item->setData(0, SidebarItem::PresenceRole, QVariant());
-                    item->setData(0, SidebarItem::CustomStatusEmojiRole, QVariant());
+                    item->setData(Qt::DecorationRole, QIcon());
+                    item->setData(SidebarItem::PresenceRole, QVariant());
+                    item->setData(SidebarItem::CustomStatusEmojiRole, QVariant());
                 }
             } else {
-                item->setIcon(0, ChannelIcons::groupConversation());
+                item->setData(Qt::DecorationRole, ChannelIcons::groupConversation());
             }
-            channelItems_.insert(candidate.key, item);
         } else {
             BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*account, entry));
-            item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
-            item->setData(0, SidebarItem::IdRole, entry.threadId);
-            item->setData(0, SidebarItem::ChannelTypeRole,
+            item->setText(threadLabel(*account, entry));
+            item->setData(SidebarItem::KindRole, SidebarItem::Thread);
+            item->setData(SidebarItem::IdRole, entry.threadId);
+            item->setData(SidebarItem::ChannelTypeRole,
                           channel ? channel->type : BackendChannel::publicChannel);
-            item->setToolTip(0, followingMessageToolTip(entry.message));
+            item->setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
             if (channel && channel->type == BackendChannel::privateChannel) {
-                item->setIcon(0, ChannelIcons::privateChannel());
+                item->setData(Qt::DecorationRole, ChannelIcons::privateChannel());
             } else {
-                item->setIcon(0, ChannelIcons::channel());
+                item->setData(Qt::DecorationRole, ChannelIcons::channel());
             }
         }
 
@@ -709,19 +707,19 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
         return;
     }
 
-    QTreeWidgetItem* item = channelItems_.value(
-        SidebarQueueSources::key(accountId, QStringLiteral("c:") + channel->id), nullptr);
+    const auto occurrences = sidebarModel()->channelRows().value({accountId, channel->id});
+    auto* item = occurrences.isEmpty() ? nullptr : occurrences.first();
     if (!item) {
         return;
     }
 
     if (auto* current = account->storage()->getUserById(user.id))
         sources_.observeUser(accountId, *current);
-    item->setData(0, SidebarItem::PresenceRole, user.status);
-    item->setData(0, SidebarItem::CustomStatusEmojiRole,
+    item->setData(SidebarItem::PresenceRole, user.status);
+    item->setData(SidebarItem::CustomStatusEmojiRole,
                   UserStatusEmoji::pixmap(
                       account->emojiRegistry(), user, 18, font()));
-    item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
+    item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user.avatar)));
     viewport()->update();
 }
 

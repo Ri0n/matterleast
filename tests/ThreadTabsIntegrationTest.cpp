@@ -2817,13 +2817,13 @@ private slots:
         QCOMPARE(list.topLevelItemCount(), 2);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
-        const auto findRow = [](const QTreeWidget& queue, const QString& account) {
+        const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
             for (int i = 0; i < queue.topLevelItemCount(); ++i) {
                 auto* row = queue.topLevelItem(i);
-                if (row->data(0, SidebarItem::AccountIdRole).toString() == account)
+                if (row->data(SidebarItem::AccountIdRole).toString() == account)
                     return row;
             }
-            return static_cast<QTreeWidgetItem*>(nullptr);
+            return static_cast<SidebarTreeNode*>(nullptr);
         };
         auto* a = findRow(list, "a");
         auto* b = findRow(list, "b");
@@ -2831,6 +2831,8 @@ private slots:
         auto* attentionB = findRow(attention, "b");
         QVERIFY(attentionA && attentionB && attentionA != attentionB);
         QVERIFY(a && b && a != b);
+        const QPersistentModelIndex unreadA(list.indexFromItem(a));
+        const QPersistentModelIndex attentionIndex(attention.indexFromItem(attentionA));
         list.setCurrentItem(a);
         firstModel.markPostUnread("channel", "same-thread", "new-post", 3000);
         QCOMPARE(findRow(list, "a"), a);
@@ -2838,6 +2840,8 @@ private slots:
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
+        QCOMPARE(list.itemFromIndex(unreadA), a);
+        QCOMPARE(attention.itemFromIndex(attentionIndex), attentionA);
 
         // Suspending one account must preserve its queue rows, selection and
         // account-qualified model subscriptions even after session destruction.
