@@ -68,7 +68,7 @@ endif()
 
 # Both system-version minimums and fetched-source SHAs come from one lock.
 include(cmake/MatterLeastDependencyLock.cmake)
-# QCA 3.1.0 is the single locked source on Windows, Linux and macOS.
+# Keep the bundled QCA source revision in the dependency lock.
 matterleast_load_dependency(qca MATTERLEAST_QCA_LOCK)
 matterleast_load_dependency(qtkeychain MATTERLEAST_QTKEYCHAIN_LOCK)
 
