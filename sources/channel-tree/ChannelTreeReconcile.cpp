@@ -6,7 +6,6 @@
 #include "ChannelTree.h"
 
 #include <QItemSelectionModel>
-#include <algorithm>
 #include <QPointer>
 #include <QScopedValueRollback>
 #include <QSet>
@@ -14,6 +13,7 @@
 #include <QTreeWidgetItemIterator>
 
 #include "VirtualDestinationBlock.h"
+#include "SidebarTeamProjection.h"
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/ConversationsManager.h"
@@ -277,43 +277,18 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         moveChild(teamItem, row, destinationIndex++);
     }
 
-    QMap<QString, QStringList> desiredChannels;
-    QMap<QString, QSet<QString>> searchMatches;
-    for (const QString& categoryId : state.order) {
-        const SidebarCategory* category = state.category(categoryId);
-        if (!category) {
-            continue;
-        }
-        const auto* current = currentChannelFor(storage);
-        QStringList ids = sidebar.visibleChannelIds(*category, true, current);
-        if (_visibleAccountRootIds.size() > 1) {
-            // DM/GM have one combined branch per View. They must not also
-            // appear beneath each account's team, including Favorites.
-            ids.erase(std::remove_if(ids.begin(), ids.end(),
-                [&storage](const QString& id) {
-                    const BackendChannel* channel =
-                        storage.getChannelById(id);
-                    return channel && (channel->type == BackendChannel::directChannel
-                                       || channel->type == BackendChannel::groupChannel);
-                }), ids.end());
-        }
-        if (sidebar.conversationSearchActive()
-            && category->type == QLatin1String("direct_messages")) {
-            // The directory search augments the regular projection. Keep
-            // ordinary rows alive and hide those outside the current results.
-            const QSet<QString> matches(ids.cbegin(), ids.cend());
-            searchMatches.insert(categoryId, matches);
-            for (const QString& id : sidebar.visibleChannelIds(*category, false, current)) {
-                if (!matches.contains(id)) {
-                    ids.append(id);
-                }
-            }
-        }
-        if (category->type == QStringLiteral("favorites") && personalChannel) {
-            ids.removeAll(personalChannel->id);
-        }
-        desiredChannels.insert(categoryId, std::move(ids));
-    }
+    const auto* current = currentChannelFor(storage);
+    const auto projection = projectSidebarTeam(
+        state, _visibleAccountRootIds.size() > 1, sidebar.conversationSearchActive(),
+        personalChannel ? personalChannel->id : QString(),
+        [&sidebar, current](const SidebarCategory& category, bool applySearch) {
+            return sidebar.visibleChannelIds(category, applySearch, current);
+        },
+        [&storage](const QString& id) {
+            const auto* channel = storage.getChannelById(id);
+            return channel && (channel->type == BackendChannel::directChannel
+                               || channel->type == BackendChannel::groupChannel);
+        });
 
     QMap<QString, QTreeWidgetItem*> categories;
     for (int i = 0; i < teamItem.childCount(); ++i) {
@@ -329,7 +304,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     QMap<QString, QList<QTreeWidgetItem*>> movableChannels;
     for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
         QSet<QString> desired;
-        const QStringList desiredIds = desiredChannels.value(it.key());
+        const QStringList desiredIds = projection.channelIds.value(it.key());
         for (const QString& id : desiredIds) {
             desired.insert(id);
         }
@@ -355,15 +330,8 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
 
     const int categoryStart = VirtualDestinationBlock::size();
     int categoryIndex = 0;
-    QSet<QString> seenCategories;
-    for (const QString& categoryId : state.order) {
+    for (const QString& categoryId : projection.categoryOrder) {
         const SidebarCategory* category = state.category(categoryId);
-        if (!category || seenCategories.contains(categoryId)
-            || (_visibleAccountRootIds.size() > 1
-                && category->type == QLatin1String("direct_messages"))) {
-            continue;
-        }
-        seenCategories.insert(categoryId);
 
         QTreeWidgetItem* categoryItem = categories.value(categoryId, nullptr);
         if (!categoryItem) {
@@ -399,8 +367,8 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     for (ActiveCategory& entry : active) {
         QTreeWidgetItem* categoryItem = entry.item;
         int rowIndex = 0;
-        const auto matches = searchMatches.constFind(entry.category->id);
-        for (const QString& channelId : desiredChannels.value(entry.category->id)) {
+        const auto matches = projection.searchMatches.constFind(entry.category->id);
+        for (const QString& channelId : projection.channelIds.value(entry.category->id)) {
             BackendChannel* channel = storage.getChannelById(channelId);
             if (!channel) {
                 continue;
@@ -441,7 +409,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
                 static_cast<ChannelItem*>(row)->setMuted(muted);
             }
             moveChild(*categoryItem, row, rowIndex++);
-            const bool excluded = matches != searchMatches.cend() && !matches->contains(channelId);
+            const bool excluded = matches != projection.searchMatches.cend() && !matches->contains(channelId);
             if (row->data(0, SidebarItem::ConversationSearchExcludedRole).toBool() != excluded) {
                 row->setData(0, SidebarItem::ConversationSearchExcludedRole, excluded);
                 row->setHidden(excluded);

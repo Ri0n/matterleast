@@ -21,6 +21,8 @@ matterleast_add_headless_model_test(account-list-model-test AccountListModelTest
 matterleast_add_headless_model_test(workspace-layout-test WorkspaceLayoutTest.cpp)
 matterleast_add_headless_model_test(workspace-account-catalog-test WorkspaceAccountCatalogTest.cpp)
 matterleast_add_headless_model_test(navigation-tabs-model-test NavigationTabsModelTest.cpp)
+matterleast_add_headless_model_test(sidebar-channel-move-policy-test SidebarChannelMovePolicyTest.cpp)
+matterleast_add_headless_model_test(sidebar-manual-order-test SidebarManualOrderTest.cpp)
 
 add_executable(ml-options-test "${_matterleast_headless_test_source_dir}/MLOptionsTest.cpp")
 target_link_libraries(ml-options-test PRIVATE matterleast-settings Qt${QT_VERSION_MAJOR}::Test)

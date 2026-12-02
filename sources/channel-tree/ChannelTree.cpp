@@ -1939,50 +1939,19 @@ void ChannelTree::moveChannel(ChannelItem* item,
 
     const QString sourceCategoryId = sourceCategoryItem->data(0, ItemIdRole).toString();
     const QString channelId = item->data(0, ItemIdRole).toString();
-    const SidebarCategory* sourceCategory = state->category(sourceCategoryId);
-    const SidebarCategory* targetCategory = state->category(targetCategoryId);
-    if (!sourceCategory || !targetCategory || targetCategory->teamId != teamId
-        || channelId.isEmpty()) {
-        return;
-    }
-
     const SidebarTeamState before = *state;
-    SidebarTeamState optimistic = before;
-    SidebarCategory* sourceUpdate = optimistic.category(sourceCategoryId);
-    SidebarCategory* targetUpdate = optimistic.category(targetCategoryId);
-    if (!sourceUpdate || !targetUpdate) {
+    const auto* current = currentChannelFor(owner->getStorage());
+    const auto prepared = prepareSidebarChannelMove(
+        before, teamId, sourceCategoryId, targetCategoryId, channelId,
+        targetChannelId, afterTarget, explicitPosition,
+        [&sidebar, current](const SidebarCategory& category, bool applySearch) {
+            return sidebar.visibleChannelIds(category, applySearch, current);
+        });
+    if (!prepared)
         return;
-    }
 
-    bool changed = false;
+    const SidebarTeamState& optimistic = *prepared;
     const bool sameCategory = sourceCategoryId == targetCategoryId;
-    if (sameCategory) {
-        // DnD is relative to the visible sorted order, NOT the server's
-        // channel_ids order, which may be arbitrary in an alpha/recent group.
-        if (sourceUpdate->sorting != QLatin1String("manual")) {
-            sourceUpdate->channelIds = sidebarManualOrder(
-                sourceUpdate->channelIds, sidebar.visibleChannelIds(*sourceCategory, true, currentChannelFor(owner->getStorage())));
-        }
-        changed = reorderSidebarChannel(sourceUpdate->channelIds, channelId,
-                                        targetChannelId, afterTarget);
-        if (changed) {
-            sourceUpdate->sorting = QStringLiteral("manual");
-        }
-    } else {
-        if (explicitPosition && targetUpdate->sorting != QLatin1String("manual")) {
-            targetUpdate->channelIds = sidebarManualOrder(
-                targetUpdate->channelIds, sidebar.visibleChannelIds(*targetCategory, true, currentChannelFor(owner->getStorage())));
-        }
-        changed = moveSidebarChannel(sourceUpdate->channelIds, targetUpdate->channelIds,
-                                     channelId, targetChannelId, afterTarget);
-        if (changed && explicitPosition) {
-            targetUpdate->sorting = QStringLiteral("manual");
-        }
-    }
-    if (!changed) {
-        return;
-    }
-
     const quint64 mutation = ++sidebarMutationGeneration[teamKey];
     sidebar.applyLocalTeamState(teamId, optimistic);
     if (TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr)) {

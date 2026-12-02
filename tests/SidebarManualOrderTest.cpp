@@ -20,6 +20,58 @@ private slots:
         QCOMPARE(sidebarManualOrder(stored, displayed), displayed);
     }
 
+    void semanticMovePreservesHiddenMembershipAndSorting()
+    {
+        SidebarTeamState state;
+        SidebarCategory source;
+        source.id = QStringLiteral("source");
+        source.teamId = QStringLiteral("team");
+        source.sorting = QStringLiteral("alpha");
+        source.channelIds = QStringList{"hidden", "d", "b", "a"};
+        SidebarCategory target = source;
+        target.id = QStringLiteral("target");
+        target.sorting = QStringLiteral("recent");
+        target.channelIds = QStringList{"hidden2", "z", "c"};
+        state.categories.insert(source.id, source);
+        state.categories.insert(target.id, target);
+        const auto visible = [](const SidebarCategory& category, bool) {
+            return category.id == QLatin1String("source")
+                ? QStringList{"a", "b", "d"} : QStringList{"c", "z"};
+        };
+
+        const auto reordered = prepareSidebarChannelMove(
+            state, "team", "source", "source", "d", "a", false, true, visible);
+        QVERIFY(reordered);
+        QCOMPARE(reordered->category("source")->channelIds,
+                 (QStringList{"d", "a", "b", "hidden"}));
+        QCOMPARE(reordered->category("source")->sorting, QStringLiteral("manual"));
+
+        const auto moved = prepareSidebarChannelMove(
+            state, "team", "source", "target", "d", "z", false, true, visible);
+        QVERIFY(moved);
+        QCOMPARE(moved->category("source")->channelIds, (QStringList{"hidden", "b", "a"}));
+        QCOMPARE(moved->category("source")->sorting, QStringLiteral("alpha"));
+        QCOMPARE(moved->category("target")->channelIds, (QStringList{"c", "d", "z", "hidden2"}));
+        QCOMPARE(moved->category("target")->sorting, QStringLiteral("manual"));
+
+        const auto appended = prepareSidebarChannelMove(
+            state, "team", "source", "target", "d", {}, false, false, visible);
+        QVERIFY(appended);
+        QCOMPARE(appended->category("target")->channelIds, (QStringList{"hidden2", "z", "c", "d"}));
+        QCOMPARE(appended->category("target")->sorting, QStringLiteral("recent"));
+        QCOMPARE(state.category("source")->channelIds, source.channelIds);
+        QCOMPARE(state.category("target")->channelIds, target.channelIds);
+
+        QVERIFY(!prepareSidebarChannelMove(state, "team", "source", "target",
+                                           "missing", "c", false, true, visible));
+        QVERIFY(!prepareSidebarChannelMove(state, "team", "source", "target",
+                                           "d", "missing", false, true, visible));
+        QVERIFY(!prepareSidebarChannelMove(state, "other-team", "source", "target",
+                                           "d", "c", false, true, visible));
+        QVERIFY(!prepareSidebarChannelMove(state, "team", "source", "source",
+                                           "b", "d", false, true, visible));
+    }
+
     void dragInSortedCategoryUsesVisualAnchor()
     {
         QStringList order = sidebarManualOrder(
