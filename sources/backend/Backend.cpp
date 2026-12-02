@@ -230,13 +230,12 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 PostRepository* repository, ConversationsManager* conversations,
+                 ConversationsManager* conversations,
                  std::shared_ptr<EmojiRegistry> emojiRegistry)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
-,_posts(repository)
 ,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_standaloneEmojiRegistry(!emojiRegistry)
@@ -361,10 +360,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     // account's shared registry is bound only after identity verification.
     if (_standaloneEmojiRegistry)
         CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
-    // Standalone protocol fixtures retain a local repository. Managed accounts
-    // attach their retained repository only after identity verification.
-    if (!repository)
-        postRepository();
 }
 
 Backend::~Backend()
@@ -687,10 +682,6 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         return;
     }
     storage.attachSession(&_networkSession);
-    // Only legacy standalone services need a local binding here. Managed
-    // services are attached by their composing Account after adoption.
-    if (_posts && _posts->parent() == this)
-        _posts->setBackend(this);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
 
@@ -778,7 +769,6 @@ void Backend::resetSession(bool clearStorage)
         // Account-owned projections are cleared by their owner. Only the
         // legacy services owned by a standalone Backend are local resources.
         if (_conversations && _conversations->parent() == this) _conversations->clear();
-        if (_posts && _posts->parent() == this) _posts->clear();
         storage.reset();
     } else
         storage.localPostDeleteTracker.clear();
@@ -2391,15 +2381,6 @@ ConversationsManager& Backend::conversations()
     if (_conversations->parent() == this && !_sessionEndingNotified)
         _conversations->setBackend(this);
     return *_conversations;
-}
-
-PostRepository& Backend::postRepository()
-{
-    if (!_posts) {
-        _posts = new PostRepository(storage, this, &conversations());
-        _posts->setBackend(this);
-    }
-    return *_posts;
 }
 
 Storage& Backend::getStorage ()

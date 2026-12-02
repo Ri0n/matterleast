@@ -69,7 +69,7 @@ public:
     // The composing owner supplies retained data and services; Backend has
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
-            PostRepository* repository = nullptr, ConversationsManager* conversations = nullptr,
+            ConversationsManager* conversations = nullptr,
             std::shared_ptr<EmojiRegistry> emojiRegistry = {});
     // End the session while preserving the externally supplied data store.
     void suspendSession();
@@ -335,7 +335,6 @@ public:
     // Account-scoped transport. Ordinary services reuse this manager/queue;
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
-    PostRepository& postRepository();
     ConversationsManager& conversations();
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
@@ -479,7 +478,6 @@ private:
     const std::shared_ptr<Storage>   _storage;
     const QString                    _expectedIdentity;
     Storage&                         storage;
-    QPointer<PostRepository>        _posts;
     QPointer<ConversationsManager>          _conversations;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;

@@ -21,10 +21,6 @@ class ChannelPostSource : public IndexedPostSource
 {
     Q_OBJECT
 public:
-    explicit ChannelPostSource(Backend& backend,
-                               BackendChannel& channel,
-                               QObject* parent = nullptr);
-
     explicit ChannelPostSource(PostRepository& repository,
                                BackendChannel& channel,
                                QObject* parent = nullptr);

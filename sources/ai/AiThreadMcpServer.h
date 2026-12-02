@@ -12,12 +12,13 @@ class QLocalSocket;
 namespace Mattermost {
 class Backend;
 class BackendPost;
+class PostRepository;
 
 class AiThreadMcpServer final : public QObject
 {
     Q_OBJECT
 public:
-    static AiThreadMcpServer& instance(Backend& backend);
+    static AiThreadMcpServer& instance(Backend& backend, PostRepository& repository);
     QString createSession(const QString& channelId, const QString& rootId);
     void revokeSession(const QString& token);
     void setWriteEnabled(const QString& token, bool enabled);
@@ -25,7 +26,7 @@ public:
     bool listening() const { return _server.isListening(); }
 
 private:
-    explicit AiThreadMcpServer(Backend& backend);
+    explicit AiThreadMcpServer(Backend& backend, PostRepository& repository);
     struct Cursor {
         QString postId;
         quint64 createAt = 0;
@@ -59,6 +60,7 @@ private:
     QJsonObject serializePost(const BackendPost& post) const;
 
     Backend& _backend;
+    QPointer<PostRepository> _repository;
     QLocalServer _server;
     QString _endpoint;
     QHash<QString, Session> _sessions;

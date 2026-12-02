@@ -166,11 +166,6 @@ QStringList combineContext(const QStringList& before,
 
 } // namespace
 
-PostRepository& PostRepository::instance(Backend& backend)
-{
-    return backend.postRepository();
-}
-
 PostRepository::PostRepository(Storage& accountStorage, QObject* parent,
                                ConversationsManager* accountConversations)
     : QObject(parent)

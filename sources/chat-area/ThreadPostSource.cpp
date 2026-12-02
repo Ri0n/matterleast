@@ -103,15 +103,6 @@ QVector<BackendPost*> cachedThreadReplies(const BackendChannel& channel, const Q
 
 } // namespace
 
-ThreadPostSource::ThreadPostSource(Backend& backendInstance,
-                                   BackendChannel& channelInstance,
-                                   QString sourceRootId,
-                                   QObject* parent)
-    : ThreadPostSource(PostRepository::instance(backendInstance), channelInstance,
-                       std::move(sourceRootId), parent)
-{
-}
-
 ThreadPostSource::ThreadPostSource(PostRepository& repository,
                                    BackendChannel& channelInstance,
                                    QString sourceRootId,

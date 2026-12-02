@@ -205,7 +205,7 @@ void PostListWidget::ensureHoverActions()
         if (!target || target->post.isDeleted || !target->session()) {
             return;
         }
-        ChooseEmojiDialog::showFor(*target->session(), *target, [target](Emoji emoji) {
+        ChooseEmojiDialog::showFor(target->emojiRegistry(), target->session(), *target, [target](Emoji emoji) {
             if (target && !target->post.isDeleted && target->session()) {
                 target->session()->addPostReaction(target->post.id, emoji.name);
             }

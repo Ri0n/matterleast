@@ -21,7 +21,6 @@ void Backend::startAccountData()
     // services. Managed sessions have already been composed by Account.
     if (!_conversations || _conversations->parent() == this) {
         conversations();
-        postRepository();
     }
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);

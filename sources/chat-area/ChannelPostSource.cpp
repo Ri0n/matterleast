@@ -63,13 +63,6 @@ QStringList uniqueChronological(const QStringList& ids)
 
 } // namespace
 
-ChannelPostSource::ChannelPostSource(Backend& backendInstance,
-                                     BackendChannel& channelInstance,
-                                     QObject* parent)
-    : ChannelPostSource(PostRepository::instance(backendInstance), channelInstance, parent)
-{
-}
-
 ChannelPostSource::ChannelPostSource(PostRepository& repository,
                                      BackendChannel& channelInstance,
                                      QObject* parent)

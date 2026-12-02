@@ -94,7 +94,6 @@ public:
     using PostCallback = std::function<void(const PostResult&)>;
     using CollectionCallback = std::function<void(const CollectionPage&)>;
 
-    static PostRepository& instance(Backend& backend);
     explicit PostRepository(Storage& storage, QObject* parent = nullptr,
                             ConversationsManager* conversations = nullptr);
     ~PostRepository() override;

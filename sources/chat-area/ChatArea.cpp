@@ -41,6 +41,7 @@
 #include "ChatLogWidget.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadChatDialog.h"
+#include "ai/AiThreadMcpServer.h"
 #endif
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -427,8 +428,10 @@ void ChatArea::rebuildHeaderActions()
                     AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT)) return;
             auto* transport = session();
             if (!transport) return;
+            auto& server = AiThreadMcpServer::instance(*transport, account_.posts());
             auto* dialog = new AgentThreadChatDialog(
-                *transport, channel.id, root_id, window());
+                server, channel.id, root_id, window());
+            connect(transport, &Backend::sessionEnding, dialog, &QDialog::close);
             dialog->show();
             dialog->raise();
             dialog->activateWindow();
