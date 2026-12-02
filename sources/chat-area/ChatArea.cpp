@@ -254,6 +254,11 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->pinnedPostsButton->hide();
     ui->usersButton->hide();
     ui->loadOldPosts->hide();
+
+    // Embedded and detached threads both refer to the canonical channel.
+    // Membership loss destroys that channel immediately after onLeave.
+    // WA_DeleteOnClose alone would leave the thread with a dangling reference.
+    connect(&channel, &BackendChannel::onLeave, this, [this] { delete this; });
 }
 
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)

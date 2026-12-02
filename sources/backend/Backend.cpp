@@ -853,11 +853,11 @@ void Backend::retrieveUserPreferences ()
 {
 	NetworkRequest request (_networkSession, "users/" + getLoginUser().id + "/preferences");
 
-	httpConnector.get (request, HttpResponseCallback ([this](const QJsonDocument& doc) {
+	httpConnector.get (request, HttpResponseCallback ([this](const QJsonDocument& doc, const QNetworkReply& reply) {
 
 		LOG_DEBUG ("retrieveUserPreferences reply");
 
-        if (!doc.isArray()) return;
+        if (reply.error() != QNetworkReply::NoError || !doc.isArray()) return;
         QSet<QString> known;
         for (const QJsonValue& entry : doc.array()) {
             const QJsonObject pref = entry.toObject();

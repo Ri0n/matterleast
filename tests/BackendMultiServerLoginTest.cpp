@@ -218,6 +218,7 @@ public:
                     } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
                         body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
+                        ++ownChannelRequests;
                         body = QJsonDocument(ownChannels).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/")
                                && requestLine.contains("/channel_members?")) {
@@ -321,6 +322,7 @@ public:
     QByteArray id;
     QJsonArray ownTeams;
     QJsonArray ownChannels;
+    int ownChannelRequests = 0;
     QJsonArray ownMemberships;
     int historyRequests = 0;
     QJsonObject cachedPost;
@@ -914,7 +916,14 @@ private slots:
         server.ownTeams = QJsonArray{team};
         server.ownChannels = QJsonArray{channel};
         QSignalSpy recovered(session, &Backend::realtimeGapCatalogRecovered);
+        // An invalid channel must not be mistaken for authoritative removal.
+        const int requestsBefore = server.ownChannelRequests;
+        server.ownChannels = QJsonArray{QJsonObject{{"type", "O"}}};
         session->reconcileAfterEventGap();
+        QTRY_VERIFY(server.ownChannelRequests > requestsBefore);
+        QCOMPARE(recovered.size(), 0);
+        QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
+        server.ownChannels = QJsonArray{channel};
         QTRY_COMPARE(recovered.size(), 1);
         QCOMPARE(account->backend(), session);
         QCOMPARE(account->storage()->getTeamById(QStringLiteral("gap-team")), oldTeam.data());

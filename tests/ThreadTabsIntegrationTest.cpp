@@ -3341,6 +3341,22 @@ private slots:
         QVERIFY(detached->property("threadDetached").toBool());
         QCOMPARE(navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(904)),
                  detached.data());
+
+        // A gap reconciliation can revoke a channel while its thread tab
+        // and another detached thread are still materialized.
+        QPointer<ChatArea> revokedTab(tab);
+        auto* channelB = accountB.storage()->getChannelById("channel");
+        QVERIFY(channelB);
+        QPointer<ChatArea> revokedWindow(new ChatArea(&accountB, *channelB, rootId(906), nullptr));
+        revokedWindow->setProperty("threadDetached", true);
+        navigation.presentThread(revokedWindow);
+        QVERIFY(revokedWindow);
+        accountB.storage()->reconcileOwnChannels(QJsonArray{});
+        QVERIFY(!accountB.storage()->getChannelById("channel"));
+        QVERIFY(revokedTab.isNull());
+        QVERIFY(revokedWindow.isNull());
+        QVERIFY(detached);
+        QCOMPARE(accountA.storage()->getChannelById("channel"), channelA);
     }
 
 };

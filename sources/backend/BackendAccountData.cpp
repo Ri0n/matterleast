@@ -10,6 +10,42 @@
 #include "types/BackendPost.h"
 
 namespace Mattermost {
+namespace {
+
+// Validate the complete authoritative snapshot before destructive reconciliation.
+bool validTeamSnapshot(const QJsonArray& teams)
+{
+    QSet<QString> ids;
+    for (const auto& value : teams) {
+        const QString id = value.toObject().value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || ids.contains(id))
+            return false;
+        ids.insert(id);
+    }
+    return true;
+}
+
+bool validChannelSnapshot(const QJsonArray& teams, const QJsonArray& channels)
+{
+    QSet<QString> teamIds;
+    for (const auto& value : teams)
+        teamIds.insert(value.toObject().value(QStringLiteral("id")).toString());
+    QSet<QString> channelIds;
+    for (const auto& value : channels) {
+        const auto channel = value.toObject();
+        const QString id = channel.value(QStringLiteral("id")).toString();
+        const auto type = BackendChannel::getChannelType(channel);
+        if (id.isEmpty() || channelIds.contains(id) || type == BackendChannel::unknown)
+            return false;
+        if ((type == BackendChannel::publicChannel || type == BackendChannel::privateChannel)
+            && !teamIds.contains(channel.value(QStringLiteral("team_id")).toString()))
+            return false;
+        channelIds.insert(id);
+    }
+    return true;
+}
+
+} // namespace
 
 void Backend::startAccountData()
 {
@@ -76,7 +112,7 @@ void Backend::recoverCatalogSnapshot(quint64 generation, int attempt)
             if (generation != _gapRecoveryGeneration || !_gapRecoveryPending || !isLoggedIn)
                 return;
             if (reply.error() != QNetworkReply::NoError || !teams.isArray()
-                || revision != _catalogEventRevision) {
+                || !validTeamSnapshot(teams.array()) || revision != _catalogEventRevision) {
                 retry();
                 return;
             }
@@ -89,6 +125,7 @@ void Backend::recoverCatalogSnapshot(quint64 generation, int attempt)
                     // Never apply a potentially stale destructive snapshot over a
                     // newer catalog mutation. Retry the pair, not half of it.
                     if (channelReply.error() != QNetworkReply::NoError || !channels.isArray()
+                        || !validChannelSnapshot(teams, channels.array())
                         || revision != _catalogEventRevision) {
                         retry();
                         return;
