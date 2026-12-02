@@ -59,6 +59,7 @@ class BackendTeam;
 class BackendUser;
 class ChatArea;
 class ChannelPageHost;
+class ChannelItemDelegate;
 class Storage;
 class ConversationsManager;
 struct SidebarTeamState;
@@ -336,9 +337,7 @@ private:
     QPointer<QLabel>                    dragPreview;
     QTimer*                             dragScrollTimer = nullptr;
     QPoint                             dragPreviewHotSpot;
-    QPersistentModelIndex               categoryActionHoverIndex;
-    bool                                categoryActionHovered = false;
-    bool                                categoryMenuHovered = false;
+    ChannelItemDelegate*                _channelDelegate = nullptr;
     QVariantAnimation*                  sourceCollapseAnimation = nullptr;
     QVariantAnimation*                  dropGapAnimation = nullptr;
     QVector<QPersistentModelIndex>      dragSourceIndexes;

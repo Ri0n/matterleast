@@ -4,6 +4,7 @@
  */
 
 #include "ChannelTree.h"
+#include "ChannelItemDelegate.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -36,18 +37,6 @@ void stopAnimation(QVariantAnimation*& animation)
     animation->stop();
     animation->deleteLater();
     animation = nullptr;
-}
-
-qreal collapseValue(const QPersistentModelIndex& index)
-{
-    return index.isValid()
-        ? qBound<qreal>(0.0, index.data(SidebarItem::DragCollapseRole).toDouble(), 1.0)
-        : 0.0;
-}
-
-int gapValue(const QPersistentModelIndex& index, int role)
-{
-    return index.isValid() ? qMax(0, index.data(role).toInt()) : 0;
 }
 
 } // namespace
@@ -314,7 +303,7 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
         // asserted for every drag-move event.
         for (const QPersistentModelIndex& index : dragSourceIndexes) {
             if (index.isValid()) {
-                model()->setData(index, 1.0, SidebarItem::DragCollapseRole);
+                _channelDelegate->setDragCollapse(index, 1.0);
             }
         }
         setNodeHidden(source, true);
@@ -382,17 +371,14 @@ void ChannelTree::ensureDragSourceVisuals(SidebarTreeNode* source)
     // zero. Only the QDrag pixmap can then represent the dragged block.
     for (const QPersistentModelIndex& index : dragSourceIndexes) {
         if (index.isValid()) {
-            model()->setData(index, 1.0, SidebarItem::DragCollapseRole);
+            _channelDelegate->setDragCollapse(index, 1.0);
         }
     }
     setNodeHidden(source, true);
     if (sourceDragGapIndex.isValid()) {
-        model()->setData(sourceDragGapIndex,
+        _channelDelegate->setDragGap(sourceDragGapIndex,
                          sourceDragGapAfter ? 0 : draggedRowExtent,
-                         SidebarItem::DropGapBeforeRole);
-        model()->setData(sourceDragGapIndex,
-                         sourceDragGapAfter ? draggedRowExtent : 0,
-                         SidebarItem::DropGapAfterRole);
+                         sourceDragGapAfter ? draggedRowExtent : 0);
         dragGapIndexes.push_back(sourceDragGapIndex);
         currentDragGapIndex = sourceDragGapIndex;
         currentDragGapAfter = sourceDragGapAfter;
@@ -537,7 +523,7 @@ void ChannelTree::animateSourceCollapse(qreal target)
     QVector<qreal> starts;
     starts.reserve(dragSourceIndexes.size());
     for (const QPersistentModelIndex& index : dragSourceIndexes) {
-        starts.push_back(collapseValue(index));
+        starts.push_back(_channelDelegate->dragGeometry(index).collapse);
     }
 
     auto* animation = new QVariantAnimation(this);
@@ -559,7 +545,7 @@ void ChannelTree::animateSourceCollapse(qreal target)
                 continue;
             }
             const qreal current = starts[i] + (target - starts[i]) * progress;
-            model()->setData(indexes[i], current, SidebarItem::DragCollapseRole);
+            _channelDelegate->setDragCollapse(indexes[i], current);
         }
         doItemsLayout();
         viewport()->update();
@@ -601,8 +587,9 @@ void ChannelTree::animateDropGap(const QPersistentModelIndex& target,
     startBefore.reserve(gapIndexes.size());
     startAfter.reserve(gapIndexes.size());
     for (const QPersistentModelIndex& index : gapIndexes) {
-        startBefore.push_back(gapValue(index, SidebarItem::DropGapBeforeRole));
-        startAfter.push_back(gapValue(index, SidebarItem::DropGapAfterRole));
+        const auto geometry = _channelDelegate->dragGeometry(index);
+        startBefore.push_back(geometry.before);
+        startAfter.push_back(geometry.after);
     }
 
     currentDragGapIndex = target;
@@ -630,24 +617,17 @@ void ChannelTree::animateDropGap(const QPersistentModelIndex& target,
         }
         const qreal progress = value.toDouble();
 
-        // The source item is physically hidden from QTreeView layout. Only the
-        // old and new insertion gaps need animation now; keep normal
-        // dataChanged delivery so the view invalidates cached size hints.
+        // The source is hidden by the view. Animate only the insertion gaps;
+        // the delegate invalidates size hints without mutating semantic roles.
         for (qsizetype i = 0; i < gapIndexes.size(); ++i) {
-                if (!gapIndexes[i].isValid()) {
-                    continue;
-                }
-                const bool isTarget = gapIndexes[i] == target;
-                const int wantedBefore = isTarget && !after ? wantedExtent : 0;
-                const int wantedAfter = isTarget && after ? wantedExtent : 0;
-                model()->setData(gapIndexes[i],
-                                 qRound(startBefore[i]
-                                        + (wantedBefore - startBefore[i]) * progress),
-                                 SidebarItem::DropGapBeforeRole);
-            model()->setData(gapIndexes[i],
-                             qRound(startAfter[i]
-                                    + (wantedAfter - startAfter[i]) * progress),
-                             SidebarItem::DropGapAfterRole);
+            if (!gapIndexes[i].isValid())
+                continue;
+            const bool isTarget = gapIndexes[i] == target;
+            const int wantedBefore = isTarget && !after ? wantedExtent : 0;
+            const int wantedAfter = isTarget && after ? wantedExtent : 0;
+            _channelDelegate->setDragGap(gapIndexes[i],
+                qRound(startBefore[i] + (wantedBefore - startBefore[i]) * progress),
+                qRound(startAfter[i] + (wantedAfter - startAfter[i]) * progress));
         }
 
         doItemsLayout();
@@ -661,8 +641,7 @@ void ChannelTree::animateDropGap(const QPersistentModelIndex& target,
         }
         for (const QPersistentModelIndex& index : gapIndexes) {
             if (index.isValid() && index != target) {
-                model()->setData(index, 0, SidebarItem::DropGapBeforeRole);
-                model()->setData(index, 0, SidebarItem::DropGapAfterRole);
+                _channelDelegate->setDragGap(index, 0, 0);
             }
         }
         dropGapAnimation = nullptr;
@@ -719,18 +698,14 @@ void ChannelTree::restoreSourceDropGap(bool animate)
     stopAnimation(sourceCollapseAnimation);
     for (const QPersistentModelIndex& index : dragGapIndexes) {
         if (index.isValid()) {
-            model()->setData(index, 0, SidebarItem::DropGapBeforeRole);
-            model()->setData(index, 0, SidebarItem::DropGapAfterRole);
+            _channelDelegate->setDragGap(index, 0, 0);
         }
     }
     dragGapIndexes.clear();
     dragGapIndexes.push_back(sourceDragGapIndex);
-    model()->setData(sourceDragGapIndex,
-                     sourceDragGapAfter ? 0 : draggedRowExtent,
-                     SidebarItem::DropGapBeforeRole);
-    model()->setData(sourceDragGapIndex,
-                     sourceDragGapAfter ? draggedRowExtent : 0,
-                     SidebarItem::DropGapAfterRole);
+    _channelDelegate->setDragGap(sourceDragGapIndex,
+                         sourceDragGapAfter ? 0 : draggedRowExtent,
+                         sourceDragGapAfter ? draggedRowExtent : 0);
     currentDragGapIndex = sourceDragGapIndex;
     currentDragGapAfter = sourceDragGapAfter;
     currentDragGapExtent = draggedRowExtent;
@@ -756,8 +731,7 @@ void ChannelTree::clearDropGap(bool animate)
     stopAnimation(dropGapAnimation);
     for (const QPersistentModelIndex& index : dragGapIndexes) {
         if (index.isValid()) {
-            model()->setData(index, 0, SidebarItem::DropGapBeforeRole);
-            model()->setData(index, 0, SidebarItem::DropGapAfterRole);
+            _channelDelegate->setDragGap(index, 0, 0);
         }
     }
     dragGapIndexes.clear();
@@ -775,17 +749,7 @@ void ChannelTree::resetDragVisuals(bool animate)
 
     stopAnimation(dropGapAnimation);
     stopAnimation(sourceCollapseAnimation);
-    for (const QPersistentModelIndex& index : dragGapIndexes) {
-        if (index.isValid()) {
-            model()->setData(index, 0, SidebarItem::DropGapBeforeRole);
-            model()->setData(index, 0, SidebarItem::DropGapAfterRole);
-        }
-    }
-    for (const QPersistentModelIndex& index : dragSourceIndexes) {
-        if (index.isValid()) {
-            model()->setData(index, 0.0, SidebarItem::DragCollapseRole);
-        }
-    }
+    _channelDelegate->clearDragGeometry();
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front().isValid()) {
         if (SidebarTreeNode* source = itemFromIndex(dragSourceIndexes.front())) {
             setNodeHidden(source, false);

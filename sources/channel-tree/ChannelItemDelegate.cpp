@@ -63,26 +63,6 @@ bool isDraftsDestination(const QModelIndex& index)
         == SidebarItem::DraftsDestination;
 }
 
-int transientGap(const QModelIndex& index, int role)
-{
-    return qMax(0, index.data(role).toInt());
-}
-
-qreal collapseProgress(const QModelIndex& index)
-{
-    return qBound<qreal>(0.0, index.data(SidebarItem::DragCollapseRole).toDouble(), 1.0);
-}
-
-QStyleOptionViewItem contentOption(const QStyleOptionViewItem& option,
-                                   const QModelIndex& index)
-{
-    QStyleOptionViewItem result(option);
-    const int before = transientGap(index, SidebarItem::DropGapBeforeRole);
-    const int after = transientGap(index, SidebarItem::DropGapAfterRole);
-    result.rect.adjust(SidebarEdgeInset, before, -SidebarEdgeInset, -after);
-    return result;
-}
-
 QIcon symbolicDestinationIcon(const QString& path, const QColor& color)
 {
     static QHash<QString, QHash<QRgb, QIcon>> cache;
@@ -103,6 +83,62 @@ QIcon symbolicDestinationIcon(const QString& path, const QColor& color)
 ChannelItemDelegate::ChannelItemDelegate(QObject* parent)
     : QStyledItemDelegate(parent)
 {
+}
+
+ChannelItemDelegate::DragGeometry ChannelItemDelegate::dragGeometry(const QModelIndex& index) const
+{
+    return index.isValid() ? dragGeometry_.value(QPersistentModelIndex(index)) : DragGeometry{};
+}
+
+void ChannelItemDelegate::updateDragGeometry(const QModelIndex& index, const DragGeometry& geometry)
+{
+    if (!index.isValid())
+        return;
+    const auto previous = dragGeometry(index);
+    if (previous.before == geometry.before && previous.after == geometry.after
+        && previous.collapse == geometry.collapse)
+        return;
+    const QPersistentModelIndex key(index);
+    if (geometry.before == 0 && geometry.after == 0 && geometry.collapse == 0)
+        dragGeometry_.remove(key);
+    else
+        dragGeometry_.insert(key, geometry);
+    emit sizeHintChanged(index);
+}
+
+void ChannelItemDelegate::setDragGap(const QModelIndex& index, int before, int after)
+{
+    auto geometry = dragGeometry(index);
+    geometry.before = qMax(0, before);
+    geometry.after = qMax(0, after);
+    updateDragGeometry(index, geometry);
+}
+
+void ChannelItemDelegate::setDragCollapse(const QModelIndex& index, qreal progress)
+{
+    auto geometry = dragGeometry(index);
+    geometry.collapse = qBound<qreal>(0.0, progress, 1.0);
+    updateDragGeometry(index, geometry);
+}
+
+void ChannelItemDelegate::clearDragGeometry()
+{
+    const auto indexes = dragGeometry_.keys();
+    dragGeometry_.clear();
+    for (const auto& index : indexes)
+        if (index.isValid())
+            emit sizeHintChanged(index);
+}
+
+bool ChannelItemDelegate::setCategoryHover(const QModelIndex& index, bool add, bool menu)
+{
+    const QPersistentModelIndex hovered(add || menu ? index : QModelIndex());
+    if (hoverIndex_ == hovered && addHovered_ == add && menuHovered_ == menu)
+        return false;
+    hoverIndex_ = hovered;
+    addHovered_ = add;
+    menuHovered_ = menu;
+    return true;
 }
 
 void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
@@ -132,11 +168,9 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
         hint.setHeight(qMax(ChannelRowHeight, QFontMetrics(resolved.font).height() + 8));
     }
 
-    const int before = transientGap(index, SidebarItem::DropGapBeforeRole);
-    const int after = transientGap(index, SidebarItem::DropGapAfterRole);
-    const qreal collapse = collapseProgress(index);
-    const int contentHeight = qMax(0, qRound(hint.height() * (1.0 - collapse)));
-    hint.setHeight(contentHeight + before + after);
+    const auto geometry = dragGeometry(index);
+    const int contentHeight = qMax(0, qRound(hint.height() * (1.0 - geometry.collapse)));
+    hint.setHeight(contentHeight + geometry.before + geometry.after);
     return hint;
 }
 
@@ -144,12 +178,14 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                 const QStyleOptionViewItem& option,
                                 const QModelIndex& index) const
 {
-    if (isTeamRow(index) || index.data(SidebarItem::DragSourceHiddenRole).toBool()) {
+    const auto geometry = dragGeometry(index);
+    if (isTeamRow(index) || geometry.collapse >= 1.0) {
         return;
     }
 
-    const qreal collapse = collapseProgress(index);
-    QStyleOptionViewItem content = contentOption(option, index);
+    const qreal collapse = geometry.collapse;
+    QStyleOptionViewItem content(option);
+    content.rect.adjust(SidebarEdgeInset, geometry.before, -SidebarEdgeInset, -geometry.after);
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
     // over a light gray selection. Use contrast-safe pairs while keeping
@@ -205,13 +241,13 @@ void ChannelItemDelegate::paint(QPainter* painter,
         // Do not draw an always-visible hamburger on every category row.
         // The subtle vertical ellipsis appears only while the pointer is over
         // this category, and remains in the existing, palette-aware hit slot.
-        if (showMenu && index.data(SidebarItem::CategoryMenuHoveredRole).toBool()) {
+        if (showMenu && hoverIndex_ == index && menuHovered_) {
             drawAction(QStringLiteral(":/icons/dots-vertical"), showAdd ? 1 : 0,
                        false);
         }
         if (showAdd) {
             drawAction(QStringLiteral(":/icons/add"), 0,
-                       index.data(SidebarItem::CategoryActionHoveredRole).toBool());
+                       hoverIndex_ == index && addHovered_);
         }
         painter->restore();
         return;

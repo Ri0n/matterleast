@@ -80,16 +80,6 @@ QPoint dropEventPosition(const QDropEvent* event)
 #endif
 }
 
-QRect dragContentRect(const SidebarTreeNode* item, QRect rect)
-{
-    if (!item) {
-        return rect;
-    }
-    rect.adjust(0, qMax(0, item->data(SidebarItem::DropGapBeforeRole).toInt()),
-                0, -qMax(0, item->data(SidebarItem::DropGapAfterRole).toInt()));
-    return rect;
-}
-
 bool channelDropChangesPosition(SidebarTreeNode* source,
                                 SidebarTreeNode* targetCategory,
                                 const QString& targetChannelId,
@@ -240,9 +230,9 @@ ChannelTree::ChannelTree (QWidget* parent)
             }
         });
 
-    auto* categoryDelegate = new ChannelItemDelegate(this);
-    setItemDelegate(categoryDelegate);
-    connect(categoryDelegate, &ChannelItemDelegate::categoryMenuRequested,
+    _channelDelegate = new ChannelItemDelegate(this);
+    setItemDelegate(_channelDelegate);
+    connect(_channelDelegate, &ChannelItemDelegate::categoryMenuRequested,
             this, &ChannelTree::showCategoryMenu);
     setMouseTracking(true);
     setDragEnabled(true);
@@ -1437,7 +1427,9 @@ bool ChannelTree::resolveChannelDropTarget(SidebarTreeNode* source,
     if (targetKind == ChannelItemKind) {
         targetCategoryItem = target->parentNode();
         targetChannelId = target->data(ItemIdRole).toString();
-        const QRect rect = dragContentRect(target, visualItemRect(target));
+        QRect rect = visualItemRect(target);
+        const auto geometry = _channelDelegate->dragGeometry(indexFromItem(target));
+        rect.adjust(0, geometry.before, 0, -geometry.after);
         afterTarget = rect.isValid() && pos.y() >= rect.center().y();
     } else if (targetKind == CategoryItemKind) {
         targetCategoryItem = target;

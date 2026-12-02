@@ -156,12 +156,17 @@ private slots:
         const QModelIndex index = model.index(0, 0);
         QCOMPARE(delegate.sizeHint(option, index).height(), 32);
 
-        item->setData(12, SidebarItem::DropGapBeforeRole);
-        item->setData(8, SidebarItem::DropGapAfterRole);
+        QSignalSpy semanticChanges(&model, &QAbstractItemModel::dataChanged);
+        ChannelItemDelegate secondView;
+        delegate.setDragGap(index, 12, 8);
         QCOMPARE(delegate.sizeHint(option, index).height(), 52);
 
-        item->setData(0.5, SidebarItem::DragCollapseRole);
+        delegate.setDragCollapse(index, 0.5);
         QCOMPARE(delegate.sizeHint(option, index).height(), 36);
+        QCOMPARE(secondView.sizeHint(option, index).height(), 32);
+        QCOMPARE(semanticChanges.count(), 0);
+        delegate.clearDragGeometry();
+        QCOMPARE(delegate.sizeHint(option, index).height(), 32);
     }
 
     void sourceCollapseAndExternalGapConserveExtent()
@@ -187,14 +192,13 @@ private slots:
 
         for (int step = 0; step <= 4; ++step) {
             const qreal progress = step / 4.0;
-            source->setData(progress, SidebarItem::DragCollapseRole);
-            target->setData(qRound(32 * progress), SidebarItem::DropGapBeforeRole);
+            delegate.setDragCollapse(sourceIndex, progress);
+            delegate.setDragGap(targetIndex, qRound(32 * progress), 0);
             QCOMPARE(delegate.sizeHint(option, sourceIndex).height()
                          + delegate.sizeHint(option, targetIndex).height(),
                      64);
         }
 
-        source->setData(true, SidebarItem::DragSourceHiddenRole);
         QCOMPARE(delegate.sizeHint(option, sourceIndex).height(), 0);
         QCOMPARE(delegate.sizeHint(option, targetIndex).height(), 64);
     }
@@ -221,8 +225,8 @@ private slots:
         const int neighbourHeight = delegate.sizeHint(option, neighbourIndex).height();
         QCOMPARE(sourceHeight + neighbourHeight, 64);
 
-        source->setData(1.0, SidebarItem::DragCollapseRole);
-        neighbour->setData(sourceHeight, SidebarItem::DropGapBeforeRole);
+        delegate.setDragCollapse(sourceIndex, 1.0);
+        delegate.setDragGap(neighbourIndex, sourceHeight, 0);
         QCOMPARE(delegate.sizeHint(option, sourceIndex).height(), 0);
         QCOMPARE(delegate.sizeHint(option, neighbourIndex).height(), 64);
         QCOMPARE(delegate.sizeHint(option, sourceIndex).height()

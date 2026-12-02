@@ -1,4 +1,5 @@
 #include "ChannelTree.h"
+#include "ChannelItemDelegate.h"
 
 #include <QMouseEvent>
 #include <QTimer>
@@ -163,22 +164,8 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
     // the pointer finds its otherwise invisible 30 px click target.
     const bool menuHovered = hasMenu && rowRect.contains(event->pos());
 
-    if (index != categoryActionHoverIndex
-        || addHovered != categoryActionHovered
-        || menuHovered != categoryMenuHovered) {
-        const QPersistentModelIndex previous = categoryActionHoverIndex;
-        if (previous.isValid() && previous != index) {
-            model()->setData(previous, false, SidebarItem::CategoryActionHoveredRole);
-            model()->setData(previous, false, SidebarItem::CategoryMenuHoveredRole);
-        }
-        categoryActionHoverIndex = index;
-        categoryActionHovered = addHovered;
-        categoryMenuHovered = menuHovered;
-        if (index.isValid()) {
-            model()->setData(index, addHovered, SidebarItem::CategoryActionHoveredRole);
-            model()->setData(index, menuHovered, SidebarItem::CategoryMenuHoveredRole);
-        }
-    }
+    if (_channelDelegate->setCategoryHover(index, addHovered, menuHovered))
+        viewport()->update();
 
     SidebarTreeView::mouseMoveEvent(event);
 }
@@ -200,15 +187,8 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
 
 void ChannelTree::leaveEvent(QEvent* event)
 {
-    if (categoryActionHoverIndex.isValid()) {
-        model()->setData(categoryActionHoverIndex, false,
-                         SidebarItem::CategoryActionHoveredRole);
-        model()->setData(categoryActionHoverIndex, false,
-                         SidebarItem::CategoryMenuHoveredRole);
-    }
-    categoryActionHoverIndex = QPersistentModelIndex();
-    categoryActionHovered = false;
-    categoryMenuHovered = false;
+    if (_channelDelegate->setCategoryHover({}, false, false))
+        viewport()->update();
     SidebarTreeView::leaveEvent(event);
 }
 
