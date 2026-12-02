@@ -70,7 +70,7 @@ private:
     void activateItem(QTreeWidgetItem* item);
     void retainSelection(QTreeWidgetItem* item);
     void openThread(Account& owner, const FollowingModel::Entry& entry);
-    QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
+    QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
 
     SidebarQueueSources sources_;
     QPointer<AccountManager> _accountManager;

@@ -113,8 +113,7 @@ void ChannelQuickList::initialize(Account& account, Mode)
 void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
     auto* retained = accounts.value(retainedAccountId_);
-    if (sources_.account(retainedAccountId_) != retained
-        || (retained && sources_.backend(retainedAccountId_) != retained->backend()))
+    if (sources_.account(retainedAccountId_) != retained)
         releaseSelectionRetention();
     sources_.setAccounts(accounts);
     refresh();
@@ -218,7 +217,7 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     const QString accountId = current->data(0, SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
-    if (!owner || !account) return;
+    if (!account) return;
     auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
     const QString key = current->data(0, FollowingKeyRole).toString();
@@ -253,7 +252,7 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     // snapshot for click stability, without creating a second read cursor.
     if (!entry && threadId.isEmpty()
         && (unreadFilters_.channels || unreadFilters_.muted)) {
-        BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+        BackendChannel* channel = account->storage()->getChannelById(channelId);
         auto& sidebar = account->conversations();
         if (channel && includeChannelInUnread(
                 channel->type == BackendChannel::publicChannel
@@ -283,19 +282,28 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
-        emit channelSelected(channelId, owner);
+        if (owner) emit channelSelected(channelId, owner);
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
+    const BackendChannel* currentChannel = sources_.currentChannel(*account);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,
             currentChannel ? currentChannel->id : QString(),
             repeatedActivation)) {
         account->navigation().openChannel(channelId);
+        return;
+    }
+
+    if (!owner) {
+        if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
+            && channel->postIdToPost.contains(entry->firstUnreadPostId))
+            account->navigation().openPost(entry->firstUnreadPostId);
+        else
+            account->navigation().openChannel(channelId);
         return;
     }
 
@@ -398,9 +406,9 @@ void ChannelQuickList::releaseSelectionRetention()
     });
 }
 
-QString ChannelQuickList::threadLabel(Backend& owner, const FollowingModel::Entry& entry) const
+QString ChannelQuickList::threadLabel(Account& owner, const FollowingModel::Entry& entry) const
 {
-    const BackendChannel* channel = owner.getStorage().getChannelById(entry.channelId);
+    const BackendChannel* channel = owner.storage()->getChannelById(entry.channelId);
     const QString channelName = channel ? channel->display_name : entry.channelId;
     const QString snippet = compactMessage(entry.message);
     const QString prefix = entry.synthetic || entry.unreadMentions > 0
@@ -420,6 +428,15 @@ void ChannelQuickList::openThread(Account& owner, const FollowingModel::Entry& e
     if (entry.synthetic) {
         owner.following().ensureThreadsFresh();
         owner.navigation().openPost(entry.threadId);
+        return;
+    }
+
+    if (!owner.backend()) {
+        const auto* channel = owner.storage()->getChannelById(entry.channelId);
+        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
+            owner.navigation().openPost(entry.firstUnreadPostId);
+        else
+            owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
@@ -460,14 +477,12 @@ void ChannelQuickList::refresh()
     for (auto accountIt = accounts.cbegin(); accountIt != accounts.cend(); ++accountIt) {
         const QString accountId = accountIt.key();
         auto* account = accountIt.value();
-        Backend* owner = sources_.backend(accountId);
-        if (!owner) continue;
         const auto& model = account->following();
         for (const FollowingModel::Entry& entry : model.entries()) {
             if (!includeFollowingInUnread(entry.isThread(), entry.muted, unreadFilters_)) {
                 continue;
             }
-            if (entry.isThread() && !owner->getStorage().getChannelById(entry.channelId)) {
+            if (entry.isThread() && !account->storage()->getChannelById(entry.channelId)) {
                 continue;
             }
 
@@ -490,8 +505,8 @@ void ChannelQuickList::refresh()
         // The c:<channelId> key avoids duplicate Following conversation rows.
         auto& sidebar = account->conversations();
         if (unreadFilters_.channels || unreadFilters_.muted) {
-            for (auto it = owner->getStorage().channels.cbegin();
-                 it != owner->getStorage().channels.cend(); ++it) {
+            for (auto it = account->storage()->channels.cbegin();
+                 it != account->storage()->channels.cend(); ++it) {
                 BackendChannel* channel = it.value();
                 if (!channel || channel->delete_at != 0
                     || !sidebar.isChannelUnread(*channel)) {
@@ -538,9 +553,8 @@ void ChannelQuickList::refresh()
     // A read DM/GM disappears from the shared model immediately. Keep only the
     // selected row in this view so an action never removes the item under the
     // pointer; this retention must not prolong its cursor/model lifetime.
-    Backend* retainedOwner = sources_.backend(retainedAccountId_);
     auto* retainedAccount = sources_.account(retainedAccountId_);
-    if (retainedOwner && retainedAccount && retainedFromFollowing_ && unreadFilters_.following
+    if (retainedAccount && retainedFromFollowing_ && unreadFilters_.following
         && retainedEntry_ && !retainedEntry_->isThread()) {
         const QString key = SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_));
         bool present = false;
@@ -551,7 +565,7 @@ void ChannelQuickList::refresh()
             }
         }
 
-        BackendChannel* channel = retainedOwner->getStorage().getChannelById(
+        BackendChannel* channel = retainedAccount->storage()->getChannelById(
             retainedEntry_->channelId);
         const bool muted = channel
             ? retainedAccount->conversations().isChannelMuted(*channel)
@@ -584,9 +598,9 @@ void ChannelQuickList::refresh()
     QSet<QString> desired;
     uint32_t unreadCount = 0;
     for (const auto& candidate : std::as_const(candidates)) {
-        auto* owner = sources_.backend(candidate.accountId);
+        auto* owner = sources_.account(candidate.accountId);
         if (owner && (candidate.entry.isThread()
-            || owner->getStorage().getChannelById(candidate.entry.channelId))) {
+            || owner->storage()->getChannelById(candidate.entry.channelId))) {
             desired.insert(candidate.key);
             if (candidate.entry.requiresAttention())
                 ++unreadCount;
@@ -603,9 +617,8 @@ void ChannelQuickList::refresh()
     int row = 0;
 
     for (const Candidate& candidate : std::as_const(candidates)) {
-        Backend* owner = sources_.backend(candidate.accountId);
         auto* account = sources_.account(candidate.accountId);
-        if (!owner || !account || !desired.contains(candidate.key)) continue;
+        if (!account || !desired.contains(candidate.key)) continue;
         const FollowingModel::Entry& entry = candidate.entry;
         auto* item = rows.place(candidate.key, row++);
         item->setData(0, SidebarItem::AccountIdRole, candidate.accountId);
@@ -619,7 +632,7 @@ void ChannelQuickList::refresh()
         item->setData(0, SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
             if (!channel) {
                 delete item;
                 continue;
@@ -632,7 +645,7 @@ void ChannelQuickList::refresh()
             item->setToolTip(0, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
-                BackendUser* user = owner->getStorage().getUserById(channel->name);
+                BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
                     item->setData(0, SidebarItem::PresenceRole, user->status);
@@ -650,8 +663,8 @@ void ChannelQuickList::refresh()
             }
             channelItems_.insert(candidate.key, item);
         } else {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*owner, entry));
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
+            item->setText(0, threadLabel(*account, entry));
             item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
             item->setData(0, SidebarItem::IdRole, entry.threadId);
             item->setData(0, SidebarItem::ChannelTypeRole,
@@ -679,11 +692,10 @@ void ChannelQuickList::refresh()
 
 void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
-    auto* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
-    if (!owner || !account || refreshing_) return;
+    if (!account || refreshing_) return;
 
-    BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    BackendChannel* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel) {
         return;
     }
@@ -694,7 +706,7 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
         return;
     }
 
-    if (auto* current = owner->getStorage().getUserById(user.id))
+    if (auto* current = account->storage()->getUserById(user.id))
         sources_.observeUser(accountId, *current);
     item->setData(0, SidebarItem::PresenceRole, user.status);
     item->setData(0, SidebarItem::CustomStatusEmojiRole,

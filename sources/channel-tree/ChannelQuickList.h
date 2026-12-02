@@ -58,7 +58,7 @@ protected:
 private:
     void activateItem(QTreeWidgetItem* item);
     void openThread(Account& owner, const FollowingModel::Entry& entry);
-    QString threadLabel(Backend& owner, const FollowingModel::Entry& entry) const;
+    QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
     bool refreshing_ = false;

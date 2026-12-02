@@ -108,8 +108,7 @@ void AttentionList::setAccountManager(AccountManager& manager)
 void AttentionList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
     auto* retained = accounts.value(retainedAccountId_);
-    if (sources_.account(retainedAccountId_) != retained
-        || (retained && sources_.backend(retainedAccountId_) != retained->backend())) {
+    if (sources_.account(retainedAccountId_) != retained) {
         retainedEntry_.reset();
         retainedAccountId_.clear();
         lastActivatedKey_.clear();
@@ -225,7 +224,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     const QString accountId = item->data(0, SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
-    if (!owner || !account) return;
+    if (!account) return;
     auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
 
@@ -267,7 +266,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
+    const BackendChannel* currentChannel = sources_.currentChannel(*account);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,
@@ -275,14 +274,14 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
             repeatedActivation)) {
         // Keep the exact viewport on a repeated click, but still animate
         // unread root posts that are already visible in this conversation.
-        emit conversationAttentionReactivated(channelId, owner);
+        if (owner) emit conversationAttentionReactivated(channelId, owner);
         account->navigation().openChannel(channelId);
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
-        emit channelSelected(channelId, owner);
+        if (owner) emit channelSelected(channelId, owner);
         return;
     }
 
@@ -318,7 +317,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         }
     }
 
-    if (entry->resumeState == FollowingModel::ResumeState::AtEnd) {
+    if (!owner || entry->resumeState == FollowingModel::ResumeState::AtEnd) {
         account->navigation().openChannel(channelId);
         return;
     }
@@ -395,9 +394,9 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         }, rootsOnly);
 }
 
-QString AttentionList::threadLabel(Backend& owner, const FollowingModel::Entry& entry) const
+QString AttentionList::threadLabel(Account& owner, const FollowingModel::Entry& entry) const
 {
-    const BackendChannel* channel = owner.getStorage().getChannelById(entry.channelId);
+    const BackendChannel* channel = owner.storage()->getChannelById(entry.channelId);
     const QString channelName = channel ? channel->display_name : entry.channelId;
     return followingThreadLabel(channelName, entry.message);
 }
@@ -414,6 +413,15 @@ void AttentionList::openThread(Account& owner, const FollowingModel::Entry& entr
         // reconcile the shared Following model afterwards.
         owner.following().ensureThreadsFresh();
         owner.navigation().openPost(entry.threadId);
+        return;
+    }
+
+    if (!owner.backend()) {
+        const auto* channel = owner.storage()->getChannelById(entry.channelId);
+        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
+            owner.navigation().openPost(entry.firstUnreadPostId);
+        else
+            owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
@@ -492,7 +500,7 @@ void AttentionList::refresh()
     if (selectionRefreshTimer_->isActive()) {
         bool obsoleteRows = false;
         for (int i = 0; i < topLevelItemCount(); ++i)
-            if (!sources_.backend(topLevelItem(i)->data(0, SidebarItem::AccountIdRole).toString())) {
+            if (!sources_.account(topLevelItem(i)->data(0, SidebarItem::AccountIdRole).toString())) {
                 obsoleteRows = true;
                 break;
             }
@@ -500,9 +508,8 @@ void AttentionList::refresh()
         selectionRefreshTimer_->stop();
     }
     QSignalBlocker blockSelection(this);
-    Backend* retainedOwner = sources_.backend(retainedAccountId_);
     auto* retainedAccount = sources_.account(retainedAccountId_);
-    if (retainedOwner && retainedAccount && retainedEntry_) {
+    if (retainedAccount && retainedEntry_) {
         const QString retainedKey = SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_));
         bool alreadyPresent = false;
         for (const DisplayEntry& display : std::as_const(displayEntries)) {
@@ -520,7 +527,7 @@ void AttentionList::refresh()
                     current->muted, current->isThread() && !current->synthetic)) {
                 displayEntries.push_back(DisplayEntry { retainedAccountId_, *current, false });
             } else if (!retainedEntry_->isThread()) {
-                BackendChannel* channel = retainedOwner->getStorage().getChannelById(
+                BackendChannel* channel = retainedAccount->storage()->getChannelById(
                     retainedEntry_->channelId);
                 const bool muted = channel
                     ? retainedAccount->conversations().isChannelMuted(*channel)
@@ -559,9 +566,9 @@ void AttentionList::refresh()
         ? SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_)) : QString();
     QSet<QString> desired;
     for (const auto& display : std::as_const(displayEntries)) {
-        auto* owner = sources_.backend(display.accountId);
+        auto* owner = sources_.account(display.accountId);
         if (owner && (display.entry.isThread()
-            || owner->getStorage().getChannelById(display.entry.channelId)))
+            || owner->storage()->getChannelById(display.entry.channelId)))
             desired.insert(display.key());
     }
     SidebarQueueRows rows(*this, desired);
@@ -571,7 +578,7 @@ void AttentionList::refresh()
     for (const DisplayEntry& display : std::as_const(displayEntries)) {
         Backend* owner = sources_.backend(display.accountId);
         auto* account = sources_.account(display.accountId);
-        if (!owner || !account || !desired.contains(display.key())) continue;
+        if (!account || !desired.contains(display.key())) continue;
         const FollowingModel::Entry& entry = display.entry;
         auto* item = rows.place(display.key(), row++);
         item->setData(0, SidebarItem::AccountIdRole, display.accountId);
@@ -588,7 +595,7 @@ void AttentionList::refresh()
         item->setData(0, SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
             if (!channel) {
                 delete item;
                 continue;
@@ -601,7 +608,7 @@ void AttentionList::refresh()
             item->setToolTip(0, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
-                BackendUser* user = owner->getStorage().getUserById(channel->name);
+                BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
@@ -614,7 +621,7 @@ void AttentionList::refresh()
                     item->setData(0, SidebarItem::PresenceRole, QVariant());
                     item->setData(0, SidebarItem::CustomStatusEmojiRole, QVariant());
                     QPointer<AttentionList> guard(this);
-                    UserProfileService::instance(*owner).ensureUser(
+                    if (owner) UserProfileService::instance(*owner).ensureUser(
                         channel->name, [guard](const BackendUser*) {
                             if (guard) {
                                 guard->refresh();
@@ -629,8 +636,8 @@ void AttentionList::refresh()
                 item->setIcon(0, ChannelIcons::conversation(channel->type));
             }
         } else {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*owner, entry));
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
+            item->setText(0, threadLabel(*account, entry));
             item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
             item->setData(0, SidebarItem::IdRole, entry.threadId);
             item->setData(0, SidebarItem::ChannelTypeRole,

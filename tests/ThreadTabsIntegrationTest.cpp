@@ -2704,6 +2704,20 @@ private slots:
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
+
+        // Suspending one account must preserve its queue rows, selection and
+        // account-qualified model subscriptions even after session destruction.
+        firstSession.reset();
+        QVERIFY(!accountA.backend());
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
+        QCOMPARE(list.currentItem(), a);
+        firstModel.markPostUnread("channel", "same-thread", "offline-post", 3500);
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
+        firstSession = AccountTestSession::create(accountA);
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
         list.setAccounts({{"a", &accountA}});
         attention.setAccounts({{"a", &accountA}});
         QCOMPARE(attention.topLevelItemCount(), 1);
