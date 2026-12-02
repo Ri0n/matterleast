@@ -335,7 +335,7 @@ private slots:
         QVERIFY(raw.adoptNavigationContext(postId(320), context, false, false));
 
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         SourceList list(presentation);
         QSignalSpy demands(&list, &LongListWidget::rangeRequested);
@@ -388,7 +388,7 @@ private slots:
         BackendChannel channel(backend.getStorage(), channelJson(124, 0));
         ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         {
             SourceList first(presentation);
@@ -466,7 +466,7 @@ private slots:
         QVERIFY(!raw.isPostPositionAuthoritative(postId(44)));
 
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         SourceList list(presentation);
         list.resize(500, 240);
@@ -781,7 +781,7 @@ private slots:
 
         FilteredPostSource visible(raw, mainTimelinePost);
         OutboxPostSource presentation(
-            visible, PendingPostService::instance(backend),
+            visible, account.outbox(),
             channel.id, QString());
         SourceList list(presentation);
         list.resize(500, 440);
@@ -850,7 +850,7 @@ private slots:
         BackendChannel channel(backend.getStorage(), channelJson(ordinaryCount, hiddenCount));
         ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         QSignalSpy remapped(&raw, &AbstractPostSource::layoutChanged);
         SourceList list(presentation);
