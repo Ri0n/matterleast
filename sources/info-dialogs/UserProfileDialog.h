@@ -69,6 +69,8 @@ private:
 
     Ui::UserProfileDialog* ui;
     QPointer<Backend> backend;
+    QMetaObject::Connection profileResolvedConnection;
+    QMetaObject::Connection sessionEndingConnection;
     QPointer<Account> account_;
     QString userId;
 };

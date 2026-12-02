@@ -132,13 +132,6 @@ UserProfileDialog::UserProfileDialog(Account* account,
     // Reuse the cached user.props payload; do not fetch it separately.
     refreshCustomStatus(user);
     if (account && !userId.isEmpty()) {
-        if (backend) {
-            connect(&UserProfileService::instance(*backend),
-                    &UserProfileService::profileResolved, this,
-                    [this](const QString& resolvedId) {
-                if (resolvedId == userId) refreshStoredCustomStatus();
-            });
-        }
         connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                 this, [this](const QString& emojiName) {
             if (!account_) return;
@@ -154,8 +147,23 @@ UserProfileDialog::UserProfileDialog(Account* account,
     if (account) {
         connect(account, &QObject::destroyed, this, &QDialog::close);
         const auto updateSession = [this](Backend* session) {
+            disconnect(profileResolvedConnection);
+            disconnect(sessionEndingConnection);
             backend = session;
             ui->messageButton->setEnabled(session != nullptr);
+            if (session) {
+                profileResolvedConnection = connect(&UserProfileService::instance(*session),
+                    &UserProfileService::profileResolved, this,
+                    [this](const QString& resolvedId) {
+                        if (resolvedId == userId) refreshStoredCustomStatus();
+                    });
+                sessionEndingConnection = connect(session, &Backend::sessionEnding, this, [this] {
+                    disconnect(profileResolvedConnection);
+                    backend.clear();
+                    ui->messageButton->setEnabled(false);
+                });
+            }
+            refreshStoredCustomStatus();
         };
         connect(account, &Account::sessionChanged, this, updateSession);
         updateSession(account->backend());

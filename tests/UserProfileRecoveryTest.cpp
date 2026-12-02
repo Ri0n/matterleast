@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QPushButton>
 
 #include <QBuffer>
 #include <QImage>
@@ -341,6 +342,38 @@ private slots:
         user->props.customStatus = {};
         emit user->onCustomStatusChanged();
         QVERIFY(emoji->isHidden());
+    }
+
+    void profileDialogRebindsToReplacementSession()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("profile-fixture"));
+        auto session = AccountTestSession::create(account);
+        auto* user = account.storage()->addUser(userJson(), true);
+        QVERIFY(user);
+        UserProfileDialog dialog(account, *user);
+        auto* message = dialog.findChild<QPushButton*>(QStringLiteral("messageButton"));
+        auto* status = dialog.findChild<QLabel*>(QStringLiteral("customStatusText"));
+        QVERIFY(message && status);
+        QVERIFY(message->isEnabled());
+
+        session.reset();
+        QVERIFY(!message->isEnabled());
+        session = AccountTestSession::create(account);
+        QVERIFY(message->isEnabled());
+
+        // No user status signal: the replacement service must drive this
+        // already materialized dialog's refresh.
+        QJsonObject data = userJson();
+        data.insert(QStringLiteral("props"), QJsonObject{
+            {QStringLiteral("customStatus"), QString::fromUtf8(
+                QJsonDocument(QJsonObject{{"emoji", "coffee"}, {"text", "Reconnected"}})
+                    .toJson(QJsonDocument::Compact))}
+        });
+        auto* updated = account.storage()->addUser(data);
+        QCOMPARE(updated, user);
+        emit UserProfileService::instance(*session).profileResolved(user->id);
+        QCOMPARE(status->text(), QStringLiteral("Reconnected"));
     }
 
     void lateProfileUpdatesAlreadyVisibleAuthor()
