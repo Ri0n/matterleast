@@ -20,6 +20,30 @@ class SidebarRightClickTest : public QObject
     Q_OBJECT
 
 private slots:
+    void flatSearchRemainsAppliedDuringIncrementalChanges()
+    {
+        SidebarTreeView view;
+        auto* alpha = view.appendNode();
+        alpha->setText(QStringLiteral("Alpha"));
+        view.setFlatTextFilter(QStringLiteral("alp"));
+        QVERIFY(!view.isNodeHidden(alpha));
+        auto* beta = view.appendNode();
+        beta->setText(QStringLiteral("Beta"));
+        QVERIFY(view.isNodeHidden(beta));
+        const QPersistentModelIndex retained(view.indexFromItem(alpha));
+        QVERIFY(view.sidebarModel()->rootNode()->insertChild(0, beta));
+        QVERIFY(view.isNodeHidden(beta));
+        QVERIFY(!view.isNodeHidden(alpha));
+        QCOMPARE(view.itemFromIndex(retained), alpha);
+        beta->setText(QStringLiteral("Alpine"));
+        QVERIFY(!view.isNodeHidden(beta));
+        alpha->setText(QStringLiteral("Other"));
+        QVERIFY(view.isNodeHidden(alpha));
+        view.setFlatTextFilter({});
+        QVERIFY(!view.isNodeHidden(alpha));
+        QVERIFY(!view.isNodeHidden(beta));
+    }
+
     void rightClickDoesNotSelectOrOpenAnotherConversation()
     {
         ChannelTree channels;

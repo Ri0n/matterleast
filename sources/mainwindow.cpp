@@ -952,10 +952,7 @@ void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 	}
 
 	const QString term = sidebarFilterEdit ? sidebarFilterEdit->text().trimmed() : QString();
-	for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-		auto* row = tree->topLevelItem(i);
-		tree->setNodeHidden(row, !term.isEmpty() && !row->text().contains(term, Qt::CaseInsensitive));
-	}
+	tree->setFlatTextFilter(term);
 }
 
 void MainWindow::refreshChannelUnreadFilter()

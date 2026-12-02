@@ -18,8 +18,9 @@ void openFollowingThread(Account& owner, const FollowingModel::Entry& entry)
     if (entry.threadId.isEmpty() || entry.channelId.isEmpty())
         return;
     if (entry.synthetic) {
+        const QString postId = entry.threadId;
         owner.following().ensureThreadsFresh();
-        owner.navigation().openPost(entry.threadId);
+        owner.navigation().openPost(postId);
         return;
     }
 
@@ -100,11 +101,17 @@ void openFollowingConversation(Account& owner, Backend* session,
 
     const QPointer<Account> accountGuard(&owner);
     const QPointer<Backend> sessionGuard(session);
+    const QPointer<BackendChannel> channelGuard(channel);
     const auto request = owner.navigation().beginNavigation();
-    session->retrieveChannelUnreadPost(*channel,
-        [accountGuard, sessionGuard, channelId, fromFollowing, rootsOnly, request,
+    if (!accountGuard || !sessionGuard || !channelGuard
+        || accountGuard->backend() != sessionGuard.data()
+        || accountGuard->storage()->getChannelById(channelId) != channelGuard.data()
+        || !accountGuard->navigation().isNavigationCurrent(request))
+        return;
+    sessionGuard->retrieveChannelUnreadPost(*channelGuard,
+        [accountGuard, sessionGuard, channelGuard, channelId, fromFollowing, rootsOnly, request,
          stillSelected = std::move(stillSelected)](const QString& postId) {
-            if (!accountGuard || !sessionGuard
+            if (!accountGuard || !sessionGuard || !channelGuard
                 || accountGuard->backend() != sessionGuard.data()
                 || !accountGuard->navigation().isNavigationCurrent(request)
                 || !stillSelected || !stillSelected())
@@ -112,7 +119,7 @@ void openFollowingConversation(Account& owner, Backend* session,
 
             auto& owner = *accountGuard;
             const auto* channel = owner.storage()->getChannelById(channelId);
-            if (!channel)
+            if (channel != channelGuard.data())
                 return;
             const auto* entry = fromFollowing ? owner.following().findEntry(channelId) : nullptr;
             if (fromFollowing && (!entry || entry->resumeState == FollowingModel::ResumeState::AtEnd)) {

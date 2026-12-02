@@ -618,14 +618,16 @@ private slots:
 
         // The response must not dereference a retired channel or announce an
         // unread target for a new object reusing the same remote identity.
-        QSignalSpy startup(&backend, &Backend::onUnreadPostsAtStartup);
+        int startupCount = 0;
+        connect(&backend, &Backend::onUnreadPostsAtStartup, &backend,
+            [&startupCount](const BackendChannel&) { ++startupCount; });
         QString retiredTarget = QStringLiteral("unresolved");
         backend.retrieveChannelUnreadPost(*channel,
             [&retiredTarget](const QString& id) { retiredTarget = id; });
         backend.getStorage().eraseChannel(*channel);
         QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
         QVERIFY(retiredTarget.isEmpty());
-        QCOMPARE(startup.count(), 0);
+        QCOMPARE(startupCount, 0);
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()

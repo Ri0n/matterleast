@@ -22,6 +22,9 @@ public:
     bool isNodeHidden(const SidebarTreeNode* node) const;
     void setNodeHidden(const SidebarTreeNode* node, bool hidden);
     bool isNodeSelected(const SidebarTreeNode* node) const;
+    // Flat Attention/Unread projections retain their local search filter as
+    // rows are inserted, moved or renamed. Channels uses its own team policy.
+    void setFlatTextFilter(const QString& term);
     int topLevelItemCount() const { return _model->rootNode()->childCount(); }
     SidebarTreeNode* topLevelItem(int row) const;
     int indexOfTopLevelItem(const SidebarTreeNode* row) const;
@@ -49,7 +52,9 @@ protected:
     void currentChanged(const QModelIndex& current, const QModelIndex& previous) override;
 
 private:
+    void applyFlatTextFilter(int first, int last);
     SidebarTreeModel* _model;
+    QString _flatTextFilter;
 };
 
 } // namespace Mattermost

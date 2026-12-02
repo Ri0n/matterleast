@@ -1,5 +1,7 @@
 #include "SidebarTreeView.h"
 
+#include <QSignalBlocker>
+
 namespace Mattermost {
 
 bool SidebarTreeView::isNodeExpanded(const SidebarTreeNode* node) const
@@ -42,12 +44,49 @@ SidebarTreeView::SidebarTreeView(QWidget* parent)
     connect(this, &QTreeView::collapsed, this, [this](const QModelIndex& index) {
         emit itemCollapsed(itemFromIndex(index));
     });
+    connect(_model, &QAbstractItemModel::rowsInserted, this,
+        [this](const QModelIndex& parent, int first, int last) {
+            if (!_flatTextFilter.isEmpty() && !parent.isValid())
+                applyFlatTextFilter(first, last);
+        });
+    connect(_model, &QAbstractItemModel::rowsMoved, this, [this] {
+        if (!_flatTextFilter.isEmpty())
+            applyFlatTextFilter(0, topLevelItemCount() - 1);
+    });
+    connect(_model, &QAbstractItemModel::dataChanged, this,
+        [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>& roles) {
+            if (!_flatTextFilter.isEmpty() && !first.parent().isValid()
+                && (roles.isEmpty() || roles.contains(Qt::DisplayRole)))
+                applyFlatTextFilter(first.row(), last.row());
+        });
 }
 
 SidebarTreeView::~SidebarTreeView()
 {
     blockSignals(true);
     QTreeView::setModel(nullptr);
+}
+
+void SidebarTreeView::setFlatTextFilter(const QString& term)
+{
+    if (_flatTextFilter == term)
+        return;
+    _flatTextFilter = term;
+    applyFlatTextFilter(0, topLevelItemCount() - 1);
+}
+
+void SidebarTreeView::applyFlatTextFilter(int first, int last)
+{
+    const QSignalBlocker guard(this);
+    for (int i = first; i <= last; ++i) {
+        const auto* row = topLevelItem(i);
+        if (!row)
+            continue;
+        const bool hidden = !_flatTextFilter.isEmpty()
+            && !row->text().contains(_flatTextFilter, Qt::CaseInsensitive);
+        if (isRowHidden(i, QModelIndex()) != hidden)
+            setRowHidden(i, QModelIndex(), hidden);
+    }
 }
 
 SidebarTreeNode* SidebarTreeView::topLevelItem(int row) const

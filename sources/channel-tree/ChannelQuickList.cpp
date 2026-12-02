@@ -288,8 +288,9 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
     const QPointer<ChannelQuickList> guard(this);
     openFollowingConversation(*account, owner, *entry, modelEntry != nullptr,
         currentChannel ? currentChannel->id : QString(),
-        [guard, accountId, key] {
-            return guard && guard->sources_.account(accountId)
+        [guard, accountId, key, session = QPointer<Backend>(owner)] {
+            return guard && session && guard->sources_.account(accountId)
+                && guard->sources_.backend(accountId) == session.data()
                 && guard->retainedKey_ == key && guard->lastActivatedKey_ == key;
         });
 }

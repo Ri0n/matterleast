@@ -284,9 +284,10 @@ void AttentionList::activateItem(SidebarTreeNode* item)
     const QPointer<AttentionList> guard(this);
     openFollowingConversation(*account, owner, *entry, true,
         currentChannel ? currentChannel->id : QString(),
-        [guard, accountId, channelId] {
-            return guard && guard->retainedEntry_
+        [guard, accountId, channelId, session = QPointer<Backend>(owner)] {
+            return guard && session && guard->retainedEntry_
                 && guard->sources_.account(accountId)
+                && guard->sources_.backend(accountId) == session.data()
                 && guard->retainedAccountId_ == accountId
                 && guard->retainedEntry_->channelId == channelId
                 && guard->retainedEntry_->threadId.isEmpty();

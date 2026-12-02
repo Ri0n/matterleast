@@ -40,19 +40,19 @@ struct SidebarDeferredChanges {
         for (const auto& key : teamReconciles.keys())
             if (key.first == id) teamReconciles.remove(key);
         for (auto it = teamRefreshes.begin(); it != teamRefreshes.end();) {
-            if (it->first == id)
+            if ((*it).first == id)
                 it = teamRefreshes.erase(it);
             else
                 ++it;
         }
         for (auto it = channelLeaves.begin(); it != channelLeaves.end();) {
-            if (it->first == id)
+            if ((*it).first == id)
                 it = channelLeaves.erase(it);
             else
                 ++it;
         }
         for (auto it = channelOpens.begin(); it != channelOpens.end();) {
-            if (it->first == id)
+            if ((*it).first == id)
                 it = channelOpens.erase(it);
             else
                 ++it;
