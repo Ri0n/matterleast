@@ -1,11 +1,10 @@
 #pragma once
 
 #include "backend/FollowingModel.h"
-#include "backend/Account.h"
-#include "backend/Storage.h"
-#include "navigation/AppNavigationService.h"
+#include <functional>
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
+#include "backend/ChannelUnreadPostSelection.h"
 
 namespace Mattermost {
 
@@ -73,38 +72,33 @@ inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
     return result ? result->id : QString();
 }
 
-// Opening a followed thread is navigation only. Read acknowledgement comes
-// from viewport visibility, including the lower-edge rule for tall messages.
-inline void openFollowingThread(Account& owner, const FollowingModel::Entry& entry)
+// Resolve an existing Following cursor only when it obeys the channel's
+// current CRT/root boundary. Offline navigation additionally requires a
+// cached post, since no resolver can retrieve a missing one.
+inline QString followingConversationResumePostId(const BackendChannel& channel,
+                                                const FollowingModel::Entry& entry,
+                                                bool rootsOnly, bool requireCached = false)
 {
-    if (entry.threadId.isEmpty() || entry.channelId.isEmpty())
-        return;
-    if (entry.synthetic) {
-        owner.following().ensureThreadsFresh();
-        owner.navigation().openPost(entry.threadId);
-        return;
-    }
-
-    if (!owner.backend()) {
-        const auto* channel = owner.storage()->getChannelById(entry.channelId);
-        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
-            owner.navigation().openPost(entry.firstUnreadPostId);
-        else
-            owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
-        owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    const uint64_t resumeAfter = entry.hasLocalProgress()
-        ? entry.readThroughCreateAt : entry.lastViewedAt;
-    const QString fallback = entry.resumeState == FollowingModel::ResumeState::FirstUnread
-        ? entry.firstUnreadPostId : QString();
-    owner.navigation().openThreadAtLastViewed(entry.channelId, entry.threadId,
-                                              resumeAfter, fallback, {}, false);
+    if (entry.resumeState != FollowingModel::ResumeState::FirstUnread
+        || entry.firstUnreadPostId.isEmpty())
+        return {};
+    const auto* post = channel.postIdToPost.value(entry.firstUnreadPostId, nullptr);
+    if ((requireCached && !post)
+        || !isConversationTargetCompatible(rootsOnly, post != nullptr,
+                                           post ? post->root_id : QString()))
+        return {};
+    return entry.firstUnreadPostId;
 }
+
+class Account;
+class Backend;
+void openFollowingThread(Account& owner, const FollowingModel::Entry& entry);
+
+// Selection/visibility is a frontend policy; cursor validation, root-only
+// handling, transport fencing and actual navigation are shared.
+void openFollowingConversation(Account& owner, Backend* session,
+                               const FollowingModel::Entry& entry, bool fromFollowing,
+                               const QString& currentChannelId,
+                               std::function<bool()> stillSelected);
 
 } // namespace Mattermost

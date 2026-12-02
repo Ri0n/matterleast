@@ -27,7 +27,6 @@
 #include <QVector>
 
 #include "backend/Backend.h"
-#include "backend/ChannelUnreadPostSelection.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -222,7 +221,6 @@ void AttentionList::activateItem(SidebarTreeNode* item)
     auto* account = sources_.account(accountId);
     if (!account) return;
     auto* model = &account->following();
-    const QPointer<Backend> sourceGuard(owner);
 
     const QString channelId = item->data(SidebarItem::ChannelIdRole).toString();
     const QString threadId = item->data(SidebarItem::ThreadIdRole).toString();
@@ -283,113 +281,16 @@ void AttentionList::activateItem(SidebarTreeNode* item)
         return;
     }
 
-    const bool rootsOnly = account->conversations().usesRootUnreadCounts(*channel);
-    // A conversation entry is not a thread entry. A cached FirstUnread cursor
-    // can survive a read-mode change and must never send a root-only DM/GM into
-    // an old reply's thread (openPost automatically follows root_id).
-    const auto validCachedTarget = [channel, rootsOnly](const QString& postId) {
-        const BackendPost* post = channel->postIdToPost.value(postId, nullptr);
-        return isConversationTargetCompatible(rootsOnly, post != nullptr,
-                                              post ? post->root_id : QString());
-    };
-
-    if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
-        && !entry->firstUnreadPostId.isEmpty()
-        && validCachedTarget(entry->firstUnreadPostId)) {
-        account->navigation().openPost(entry->firstUnreadPostId);
-        return;
-    }
-
-    // A normal new root DM may have no FirstUnread cursor yet, and Mattermost's
-    // /posts/unread short window may contain only older thread replies. The
-    // realtime root is already cached: use that concrete post identity so
-    // opening Attention also produces the standard background highlight.
-    if (rootsOnly) {
-        auto& sidebar = account->conversations();
-        const QString cachedRoot = firstCachedUnreadRootPostId(
-            *channel, sidebar.channelLastViewedTime(channelId),
-            entry->readThroughCreateAt, entry->readThroughPostId);
-        if (!cachedRoot.isEmpty()) {
-            account->navigation().openPost(cachedRoot);
-            return;
-        }
-    }
-
-    if (!owner || entry->resumeState == FollowingModel::ResumeState::AtEnd) {
-        account->navigation().openChannel(channelId);
-        return;
-    }
-
-    QPointer<AttentionList> guard(this);
-    const auto request = account->navigation().beginNavigation();
-    owner->retrieveChannelUnreadPost(*channel,
-        [guard, sourceGuard, accountId, channelId, rootsOnly, request](const QString& postId) {
-            if (!guard || !sourceGuard || !guard->retainedEntry_
-                || guard->sources_.backend(accountId) != sourceGuard.data()
-                || !guard->sources_.account(accountId)
-                || guard->retainedAccountId_ != accountId
-                || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
-                || guard->retainedEntry_->channelId != channelId
-                || !guard->retainedEntry_->threadId.isEmpty()) {
-                return;
-            }
-
-            const FollowingModel::Entry* current = guard->sources_.account(accountId)->following().findEntry(channelId);
-            if (!current || current->resumeState == FollowingModel::ResumeState::AtEnd) {
-                guard->sources_.account(accountId)->navigation().openChannel(channelId);
-                return;
-            }
-            BackendChannel* currentChannel =
-                sourceGuard->getStorage().getChannelById(channelId);
-            const bool currentRootsOnly = currentChannel
-                && guard->sources_.account(accountId)->conversations()
-                       .usesRootUnreadCounts(*currentChannel);
-            if (current->resumeState == FollowingModel::ResumeState::FirstUnread
-                && !current->firstUnreadPostId.isEmpty()) {
-                const BackendPost* cached = currentChannel
-                    ? currentChannel->postIdToPost.value(current->firstUnreadPostId, nullptr)
-                    : nullptr;
-                if (isConversationTargetCompatible(
-                        currentRootsOnly, cached != nullptr,
-                        cached ? cached->root_id : QString())) {
-                    guard->sources_.account(accountId)->navigation().openPost(
-                        current->firstUnreadPostId);
-                    return;
-                }
-            }
-
-            // A CRT mode change while the HTTP request was in flight must
-            // not turn an unfiltered legacy reply into a parent DM jump.
-            const BackendPost* cachedTarget = currentChannel
-                ? currentChannel->postIdToPost.value(postId, nullptr) : nullptr;
-            const bool verifiedRoot = rootsOnly
-                || isConversationTargetCompatible(currentRootsOnly,
-                                                  cachedTarget != nullptr,
-                                                  cachedTarget
-                                                      ? cachedTarget->root_id : QString());
-            if (!postId.isEmpty() && currentChannel && verifiedRoot
-                && !isStaleConversationResumeTarget(*current, *currentChannel, postId)) {
-                guard->sources_.account(accountId)->navigation().openPost(postId);
-            } else {
-                // A new root can arrive while the server fallback is running.
-                // Prefer that concrete unread identity to a generic channel
-                // activation, but never resurrect an older read boundary.
-                QString cachedRoot;
-                if (currentChannel && currentRootsOnly) {
-                    auto& sidebar = guard->sources_.account(accountId)->conversations();
-                    cachedRoot = firstCachedUnreadRootPostId(
-                        *currentChannel, sidebar.channelLastViewedTime(channelId),
-                        current->readThroughCreateAt, current->readThroughPostId);
-                }
-                if (!cachedRoot.isEmpty()) {
-                    guard->sources_.account(accountId)->navigation().openPost(cachedRoot);
-                } else {
-                    // No verified root target. Keep the channel-level fallback:
-                    // following an unrelated thread reply would be incorrect.
-                    guard->sources_.account(accountId)->navigation().openChannel(channelId);
-                }
-            }
-        }, rootsOnly);
+    const QPointer<AttentionList> guard(this);
+    openFollowingConversation(*account, owner, *entry, true,
+        currentChannel ? currentChannel->id : QString(),
+        [guard, accountId, channelId] {
+            return guard && guard->retainedEntry_
+                && guard->sources_.account(accountId)
+                && guard->retainedAccountId_ == accountId
+                && guard->retainedEntry_->channelId == channelId
+                && guard->retainedEntry_->threadId.isEmpty();
+        });
 }
 
 void AttentionList::updateDirectUser(const QString& accountId, const BackendUser& user)

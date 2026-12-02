@@ -205,7 +205,6 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
     auto* account = sources_.account(accountId);
     if (!account) return;
     auto* model = &account->following();
-    const QPointer<Backend> sourceGuard(owner);
     const QString key = current->data(FollowingKeyRole).toString();
     const bool repeatedActivation =
         !key.isEmpty() && lastActivatedKey_ == key;
@@ -286,93 +285,12 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
         return;
     }
 
-    if (!owner) {
-        if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
-            && channel->postIdToPost.contains(entry->firstUnreadPostId))
-            account->navigation().openPost(entry->firstUnreadPostId);
-        else
-            account->navigation().openChannel(channelId);
-        return;
-    }
-
-    if (!modelEntry) {
-        // A Channels-source row has no FollowingModel resume cursor. Resolve
-        // the server's unread boundary without inventing model membership.
-        QPointer<ChannelQuickList> guard(this);
-        const QString requestedKey = key;
-        const bool rootsOnly = account->conversations()
-                                   .usesRootUnreadCounts(*channel);
-        const auto request = account->navigation().beginNavigation();
-        owner->retrieveChannelUnreadPost(
-            *channel, [guard, sourceGuard, accountId, channelId, requestedKey, request](const QString& postId) {
-                if (!guard || !sourceGuard
-                    || guard->sources_.backend(accountId) != sourceGuard.data()
-                || !guard->sources_.account(accountId)
-                    || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
-                    || guard->retainedKey_ != requestedKey
-                    || guard->lastActivatedKey_ != requestedKey) {
-                    return;
-                }
-                BackendChannel* currentChannel =
-                    sourceGuard->getStorage().getChannelById(channelId);
-                if (!currentChannel) return;
-                if (!postId.isEmpty()) {
-                    guard->sources_.account(accountId)->navigation().openPost(postId);
-                } else {
-                    guard->sources_.account(accountId)->navigation().openChannel(channelId);
-                }
-            }, rootsOnly);
-        return;
-    }
-
-    if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
-        && !entry->firstUnreadPostId.isEmpty()) {
-        account->navigation().openPost(entry->firstUnreadPostId);
-        return;
-    }
-    if (entry->resumeState == FollowingModel::ResumeState::AtEnd) {
-        account->navigation().openChannel(channelId);
-        return;
-    }
-
-    if (currentChannel == channel && !entry->requiresAttention()) {
-        account->navigation().openChannel(channelId);
-        return;
-    }
-
-    QPointer<ChannelQuickList> guard(this);
-    const QString requestedKey = key;
-    const auto request = account->navigation().beginNavigation();
-    owner->retrieveChannelUnreadPost(
-        *channel, [guard, sourceGuard, accountId, channelId, requestedKey, request](const QString& postId) {
-            if (!guard || !sourceGuard
-                || guard->sources_.backend(accountId) != sourceGuard.data()
-                || !guard->sources_.account(accountId)
-                || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
-                || guard->retainedKey_ != requestedKey) {
-                return;
-            }
-
-            const FollowingModel::Entry* current = guard->sources_.account(accountId)->following().findEntry(channelId);
-            if (!current || current->resumeState == FollowingModel::ResumeState::AtEnd) {
-                guard->sources_.account(accountId)->navigation().openChannel(channelId);
-                return;
-            }
-            if (current->resumeState == FollowingModel::ResumeState::FirstUnread
-                && !current->firstUnreadPostId.isEmpty()) {
-                guard->sources_.account(accountId)->navigation().openPost(
-                    current->firstUnreadPostId);
-                return;
-            }
-
-            BackendChannel* currentChannel =
-                sourceGuard->getStorage().getChannelById(channelId);
-            if (!postId.isEmpty() && currentChannel
-                && !isStaleConversationResumeTarget(*current, *currentChannel, postId)) {
-                guard->sources_.account(accountId)->navigation().openPost(postId);
-            } else {
-                guard->sources_.account(accountId)->navigation().openChannel(channelId);
-            }
+    const QPointer<ChannelQuickList> guard(this);
+    openFollowingConversation(*account, owner, *entry, modelEntry != nullptr,
+        currentChannel ? currentChannel->id : QString(),
+        [guard, accountId, key] {
+            return guard && guard->sources_.account(accountId)
+                && guard->retainedKey_ == key && guard->lastActivatedKey_ == key;
         });
 }
 

@@ -615,6 +615,17 @@ private slots:
         backend.retrieveChannelUnreadPost(*channel,
             [&legacyTarget](const QString& id) { legacyTarget = id; });
         QTRY_COMPARE(legacyTarget, QStringLiteral("reply-1"));
+
+        // The response must not dereference a retired channel or announce an
+        // unread target for a new object reusing the same remote identity.
+        QSignalSpy startup(&backend, &Backend::onUnreadPostsAtStartup);
+        QString retiredTarget = QStringLiteral("unresolved");
+        backend.retrieveChannelUnreadPost(*channel,
+            [&retiredTarget](const QString& id) { retiredTarget = id; });
+        backend.getStorage().eraseChannel(*channel);
+        QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
+        QVERIFY(retiredTarget.isEmpty());
+        QCOMPARE(startup.count(), 0);
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
@@ -1375,6 +1386,18 @@ private slots:
                  QStringLiteral("root-latest"));
         QVERIFY(firstCachedUnreadRootPostId(*channel, 165).isEmpty());
         QVERIFY(firstCachedUnreadRootPostId(*channel, 110, 160, "root-latest").isEmpty());
+
+        FollowingModel::Entry cursor;
+        cursor.resumeState = FollowingModel::ResumeState::FirstUnread;
+        cursor.firstUnreadPostId = QStringLiteral("reply-newer");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("root-first");
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, true), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("not-cached");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QVERIFY(followingConversationResumePostId(*channel, cursor, false, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
     }
 
     void crtReplyMentionDoesNotMakeParentDmUnread()
