@@ -39,6 +39,9 @@ public:
 
     // Only the authoritative channel/thread source implements recovery.
     virtual void resyncAfterReconnect() {}
+    // Keep recovery demand and dirty state with the logical source, not a view.
+    void setRecoveryDemand(bool requested);
+    void requestRecovery();
 
     // Only channel/thread sources own transient conversation activity.
     virtual void setTypingRequested(bool) {}
@@ -164,8 +167,6 @@ protected:
 
 signals:
     void itemCountChanged(int count);
-    // Presentation decides whether a dirty source should refresh now or on activation.
-    void recoveryRequested();
     void typingChanged();
 
     /** Existing logical items shifted right because real items were prepended. */
@@ -193,6 +194,12 @@ signals:
 
     /** Every requestRange() call must eventually emit this exact requested range. */
     void rangeRequestFinished(int first, int last);
+
+private:
+    void scheduleRecovery();
+    bool recoveryDemand_ = true;
+    bool recoveryPending_ = false;
+    bool recoveryScheduled_ = false;
 };
 
 } // namespace Mattermost

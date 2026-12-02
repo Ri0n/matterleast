@@ -73,14 +73,14 @@ class ChatArea: public QWidget {
 public:
     // The Account and its channel data must outlive this view.
     explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
-    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea);
+    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
+                      QString teamContextId = {});
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
     Account* account() const;
     Backend* session() const;
     // Temporary accessor for navigation callers that still require a live session.
-	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     QString teamContextId() const;
@@ -146,15 +146,13 @@ public:
 
 	/** Re-evaluate read progress from the current concrete timeline viewport. */
 	void refreshReadState ();
-    /** Queue server tail reconciliation; hidden tabs defer it until shown. */
-    void requestTimelineRecovery();
     // Preserve the source chain of an open semantic destination.
-    void retainTimelineForReconnect();
 
 signals:
     /** Emitted before an active channel timeline is detached. */
     void aboutToDeactivate();
     void searchInConversationRequested(const QString& channelId);
+    void headerActionsChanged();
 
 private slots:
     void on_userAvatar_clicked();
@@ -175,6 +173,7 @@ private:
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
     void rebuildHeaderActions();
+    void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);
     void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
@@ -218,8 +217,6 @@ private:
 	QStackedWidget* contentStack = nullptr;
 	PostCollectionView* pinnedPostsView = nullptr;
 	int pendingMessageLoads = 0;
-    bool timelineRecoveryPending = false;
-    bool timelineRecoveryScheduled = false;
     int channelMemberCount = -1;
     int defaultOuterLeftMargin = 0;
     int defaultOuterRightMargin = 0;

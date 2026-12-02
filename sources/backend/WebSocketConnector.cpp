@@ -875,6 +875,18 @@ void WebSocketConnector::onNewPacket (const QString& string)
         return;
     }
 
+    // These events can invalidate a concurrent authoritative catalog snapshot.
+    if (eventName == QLatin1String("posted") || eventName == QLatin1String("post_deleted")
+        || eventName == QLatin1String("post_edited") || eventName == QLatin1String("channel_updated")
+        || eventName == QLatin1String("channel_created") || eventName == QLatin1String("channel_deleted")
+        || eventName == QLatin1String("channel_restored") || eventName == QLatin1String("direct_added")
+        || eventName == QLatin1String("group_added") || eventName == QLatin1String("user_added")
+        || eventName == QLatin1String("user_removed") || eventName == QLatin1String("added_to_team")
+        || eventName == QLatin1String("leave_team") || eventName == QLatin1String("team_updated")
+        || eventName == QLatin1String("team_deleted")) {
+        emit catalogEventReceived();
+    }
+
 	auto it = eventHandlers.find (eventName);
 	if (it == eventHandlers.end()) {
         if (eventName.startsWith(QStringLiteral("custom_"))) {

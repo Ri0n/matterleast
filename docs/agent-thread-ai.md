@@ -121,3 +121,5 @@ CI builds the standard AI=OFF variant and an explicit AI=ON variant. The
 AI=ON tests start a deterministic fake ACP subprocess and verify initialization,
 MCP configuration, streaming, permission approval, refusal of unadvertised
 client methods, cancellation, and session resume without model credentials.
+
+The session-scoped MCP server receives the Account-owned PostRepository explicitly rather than looking it up through Backend. Its token remains tied to the original authenticated Backend, and revocation is also triggered by repository destruction. The dialog holds a guarded server pointer and closes on session retirement; asynchronous callbacks guard the server's lifetime before inspecting permissions or accessing transport state.

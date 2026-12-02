@@ -32,6 +32,7 @@
 #include "ChannelTree.h"
 #include "SidebarItem.h"
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "ui/ConversationActionsMenu.h"
@@ -139,11 +140,13 @@ void ChannelItem::showContextMenu(const QPoint& globalPos)
     auto* session = tree ? tree->backendForRow(this) : nullptr;
     if (!channel || !session || &session->getStorage() != &storage)
         return;
+    auto* account = tree->accountForId(tree->accountIdForBackend(session));
+    if (!account) return;
     QMenu menu(treeWidget());
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
     ConversationActionsMenu::populate(
-        menu, *session, channel->id,
-        data(0, SidebarItem::TeamIdRole).toString(), treeWidget());
+        menu, *account, channel->id,
+        tree->teamContextFor(*channel, data(0, SidebarItem::TeamIdRole).toString()), treeWidget());
     menu.exec(globalPos);
 }
 

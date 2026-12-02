@@ -13,6 +13,7 @@
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -91,14 +92,22 @@ public:
                         return;
                     }
                     socket->setProperty("answered", true);
-                    ++requests;
-
                     const QUrl url(QString::fromUtf8(received.split(' ').value(1)));
-                    requestUrls.push_back(url.toString());
-                    const QJsonObject payload = postsResponse(QUrlQuery(url));
-                    const QByteArray body =
-                        QJsonDocument(payload).toJson(QJsonDocument::Compact);
-                    const bool failed = failNextCursor
+                    // Account now initializes independent preference/config
+                    // services. Measure only the timeline HTTP workload; do
+                    // not accidentally serve history JSON to those services.
+                    const bool history = url.path() == QStringLiteral("/api/v4/channels/channel/posts");
+                    QByteArray body;
+                    if (history) {
+                        ++requests;
+                        requestUrls.push_back(url.toString());
+                        body = QJsonDocument(postsResponse(QUrlQuery(url))).toJson(QJsonDocument::Compact);
+                    } else if (url.path().endsWith(QStringLiteral("/preferences"))) {
+                        body = QByteArrayLiteral("[]");
+                    } else {
+                        body = QByteArrayLiteral("{}");
+                    }
+                    const bool failed = history && failNextCursor
                         && QUrlQuery(url).hasQueryItem(QStringLiteral("before"));
                     if (failed) failNextCursor = false;
                     const QByteArray response =
@@ -307,7 +316,8 @@ private slots:
         server.hiddenCount = 487;
         server.interleaved = true;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -324,14 +334,14 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(ids, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy completed(&raw, &AbstractPostSource::rangeRequestFinished);
         raw.requestRange(108, 112, AbstractPostSource::RequestReason::Initial, 0);
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 5000);
         QVERIFY(raw.adoptNavigationContext(postId(320), context, false, false));
 
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         SourceList list(presentation);
         QSignalSpy demands(&list, &LongListWidget::rangeRequested);
@@ -354,7 +364,8 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(settled(), 5000);
         qInfo() << "Mixed navigation requests/widgets/destroyed:"
-                << server.requests << list.created << list.destroyed;
+                << server.requests << list.created << list.destroyed
+                << server.requestUrls;
         // Each ten-row cursor page adds only one ordinary row here. Six
         // viewport rows plus the normal neighbour margin need at most twelve
         // requests, independent of the distant newest page at raw row 590.
@@ -371,7 +382,8 @@ private slots:
         server.ordinaryCount = 124;
         server.hiddenCount = 0;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -379,9 +391,9 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(124, 0));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         {
             SourceList first(presentation);
@@ -418,7 +430,8 @@ private slots:
         // the accumulated navigation context larger than the entire estimate.
         server.postOverrides.insert(44, rootPost(44, 80));
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -435,7 +448,7 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(order, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         // Unread can point to a filtered membership post, just as in the
         // uploaded trace. Page-zero validation has no shared identity with
         // this context and therefore cannot publish its independent tail yet.
@@ -456,7 +469,7 @@ private slots:
         QVERIFY(!raw.isPostPositionAuthoritative(postId(44)));
 
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         SourceList list(presentation);
         list.resize(500, 240);
@@ -486,7 +499,8 @@ private slots:
         server.ordinaryCount = 100;
         server.hiddenCount = 100;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto metadata = channelJson(100, 100);
@@ -501,7 +515,7 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(order, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy finished(&raw, &AbstractPostSource::rangeRequestFinished);
         raw.requestRange(95, 99, AbstractPostSource::RequestReason::Initial, 0);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
@@ -588,7 +602,8 @@ private slots:
         // Force the background ten-row cache validation to arrive first.
         server.viewportResponseDelayMs = 50;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -596,7 +611,7 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(ordinaryCount, hiddenCount));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
 
@@ -640,11 +655,12 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
         bool requestedPredecessor = false;
@@ -668,11 +684,12 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
         visible.requestRange(0, 18, AbstractPostSource::RequestReason::Initial, 0);
@@ -703,7 +720,8 @@ private slots:
         server.hiddenCount = 58;
         QVERIFY(server.start());
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -724,7 +742,7 @@ private slots:
             context.push_back(postId(i));
         }
         channel.mergePostContext(ids, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy requestsFinished(
             &raw, &AbstractPostSource::rangeRequestFinished);
 
@@ -756,7 +774,7 @@ private slots:
 
         FilteredPostSource visible(raw, mainTimelinePost);
         OutboxPostSource presentation(
-            visible, PendingPostService::instance(backend),
+            visible, account.outbox(),
             channel.id, QString());
         SourceList list(presentation);
         list.resize(500, 440);
@@ -812,7 +830,8 @@ private slots:
         server.ordinaryCount = ordinaryCount;
         server.hiddenCount = hiddenCount;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -820,9 +839,9 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(ordinaryCount, hiddenCount));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
-        OutboxPostSource presentation(visible, PendingPostService::instance(backend),
+        OutboxPostSource presentation(visible, account.outbox(),
                                      channel.id, QString());
         QSignalSpy remapped(&raw, &AbstractPostSource::layoutChanged);
         SourceList list(presentation);

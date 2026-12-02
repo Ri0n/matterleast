@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QPushButton>
 
 #include <QBuffer>
 #include <QImage>
@@ -301,7 +302,8 @@ private slots:
 
     void ownEmojiOnlyCustomStatusAppearsOnPostHeader()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const QJsonObject customStatus {
             {QStringLiteral("emoji"), QStringLiteral("coffee")},
             {QStringLiteral("text"), QString()},
@@ -321,7 +323,7 @@ private slots:
 
         auto post = makePost(backend.getStorage());
         QCOMPARE(post.author, user);
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         widget.resize(650, 160);
         widget.show();
         QCoreApplication::processEvents();
@@ -340,13 +342,41 @@ private slots:
         QVERIFY(emoji->isHidden());
     }
 
+    void profileDialogRebindsToReplacementSession()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("profile-fixture"));
+        auto session = AccountTestSession::create(account);
+        auto* user = account.storage()->addUser(userJson(), true);
+        QVERIFY(user);
+        UserProfileDialog dialog(account, *user);
+        auto* message = dialog.findChild<QPushButton*>(QStringLiteral("messageButton"));
+        auto* status = dialog.findChild<QLabel*>(QStringLiteral("customStatusText"));
+        QVERIFY(message && status);
+        QVERIFY(message->isEnabled());
+
+        session.reset();
+        QVERIFY(!message->isEnabled());
+        session = AccountTestSession::create(account);
+        QVERIFY(message->isEnabled());
+
+        // No user status signal: the replacement service must drive this
+        // already materialized dialog's refresh.
+        user->props.customStatus.emoji = QStringLiteral("coffee");
+        user->props.customStatus.text = QStringLiteral("Reconnected");
+        QVERIFY(status->text() != QStringLiteral("Reconnected"));
+        emit UserProfileService::instance(*session).profileResolved(user->id);
+        QCOMPARE(status->text(), QStringLiteral("Reconnected"));
+    }
+
     void lateProfileUpdatesAlreadyVisibleAuthor()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage());
         QCOMPARE(post.author, nullptr);
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(label);
         QCOMPARE(label->text(), kUserId);
@@ -385,10 +415,8 @@ private slots:
 
     void directChatSubscribesToLatePeerPresence()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         auto& storage = backend.getStorage();
         const QString selfId = QStringLiteral("local-user");
         QVERIFY(storage.addUser({{QStringLiteral("id"), selfId},
@@ -471,7 +499,8 @@ private slots:
 
     void dottedMentionsRemainClickableAfterBodyRebuild()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendUser* author = backend.getStorage().addUser(userJson());
         QVERIFY(author);
         auto post = BackendPost(QJsonObject {
@@ -483,7 +512,7 @@ private slots:
              QStringLiteral("Hello @retried.author and @second.user.")},
         }, backend.getStorage());
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         widget.resize(700, 220);
         widget.show();
         QCoreApplication::processEvents();

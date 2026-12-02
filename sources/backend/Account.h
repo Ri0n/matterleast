@@ -8,6 +8,7 @@
 #include <QString>
 #include <QTimer>
 
+#include "backend/emoji/EmojiRegistry.h"
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
@@ -20,7 +21,6 @@ class FollowingModel;
 class ConversationsManager;
 class PendingPostService;
 class DraftService;
-class EmojiRegistry;
 class AppNavigationService;
 class AttachmentService;
 class AccountManager;
@@ -56,14 +56,11 @@ public:
     DraftService& drafts();
     AppNavigationService& navigation();
     AttachmentService& attachments();
-    EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
-    const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
-    // Acquire the existing retained source, or create a new presentation chain.
-    AbstractPostSource* acquirePostSource(BackendChannel& channel, const QString& rootId,
-                                          QObject& owner, bool& restored);
-    void retainPostSource(BackendChannel& channel, const QString& rootId,
-                          AbstractPostSource& source, QObject& owner);
-    bool hasOpenTimeline(const QString& channelId, const QString& rootId) const;
+    EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
+    const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
+    // The frontend owns its source chain, independently of the network session.
+    AbstractPostSource* createPostSource(BackendChannel& channel, const QString& rootId,
+                                         QObject& owner);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -80,7 +77,6 @@ signals:
     void stateChanged();
     // Published only for authenticated sessions, and cleared on retirement.
     void sessionChanged(Backend* session);
-    void openTimelinesChanged();
     void typingReset();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
@@ -101,6 +97,7 @@ private:
     void cancelRetry(bool resetFailures = true);
     void retryNow();
     void onNetworkChanged();
+    void bindSessionServices(Backend* session);
     void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
@@ -112,12 +109,12 @@ private:
     AccountManager& _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
     const std::shared_ptr<Storage> _storage;
-    const std::shared_ptr<EmojiRegistry> _emojiRegistry;
+    EmojiRegistry _emojiRegistry;
     std::unique_ptr<PostRepository> _posts;
-    std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<ConversationsManager> _conversations;
-    std::unique_ptr<PendingPostService> _outbox;
+    std::unique_ptr<FollowingModel> _following;
     std::unique_ptr<DraftService> _drafts;
+    std::unique_ptr<PendingPostService> _outbox;
     std::unique_ptr<AppNavigationService> _navigation;
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.

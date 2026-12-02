@@ -7,6 +7,7 @@
 #include <QTreeWidgetItem>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/FollowingModel.h"
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
@@ -72,15 +73,18 @@ private slots:
 
     void contextMenuStillTargetsPointedFollowingRow()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(first);
+        auto secondSession = AccountTestSession::create(second);
         for (auto* owner : {&first, &second}) {
-            owner->getStorage().addUser(
+            owner->storage()->addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
-            QVERIFY(owner->getStorage().addGroupChannel(
+            QVERIFY(owner->storage()->addGroupChannel(
                 QJsonObject {{"id", "target-id"}, {"type", "G"},
                              {"display_name", "Target conversation"}}));
-            FollowingModel::instance(*owner).markPostUnread(
+            owner->following().markPostUnread(
                 "target-id", "same-thread", "unread-post", 1000);
         }
 
@@ -95,7 +99,7 @@ private slots:
         QVERIFY(active->data(0, SidebarItem::AccountIdRole)
                 != target->data(0, SidebarItem::AccountIdRole));
         Backend* expected = target->data(0, SidebarItem::AccountIdRole).toString() == "a"
-            ? &first : &second;
+            ? firstSession.get() : secondSession.get();
         view.setCurrentItem(active);
 
         int requests = 0;

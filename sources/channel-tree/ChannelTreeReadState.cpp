@@ -4,7 +4,10 @@
 #include <QTimer>
 
 #include "ChannelItem.h"
+#include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendUser.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
 #include "navigation/AppNavigationService.h"
@@ -19,10 +22,11 @@ void ChannelTree::refreshCurrentChannelReadState(QTreeWidgetItem* item)
 
     const QString channelId = item->data(0, ItemIdRole).toString();
     ChatArea* page = getCurrentPage();
-    if (!page || page->getChannel().id != channelId
-        || backendForRow(item) != &page->getBackend()) {
+    if (!page || page->getChannel().id != channelId)
         return;
-    }
+    auto* account = accountForId(item->data(0, ItemAccountIdRole).toString());
+    if (!account || page->account() != account)
+        return;
 
     // Selection/presentation is only a trigger to inspect the concrete viewport.
     // ChatLogWidget remains the sole owner of the lower-edge read rule and may
@@ -93,8 +97,9 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
 
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
         QTreeWidgetItem* clickedItem = itemAt(eventPos);
-        Backend* owner = backendForRow(clickedItem);
-        if (clickedItem && owner) {
+        auto* account = clickedItem
+            ? accountForId(clickedItem->data(0, ItemAccountIdRole).toString()) : nullptr;
+        if (account) {
             QString channelId;
             const int kind = clickedItem->data(0, ItemKindRole).toInt();
             if (kind == ChannelItemKind) {
@@ -103,17 +108,15 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
                        && clickedItem->data(0, ItemDestinationRole).toInt()
                            == SidebarItem::PersonalDestination) {
                 channelId = clickedItem->data(0, ItemChannelIdRole).toString();
-                if (channelId.isEmpty()) {
-                    if (BackendChannel* personal =
-                            owner->getStorage().getDirectChannelByUserId(
-                                owner->getLoginUser().id)) {
+                if (channelId.isEmpty() && account->storage()->loginUser) {
+                    if (auto* personal = account->storage()->getDirectChannelByUserId(
+                            account->storage()->loginUser->id))
                         channelId = personal->id;
-                    }
                 }
             }
 
             if (!channelId.isEmpty()) {
-                AppNavigationService::instance(*owner).openChannelInTab(channelId);
+                account->navigation().openChannelInTab(channelId);
                 event->accept();
                 return;
             }

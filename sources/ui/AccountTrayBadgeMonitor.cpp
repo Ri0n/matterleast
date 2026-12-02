@@ -4,6 +4,7 @@
 #include <QSystemTrayIcon>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
@@ -18,24 +19,27 @@ AccountTrayBadgeMonitor::AccountTrayBadgeMonitor(QSystemTrayIcon& tray)
 {
 }
 
-void AccountTrayBadgeMonitor::watch(Backend& owner)
+void AccountTrayBadgeMonitor::watch(Account& account)
 {
-    if (subscriptions_.contains(&owner)) return;
+    auto* session = account.backend();
+    if (!session || subscriptions_.contains(session)) return;
+    auto& owner = *session;
     auto* context = new QObject(this);
     subscriptions_.insert(&owner, context);
     QPointer<Backend> guard(&owner);
-    auto changed = [this, guard] {
-        if (guard) refresh(*guard);
+    auto changed = [this, guard, accountGuard = QPointer<Account>(&account)] {
+        if (accountGuard && guard && accountGuard->backend() == guard.data())
+            refresh(*accountGuard, *guard);
     };
-    auto& following = FollowingModel::instance(owner);
+    auto& following = account.following();
     connect(&following, &FollowingModel::changed, context, changed);
-    connect(&ConversationsManager::instance(owner), &ConversationsManager::categoriesChanged,
+    connect(&account.conversations(), &ConversationsManager::categoriesChanged,
             context, changed);
     connect(&owner, &QObject::destroyed, context, [this, key = &owner] {
         unwatch(key);
     });
     following.ensureThreadsFresh();
-    refresh(owner);
+    refresh(account, owner);
 }
 
 void AccountTrayBadgeMonitor::unwatch(const Backend* owner)
@@ -45,11 +49,11 @@ void AccountTrayBadgeMonitor::unwatch(const Backend* owner)
     updateIcon();
 }
 
-void AccountTrayBadgeMonitor::refresh(Backend& owner)
+void AccountTrayBadgeMonitor::refresh(Account& account, Backend& owner)
 {
     if (!subscriptions_.contains(&owner)) return;
     std::uint32_t count = 0;
-    for (const auto& entry : FollowingModel::instance(owner).entries()) {
+    for (const auto& entry : account.following().entries()) {
         if (entry.requiresAttention()
             && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic))
             ++count;
@@ -57,7 +61,7 @@ void AccountTrayBadgeMonitor::refresh(Backend& owner)
 
     bool unreadChannel = false;
     if (count == 0) {
-        auto& sidebar = ConversationsManager::instance(owner);
+        auto& sidebar = account.conversations();
         for (const auto* channel : owner.getStorage().channels) {
             if (!channel || channel->delete_at != 0) continue;
             const bool publicOrPrivate = channel->type == BackendChannel::publicChannel

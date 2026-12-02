@@ -26,12 +26,13 @@ PostPermalinkService::PostPermalinkService(Backend& backend)
     , connector_(&backend.networkSession())
 {
 }
-QString PostPermalinkService::teamSlugForPost(Backend& backend, const BackendPost& post)
+QString PostPermalinkService::teamSlugForPost(Backend& backend, const BackendPost& post,
+                                              const QString& teamContextId)
 {
     Storage& storage = backend.getStorage();
     const BackendChannel* channel = storage.getChannelById(post.channel_id);
     const BackendTeam* team = channel ? channel->team : nullptr;
-    if (!team) team = storage.getTeamById(backend.getCurrentTeamContextId());
+    if (!team) team = storage.getTeamById(teamContextId);
     if (!team && !storage.teams.empty()) team = &storage.teams.begin()->second;
     return team ? team->name : QString();
 }

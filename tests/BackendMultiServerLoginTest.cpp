@@ -29,6 +29,7 @@
 #include "navigation/NavigationUiController.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
+#include "Settings.h"
 #include "backend/AttachmentService.h"
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
@@ -86,6 +87,8 @@ public:
                             cookie = line.mid(7).trimmed();
                     }
 
+                    if (requestLine.startsWith("GET /api/v4/channels/") && requestLine.contains("/posts?"))
+                        ++historyRequests;
                     QByteArray body;
                     QByteArray status = QByteArrayLiteral("200 OK");
                     const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
@@ -132,8 +135,14 @@ public:
                         // payload on a subsequent explicit retry.
                         status = QByteArrayLiteral("400 Bad Request");
                         body = QByteArrayLiteral(R"({"message":"fixture rejection"})");
-                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")) {
-                        body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")
+                               || requestLine.startsWith("GET /api/v4/posts/cached-post?")) {
+                        if (cachedPostMissing) {
+                            status = QByteArrayLiteral("404 Not Found");
+                            body = QByteArrayLiteral(R"({"id":"store.sql_post.get.app_error","status_code":404})");
+                        } else {
+                            body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
                                && requestLine.contains("after=cached-post")) {
                         body = QByteArrayLiteral("{\"order\":[],\"posts\":{}}");
@@ -209,10 +218,12 @@ public:
                     } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
                         body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
+                        ++ownChannelRequests;
                         body = QJsonDocument(ownChannels).toJson(QJsonDocument::Compact);
-                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")
-                               || (requestLine.startsWith("GET /api/v4/users/")
-                                   && requestLine.contains("/channel_members?"))) {
+                    } else if (requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/channel_members?")) {
+                        body = QJsonDocument(ownMemberships).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")) {
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
@@ -311,7 +322,11 @@ public:
     QByteArray id;
     QJsonArray ownTeams;
     QJsonArray ownChannels;
+    int ownChannelRequests = 0;
+    QJsonArray ownMemberships;
+    int historyRequests = 0;
     QJsonObject cachedPost;
+    bool cachedPostMissing = false;
     QVector<QJsonObject> postCreates;
     bool holdIdentity = false;
     bool rejectIdentity = false;
@@ -402,11 +417,76 @@ class BackendMultiServerLoginTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void ephemeralProtocolEventIsIndependentOfPresentation()
+    {
+        Backend backend;
+        QSignalSpy events(&backend, &Backend::serverEphemeralPost);
+        const QJsonObject post{{QStringLiteral("message"), QStringLiteral("notice")}};
+        const QJsonObject payload{{QStringLiteral("post"), post}};
+        backend.handleEphemeralMessage(payload);
+        QCOMPARE(events.count(), 1);
+
+        QCOMPARE(events.at(0).at(0).toJsonObject(), post);
+    }
+
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void unavailableWebSocketRefreshesClosedChannelCountersWithoutHistory()
+    {
+        auto* options = MLOptions::instance();
+        const QString key = QString::fromLatin1(REALTIME_FALLBACK_ACTIVITY_SECONDS);
+        const int previous = options->value<int>(key, REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT);
+        struct Restore {
+            MLOptions* options;
+            QString key;
+            int previous;
+            ~Restore() { options->setValue(key, previous); }
+        } restore{options, key, previous};
+        options->setValue(key, 1);
+
+        FakeMattermostServer server(QByteArrayLiteral("fallback-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("fallback-team");
+        const QString channelId = QStringLiteral("fallback-channel");
+        server.ownTeams = QJsonArray{QJsonObject{{"id", teamId}, {"name", "fallback"}}};
+        QJsonObject channel{{"id", channelId}, {"team_id", teamId}, {"type", "O"},
+                            {"total_msg_count", 1}, {"last_post_at", 1000}};
+        QJsonObject member{{"channel_id", channelId}, {"msg_count", 1},
+                           {"last_viewed_at", 1000}, {"mention_count", 0}};
+        server.ownChannels = QJsonArray{channel};
+        server.ownMemberships = QJsonArray{member};
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        bool ready = false;
+        account->login(credentials(server, QStringLiteral("fallback-token")), {},
+                       [&](bool success, const QString&) { ready = success; },
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        QTRY_VERIFY(account->backend()->accountCatalogReady());
+        auto* stored = account->storage()->getChannelById(channelId);
+        QVERIFY(stored);
+        QCOMPARE(stored->total_msg_count, 1);
+        channel.insert(QStringLiteral("total_msg_count"), 2);
+        channel.insert(QStringLiteral("last_post_at"), 2000);
+        member.insert(QStringLiteral("mention_count"), 1);
+        server.ownChannels = QJsonArray{channel};
+        server.ownMemberships = QJsonArray{member};
+        QTRY_COMPARE(stored->total_msg_count, 2);
+        QTRY_VERIFY(account->conversations().isChannelUnread(*stored));
+        QTRY_VERIFY(account->conversations().hasUnreadMention(channelId));
+
+        member.insert(QStringLiteral("msg_count"), 2);
+        member.insert(QStringLiteral("last_viewed_at"), 2000);
+        member.insert(QStringLiteral("mention_count"), 0);
+        server.ownMemberships = QJsonArray{member};
+        QTRY_VERIFY(!account->conversations().isChannelUnread(*stored));
+        QVERIFY(!account->conversations().hasUnreadMention(channelId));
+        QCOMPARE(server.historyRequests, 0);
     }
 
     void serverDialogsRetainActionContextAndRequireBothEvents()
@@ -588,10 +668,10 @@ private slots:
         // retains an error-local connector for expected 404 misses.
         QByteArray firstFile;
         QByteArray secondFile;
-        AttachmentService::instance(*backendOne).retrieveFile(
+        accountOne->attachments().retrieveFile(
             QStringLiteral("shared-file"),
             [&](const QByteArray& data) { firstFile = data; });
-        AttachmentService::instance(*backendTwo).retrieveFile(
+        accountTwo->attachments().retrieveFile(
             QStringLiteral("shared-file"),
             [&](const QByteArray& data) { secondFile = data; });
         QTRY_COMPARE(firstFile, QByteArrayLiteral("bytes-user-one"));
@@ -612,13 +692,13 @@ private slots:
             bool secondSaved = false;
             QString firstError;
             QString secondError;
-            QVERIFY(AttachmentService::instance(*backendOne).downloadToFile(
+            QVERIFY(accountOne->attachments().downloadToFile(
                 QStringLiteral("shared-file"), firstPath, {},
                 [&](const QString& error) {
                     firstError = error;
                     firstSaved = true;
                 }));
-            QVERIFY(AttachmentService::instance(*backendTwo).downloadToFile(
+            QVERIFY(accountTwo->attachments().downloadToFile(
                 QStringLiteral("shared-file"), secondPath, {},
                 [&](const QString& error) {
                     secondError = error;
@@ -643,15 +723,14 @@ private slots:
         for (const QByteArray& cookie : serverTwo.fileCookies)
             QVERIFY(!cookie.contains("STREAMONLY"));
 
-        // Backend::retrieveFile() previously kept a second, process-wide
-        // disk cache keyed only by file ID. It must now use the owning
-        // AttachmentService's HTTP cache and never mix equal IDs across origins.
+        // Account-owned attachment HTTP caches must never mix equal IDs
+        // across origins.
         // A distinct path avoids prewarming this check in the earlier downloads.
         QByteArray firstLegacyFile;
         QByteArray secondLegacyFile;
-        backendOne->retrieveFile(QStringLiteral("legacy-file"),
+        accountOne->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { firstLegacyFile = data; });
-        backendTwo->retrieveFile(QStringLiteral("legacy-file"),
+        accountTwo->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { secondLegacyFile = data; });
         QTRY_COMPARE(firstLegacyFile, QByteArrayLiteral("bytes-user-one"));
         QTRY_COMPARE(secondLegacyFile, QByteArrayLiteral("bytes-user-two"));
@@ -662,9 +741,9 @@ private slots:
         // than a shared last-writer entry or another network fetch.
         QByteArray firstCachedFile;
         QByteArray secondCachedFile;
-        backendOne->retrieveFile(QStringLiteral("legacy-file"),
+        accountOne->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { firstCachedFile = data; });
-        backendTwo->retrieveFile(QStringLiteral("legacy-file"),
+        accountTwo->attachments().retrieveFile(QStringLiteral("legacy-file"),
             [&](const QByteArray& data) { secondCachedFile = data; });
         QTRY_COMPARE(firstCachedFile, QByteArrayLiteral("bytes-user-one"));
         QTRY_COMPARE(secondCachedFile, QByteArrayLiteral("bytes-user-two"));
@@ -723,8 +802,8 @@ private slots:
         // Neither server has the post's channel or team in Storage. Cold
         // navigation must first fetch the post, channel, and team through
         // the owning Backend; equal post IDs must not cross account boundaries.
-        AppNavigationService::instance(*backendOne).openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
-        AppNavigationService::instance(*backendTwo).openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
+        accountOne->navigation().openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
+        accountTwo->navigation().openPost(QStringLiteral("abcdefghijklmnopqrstuvwxyz"));
         QTRY_VERIFY(backendOne->getStorage().getChannelById(
             QStringLiteral("channel-user-one")) != nullptr);
         QTRY_VERIFY(backendTwo->getStorage().getChannelById(
@@ -792,6 +871,68 @@ private slots:
         checkCookies(serverTwo.profileCookies, "token-two", "token-one");
     }
 
+    void eventGapRefreshesCatalogWithoutReplacingSession()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("gap-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QJsonObject team{{"id", "gap-team"}, {"name", "gap"}, {"display_name", "Before"}};
+        QJsonObject channel{{"id", "gap-channel"}, {"team_id", "gap-team"},
+                            {"type", "O"}, {"name", "gap"}, {"display_name", "Before"}};
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        bool ready = false;
+        account->login(credentials(server, QStringLiteral("gap-token")), {},
+                       [&](bool success, const QString&) { ready = success; },
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        auto* session = account->backend();
+        QVERIFY(session);
+        QTRY_VERIFY(session->accountCatalogReady());
+        QPointer<BackendTeam> oldTeam(account->storage()->getTeamById(QStringLiteral("gap-team")));
+        QPointer<BackendChannel> oldChannel(account->storage()->getChannelById(QStringLiteral("gap-channel")));
+        QVERIFY(oldTeam && oldChannel);
+        server.cachedPost = QJsonObject{{"id", "cached-post"}, {"channel_id", "gap-channel"},
+            {"user_id", "gap-user"}, {"message", "Before"}, {"create_at", 1000}, {"update_at", 1000}};
+        auto* post = oldChannel->addPost(server.cachedPost);
+        QVERIFY(post);
+        auto lease = account->posts().leasePost(*post);
+        server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited"));
+        server.cachedPost.insert(QStringLiteral("update_at"), 2000);
+        server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
+        team.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        channel.insert(QStringLiteral("display_name"), QStringLiteral("After"));
+        server.ownTeams = QJsonArray{team};
+        server.ownChannels = QJsonArray{channel};
+        QSignalSpy recovered(session, &Backend::realtimeGapCatalogRecovered);
+        // An invalid channel must not be mistaken for authoritative removal.
+        const int requestsBefore = server.ownChannelRequests;
+        server.ownChannels = QJsonArray{QJsonObject{{"type", "O"}}};
+        session->reconcileAfterEventGap();
+        QTRY_VERIFY(server.ownChannelRequests > requestsBefore);
+        QCOMPARE(recovered.size(), 0);
+        QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
+        server.ownChannels = QJsonArray{channel};
+        QTRY_COMPARE(recovered.size(), 1);
+        QCOMPARE(account->backend(), session);
+        QCOMPARE(account->storage()->getTeamById(QStringLiteral("gap-team")), oldTeam.data());
+        QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
+        QCOMPARE(oldChannel->display_name, QStringLiteral("After"));
+        QTRY_COMPARE(post->message, QStringLiteral("Edited"));
+        QCOMPARE(oldChannel->postIdToPost.value(post->id), post);
+        // A cold resident is not fetched by recovery. Its next consumer
+        // validates it lazily, including deletion missed while disconnected.
+        lease = {};
+        server.cachedPostMissing = true;
+        session->reconcileAfterEventGap();
+        QTRY_COMPARE(recovered.size(), 2);
+        QVERIFY(!post->isDeleted);
+        lease = account->posts().leasePost(*post);
+        QTRY_VERIFY(post->isDeleted);
+        QCOMPARE(account->backend(), session);
+    }
+
     void reconnectReusesCanonicalStorageAndRefreshesCatalog()
     {
         FakeMattermostServer server(QByteArrayLiteral("persistent-user"));
@@ -823,15 +964,10 @@ private slots:
         auto* oldBackend = account->backend();
         QVERIFY(oldBackend);
         QPointer<DraftService> drafts(&account->drafts());
-        QCOMPARE(&DraftService::instance(*oldBackend), drafts.data());
         QPointer<PendingPostService> outbox(&account->outbox());
-        QCOMPARE(&PendingPostService::instance(*oldBackend), outbox.data());
         QPointer<ConversationsManager> sidebar(&account->conversations());
-        QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
-        QCOMPARE(&FollowingModel::instance(*oldBackend), following.data());
         QPointer<PostRepository> repository(&account->posts());
-        QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
         QPointer<BackendTeam> cachedTeam(storage->getTeamById(teamId));
         QPointer<BackendChannel> cachedChannel(storage->getChannelById(channelId));
@@ -883,13 +1019,12 @@ private slots:
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
         QVERIFY(manager.disconnectAccount(account->id()));
-        page->retainTimelineForReconnect();
-        page.reset();
+        manager.finishSessionRetirement(account, oldBackend);
         QVERIFY(persistentSource);
         QVERIFY(presentationSource);
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
+        QVERIFY(!page->session());
+        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(page.get()));
         QCOMPARE(presentationSource->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
-        manager.finishSessionRetirement(account, oldBackend);
         QCOMPARE(&account->conversations(), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
@@ -903,19 +1038,6 @@ private slots:
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
         QCOMPARE(persistentSource->postAt(0), post);
-        // A non-Widget frontend can acquire the same offline source chain.
-        {
-            QObject offlinePresentation;
-            bool restored = false;
-            auto* attached = account->acquirePostSource(*cachedChannel, {}, offlinePresentation, restored);
-            QVERIFY(restored);
-            QCOMPARE(attached, static_cast<AbstractPostSource*>(presentationSource.data()));
-            QCOMPARE(attached->parent(), &offlinePresentation);
-            QCOMPARE(attached->authoritativeSource(), static_cast<AbstractPostSource*>(persistentSource.data()));
-            QCOMPARE(attached->postAt(0), post);
-            account->retainPostSource(*cachedChannel, {}, *attached, offlinePresentation);
-        }
-        QCOMPARE(presentationSource->parent(), static_cast<QObject*>(cachedChannel.data()));
         QCOMPARE(&account->following(), following.data());
         QVERIFY(following->findEntry(channelId, QStringLiteral("cached-post")));
 
@@ -961,10 +1083,9 @@ private slots:
         QCOMPARE(account->storage(), storage);
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
-        QCOMPARE(&FollowingModel::instance(*account->backend()), following.data());
-        QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
-        QCOMPARE(&PendingPostService::instance(*account->backend()), outbox.data());
-        QCOMPARE(&DraftService::instance(*account->backend()), drafts.data());
+        QCOMPARE(&account->following(), following.data());
+        QCOMPARE(&account->outbox(), outbox.data());
+        QCOMPARE(&account->drafts(), drafts.data());
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
         QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
         drafts->removeDraft(channelId, {});
@@ -982,9 +1103,9 @@ private slots:
         QTRY_COMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
         QCOMPARE(server.postCreates.last(), firstCreate);
         QVERIFY(outbox->cancel(pendingId));
-        QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
+        QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(persistentSource->postAt(0), post);
-        page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
+        QCOMPARE(page->session(), account->backend());
         QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
         QCOMPARE(page->findChild<OutboxPostSource*>(), presentationSource.data());
         QCOMPARE(&account->backend()->getStorage(), storage);
@@ -999,8 +1120,8 @@ private slots:
         QVERIFY(channelUpdated.count() > 0);
         QCOMPARE(storage->serverEndpoint(), server.origin());
 
-        // Reopening a timeline should display the cached body immediately,
-        // then validate the normal server tail and edit that same body.
+        // The surviving timeline still exposes its cached body; a fresh
+        // server tail updates that exact object.
         server.cachedPost.insert(QStringLiteral("message"), QStringLiteral("Edited offline"));
         server.cachedPost.insert(QStringLiteral("update_at"), 2000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 2000);
@@ -1018,22 +1139,21 @@ private slots:
         server.cachedPost.insert(QStringLiteral("update_at"), 3000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 3000);
         QSignalSpy newPosts(cachedChannel.data(), &BackendChannel::onNewPosts);
-        PostRepository::instance(*account->backend()).loadPost(post->id, {});
+        account->posts().loadPost(post->id, {});
         QTRY_COMPARE(post->message, QStringLiteral("Edited again"));
         QCOMPARE(edited.size(), 2);
         QCOMPARE(newPosts.size(), 0);
         QCOMPARE(persistentSource->postAt(0), post);
 
-        // Closing the last semantic tab offline releases the retained mapping
-        // without deleting the account's canonical channel or cached bodies.
+        // Suspension keeps the real view and its source; destroying the
+        // frontend releases both without touching canonical cached bodies.
         auto* replacement = account->backend();
         QVERIFY(manager.disconnectAccount(account->id()));
-        page->retainTimelineForReconnect();
-        page.reset();
         manager.finishSessionRetirement(account, replacement);
         QVERIFY(persistentSource);
-        QVERIFY(view->closeTab(0));
-        QTRY_VERIFY(persistentSource.isNull());
+        QVERIFY(!page->session());
+        page.reset();
+        QVERIFY(persistentSource.isNull());
         QVERIFY(presentationSource.isNull());
         QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
         QCOMPARE(cachedChannel->postIdToPost.value(post->id), post);
@@ -1084,10 +1204,9 @@ private slots:
         // Real Account routing: channel and thread receive independent
         // typing signals, even with no QWidget or Backend view registration.
         QObject timelineOwner;
-        bool restored = false;
-        auto* channelSource = account->acquirePostSource(*channel, {}, timelineOwner, restored)
+        auto* channelSource = account->createPostSource(*channel, {}, timelineOwner)
                                   ->authoritativeSource();
-        auto* threadSource = account->acquirePostSource(*channel, postId, timelineOwner, restored)
+        auto* threadSource = account->createPostSource(*channel, postId, timelineOwner)
                                  ->authoritativeSource();
         channelSource->setTypingRequested(true);
         threadSource->setTypingRequested(true);
@@ -1970,10 +2089,13 @@ private slots:
         QVERIFY(firstServer.listen(QHostAddress::LocalHost));
         QVERIFY(secondServer.listen(QHostAddress::LocalHost));
 
-        Backend backend;
+        AccountManager manager;
+        auto* first = manager.createAccount();
+        auto* second = manager.createAccount();
         bool firstReady = false;
-        backend.login(credentials(firstServer, QStringLiteral("old-token")),
-                      [&](const QString& token) { firstReady = !token.isEmpty(); });
+        first->login(credentials(firstServer, QStringLiteral("old-token")), {},
+                     [&](bool success, const QString&) { firstReady = success; },
+                     Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(firstReady);
 
         QTemporaryDir local;
@@ -1985,23 +2107,21 @@ private slots:
                  qint64(QByteArrayLiteral("old-account-private-bytes").size()));
         saved.close();
 
-        AttachmentService& attachments = AttachmentService::instance(backend);
+        AttachmentService& attachments = first->attachments();
         attachments.rememberLocalFile(QStringLiteral("shared-file"), savedPath);
         QCOMPARE(attachments.localFilePath(QStringLiteral("shared-file")),
                  savedPath);
 
-        backend.reset();
-        QVERIFY(attachments.localFilePath(QStringLiteral("shared-file")).isEmpty());
-
         bool secondReady = false;
-        backend.login(credentials(secondServer, QStringLiteral("new-token")),
-                      [&](const QString& token) { secondReady = !token.isEmpty(); });
+        second->login(credentials(secondServer, QStringLiteral("new-token")), {},
+                      [&](bool success, const QString&) { secondReady = success; },
+                      Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(secondReady);
-        // Backend remains the same QObject across both authenticated sessions;
-        // a new server must not inherit previously saved local file paths.
-        QVERIFY(attachments.localFilePath(QStringLiteral("shared-file")).isEmpty());
+        // Equal attachment IDs in another account must not reuse local paths.
+        QVERIFY(second->attachments().localFilePath(QStringLiteral("shared-file")).isEmpty());
+        QCOMPARE(attachments.localFilePath(QStringLiteral("shared-file")), savedPath);
         QByteArray secondData;
-        backend.retrieveFile(QStringLiteral("shared-file"),
+        second->attachments().retrieveFile(QStringLiteral("shared-file"),
                              [&](const QByteArray& data) { secondData = data; });
         QTRY_COMPARE(secondData, QByteArrayLiteral("bytes-new-account"));
         QCOMPARE(firstServer.fileRequests, 0);

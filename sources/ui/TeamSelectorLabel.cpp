@@ -636,7 +636,6 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
     activeTeamId_ = teamId;
     preferredTeamId_.clear();
     tree_->setProperty("_mmqt_active_team_id", teamId);
-    backend->setCurrentTeamContextId(teamId);
 
     // Make the TeamItem the QTreeView root instead of trying to paint it away.
     // Its category children become the visual top level while all existing

@@ -21,6 +21,7 @@
 #include <QPointer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -48,16 +49,11 @@ BackendChannel* getChannel(Backend& backend, const QString& id)
     return backend.getStorage().getChannelById(id);
 }
 
-QString menuTeamId(Backend& backend, const BackendChannel& channel,
-                   const QString& preferredTeamId)
+QString menuTeamId(const BackendChannel& channel, const QString& preferredTeamId)
 {
-    if (channel.team) {
+    if (channel.team)
         return channel.team->id;
-    }
-    if (!preferredTeamId.isEmpty()) {
-        return preferredTeamId;
-    }
-    return backend.getCurrentTeamContextId();
+    return channel.storage.getTeamById(preferredTeamId) ? preferredTeamId : QString();
 }
 
 QString sourceCategoryId(const SidebarTeamState& state, const QString& channelId)
@@ -94,7 +90,7 @@ QAction* addAction(QMenu& menu, const QString& name, const QString& title,
     return action;
 }
 
-void openGroupConversionDialog(Backend& backend, const QString& channelId,
+void openGroupConversionDialog(Account& account, Backend& backend, const QString& channelId,
                                const QString& preferredTeam, QWidget* parent)
 {
     if (!parent) return;
@@ -132,6 +128,7 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
     layout->addWidget(buttons);
     const QPointer<QDialog> dialogGuard(dialog);
     const QPointer<Backend> backendGuard(&backend);
+    const QPointer<Account> owner(&account);
     const auto validate = [teams, displayName, urlName, convert] {
         static const QRegularExpression validName(QStringLiteral("^[a-z0-9][a-z0-9_-]{0,63}$"));
         convert->setEnabled(teams->currentIndex() >= 0 && teams->isEnabled()
@@ -148,7 +145,7 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
     QObject::connect(teams, QOverload<int>::of(&QComboBox::currentIndexChanged), dialog, validate);
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, dialog,
-        [dialogGuard, backendGuard, channelId, teams, displayName, urlName, status, validate] {
+        [dialogGuard, backendGuard, owner, channelId, teams, displayName, urlName, status, validate] {
         if (!dialogGuard || !backendGuard || !teams->isEnabled()) return;
         const QString teamId = teams->currentData().toString();
         const QString name = urlName->text().trimmed();
@@ -159,13 +156,13 @@ void openGroupConversionDialog(Backend& backend, const QString& channelId,
         validate();
         status->setText(QObject::tr("Converting…"));
         backendGuard->convertGroupMessageToChannel(channelId, teamId, name, display,
-            [dialogGuard, backendGuard, channelId, teams, displayName, urlName, status, validate]
+            [dialogGuard, backendGuard, owner, channelId, teams, displayName, urlName, status, validate]
             (bool success, const QString& error) {
             if (!dialogGuard || !backendGuard) return;
             if (success) {
                 dialogGuard->accept();
-                if (backendGuard)
-                    AppNavigationService::instance(*backendGuard).openChannel(channelId);
+                if (owner && owner->backend() == backendGuard.data())
+                    owner->navigation().openChannel(channelId);
                 return;
             }
             status->setText(error);
@@ -210,9 +207,7 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 {
     const BackendTeam* team = channel.team;
     if (!team) {
-        team = backend.getStorage().getTeamById(
-            preferredTeamId.isEmpty()
-                ? backend.getCurrentTeamContextId() : preferredTeamId);
+        team = channel.storage.getTeamById(preferredTeamId);
     }
     if (!team) {
         return {};
@@ -253,19 +248,28 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 }
 
 void ConversationActionsMenu::populate(
-    QMenu& menu, Backend& backend, const QString& channelId,
+    QMenu& menu, Account& account, const QString& channelId,
     const QString& teamId, QWidget* dialogParent, bool thread)
 {
+    auto* session = account.backend();
+    if (!session) return;
+    Backend& backend = *session;
+    const QPointer<Account> owner(&account);
     // The caller owns the menu. Never capture a sidebar row or ChatArea:
     // reconciliation or tab changes can destroy them while a menu is open.
     const QPointer<Backend> backendPtr(&backend);
     const QPointer<QWidget> parentGuard(dialogParent);
-    const auto activeChannel = [backendPtr, channelId] {
-        return backendPtr ? getChannel(*backendPtr, channelId) : nullptr;
+    const auto activeChannel = [owner, backendPtr, channelId] {
+        return owner && backendPtr && owner->backend() == backendPtr.data()
+            ? getChannel(*backendPtr, channelId) : nullptr;
     };
-    const auto resolveTeam = [backendPtr, activeChannel, teamId] {
+    const auto conversationModel = [owner, backendPtr]() -> ConversationsManager* {
+        return owner && backendPtr && owner->backend() == backendPtr.data()
+            ? &owner->conversations() : nullptr;
+    };
+    const auto resolveTeam = [activeChannel, teamId] {
         const BackendChannel* channel = activeChannel();
-        return channel ? menuTeamId(*backendPtr, *channel, teamId) : QString();
+        return channel ? menuTeamId(*channel, teamId) : QString();
     };
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
                      [&menu] { IconUtils::refreshMenuActionIcons(menu); });
@@ -273,8 +277,8 @@ void ConversationActionsMenu::populate(
     if (!thread) {
         addAction(menu, QStringLiteral("openConversationInTabAction"),
                   QObject::tr("Open in new tab"), QStringLiteral(":/icons/open-in-new-tab"),
-                  [backendPtr, channelId] {
-            if (backendPtr) AppNavigationService::instance(*backendPtr).openChannelInTab(channelId);
+                  [owner, channelId] {
+            if (owner) owner->navigation().openChannelInTab(channelId);
         });
     }
 
@@ -336,14 +340,15 @@ void ConversationActionsMenu::populate(
     QAction* favorite = addAction(
         menu, QStringLiteral("toggleConversationFavoriteAction"),
         QObject::tr("Add to Favorites"), QStringLiteral(":/icons/heart-outline"),
-        [backendPtr, channelId, resolveTeam, parentGuard] {
-        if (!backendPtr) return;
-        BackendChannel* channel = getChannel(*backendPtr, channelId);
+        [conversationModel, activeChannel, channelId, resolveTeam, parentGuard] {
+        auto* model = conversationModel();
+        if (!model) return;
+        BackendChannel* channel = activeChannel();
         if (!channel) {
             return;
         }
         const QString currentTeam = resolveTeam();
-        auto& sidebar = ConversationsManager::instance(*backendPtr);
+        auto& sidebar = *model;
         const bool next = !sidebar.isChannelFavorite(*channel, currentTeam);
         sidebar.setChannelFavorite(currentTeam, channelId, next,
             [parentGuard](bool ok) {
@@ -355,21 +360,21 @@ void ConversationActionsMenu::populate(
     QAction* muted = addAction(
         menu, QStringLiteral("toggleConversationMuteAction"),
         QObject::tr("Mute conversation"), QStringLiteral(":/icons/bell"),
-        [backendPtr, activeChannel] {
-        if (BackendChannel* channel = activeChannel()) {
-            auto& service = ConversationsManager::instance(*backendPtr);
-            service.setChannelMuted(*channel, !service.isChannelMuted(*channel));
-        }
+        [conversationModel, activeChannel] {
+        auto* service = conversationModel();
+        if (auto* channel = activeChannel(); service && channel)
+            service->setChannelMuted(*channel, !service->isChannelMuted(*channel));
     });
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
-                     [favorite, muted, activeChannel, resolveTeam, backendPtr] {
+                     [favorite, muted, activeChannel, resolveTeam, conversationModel] {
         const BackendChannel* channel = activeChannel();
-        if (!channel) {
+        auto* model = conversationModel();
+        if (!channel || !model) {
             favorite->setEnabled(false);
             muted->setEnabled(false);
             return;
         }
-        auto& service = ConversationsManager::instance(*backendPtr);
+        auto& service = *model;
         const QString currentTeam = resolveTeam();
         const SidebarTeamState* state = service.teamState(currentTeam);
         const bool available = state
@@ -394,10 +399,11 @@ void ConversationActionsMenu::populate(
     IconUtils::setMenuActionIcon(*categories->menuAction(),
                                  QStringLiteral(":/icons/menu-folder"));
     QObject::connect(categories, &QMenu::aboutToShow, categories,
-                     [categories, backendPtr, channelId, resolveTeam, parentGuard] {
+                     [categories, conversationModel, channelId, resolveTeam, parentGuard] {
         categories->clear();
-        if (!backendPtr) return;
-        auto& sidebar = ConversationsManager::instance(*backendPtr);
+        auto* model = conversationModel();
+        if (!model) return;
+        auto& sidebar = *model;
         const QString currentTeam = resolveTeam();
         const SidebarTeamState* state = sidebar.teamState(currentTeam);
         if (state) {
@@ -418,10 +424,11 @@ void ConversationActionsMenu::populate(
                         ? QStringLiteral(":/icons/heart-outline")
                         : QStringLiteral(":/icons/menu-folder"));
                 QObject::connect(action, &QAction::triggered, categories,
-                                 [backendPtr, currentTeam, channelId,
+                                 [conversationModel, currentTeam, channelId,
                                   destinationId = id, parentGuard] {
-                    if (!backendPtr) return;
-                    auto& service = ConversationsManager::instance(*backendPtr);
+                    auto* model = conversationModel();
+                    if (!model) return;
+                    auto& service = *model;
                     if (const SidebarTeamState* snapshot =
                             service.teamState(currentTeam)) {
                         if (const SidebarCategory* destination =
@@ -453,25 +460,27 @@ void ConversationActionsMenu::populate(
         IconUtils::setMenuActionIcon(*create, QStringLiteral(":/icons/add"));
         create->setEnabled(state != nullptr);
         QObject::connect(create, &QAction::triggered, categories,
-                         [backendPtr, channelId, currentTeam, parentGuard] {
+                         [conversationModel, channelId, currentTeam, parentGuard] {
             bool accepted = false;
             const QString name = QInputDialog::getText(
                 parentGuard, QObject::tr("Create category"),
                 QObject::tr("Category name:"), QLineEdit::Normal,
                 QString(), &accepted).trimmed();
-            if (!backendPtr || !accepted || name.isEmpty()) {
+            auto* model = conversationModel();
+            if (!model || !accepted || name.isEmpty()) {
                 return;
             }
-            auto& service = ConversationsManager::instance(*backendPtr);
+            auto& service = *model;
             const SidebarTeamState* currentState = service.teamState(currentTeam);
             const QString sourceId = currentState
                 ? sourceCategoryId(*currentState, channelId) : QString();
             service.createCategory(
                 currentTeam, name,
-                [backendPtr, channelId, currentTeam, parentGuard](
+                [conversationModel, channelId, currentTeam, parentGuard](
                     const SidebarCategory& newCategory) {
-                if (!backendPtr) return;
-                ConversationsManager::instance(*backendPtr).moveChannelToCategory(
+                auto* model = conversationModel();
+                if (!model) return;
+                model->moveChannelToCategory(
                     currentTeam, channelId, newCategory.id,
                     [parentGuard](bool ok) {
                     warnIfFailed(parentGuard, QObject::tr("Move to category"),
@@ -487,18 +496,19 @@ void ConversationActionsMenu::populate(
     QAction* removeCategory = addAction(
         menu, QStringLiteral("removeConversationFromCategoryAction"),
         QObject::tr("Remove from category"), QStringLiteral(":/icons/menu-folder"),
-        [backendPtr, channelId, resolveTeam, parentGuard] {
-        if (!backendPtr) return;
-        ConversationsManager::instance(*backendPtr).removeChannelFromCustomCategory(
+        [conversationModel, channelId, resolveTeam, parentGuard] {
+        auto* model = conversationModel();
+        if (!model) return;
+        model->removeChannelFromCustomCategory(
             resolveTeam(), channelId, [parentGuard](bool ok) {
             warnIfFailed(parentGuard, QObject::tr("Remove from category"),
                          QObject::tr("Could not remove this conversation."), ok);
         });
     });
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
-                     [removeCategory, categories, backendPtr, channelId, resolveTeam] {
-        const SidebarTeamState* state = backendPtr
-            ? ConversationsManager::instance(*backendPtr).teamState(resolveTeam()) : nullptr;
+                     [removeCategory, categories, conversationModel, channelId, resolveTeam] {
+        auto* model = conversationModel();
+        const SidebarTeamState* state = model ? model->teamState(resolveTeam()) : nullptr;
         categories->menuAction()->setEnabled(state != nullptr);
         const SidebarCategory* source = state
             ? state->category(sourceCategoryId(*state, channelId)) : nullptr;
@@ -516,12 +526,12 @@ void ConversationActionsMenu::populate(
         QAction* profile = addAction(
             menu, QStringLiteral("viewConversationProfileAction"),
             QObject::tr("View Profile"), QStringLiteral(":/icons/members"),
-            [backendPtr, activeChannel, parentGuard] {
+            [backendPtr, activeChannel, parentGuard, owner] {
             const BackendChannel* channel = activeChannel();
             BackendUser* peer = channel
                 ? backendPtr->getStorage().getUserById(channel->name) : nullptr;
-            if (peer) {
-                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard);
+            if (peer && owner) {
+                auto* dialog = new UserProfileDialog(*owner, *peer, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }
@@ -539,10 +549,10 @@ void ConversationActionsMenu::populate(
         auto* separator = menu.addSeparator();
         auto* convert = addAction(menu, QStringLiteral("convertGroupMessageAction"),
             QObject::tr("Convert to private channel…"), QStringLiteral(":/icons/edit"),
-            [backendPtr, activeChannel, resolveTeam, parentGuard] {
+            [backendPtr, activeChannel, resolveTeam, parentGuard, owner] {
             const BackendChannel* channel = activeChannel();
-            if (channel && channel->type == BackendChannel::groupChannel)
-                openGroupConversionDialog(*backendPtr, channel->id, resolveTeam(), parentGuard);
+            if (owner && channel && channel->type == BackendChannel::groupChannel)
+                openGroupConversionDialog(*owner, *backendPtr, channel->id, resolveTeam(), parentGuard);
         });
         const auto update = [activeChannel, separator, convert] {
             const auto* channel = activeChannel();
@@ -568,10 +578,10 @@ void ConversationActionsMenu::populate(
         });
         addAction(menu, QStringLiteral("viewChannelMembersAction"),
                   QObject::tr("View channel members"), QStringLiteral(":/icons/members"),
-                  [backendPtr, activeChannel, parentGuard] {
-            if (BackendChannel* channel = activeChannel()) {
+                  [owner, backendPtr, activeChannel, parentGuard] {
+            if (BackendChannel* channel = activeChannel(); owner && channel) {
                 auto* dialog =
-                    new ViewChannelMembersListDialog(*backendPtr, *channel, parentGuard);
+                    new ViewChannelMembersListDialog(*owner, *backendPtr, *channel, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }

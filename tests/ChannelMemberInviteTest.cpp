@@ -30,6 +30,7 @@
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
+#include "post-collection/PostCollectionView.h"
 #include "channel-tree-dialogs/ChannelMemberPagePolicy.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
@@ -343,7 +344,8 @@ private slots:
         QVERIFY(server.start());
         server.failRoles = failure == 0;
         server.deletedRole = failure == 1;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -351,7 +353,7 @@ private slots:
         bool done = false;
         backend.canAddChannelMembers(*channel, [&](bool allowed) { QVERIFY(!allowed); done = true; });
         QTRY_VERIFY(done);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         auto* add = dialog.findChild<QPushButton*>("addChannelMembersButton");
         QVERIFY(add);
         QTest::qWait(100);
@@ -362,11 +364,12 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         auto* add = dialog.findChild<QPushButton*>("addChannelMembersButton");
         QVERIFY(add);
         QTRY_VERIFY(!add->isHidden());
@@ -386,13 +389,14 @@ private slots:
         server.roleFixture = true;
         server.count = 4;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
 
@@ -435,13 +439,14 @@ private slots:
         server.roleFixture = true;
         server.existingMembers.insert(QStringLiteral("person04"));
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
         QVERIFY(!channel->members.contains(QStringLiteral("person04")));
@@ -504,13 +509,14 @@ private slots:
         server.count = 4;
         server.extraPermissions.append(QStringLiteral("manage_channel_roles"));
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.resize(800, 520);
         dialog.show();
         QTRY_VERIFY(dialog.property("channelRolePermissionReady").toBool());
@@ -731,11 +737,12 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
-        ViewChannelMembersListDialog dialog(backend, *channel, nullptr);
+        ViewChannelMembersListDialog dialog(account, backend, *channel, nullptr);
         dialog.show();
         QTRY_VERIFY(dialog.findChild<QLabel*>("memberCustomStatus"));
         auto* label = dialog.findChild<QLabel*>("memberCustomStatus");
@@ -761,10 +768,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -807,7 +812,7 @@ private slots:
             {QStringLiteral("post"), QString::fromUtf8(
                 QJsonDocument(ephemeral).toJson(QJsonDocument::Compact))},
         };
-        QVERIFY(!backend.handleEphemeralMessage(frame));
+        backend.handleEphemeralMessage(frame);
         QCOMPARE(fallbackSpy.count(), 1);
         QCOMPARE(fallbackSpy.at(0).at(0).toString(),
                  QStringLiteral("User not in channel"));
@@ -815,7 +820,8 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         // A matching chat explicitly accepts the event synchronously,
         // suppressing the generic notification without persisting the post.
-        QVERIFY(backend.handleEphemeralMessage(frame));
+        backend.handleEphemeralMessage(frame);
+        QCOMPARE(fallbackSpy.count(), 1);
         WebSocketEventHandler handler(backend);
         handler.handleEphemeralMessage(frame);
         QCOMPARE(fallbackSpy.count(), 1);
@@ -824,7 +830,7 @@ private slots:
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(backend, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
         widget.show();
         widget.setEphemeralMentionNotice(ephemeral);
         // Replayed websocket data must not duplicate the attached banner.
@@ -849,12 +855,10 @@ private slots:
             QStringLiteral("ephemeralMentionNotice"))->isHidden());
     }
 
-    void rawEphemeralDispatchReportsRealConsumption()
+    void rawEphemeralDispatchRoutesToConsumerOrFallback()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& ui = ServerUiService::instance(backend);
@@ -884,21 +888,25 @@ private slots:
             };
         };
 
-        // No registered UI, no valid payload, and ordinary ephemerals are not
-        // accepted just because a backend signal has listeners.
-        QVERIFY(!backend.handleEphemeralMessage(QJsonObject {
+        // Invalid input must not emit a protocol event. A valid but unhandled
+        // post must reach the UI notification fallback.
+        QSignalSpy protocolSpy(&backend, &Backend::serverEphemeralPost);
+        backend.handleEphemeralMessage(QJsonObject {
             {QStringLiteral("post"), QStringLiteral("{invalid json")}
-        }));
+        });
+        QCOMPARE(protocolSpy.count(), 0);
         QCOMPARE(fallbackSpy.count(), 0);
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(protocolSpy.count(), 1);
         QCOMPARE(fallbackSpy.count(), 1);
 
         auto* area = new ChatArea(&account, *channel, QString(), false);
-        QVERIFY(backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(protocolSpy.count(), 2);
         QCOMPARE(fallbackSpy.count(), 1);
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, false)));
-        QVERIFY(!backend.handleEphemeralMessage(frame(
-            QStringLiteral("another-channel"), true)));
+        backend.handleEphemeralMessage(frame(channel->id, false));
+        QCOMPARE(fallbackSpy.count(), 2);
+        backend.handleEphemeralMessage(frame(QStringLiteral("another-channel"), true));
         QCOMPARE(fallbackSpy.count(), 3);
 
         // Retain the same editor/log and channel while exchanging the actual
@@ -906,14 +914,18 @@ private slots:
         auto* editor = area->findChild<OutgoingPostCreator*>("outgoingPostCreator");
         auto* log = area->findChild<ChatLogWidget*>("listWidget");
         auto* send = area->findChild<QPushButton*>("sendButton");
-        QVERIFY(editor && log && send);
+        auto* pinned = area->findChild<PostCollectionView*>();
+        QVERIFY(editor && log && send && pinned);
+        QCOMPARE(pinned->account(), &account);
+        QCOMPARE(pinned->viewMode(), PostCollectionView::Mode::Pinned);
         editor->setPlainText(QStringLiteral("draft across reconnect"));
         QVERIFY(send->isEnabled());
         AccountTestSession::retire(account);
         QCOMPARE(area->session(), nullptr);
+        QCOMPARE(area->findChild<PostCollectionView*>(), pinned);
         QVERIFY(!send->isEnabled());
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
-        QVERIFY(!backend.handleEphemeralMessage(frame(channel->id, true)));
+        backend.handleEphemeralMessage(frame(channel->id, true));
         QCOMPARE(fallbackSpy.count(), 4);
         backendSession.reset();
 
@@ -921,15 +933,19 @@ private slots:
         QCOMPARE(area->session(), backendSession.get());
         QCOMPARE(area->findChild<OutgoingPostCreator*>("outgoingPostCreator"), editor);
         QCOMPARE(area->findChild<ChatLogWidget*>("listWidget"), log);
+        QCOMPARE(area->findChild<PostCollectionView*>(), pinned);
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
         QVERIFY(send->isEnabled());
-        QVERIFY(backendSession->handleEphemeralMessage(frame(channel->id, true)));
-
         // Registration follows QObject lifetime, including after rebinding.
         auto& newUi = ServerUiService::instance(*backendSession);
         QSignalSpy newFallback(&newUi, &ServerUiService::ephemeralMessageReceived);
+        QSignalSpy newProtocol(backendSession.get(), &Backend::serverEphemeralPost);
+        backendSession->handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(newProtocol.count(), 1);
+        QCOMPARE(newFallback.count(), 0);
         delete area;
-        QVERIFY(!backendSession->handleEphemeralMessage(frame(channel->id, true)));
+        backendSession->handleEphemeralMessage(frame(channel->id, true));
+        QCOMPARE(newProtocol.count(), 2);
         QCOMPARE(newFallback.count(), 1);
     }
 
@@ -998,10 +1014,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -1017,7 +1031,7 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(backend, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
         const QJsonObject ephemeral {
             {QStringLiteral("id"), QStringLiteral("dddddddddddddddddddddddddd")},
             {QStringLiteral("type"), QStringLiteral("system_ephemeral")},
@@ -1053,10 +1067,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -1073,7 +1085,7 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(backend, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
         widget.setEphemeralMentionNotice(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("ffffffffffffffffffffffffff")},
             {QStringLiteral("type"), QStringLiteral("system_ephemeral")},
@@ -1105,10 +1117,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -1155,10 +1165,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);

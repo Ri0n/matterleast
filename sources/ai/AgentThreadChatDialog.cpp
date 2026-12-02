@@ -39,14 +39,15 @@ QString mcpBridgePath()
 } // namespace
 
 AgentThreadChatDialog::AgentThreadChatDialog(
-    Backend& backend, QString channelId, QString rootId, QWidget* parent)
+    AiThreadMcpServer& server, QString channelId, QString rootId, QWidget* parent)
     : QDialog(parent)
-    , _backend(backend)
+    , _server(&server)
     , _channelId(std::move(channelId))
     , _rootId(std::move(rootId))
     , _client(new AcpClient(this))
 {
     setAttribute(Qt::WA_DeleteOnClose);
+    connect(&server, &QObject::destroyed, this, &QDialog::close);
     setWindowFlag(Qt::Window, true);
     setObjectName(QStringLiteral("agentThreadChatDialog"));
     setWindowTitle(tr("AI agent · Thread"));
@@ -88,8 +89,8 @@ AgentThreadChatDialog::AgentThreadChatDialog(
     layout->addLayout(buttons);
 
     connect(_allowPosting, &QCheckBox::toggled, this, [this](bool allowed) {
-        if (!_token.isEmpty())
-            AiThreadMcpServer::instance(_backend).setWriteEnabled(_token, allowed);
+        if (_server && !_token.isEmpty())
+            _server->setWriteEnabled(_token, allowed);
     });
     connect(_send, &QPushButton::clicked,
             this, &AgentThreadChatDialog::submit);
@@ -144,7 +145,7 @@ AgentThreadChatDialog::AgentThreadChatDialog(
             return;
         _client->stop();
         closePermissionDialogs();
-        AiThreadMcpServer::instance(_backend).revokeSession(_token);
+        if (_server) _server->revokeSession(_token);
         _token.clear();
         _status->setText(tr("AI integration was disabled in Settings."));
         updateControls();
@@ -157,8 +158,7 @@ AgentThreadChatDialog::AgentThreadChatDialog(
         return;
     }
 
-    _token = AiThreadMcpServer::instance(_backend)
-                 .createSession(_channelId, _rootId);
+    _token = _server->createSession(_channelId, _rootId);
     if (_token.isEmpty()) {
         _status->setText(tr("Could not start the local thread-scoped MCP server."));
         updateControls();
@@ -173,8 +173,8 @@ AgentThreadChatDialog::~AgentThreadChatDialog()
 {
     closePermissionDialogs();
     _client->stop();
-    if (!_token.isEmpty())
-        AiThreadMcpServer::instance(_backend).revokeSession(_token);
+    if (_server && !_token.isEmpty())
+        _server->revokeSession(_token);
 }
 
 QString AgentThreadChatDialog::executablePath() const
@@ -191,7 +191,7 @@ QString AgentThreadChatDialog::executablePath() const
 
 void AgentThreadChatDialog::startAgent(bool restoreSession)
 {
-    if (_token.isEmpty() || !MLOptions::instance()->value<bool>(
+    if (!_server || _token.isEmpty() || !MLOptions::instance()->value<bool>(
             AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT))
         return;
 
@@ -219,7 +219,7 @@ void AgentThreadChatDialog::startAgent(bool restoreSession)
     configuration.arguments = QProcess::splitCommand(argLine);
     configuration.workingDirectory = cwd;
     configuration.mcpProgram = bridge;
-    configuration.mcpEndpoint = AiThreadMcpServer::instance(_backend).endpoint();
+    configuration.mcpEndpoint = _server->endpoint();
     configuration.mcpToken = _token;
 
     _running = false;

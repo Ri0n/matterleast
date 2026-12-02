@@ -1220,7 +1220,7 @@ void ChatLogWidget::postEditFinished()
 
 QWidget* ChatLogWidget::createItemWidget(int index)
 {
-    if (!backend || !chatArea || !postSource) {
+    if (!chatArea || !postSource) {
         return nullptr;
     }
 
@@ -1255,13 +1255,13 @@ QWidget* ChatLogWidget::createItemWidget(int index)
     PostWidget* widget = nullptr;
     if (pending) {
         widget = new PostWidget(
-            *backend, *post, viewport(), chatArea, lastRootPost,
+            *chatArea->account(), *post, viewport(), chatArea, lastRootPost,
             PostWidget::PresentationMode::Pending,
             std::move(pendingSnapshotLease));
         applyPendingPresentation(*widget, *pending);
     } else {
         widget = new InteractivePostWidget(
-            *backend, *post, viewport(), chatArea, lastRootPost);
+            *chatArea->account(), *post, viewport(), chatArea, lastRootPost);
     }
 
     applyAuthorRunPresentation(index, *widget);

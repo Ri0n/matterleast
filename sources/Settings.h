@@ -107,6 +107,12 @@ static constexpr bool UNREAD_VIEW_MUTED_DEFAULT = false;
 static constexpr const char* CACHE_SIZE_MB = "config/cacheSizeMB";
 static constexpr int CACHE_SIZE_MB_DEFAULT = 1000;
 
+// HTTP fallback intervals (seconds), used only without verified WebSocket delivery.
+static constexpr const char* REALTIME_FALLBACK_POST_SECONDS = "network/fallback/postSeconds";
+static constexpr int REALTIME_FALLBACK_POST_SECONDS_DEFAULT = 5;
+static constexpr const char* REALTIME_FALLBACK_ACTIVITY_SECONDS = "network/fallback/activitySeconds";
+static constexpr int REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT = 300;
+
 // Persistent post cache policy.
 static constexpr const char* POST_CACHE_DISK_CHANNEL_IDLE_HOURS =
     "cache/posts/disk/channelIdleHours";

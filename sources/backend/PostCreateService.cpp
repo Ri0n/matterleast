@@ -10,7 +10,6 @@
 
 #include "Backend.h"
 #include "NetworkRequest.h"
-#include "PostRepository.h"
 #include "QByteArrayCreator.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendNewPollData.h"
@@ -325,7 +324,7 @@ BackendPost* PostCreateService::ingestCreatedPost(const QJsonObject& postObject)
         return nullptr;
     }
 
-    PostRepository::instance(backend).cachePostObject(postObject);
+    emit backend.serverPostBodyObserved(postObject);
 
     BackendChannel* channel = backend.getStorage().getChannelById(channelId);
     if (!channel) {
@@ -351,7 +350,7 @@ BackendPost* PostCreateService::ingestEditedPost(const QJsonObject& postObject)
         return nullptr;
     }
 
-    PostRepository::instance(backend).cachePostObject(postObject);
+    emit backend.serverPostBodyObserved(postObject);
 
     BackendChannel* channel = backend.getStorage().getChannelById(channelId);
     if (!channel) {

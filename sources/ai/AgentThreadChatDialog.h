@@ -16,13 +16,13 @@ class QMessageBox;
 
 namespace Mattermost {
 class AcpClient;
-class Backend;
+class AiThreadMcpServer;
 
 class AgentThreadChatDialog final : public QDialog
 {
     Q_OBJECT
 public:
-    AgentThreadChatDialog(Backend& backend, QString channelId,
+    AgentThreadChatDialog(AiThreadMcpServer& server, QString channelId,
                           QString rootId, QWidget* parent = nullptr);
     ~AgentThreadChatDialog() override;
 
@@ -38,7 +38,7 @@ private:
     void closePermissionDialogs();
     void updateControls();
 
-    Backend& _backend;
+    QPointer<AiThreadMcpServer> _server;
     QString _channelId;
     QString _rootId;
     QString _token;

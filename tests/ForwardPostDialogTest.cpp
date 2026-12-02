@@ -23,6 +23,7 @@
 #include "backend/UserProfileService.h"
 #include "chat-area/post/ForwardPostDialog.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/MattermostUrlRouter.h"
@@ -102,6 +103,29 @@ private slots:
                  QStringLiteral("https://server-one.example.test/_redirect/pl/") + postId);
         QCOMPARE(PostPermalinkService::redirectPermalink(second, postId),
                  QStringLiteral("https://server-two.example.test/_redirect/pl/") + postId);
+    }
+
+    void sessionRetirementDisablesForwardingBeforeDestruction()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("forward-fixture"));
+        auto session = AccountTestSession::create(account);
+        QVERIFY(addChannel(*session, QStringLiteral("source"), QStringLiteral("O"),
+                           QStringLiteral("source")));
+        ForwardPostDialog dialog(*session, sourcePost(*session, QStringLiteral("source")),
+                                 nullptr, QStringLiteral("team"), &account);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        auto* submit = dialog.findChild<QPushButton*>(QStringLiteral("forwardSubmit"));
+        QVERIFY(submit);
+        QVERIFY(submit->isEnabled());
+        dialog.show();
+        emit session->sessionEnding();
+        QVERIFY(!dialog.isVisible());
+        QVERIFY(!submit->isEnabled());
+        session.reset();
+        QVERIFY(!submit->isEnabled());
+        // Even direct slot delivery after retirement must not touch the old Backend.
+        submit->click();
     }
 
     void publicOriginListsKnownDestinationsAndFilters()
@@ -338,7 +362,8 @@ private slots:
         MLOptions::instance()->optionObject<bool>(
             FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)
             ->setValue(usePermalink);
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         QVERIFY(addChannel(backend, QStringLiteral("destination"),
                            QStringLiteral("P"), QStringLiteral("destination")));
         backend.getStorage().addUser(QJsonObject{
@@ -358,7 +383,7 @@ private slots:
                 {QStringLiteral("originalAuthorId"), QStringLiteral("original-author")},
             }},
         }, backend.getStorage());
-        PostWidget widget(backend, forward, nullptr, nullptr, nullptr,
+        PostWidget widget(account, forward, nullptr, nullptr, nullptr,
                           PostWidget::PresentationMode::ReadOnlySnapshot);
         auto* forwardedLabel = widget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel"));
@@ -397,7 +422,7 @@ private slots:
                 }}},
             }},
         }, backend.getStorage());
-        PostWidget permalinkWidget(backend, permalinkPost,
+        PostWidget permalinkWidget(account, permalinkPost,
                                   nullptr, nullptr, nullptr,
                                   PostWidget::PresentationMode::ReadOnlySnapshot);
         QVERIFY(!permalinkWidget.findChild<QLabel*>(

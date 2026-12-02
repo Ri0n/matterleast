@@ -7,6 +7,7 @@
 
 #include <functional>
 
+#include <QJsonArray>
 #include <QMap>
 #include <QObject>
 #include <QSet>
@@ -55,10 +56,6 @@ struct SidebarTeamState {
 class ConversationsManager : public QObject {
     Q_OBJECT
 public:
-    static ConversationsManager& instance(Backend& backend);
-    // Looking up an existing service must never trigger HTTP startup work.
-    static ConversationsManager* existing(Backend& backend);
-
     explicit ConversationsManager(Storage& storage, QObject* parent = nullptr);
     ~ConversationsManager() override;
     void setBackend(Backend* backend);
@@ -190,11 +187,12 @@ private:
     void recordChannelViewed(const BackendChannel& channel);
     void updateCollapsedThreadsMode();
     bool isDirectChannelManuallyHidden(const BackendChannel& channel) const;
+    void applyChannelMemberships(const QJsonArray& memberships, bool partial = false);
     void finishMembershipLoad();
     void finishPreferenceLoad();
     void storeCategories(QString teamId, SidebarTeamState state,
                          std::function<void(const SidebarTeamState&)> callback,
-                         bool storeResponse);
+                         std::function<void()> errorCallback, bool storeResponse);
     void rebuildMutedCategoryIndex();
 
     Storage& storage_;
@@ -225,6 +223,9 @@ private:
 
     QVector<std::function<void()>> membershipWaiters;
     QVector<std::function<void()>> preferenceWaiters;
+    quint64 membershipRequestGeneration = 0;
+    quint64 preferenceRequestGeneration = 0;
+    quint64 catalogSnapshotGeneration = 0;
     bool membershipsLoading = false;
     bool membershipsLoaded = false;
     bool preferencesLoading = false;

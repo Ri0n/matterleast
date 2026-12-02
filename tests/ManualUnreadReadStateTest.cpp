@@ -3,6 +3,7 @@
 #include <QJsonObject>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
 #include "backend/Storage.h"
@@ -162,7 +163,8 @@ private slots:
 
     void channelManualUnreadIsConsumedByReadThroughAtEnd()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -173,7 +175,7 @@ private slots:
         QVERIFY(second);
         QVERIFY(last);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        auto& model = account.following();
         model.markPostUnread(channel->id, QString(), first->id, first->create_at);
 
         const FollowingModel::Entry* marked = model.findEntry(channel->id);
@@ -186,14 +188,15 @@ private slots:
         // newest lower edge actually observed while the marker was away. Once
         // that high-water reaches the channel end, the local manual projection
         // must disappear rather than pinning Attention on the marked post.
-        model.observeVisiblePost(ConversationsManager::instance(backend),
+        model.observeVisiblePost(account.conversations(),
             *channel, {}, *last, true, true);
         QVERIFY(!model.findEntry(channel->id));
     }
 
     void threadManualUnreadAdvancesPastTheMarker()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -206,11 +209,11 @@ private slots:
         QVERIFY(firstReply);
         QVERIFY(secondReply);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        auto& model = account.following();
         model.markPostUnread(channel->id, root->id,
                              firstReply->id, firstReply->create_at);
 
-        model.observeVisiblePost(ConversationsManager::instance(backend),
+        model.observeVisiblePost(account.conversations(),
             *channel, root->id, *firstReply, false, true);
         const FollowingModel::Entry* afterMarker = model.findEntry(channel->id, root->id);
         QVERIFY(afterMarker);
@@ -219,12 +222,12 @@ private slots:
         QCOMPARE(afterMarker->firstUnreadPostId, secondReply->id);
 
         // A provisional tail must not acknowledge a thread at end.
-        model.observeVisiblePost(ConversationsManager::instance(backend),
+        model.observeVisiblePost(account.conversations(),
             *channel, root->id, *secondReply, true, false);
         const auto* provisional = model.findEntry(channel->id, root->id);
         QVERIFY(provisional);
         QCOMPARE(provisional->resumeState, FollowingModel::ResumeState::Unknown);
-        model.observeVisiblePost(ConversationsManager::instance(backend),
+        model.observeVisiblePost(account.conversations(),
             *channel, root->id, *secondReply, true, true);
         const FollowingModel::Entry* atEnd = model.findEntry(channel->id, root->id);
         QVERIFY(atEnd);
@@ -243,7 +246,8 @@ private slots:
     {
         QFETCH(QString, channelType);
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeConversationChannel(backend, channelType);
         QVERIFY(channel);
         QCOMPARE(channel->last_root_post_at, uint64_t(100));
@@ -255,7 +259,7 @@ private slots:
         QVERIFY(root);
         QVERIFY(reply);
 
-        FollowingModel& model = FollowingModel::instance(backend);
+        auto& model = account.following();
         model.markPostUnread(channel->id, QString(), root->id, root->create_at);
         model.markPostUnread(channel->id, root->id, reply->id, reply->create_at);
 

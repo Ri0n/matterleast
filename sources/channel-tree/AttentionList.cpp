@@ -95,9 +95,9 @@ AttentionList::AttentionList(QWidget* parent)
     });
 }
 
-void AttentionList::initialize(Backend& backend)
+void AttentionList::initialize(Account& account)
 {
-    setAccounts({{SidebarQueueSources::accountId(backend), &backend}});
+    setAccounts({{account.id(), &account}});
 }
 
 void AttentionList::setAccountManager(AccountManager& manager)
@@ -107,8 +107,8 @@ void AttentionList::setAccountManager(AccountManager& manager)
 
 void AttentionList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
-    if (sources_.accounts() == accounts) return;
-    if (sources_.backend(retainedAccountId_) != accounts.value(retainedAccountId_)) {
+    auto* retained = accounts.value(retainedAccountId_);
+    if (sources_.account(retainedAccountId_) != retained) {
         retainedEntry_.reset();
         retainedAccountId_.clear();
         lastActivatedKey_.clear();
@@ -136,9 +136,9 @@ void AttentionList::mousePressEvent(QMouseEvent* event)
 
     const QString accountId = pressedItem
         ? pressedItem->data(0, SidebarItem::AccountIdRole).toString() : QString();
-    Backend* owner = pressedItem ? sources_.backend(accountId) : nullptr;
-    if (event && event->button() == Qt::MiddleButton && pressedItem && owner) {
-        auto* model = &FollowingModel::instance(*owner);
+    auto* account = sources_.account(accountId);
+    if (event && event->button() == Qt::MiddleButton && pressedItem && account) {
+        auto* model = &account->following();
         const QString channelId =
             pressedItem->data(0, SidebarItem::ChannelIdRole).toString();
         const QString threadId =
@@ -151,7 +151,7 @@ void AttentionList::mousePressEvent(QMouseEvent* event)
             entry = &*retainedEntry_;
         }
         if (entry) {
-            auto& navigation = AppNavigationService::instance(*owner);
+            auto& navigation = account->navigation();
             if (entry->isThread()) {
                 if (entry->synthetic) {
                     navigation.openPostInTab(entry->threadId);
@@ -188,11 +188,11 @@ void AttentionList::retainSelection(QTreeWidgetItem* item)
 {
     retainedEntry_.reset();
     retainedAccountId_ = item ? item->data(0, SidebarItem::AccountIdRole).toString() : QString();
-    Backend* owner = item ? sources_.backend(retainedAccountId_) : nullptr;
-    if (!owner) return;
+    auto* account = item ? sources_.account(retainedAccountId_) : nullptr;
+    if (!account) return;
     const QString channelId = item->data(0, SidebarItem::ChannelIdRole).toString();
     const QString threadId = item->data(0, SidebarItem::ThreadIdRole).toString();
-    if (const auto* entry = FollowingModel::instance(*owner).findEntry(channelId, threadId)) {
+    if (const auto* entry = account->following().findEntry(channelId, threadId)) {
         retainedEntry_ = *entry;
     }
 }
@@ -223,8 +223,9 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     if (refreshing_ || !item) return;
     const QString accountId = item->data(0, SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
-    if (!owner) return;
-    auto* model = &FollowingModel::instance(*owner);
+    auto* account = sources_.account(accountId);
+    if (!account) return;
+    auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
 
     const QString channelId = item->data(0, SidebarItem::ChannelIdRole).toString();
@@ -248,12 +249,12 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
         if (retainedEntry_->isThread()) {
             if (retainedEntry_->synthetic) {
                 model->ensureThreadsFresh();
-                AppNavigationService::instance(*owner).openPost(threadId);
+                account->navigation().openPost(threadId);
             } else {
-                AppNavigationService::instance(*owner).openThread(channelId, threadId);
+                account->navigation().openThread(channelId, threadId);
             }
         } else {
-            AppNavigationService::instance(*owner).openChannel(channelId);
+            account->navigation().openChannel(channelId);
         }
         return;
     }
@@ -261,11 +262,11 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     lastActivatedKey_ = key;
 
     if (entry->isThread()) {
-        openThread(*owner, *entry);
+        openThread(*account, *entry);
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
+    const BackendChannel* currentChannel = sources_.currentChannel(*account);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,
@@ -273,18 +274,18 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
             repeatedActivation)) {
         // Keep the exact viewport on a repeated click, but still animate
         // unread root posts that are already visible in this conversation.
-        emit conversationAttentionReactivated(channelId, owner);
-        AppNavigationService::instance(*owner).openChannel(channelId);
+        if (owner) emit conversationAttentionReactivated(channelId, owner);
+        account->navigation().openChannel(channelId);
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
-        emit channelSelected(channelId, owner);
+        if (owner) emit channelSelected(channelId, owner);
         return;
     }
 
-    const bool rootsOnly = ConversationsManager::instance(*owner).usesRootUnreadCounts(*channel);
+    const bool rootsOnly = account->conversations().usesRootUnreadCounts(*channel);
     // A conversation entry is not a thread entry. A cached FirstUnread cursor
     // can survive a read-mode change and must never send a root-only DM/GM into
     // an old reply's thread (openPost automatically follows root_id).
@@ -297,7 +298,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
         && !entry->firstUnreadPostId.isEmpty()
         && validCachedTarget(entry->firstUnreadPostId)) {
-        AppNavigationService::instance(*owner).openPost(entry->firstUnreadPostId);
+        account->navigation().openPost(entry->firstUnreadPostId);
         return;
     }
 
@@ -306,43 +307,44 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
     // realtime root is already cached: use that concrete post identity so
     // opening Attention also produces the standard background highlight.
     if (rootsOnly) {
-        auto& sidebar = ConversationsManager::instance(*owner);
+        auto& sidebar = account->conversations();
         const QString cachedRoot = firstCachedUnreadRootPostId(
             *channel, sidebar.channelLastViewedTime(channelId),
             entry->readThroughCreateAt, entry->readThroughPostId);
         if (!cachedRoot.isEmpty()) {
-            AppNavigationService::instance(*owner).openPost(cachedRoot);
+            account->navigation().openPost(cachedRoot);
             return;
         }
     }
 
-    if (entry->resumeState == FollowingModel::ResumeState::AtEnd) {
-        AppNavigationService::instance(*owner).openChannel(channelId);
+    if (!owner || entry->resumeState == FollowingModel::ResumeState::AtEnd) {
+        account->navigation().openChannel(channelId);
         return;
     }
 
     QPointer<AttentionList> guard(this);
-    const auto request = AppNavigationService::instance(*owner).beginNavigation();
+    const auto request = account->navigation().beginNavigation();
     owner->retrieveChannelUnreadPost(*channel,
         [guard, sourceGuard, accountId, channelId, rootsOnly, request](const QString& postId) {
             if (!guard || !sourceGuard || !guard->retainedEntry_
                 || guard->sources_.backend(accountId) != sourceGuard.data()
+                || !guard->sources_.account(accountId)
                 || guard->retainedAccountId_ != accountId
-                || !AppNavigationService::instance(*sourceGuard).isNavigationCurrent(request)
+                || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
                 || guard->retainedEntry_->channelId != channelId
                 || !guard->retainedEntry_->threadId.isEmpty()) {
                 return;
             }
 
-            const FollowingModel::Entry* current = FollowingModel::instance(*sourceGuard).findEntry(channelId);
+            const FollowingModel::Entry* current = guard->sources_.account(accountId)->following().findEntry(channelId);
             if (!current || current->resumeState == FollowingModel::ResumeState::AtEnd) {
-                AppNavigationService::instance(*sourceGuard).openChannel(channelId);
+                guard->sources_.account(accountId)->navigation().openChannel(channelId);
                 return;
             }
             BackendChannel* currentChannel =
                 sourceGuard->getStorage().getChannelById(channelId);
             const bool currentRootsOnly = currentChannel
-                && ConversationsManager::instance(*sourceGuard)
+                && guard->sources_.account(accountId)->conversations()
                        .usesRootUnreadCounts(*currentChannel);
             if (current->resumeState == FollowingModel::ResumeState::FirstUnread
                 && !current->firstUnreadPostId.isEmpty()) {
@@ -352,7 +354,7 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
                 if (isConversationTargetCompatible(
                         currentRootsOnly, cached != nullptr,
                         cached ? cached->root_id : QString())) {
-                    AppNavigationService::instance(*sourceGuard).openPost(
+                    guard->sources_.account(accountId)->navigation().openPost(
                         current->firstUnreadPostId);
                     return;
                 }
@@ -369,37 +371,37 @@ void AttentionList::activateItem(QTreeWidgetItem* item)
                                                       ? cachedTarget->root_id : QString());
             if (!postId.isEmpty() && currentChannel && verifiedRoot
                 && !isStaleConversationResumeTarget(*current, *currentChannel, postId)) {
-                AppNavigationService::instance(*sourceGuard).openPost(postId);
+                guard->sources_.account(accountId)->navigation().openPost(postId);
             } else {
                 // A new root can arrive while the server fallback is running.
                 // Prefer that concrete unread identity to a generic channel
                 // activation, but never resurrect an older read boundary.
                 QString cachedRoot;
                 if (currentChannel && currentRootsOnly) {
-                    auto& sidebar = ConversationsManager::instance(*sourceGuard);
+                    auto& sidebar = guard->sources_.account(accountId)->conversations();
                     cachedRoot = firstCachedUnreadRootPostId(
                         *currentChannel, sidebar.channelLastViewedTime(channelId),
                         current->readThroughCreateAt, current->readThroughPostId);
                 }
                 if (!cachedRoot.isEmpty()) {
-                    AppNavigationService::instance(*sourceGuard).openPost(cachedRoot);
+                    guard->sources_.account(accountId)->navigation().openPost(cachedRoot);
                 } else {
                     // No verified root target. Keep the channel-level fallback:
                     // following an unrelated thread reply would be incorrect.
-                    AppNavigationService::instance(*sourceGuard).openChannel(channelId);
+                    guard->sources_.account(accountId)->navigation().openChannel(channelId);
                 }
             }
         }, rootsOnly);
 }
 
-QString AttentionList::threadLabel(Backend& owner, const FollowingModel::Entry& entry) const
+QString AttentionList::threadLabel(Account& owner, const FollowingModel::Entry& entry) const
 {
-    const BackendChannel* channel = owner.getStorage().getChannelById(entry.channelId);
+    const BackendChannel* channel = owner.storage()->getChannelById(entry.channelId);
     const QString channelName = channel ? channel->display_name : entry.channelId;
     return followingThreadLabel(channelName, entry.message);
 }
 
-void AttentionList::openThread(Backend& owner, const FollowingModel::Entry& entry)
+void AttentionList::openThread(Account& owner, const FollowingModel::Entry& entry)
 {
     if (entry.threadId.isEmpty()) {
         return;
@@ -409,13 +411,22 @@ void AttentionList::openThread(Backend& owner, const FollowingModel::Entry& entr
         // A click is navigation only. Keep the temporary mention until the
         // target is actually read; channel/thread viewport acknowledgement will
         // reconcile the shared Following model afterwards.
-        FollowingModel::instance(owner).ensureThreadsFresh();
-        AppNavigationService::instance(owner).openPost(entry.threadId);
+        owner.following().ensureThreadsFresh();
+        owner.navigation().openPost(entry.threadId);
+        return;
+    }
+
+    if (!owner.backend()) {
+        const auto* channel = owner.storage()->getChannelById(entry.channelId);
+        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
+            owner.navigation().openPost(entry.firstUnreadPostId);
+        else
+            owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
     if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
-        AppNavigationService::instance(owner).openThread(entry.channelId, entry.threadId);
+        owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
@@ -430,15 +441,15 @@ void AttentionList::openThread(Backend& owner, const FollowingModel::Entry& entr
     // Attention is a navigation request, not proof that the message was read.
     // Read acknowledgement comes from the thread viewport when its real newest
     // edge has been consumed, preserving the lower-edge rule for tall messages.
-    AppNavigationService::instance(owner).openThreadAtLastViewed(
+    owner.navigation().openThreadAtLastViewed(
         entry.channelId, entry.threadId, resumeAfter, fallbackPostId, {}, false);
 }
 
 void AttentionList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
-    auto* owner = sources_.backend(accountId);
+    auto* owner = sources_.account(accountId);
     if (!owner || refreshing_) return;
-    const auto* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = owner->storage()->getDirectChannelByUserId(user.id);
     if (!channel) return;
     for (int i = 0; i < topLevelItemCount(); ++i) {
         auto* item = topLevelItem(i);
@@ -446,7 +457,7 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
             || item->data(0, SidebarItem::KindRole).toInt() != SidebarItem::Channel
             || item->data(0, SidebarItem::IdRole).toString() != channel->id)
             continue;
-        if (auto* current = owner->getStorage().getUserById(user.id))
+        if (auto* current = owner->storage()->getUserById(user.id))
             sources_.observeUser(accountId, *current);
         item->setData(0, SidebarItem::PresenceRole, user.status);
         item->setData(0, SidebarItem::CustomStatusEmojiRole,
@@ -469,7 +480,7 @@ void AttentionList::refresh()
     QVector<DisplayEntry> displayEntries;
     const auto accounts = sources_.accounts();
     for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
-        for (const auto& entry : FollowingModel::instance(*it.value()).entries()) {
+        for (const auto& entry : it.value()->following().entries()) {
             const bool explicitlyFollowedThread = entry.isThread() && !entry.synthetic;
             if (!entry.requiresAttention()
                 || !attentionMuteAllowsEntry(entry.muted, explicitlyFollowedThread))
@@ -489,7 +500,7 @@ void AttentionList::refresh()
     if (selectionRefreshTimer_->isActive()) {
         bool obsoleteRows = false;
         for (int i = 0; i < topLevelItemCount(); ++i)
-            if (!sources_.backend(topLevelItem(i)->data(0, SidebarItem::AccountIdRole).toString())) {
+            if (!sources_.account(topLevelItem(i)->data(0, SidebarItem::AccountIdRole).toString())) {
                 obsoleteRows = true;
                 break;
             }
@@ -497,8 +508,8 @@ void AttentionList::refresh()
         selectionRefreshTimer_->stop();
     }
     QSignalBlocker blockSelection(this);
-    Backend* retainedOwner = sources_.backend(retainedAccountId_);
-    if (retainedOwner && retainedEntry_) {
+    auto* retainedAccount = sources_.account(retainedAccountId_);
+    if (retainedAccount && retainedEntry_) {
         const QString retainedKey = SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_));
         bool alreadyPresent = false;
         for (const DisplayEntry& display : std::as_const(displayEntries)) {
@@ -509,17 +520,17 @@ void AttentionList::refresh()
         }
 
         if (!alreadyPresent) {
-            const FollowingModel::Entry* current = FollowingModel::instance(*retainedOwner).findEntry(
+            const FollowingModel::Entry* current = retainedAccount->following().findEntry(
                 retainedEntry_->channelId, retainedEntry_->threadId);
             if (current
                 && attentionMuteAllowsEntry(
                     current->muted, current->isThread() && !current->synthetic)) {
                 displayEntries.push_back(DisplayEntry { retainedAccountId_, *current, false });
             } else if (!retainedEntry_->isThread()) {
-                BackendChannel* channel = retainedOwner->getStorage().getChannelById(
+                BackendChannel* channel = retainedAccount->storage()->getChannelById(
                     retainedEntry_->channelId);
                 const bool muted = channel
-                    ? ConversationsManager::instance(*retainedOwner).isChannelMuted(*channel)
+                    ? retainedAccount->conversations().isChannelMuted(*channel)
                     : true;
                 if (channel && !muted) {
                     FollowingModel::Entry retained = *retainedEntry_;
@@ -555,9 +566,9 @@ void AttentionList::refresh()
         ? SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_)) : QString();
     QSet<QString> desired;
     for (const auto& display : std::as_const(displayEntries)) {
-        auto* owner = sources_.backend(display.accountId);
+        auto* owner = sources_.account(display.accountId);
         if (owner && (display.entry.isThread()
-            || owner->getStorage().getChannelById(display.entry.channelId)))
+            || owner->storage()->getChannelById(display.entry.channelId)))
             desired.insert(display.key());
     }
     SidebarQueueRows rows(*this, desired);
@@ -566,7 +577,8 @@ void AttentionList::refresh()
 
     for (const DisplayEntry& display : std::as_const(displayEntries)) {
         Backend* owner = sources_.backend(display.accountId);
-        if (!owner || !desired.contains(display.key())) continue;
+        auto* account = sources_.account(display.accountId);
+        if (!account || !desired.contains(display.key())) continue;
         const FollowingModel::Entry& entry = display.entry;
         auto* item = rows.place(display.key(), row++);
         item->setData(0, SidebarItem::AccountIdRole, display.accountId);
@@ -583,7 +595,7 @@ void AttentionList::refresh()
         item->setData(0, SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
             if (!channel) {
                 delete item;
                 continue;
@@ -596,11 +608,11 @@ void AttentionList::refresh()
             item->setToolTip(0, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
-                BackendUser* user = owner->getStorage().getUserById(channel->name);
+                BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
-                                      owner->emojiRegistry(), *user, 18, this->font()));
+                                      account->emojiRegistry(), *user, 18, this->font()));
                     item->setData(0, SidebarItem::PresenceRole, user->status);
                     sources_.observeUser(display.accountId, *user);
                 }
@@ -609,7 +621,7 @@ void AttentionList::refresh()
                     item->setData(0, SidebarItem::PresenceRole, QVariant());
                     item->setData(0, SidebarItem::CustomStatusEmojiRole, QVariant());
                     QPointer<AttentionList> guard(this);
-                    UserProfileService::instance(*owner).ensureUser(
+                    if (owner) UserProfileService::instance(*owner).ensureUser(
                         channel->name, [guard](const BackendUser*) {
                             if (guard) {
                                 guard->refresh();
@@ -617,16 +629,15 @@ void AttentionList::refresh()
                         });
                 } else {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
-                    if (auto* account = _accountManager ? _accountManager->account(display.accountId) : nullptr;
-                         account && account->avatars())
+                    if (account->avatars())
                         account->avatars()->ensureAvatar(*user);
                 }
             } else {
                 item->setIcon(0, ChannelIcons::conversation(channel->type));
             }
         } else {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*owner, entry));
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
+            item->setText(0, threadLabel(*account, entry));
             item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
             item->setData(0, SidebarItem::IdRole, entry.threadId);
             item->setData(0, SidebarItem::ChannelTypeRole,

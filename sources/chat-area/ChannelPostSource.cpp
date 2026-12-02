@@ -63,15 +63,6 @@ QStringList uniqueChronological(const QStringList& ids)
 
 } // namespace
 
-ChannelPostSource::ChannelPostSource(Backend& backendInstance,
-                                     BackendChannel& channelInstance,
-                                     QObject* parent)
-    : ChannelPostSource(PostRepository::instance(backendInstance), channelInstance, parent)
-{
-    connect(this, &AbstractPostSource::recoveryRequested,
-            this, &ChannelPostSource::resyncAfterReconnect);
-}
-
 ChannelPostSource::ChannelPostSource(PostRepository& repository,
                                      BackendChannel& channelInstance,
                                      QObject* parent)
@@ -158,7 +149,7 @@ ChannelPostSource::ChannelPostSource(PostRepository& repository,
     // a safe, bounded page-zero reconciliation path; reuse it without opening
     // inactive channels or shifting the user's scroll position.
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
-            this, &AbstractPostSource::recoveryRequested);
+            this, &AbstractPostSource::requestRecovery);
 }
 
 int ChannelPostSource::ensurePostIndex(const QString& postId)

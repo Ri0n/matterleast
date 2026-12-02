@@ -11,6 +11,7 @@ class QSoundEffect;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -31,11 +32,11 @@ public:
                          Visibility visible, Window window, QObject* parent = nullptr);
     ~AccountNotifications() override;
 
-    void watch(Backend& source);
+    void watch(Account& owner);
     void unwatch(const Backend* source);
 
 private:
-    void notify(Backend& source, BackendChannel& channel, const BackendPost& post);
+    void notify(Account& owner, Backend& source, BackendChannel& channel, const BackendPost& post);
     Backend* sourceForAccount(const QString& accountId) const;
     void incomingCall(const IncomingCall& call);
     void stopRinging(const Backend* source, const QString& callId, quint64 generation = 0);
@@ -47,6 +48,7 @@ private:
     Visibility visible_;
     Window window_;
     struct Subscription {
+        QPointer<Account> owner;
         QPointer<Backend> source;
         QObject* context = nullptr;
     };

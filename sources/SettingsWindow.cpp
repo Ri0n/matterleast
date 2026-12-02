@@ -339,6 +339,34 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     notificationsLayout->addStretch(1);
     tabs->addTab(notificationsPage, tr("Notifications"));
 
+    auto* connectionPage = new QWidget(tabs);
+    auto* connectionLayout = new QVBoxLayout(connectionPage);
+    connectionLayout->setContentsMargins(12, 12, 12, 12);
+    connectionLayout->setSpacing(8);
+    auto* fallbackGroup = new QGroupBox(tr("HTTP fallback"), connectionPage);
+    auto* fallbackLayout = new QVBoxLayout(fallbackGroup);
+    fallbackLayout->addWidget(makeDescription(fallbackGroup,
+        tr("Polling is used while WebSocket event delivery is unavailable. "
+           "It stops automatically when the WebSocket connection is restored.")));
+    auto* fallbackForm = new QFormLayout;
+    fallbackPostSeconds_ = makeSpinBox(fallbackGroup, 1, 86400,
+        options->value<int>(REALTIME_FALLBACK_POST_SECONDS,
+                            REALTIME_FALLBACK_POST_SECONDS_DEFAULT), tr(" s"));
+    fallbackPostSeconds_->setObjectName(QStringLiteral("fallbackPostSeconds"));
+    fallbackActivitySeconds_ = makeSpinBox(fallbackGroup, 1, 86400,
+        options->value<int>(REALTIME_FALLBACK_ACTIVITY_SECONDS,
+                            REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT), tr(" s"));
+    fallbackActivitySeconds_->setObjectName(QStringLiteral("fallbackActivitySeconds"));
+    fallbackForm->addRow(tr("Open conversations:"), fallbackPostSeconds_);
+    fallbackForm->addRow(tr("Other channel unread counts:"), fallbackActivitySeconds_);
+    fallbackLayout->addLayout(fallbackForm);
+    fallbackLayout->addWidget(makeDescription(fallbackGroup,
+        tr("For other known channels, only activity and membership counters "
+           "are refreshed, without downloading message history.")));
+    connectionLayout->addWidget(fallbackGroup);
+    connectionLayout->addStretch(1);
+    tabs->addTab(connectionPage, tr("Connection"));
+
 
     auto* appearancePage = new QWidget(tabs);
     auto* appearanceLayout = new QVBoxLayout(appearancePage);
@@ -617,6 +645,13 @@ void SettingsWindow::applyNewSettings ()
         EMOJI_DEFAULT_SKIN_TONE,
         EMOJI_DEFAULT_SKIN_TONE_DEFAULT)
         ->setValue(emojiDefaultSkinTone_->currentData().toInt());
+
+    options->optionObject<int>(REALTIME_FALLBACK_POST_SECONDS,
+                               REALTIME_FALLBACK_POST_SECONDS_DEFAULT)
+        ->setValue(fallbackPostSeconds_->value());
+    options->optionObject<int>(REALTIME_FALLBACK_ACTIVITY_SECONDS,
+                               REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT)
+        ->setValue(fallbackActivitySeconds_->value());
 
     options->optionObject<int>(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)
         ->setValue(attachmentCacheSizeMB->value());

@@ -37,6 +37,7 @@ public:
         uint64_t pendingOwnMessageCount = 0;
         uint64_t pendingOwnRootMessageCount = 0;
         bool membershipInitialized = false;
+        bool membershipNeedsRebase = false;
         bool rootMembershipInitialized = false;
 
         bool hasReadRootMessageCount = false;
@@ -54,11 +55,14 @@ public:
     };
 
     void clear();
+    /** Keep the visible state until the first membership snapshot of a new session. */
+    void beginMembershipEpoch();
 
     void setMembership(const QString& channelId, uint64_t lastViewedAt,
                        uint64_t readMessageCount, uint64_t readRootMessageCount,
                        bool hasReadRootMessageCount, uint64_t mentionCount,
                        uint64_t rootMentionCount, bool hasRootMentionCount, bool muted);
+    void reconcileObservedActivity(const QString& channelId);
     void synchronizeChannel(const QString& channelId, uint64_t lastPostAt,
                             uint64_t totalMessageCount, uint64_t totalRootMessageCount,
                             bool hasTotalRootMessageCount, bool collapsedThreadsEnabled);

@@ -10,6 +10,7 @@
  */
 
 #include "PostWidget.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 #include <QJsonArray>
@@ -76,11 +77,11 @@ void PostWidget::refreshForwardedInfo()
         emit dimensionsChanged();
     }
 
-    if (!originalAuthor && !info.originalAuthorId.isEmpty()
+    if (session() && !originalAuthor && !info.originalAuthorId.isEmpty()
         && requestedForwardedAuthorId_ != info.originalAuthorId) {
         requestedForwardedAuthorId_ = info.originalAuthorId;
         QPointer<PostWidget> guard(this);
-        UserProfileService::instance(backend_).ensureUser(
+        UserProfileService::instance(*session()).ensureUser(
             info.originalAuthorId,
             [guard, authorId = info.originalAuthorId](const BackendUser* user) {
             if (guard && user && !guard->post.isDeleted
@@ -167,17 +168,17 @@ void PostWidget::refreshPermalinkPreviews()
                             hasAttachments);
         if (!previewFiles.empty()) {
             preview->setInteractiveAttachments(
-                AttachmentService::instance(backend_), previewFiles, authorName);
+                attachmentService(), previewFiles, authorName);
         }
         connect(preview.get(),
                 &QuotedPostPreview::dimensionsChanged,
                 this,
                 &PostWidget::dimensionsChanged);
         preview->setActivatedCallback([this, postId] {
-            navigation().openPost(postId);
+            if (_account) _account->navigation().openPost(postId);
         });
         preview->setLinkActivatedCallback([this](const QUrl& url) {
-            navigation().openUrl(url);
+            if (_account) _account->navigation().openUrl(url);
         });
 
         ui->verticalLayout->insertWidget(insertIndex++, preview.get());

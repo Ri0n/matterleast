@@ -14,6 +14,13 @@ void ChannelActivityTracker::clear()
     entries.clear();
 }
 
+void ChannelActivityTracker::beginMembershipEpoch()
+{
+    for (auto& entry : entries) {
+        entry.membershipNeedsRebase = entry.tracked;
+    }
+}
+
 void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t lastViewedAt,
                                            uint64_t readMessageCount, uint64_t readRootMessageCount,
                                            bool hasReadRootMessageCount, uint64_t mentionCount,
@@ -25,6 +32,15 @@ void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t la
     }
 
     Entry& entry = entries[channelId];
+    if (entry.membershipNeedsRebase) {
+        // The old session may have missed set_unread or a read acknowledgement.
+        // Its optimistic credits and runtime flags cannot constrain a new snapshot.
+        Entry baseline;
+        baseline.lastActivityAt = entry.lastActivityAt;
+        baseline.approximateViewAt = entry.approximateViewAt;
+        baseline.openTimeAt = entry.openTimeAt;
+        entry = baseline;
+    }
     const uint64_t previousLastViewedAt = entry.lastViewedAt;
     const uint64_t previousReadMessageCount = entry.readMessageCount;
     const uint64_t previousReadRootMessageCount = entry.readRootMessageCount;
@@ -75,6 +91,22 @@ void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t la
     entry.tracked = true;
 }
 
+void ChannelActivityTracker::reconcileObservedActivity(const QString& channelId)
+{
+    auto it = entries.find(channelId);
+    if (it == entries.end() || !it->membershipInitialized
+        || it->serverLastViewedAt < it->lastActivityAt)
+        return;
+    // A confirmed server read watermark covers the locally observed events.
+    // For CRT, replies retain their separate runtime state until acknowledged.
+    it->runtimeUnreadActivity = false;
+    it->runtimeMentioned = false;
+    if (!it->rootUnreadMode) {
+        it->runtimeReplyUnreadActivity = false;
+        it->runtimeReplyMentioned = false;
+    }
+}
+
 void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64_t lastPostAt,
                                                 uint64_t totalMessageCount,
                                                 uint64_t totalRootMessageCount,
@@ -119,6 +151,7 @@ void ChannelActivityTracker::recordPost(const QString& channelId, uint64_t creat
     }
 
     Entry& entry = entries[channelId];
+    entry.membershipNeedsRebase = false;
     entry.tracked = true;
     entry.lastActivityAt = std::max(entry.lastActivityAt, createdAt);
 
@@ -165,6 +198,7 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
     }
 
     Entry& entry = entries[channelId];
+    entry.membershipNeedsRebase = false;
     entry.tracked = true;
     entry.lastViewedAt = std::max(entry.lastViewedAt, viewedAt);
 
@@ -236,6 +270,7 @@ void ChannelActivityTracker::markUnread(const QString& channelId,
     }
 
     Entry& entry = entries[channelId];
+    entry.membershipNeedsRebase = false;
     entry.tracked = true;
 
     // Unlike ordinary membership refreshes, set_unread is explicitly allowed
@@ -293,6 +328,7 @@ void ChannelActivityTracker::setMentioned(const QString& channelId, bool mention
         return;
     }
 
+    it->membershipNeedsRebase = false;
     if (mentioned) {
         it->runtimeMentioned = true;
     } else {

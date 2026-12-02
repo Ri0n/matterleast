@@ -11,7 +11,8 @@ class PostPermalinkService final : public QObject {
 public:
     using Callback = std::function<void(const QString& url, const QString& error)>;
     static PostPermalinkService& instance(Backend& backend);
-    static QString teamSlugForPost(Backend& backend, const BackendPost& post);
+    static QString teamSlugForPost(Backend& backend, const BackendPost& post,
+                                   const QString& teamContextId = {});
     // Universal link for Copy message link: no team or config lookup required.
     static QString redirectPermalink(const Backend& backend, const QString& postId);
     void resolve(const QString& postId, const QString& teamSlug,

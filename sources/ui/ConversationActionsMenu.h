@@ -8,6 +8,7 @@ class QWidget;
 namespace Mattermost {
 
 class Backend;
+class Account;
 class BackendChannel;
 
 // One source of actions, labels, icons, permissions and handlers for the
@@ -17,7 +18,7 @@ class BackendChannel;
 class ConversationActionsMenu
 {
 public:
-    static void populate(QMenu& menu, Backend& backend,
+    static void populate(QMenu& menu, Account& account,
                          const QString& channelId, const QString& teamId,
                          QWidget* dialogParent, bool thread = false);
 

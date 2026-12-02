@@ -41,10 +41,13 @@
 #include "ChatLogWidget.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadChatDialog.h"
+#include "ai/AiThreadMcpServer.h"
 #endif
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
+#include "backend/PostRepository.h"
+#include "backend/MentionGroupService.h"
 #include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -98,8 +101,7 @@ EmojiRegistry& ChatArea::emojiRegistry() const
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
     : QWidget(nullptr)
     , parentArea(nullptr)
-    , sidebarTeamId(teamContextId.isEmpty() && account->backend()
-          ? account->backend()->getCurrentTeamContextId() : std::move(teamContextId))
+    , sidebarTeamId(std::move(teamContextId))
     , account_(*account)
     , ui(new Ui::ChatArea)
     , channel(channel)
@@ -144,12 +146,13 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     }
 }
 
-ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea)
+ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
+                   QString teamContextId)
     : QWidget(nullptr)
     , parentArea(parentArea)
-    , sidebarTeamId(parentArea && !parentArea->teamContextId().isEmpty()
-          ? parentArea->teamContextId()
-          : account->backend() ? account->backend()->getCurrentTeamContextId() : QString())
+    , sidebarTeamId(parentArea && &parentArea->getChannel() == &channel
+          && !parentArea->teamContextId().isEmpty()
+          ? parentArea->teamContextId() : std::move(teamContextId))
     , parentPostId(rootId)
     , account_(*account)
     , ui(new Ui::ChatArea)
@@ -202,7 +205,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     // not intrinsically belong to a team, but Mattermost's thread endpoint is
     // team-scoped; use the active team context for those conversations, matching
     // the service's direct-thread query semantics and the official client.
-    const QString teamId = teamContextId();
+    const QString teamId = this->teamContextId();
 
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
         const QString threadId = root_id;
@@ -251,6 +254,11 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->pinnedPostsButton->hide();
     ui->usersButton->hide();
     ui->loadOldPosts->hide();
+
+    // Embedded and detached threads both refer to the canonical channel.
+    // Membership loss destroys that channel immediately after onLeave.
+    // WA_DeleteOnClose alone would leave the thread with a dangling reference.
+    connect(&channel, &BackendChannel::onLeave, this, [this] { delete this; });
 }
 
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)
@@ -401,8 +409,8 @@ void ChatArea::rebuildHeaderActions()
     chatActionsMenu->setObjectName(QStringLiteral("chatActionsMenu"));
     // Use the same actions as the sidebar, with the view's team context.
     // Only this menu is rebuilt when its transport changes.
-    if (auto* transport = session()) {
-        ConversationActionsMenu::populate(*chatActionsMenu, *transport,
+    if (session()) {
+        ConversationActionsMenu::populate(*chatActionsMenu, account_,
             channel.id, teamContextId(), this, isThread);
     }
 
@@ -425,8 +433,10 @@ void ChatArea::rebuildHeaderActions()
                     AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT)) return;
             auto* transport = session();
             if (!transport) return;
+            auto& server = AiThreadMcpServer::instance(*transport, account_.posts());
             auto* dialog = new AgentThreadChatDialog(
-                *transport, channel.id, root_id, window());
+                server, channel.id, root_id, window());
+            connect(transport, &Backend::sessionEnding, dialog, &QDialog::close);
             dialog->show();
             dialog->raise();
             dialog->activateWindow();
@@ -437,6 +447,7 @@ void ChatArea::rebuildHeaderActions()
     chatActionsButton->setMenu(chatActionsMenu);
     chatActionsButton->setEnabled(session());
     refreshHeaderActionIcons();
+    emit headerActionsChanged();
 }
 
 void ChatArea::setThreadFollowing(bool following)
@@ -458,21 +469,16 @@ void ChatArea::bindSession(Backend* transport)
     sessionConnections_ = nullptr;
     session_ = transport;
 
-    // These two surfaces still contain session-bound Widgets. Retire them
-    // separately, without disturbing the editor, main list or source chain.
+    // Member management is session-bound. Pinned presentation keeps the
+    // account-owned channel and cached rows while its actions are rebound.
     if (channelMembersDialog)
         delete channelMembersDialog.data();
-    if (pinnedPostsView) {
-        showPinnedPosts(false);
-        contentStack->removeWidget(pinnedPostsView);
-        delete pinnedPostsView;
-        pinnedPostsView = nullptr;
-    }
     rebuildHeaderActions();
     if (threadFollowButton) threadFollowButton->setEnabled(false);
     if (composerKTalkAction_) composerKTalkAction_->setVisible(false);
     ui->usersButton->setEnabled(transport);
-    ui->pinnedPostsButton->setEnabled(transport);
+    ui->pinnedPostsButton->setEnabled(true);
+    if (!isThread) setupPinnedPostsView();
     if (!transport) {
         setTypingOverlayVisible(false, true);
         refreshCallButton();
@@ -504,7 +510,6 @@ void ChatArea::bindSession(Backend* transport)
         } else {
             requestChannelMemberCount();
         }
-        setupPinnedPostsView();
         transport->retrieveChannelPinnedPosts(channel);
     }
     if (threadFollowButton) {
@@ -530,7 +535,7 @@ void ChatArea::bindSession(Backend* transport)
 
 void ChatArea::setupPinnedPostsView()
 {
-    if (isThread || pinnedPostsView || !session() || !ui || !ui->listWidget) {
+    if (isThread || pinnedPostsView || !ui || !ui->listWidget) {
         return;
     }
 
@@ -544,7 +549,7 @@ void ChatArea::setupPinnedPostsView()
     }
 
     pinnedPostsView = new PostCollectionView(
-        *session(), PostCollectionView::Mode::Pinned, contentStack, &account_);
+        account_, PostCollectionView::Mode::Pinned, contentStack);
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
 
@@ -679,24 +684,17 @@ void ChatArea::updateUsersButton()
     ui->usersButton->setAccessibleName(tooltip);
 }
 
-void ChatArea::retainTimelineForReconnect()
-{
-    if (postSource)
-        account_.retainPostSource(channel, root_id, *postSource, *this);
-}
-
 void ChatArea::setupPostSource()
 {
     if (!postSource) {
-        postSource = account_.acquirePostSource(channel, root_id, *this,
-                                                timelineRecoveryPending);
+        postSource = account_.createPostSource(channel, root_id, *this);
         if (!postSource)
             return;
-        connect(postSource->authoritativeSource(), &AbstractPostSource::recoveryRequested,
-                this, &ChatArea::requestTimelineRecovery);
-        connect(postSource->authoritativeSource(), &AbstractPostSource::typingChanged,
+        auto* source = postSource->authoritativeSource();
+        connect(source, &AbstractPostSource::typingChanged,
                 this, &ChatArea::updateTypingOverlay);
-        postSource->authoritativeSource()->setTypingRequested(session() && isVisible());
+        source->setTypingRequested(session() && isVisible());
+        source->setRecoveryDemand(session() && isVisible());
     }
     ui->listWidget->setSource(postSource);
 
@@ -822,7 +820,7 @@ void ChatArea::init()
             if (!transport) return;
             if (!channelMembersDialog) {
                 channelMembersDialog =
-                    new ViewChannelMembersListDialog(*transport, channel, this, &account_);
+                    new ViewChannelMembersListDialog(account_, *transport, channel, this);
                 channelMembersDialog->setObjectName(
                     QStringLiteral("channelMembersDialog"));
                 // FilterListDialog uses WA_DeleteOnClose; the QPointer becomes
@@ -930,15 +928,21 @@ Ui::ChatArea* ChatArea::getUi()
     return ui;
 }
 
-Backend& ChatArea::getBackend()
-{
-    Q_ASSERT(account_.backend());
-    return *account_.backend();
-}
-
 BackendChannel& ChatArea::getChannel()
 {
     return channel;
+}
+
+void ChatArea::setTeamContextId(const QString& teamId)
+{
+    if (channel.team || sidebarTeamId == teamId || !channel.storage.getTeamById(teamId))
+        return;
+    sidebarTeamId = teamId;
+    ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamId));
+    rebuildHeaderActions();
+    if (auto* transport = session())
+        MentionGroupService::instance(*transport).ensureTeamGroups(teamId);
+    ui->outgoingPostCreator->refreshCompletions();
 }
 
 QString ChatArea::teamContextId() const
@@ -949,7 +953,8 @@ QString ChatArea::teamContextId() const
     if (!sidebarTeamId.isEmpty() && channel.storage.getTeamById(sidebarTeamId)) {
         return sidebarTeamId;
     }
-    return parentArea ? parentArea->teamContextId() : QString();
+    return parentArea && &parentArea->getChannel() == &channel
+        ? parentArea->teamContextId() : QString();
 }
 
 void ChatArea::setSplitterEdgeGutters(bool suppressLeft, bool suppressRight)
@@ -992,30 +997,14 @@ void ChatArea::updatePinnedPostsButton()
     ui->pinnedPostsButton->show();
 }
 
-void ChatArea::requestTimelineRecovery()
-{
-    timelineRecoveryPending = true;
-    if (timelineRecoveryScheduled) return;
-    timelineRecoveryScheduled = true;
-
-    // Coalesce repeated WebSocket recovery signals.
-    // Inactive tabs retain a dirty flag rather than issuing HTTP requests.
-    QTimer::singleShot(0, this, [this] {
-        timelineRecoveryScheduled = false;
-        if (!timelineRecoveryPending || !initialized || !isVisible()) return;
-
-        timelineRecoveryPending = false;
-        if (postSource)
-            postSource->authoritativeSource()->resyncAfterReconnect();
-    });
-}
-
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
-    if (postSource)
-        postSource->authoritativeSource()->setTypingRequested(transport && visible);
-    if (transport)
-        transport->setChannelUpdatesRequested(*this, channel, visible);
+    if (postSource) {
+        auto* source = postSource->authoritativeSource();
+        source->setTypingRequested(transport && visible);
+        source->setRecoveryDemand(transport && visible);
+    }
+    account_.posts().setChannelUpdatesRequested(*this, channel, transport && visible);
 }
 
 void ChatArea::onActivate()
@@ -1032,7 +1021,6 @@ void ChatArea::onActivate()
         setSessionViewVisible(session(), true);
     }
     updateTypingOverlay();
-    if (timelineRecoveryPending) requestTimelineRecovery();
 }
 
 void ChatArea::onDeactivate()

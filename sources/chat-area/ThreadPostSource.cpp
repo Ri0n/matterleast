@@ -103,17 +103,6 @@ QVector<BackendPost*> cachedThreadReplies(const BackendChannel& channel, const Q
 
 } // namespace
 
-ThreadPostSource::ThreadPostSource(Backend& backendInstance,
-                                   BackendChannel& channelInstance,
-                                   QString sourceRootId,
-                                   QObject* parent)
-    : ThreadPostSource(PostRepository::instance(backendInstance), channelInstance,
-                       std::move(sourceRootId), parent)
-{
-    connect(this, &AbstractPostSource::recoveryRequested,
-            this, &ThreadPostSource::resyncAfterReconnect);
-}
-
 ThreadPostSource::ThreadPostSource(PostRepository& repository,
                                    BackendChannel& channelInstance,
                                    QString sourceRootId,
@@ -212,7 +201,7 @@ ThreadPostSource::ThreadPostSource(PostRepository& repository,
     QTimer::singleShot(0, this, [this] { hydrateCachedTail(); });
 
     connect(&repository_, &PostRepository::timelineRecoveryRequested,
-            this, &AbstractPostSource::recoveryRequested);
+            this, &AbstractPostSource::requestRecovery);
 }
 
 bool ThreadPostSource::isAvailable(int index) const

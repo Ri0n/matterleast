@@ -19,8 +19,7 @@ void ChatArea::on_userAvatar_clicked()
         return;
     }
 
-    if (auto* transport = session())
-        UserProfileDialog::showTransient(*transport, *user, this, account());
+    UserProfileDialog::showTransient(*account(), *user, this);
 }
 
 } // namespace Mattermost

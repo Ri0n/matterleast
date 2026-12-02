@@ -1,10 +1,37 @@
 #include "AbstractPostSource.h"
 
 #include <algorithm>
+#include <QTimer>
 
 #include "backend/types/BackendPost.h"
 
 namespace Mattermost {
+
+void AbstractPostSource::setRecoveryDemand(bool requested)
+{
+    recoveryDemand_ = requested;
+    scheduleRecovery();
+}
+
+void AbstractPostSource::requestRecovery()
+{
+    recoveryPending_ = true;
+    scheduleRecovery();
+}
+
+void AbstractPostSource::scheduleRecovery()
+{
+    if (!recoveryDemand_ || !recoveryPending_ || recoveryScheduled_)
+        return;
+    recoveryScheduled_ = true;
+    QTimer::singleShot(0, this, [this] {
+        recoveryScheduled_ = false;
+        if (!recoveryDemand_ || !recoveryPending_)
+            return;
+        recoveryPending_ = false;
+        resyncAfterReconnect();
+    });
+}
 
 quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount,
                                             const QString& observedPostId) const

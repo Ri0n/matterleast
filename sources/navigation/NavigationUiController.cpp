@@ -452,13 +452,11 @@ bool NavigationUiController::canPresentBackend(const Backend& source) const
     return backendForAccount(accountIdForBackend(source)) == &source;
 }
 
-QVector<Backend*> NavigationUiController::visibleBackends() const
+bool NavigationUiController::canPresentAccount(Account& account) const
 {
-    QVector<Backend*> result;
-    for (auto* account : window.navigationAccounts())
-        if (auto* session = account->backend(); session && canPresentBackend(*session))
-            result.append(session);
-    return result;
+    return window.navigationAccounts().contains(&account)
+        && window.navigationAccount(account.id()) == &account
+        && (!hasBoundView() || viewNavigationSession->allowsAccount(account.id()));
 }
 
 void NavigationUiController::cancelOtherNavigationRequests(const Backend* source)
@@ -493,7 +491,7 @@ void NavigationUiController::refreshAttachedDestination(Backend& source)
     }
 }
 
-void NavigationUiController::releaseSessionViews(Account& account, Backend& source)
+void NavigationUiController::releaseSessionViews(Account& account, bool retainAccountData)
 {
     saveActiveTabLocation();
     syncViewSession();
@@ -504,6 +502,13 @@ void NavigationUiController::releaseSessionViews(Account& account, Backend& sour
         pendingHistoryThread.reset();
     if (pendingContextualThread && pendingContextualThread->accountId == accountId)
         pendingContextualThread.reset();
+
+    // Suspension only changes the session. ChatArea and collections already
+    // observe Account::sessionChanged and retain their cached sources.
+    if (retainAccountData) {
+        syncSplitterEdgeGutters();
+        return;
+    }
 
     // Threads may already be hidden, removed from a stack and awaiting
     // DeferredDelete, or detached top-level windows. Release those before
@@ -530,7 +535,6 @@ void NavigationUiController::releaseSessionViews(Account& account, Backend& sour
     for (const auto& thread : threads) {
         if (!thread) continue;
         thread->onDeactivate();
-        thread->retainTimelineForReconnect();
         if (navigationSurfaceStack) navigationSurfaceStack->removeWidget(thread);
         if (threadStack) threadStack->removeWidget(thread);
         delete thread.data();
@@ -543,18 +547,14 @@ void NavigationUiController::releaseSessionViews(Account& account, Backend& sour
             auto* area = qobject_cast<ChatArea*>(page);
             auto* collection = qobject_cast<PostCollectionView*>(page);
             if ((!area || area->account() != &account)
-                && (!collection || &collection->backendInstance() != &source))
+                && (!collection || collection->account() != &account))
                 continue;
-            if (area) {
+            if (area)
                 area->onDeactivate();
-                area->retainTimelineForReconnect();
-            }
             mainStack->removeWidget(page);
             delete page;
         }
     }
-    // The View retains its semantic destinations. They can become available
-    // again with a new Backend, but no tab retains a pointer to old Storage.
     syncSplitterEdgeGutters();
 }
 
@@ -684,7 +684,8 @@ NavigationUiController::captureCollection(PostCollectionView* page) const
         return location;
     }
 
-    location.accountId = accountIdForBackend(page->backendInstance());
+    if (!page->account()) return location;
+    location.accountId = page->account()->id();
     switch (page->viewMode()) {
     case PostCollectionView::Mode::Saved:
         location.kind = Location::Kind::Saved;
@@ -985,11 +986,11 @@ int NavigationUiController::releaseThreadFromTabSurface(ChatArea* area)
 void NavigationUiController::activateTab(int index, bool restoreBookmark)
 {
     const auto* entry = tabModel.at(index);
-    if (!entry || !navigationTabs
-        || (!backendForAccount(entry->accountId)
-            && !(hasBoundView() && viewNavigationSession->allowsAccount(entry->accountId)))) {
+    if (!entry || !navigationTabs) return;
+    auto* tabAccount = window.navigationAccount(entry->accountId);
+    if ((!tabAccount || !canPresentAccount(*tabAccount))
+        && !(hasBoundView() && viewNavigationSession->allowsAccount(entry->accountId)))
         return;
-    }
 
     if (activeTabIndex != index) {
         saveActiveTabLocation();
@@ -1034,31 +1035,26 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
     const bool previousSwitching = switchingTabs;
     switchingTabs = true;
 
-    if (!backendForAccount(location.accountId)) {
-        showEmptyConversation();
-        recordLocation(location, nullptr);
-    } else if (!location.rootId.isEmpty()) {
+    if (!location.rootId.isEmpty()) {
         // A thread-only tab is independent, but its right pane must still not
         // show a docked thread from an unrelated channel in contextual mode.
         closeThreadDockIfDifferent(location.accountId, location.channelId);
-        Backend* sourceBackend = backendForAccount(location.accountId);
-        ChatArea* area = sourceBackend
-            ? findThreadForBackend(*sourceBackend, location.channelId, location.rootId)
+        auto* account = window.navigationAccount(location.accountId);
+        const bool admitted = account && canPresentAccount(*account);
+        ChatArea* area = admitted
+            ? findThreadForAccount(*account, location.channelId, location.rootId)
             : nullptr;
-        BackendChannel* channel = sourceBackend
-            ? sourceBackend->getStorage().getChannelById(location.channelId)
-            : nullptr;
-        if (!area && sourceBackend && channel) {
+        BackendChannel* channel = admitted
+            ? account->storage()->getChannelById(location.channelId) : nullptr;
+        if (!area && channel) {
             ChatArea* parent = currentChannelPage();
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            auto* account = window.navigationAccount(location.accountId);
-            if (account && account->backend() == sourceBackend) {
-                area = new ChatArea(account, *channel, location.rootId, parent);
-                if (parent)
-                    parent->threadsAreas.insert(area);
-            }
+            area = new ChatArea(account, *channel, location.rootId, parent,
+                channelTree ? channelTree->teamContextFor(*channel) : QString());
+            if (parent)
+                parent->threadsAreas.insert(area);
         }
         if (area) {
             tabifyThread(area, index);
@@ -1205,24 +1201,20 @@ void NavigationUiController::tabifyThread(ChatArea* area, int tabIndex)
 }
 
 bool NavigationUiController::activateExistingTab(
-    Backend& source, const QString& channelId,
-    const QString& rootId,
-    bool restoreBookmark)
+    Account& account, const QString& channelId, const QString& rootId, bool restoreBookmark)
 {
-    if (backendForAccount(accountIdForBackend(source)) != &source
-        || !navigationTabs || channelId.isEmpty()) {
+    if (!canPresentAccount(account) || !navigationTabs || channelId.isEmpty())
         return false;
-    }
 
     int index = -1;
     const auto* activeEntry = tabModel.at(activeTabIndex);
     if (activeEntry
-        && activeEntry->accountId == accountIdForBackend(source)
+        && activeEntry->accountId == account.id()
         && activeEntry->channelId == channelId
         && activeEntry->rootId == rootId) {
         index = activeTabIndex;
     } else {
-        index = tabModel.findDestination(channelId, rootId, accountIdForBackend(source));
+        index = tabModel.findDestination(channelId, rootId, account.id());
     }
 
     if (index < 0) {
@@ -1238,15 +1230,12 @@ bool NavigationUiController::activateExistingTab(
 }
 
 void NavigationUiController::openInTab(
-    Backend& source, const QString& channelId,
-    const QString& rootId,
-    const QString& postId,
-    const QStringList& contextPostIds,
-    bool reachedOldest,
-    bool reachedNewest)
+    Account& account, const QString& channelId, const QString& rootId,
+    const QString& postId, const QStringList& contextPostIds,
+    bool reachedOldest, bool reachedNewest)
 {
-    if (backendForAccount(accountIdForBackend(source)) != &source) return;
-    BackendChannel* channel = source.getStorage().getChannelById(channelId);
+    if (!canPresentAccount(account)) return;
+    BackendChannel* channel = account.storage()->getChannelById(channelId);
     if (!navigationTabs || !channel) {
         return;
     }
@@ -1257,7 +1246,7 @@ void NavigationUiController::openInTab(
     // must not be converted into a bookmark because bookmark restoration is
     // intentionally silent (no navigation highlight).
     Location destination;
-    destination.accountId = accountIdForBackend(source);
+    destination.accountId = account.id();
     destination.channelId = channelId;
     destination.rootId = rootId;
 
@@ -1281,21 +1270,52 @@ void NavigationUiController::openInTab(
 
     // Use the exact explicit-post path used outside tabs. It owns context
     // installation, viewport locking and highlightPostWhenReady().
-    window.openChannelPostForBackend(source, channelId, postId, rootId, contextPostIds,
-                           reachedOldest, reachedNewest, false);
+    if (auto* transport = backendForAccount(account.id())) {
+        window.openChannelPostForBackend(*transport, channelId, postId, rootId, contextPostIds,
+                                        reachedOldest, reachedNewest, false);
+    } else if (!account.backend()) {
+        auto* area = rootId.isEmpty() ? currentChannelPage()
+            : findThreadForAccount(account, channelId, rootId);
+        if (area && area->account() == &account && area->getChannel().id == channelId
+            && area->lockNavigationToPost(postId, 0))
+            area->highlightPostWhenReady(postId);
+    }
+}
+
+void NavigationUiController::openCachedConversation(
+    Account& account, const QString& channelId, const QString& rootId, const QString& postId)
+{
+    if (!canPresentAccount(account) || account.backend()
+        || !account.storage()->getChannelById(channelId)) return;
+    Location location;
+    location.accountId = account.id();
+    location.channelId = channelId;
+    location.rootId = rootId;
+    navigateTo(location);
+    auto* area = rootId.isEmpty() ? currentChannelPage()
+        : findThreadForAccount(account, channelId, rootId);
+    if (rootId.isEmpty() && area && area->account() == &account
+        && area->getChannel().id == channelId)
+        presentChannel(area);
+    if (!postId.isEmpty() && area && area->account() == &account
+        && area->getChannel().id == channelId && area->lockNavigationToPost(postId, 0))
+        area->highlightPostWhenReady(postId);
 }
 
 void NavigationUiController::recordArea(ChatArea* area)
 {
-    if (!area || !canPresentBackend(area->getBackend())) {
+    if (!area || !canPresentAccount(*area->account())) {
         return;
     }
     trackSessionArea(area);
     if (!area->property("headerNavigationConnected").toBool()) {
         connect(area, &ChatArea::searchInConversationRequested, this,
                 [this, area](const QString& channelId) {
-            window.openMessageSearchForBackend(area->getBackend(), channelId);
+            if (auto* transport = area->session(); transport && canPresentBackend(*transport))
+                window.openMessageSearchForBackend(*transport, channelId);
         });
+        connect(area, &ChatArea::headerActionsChanged, this,
+                [this, area] { ensureTabPinAction(area); });
         area->setProperty("headerNavigationConnected", true);
     }
     if (!area->isThread) {
@@ -1306,7 +1326,7 @@ void NavigationUiController::recordArea(ChatArea* area)
     scheduleSessionSave();
 
     const Location next = captureLocation(area);
-    if (!next.valid() || backendForAccount(next.accountId) != &area->getBackend()) {
+    if (!next.valid()) {
         return;
     }
 
@@ -1386,7 +1406,7 @@ void NavigationUiController::recordArea(ChatArea* area)
         && currentLocation.channelId == next.channelId
         && threadStack && !threadStack->isHidden()) {
         auto* docked = qobject_cast<ChatArea*>(threadStack->currentWidget());
-        if (docked && &docked->getBackend() == &area->getBackend()
+        if (docked && docked->account() == area->account()
             && docked->root_id == currentLocation.rootId
             && docked->getChannel().id == next.channelId) {
             return;
@@ -1406,7 +1426,8 @@ void NavigationUiController::recordCollection(PostCollectionView* page)
 {
     const Location next = captureCollection(page);
     if (!next.valid() || next.isChat()
-        || backendForAccount(next.accountId) != &page->backendInstance()) {
+        || window.navigationAccount(next.accountId) != page->account()
+        || (hasBoundView() && !viewNavigationSession->allowsAccount(next.accountId))) {
         return;
     }
     recordLocation(next, nullptr);
@@ -1547,14 +1568,7 @@ void NavigationUiController::showEmptyConversation()
 void NavigationUiController::navigateTo(const Location& location)
 {
     if (!location.valid()) return;
-    if (!backendForAccount(location.accountId)) {
-        if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
-            showEmptyConversation();
-            recordLocation(location, nullptr);
-        }
-        return;
-    }
-
+    if (hasBoundView() && !viewNavigationSession->allowsAccount(location.accountId)) return;
     if (!location.isChat()) {
         PostCollectionView* page = findCollection(location);
         if (!page || !mainStack) {
@@ -1571,11 +1585,16 @@ void NavigationUiController::navigateTo(const Location& location)
     }
 
     Backend* sourceBackend = backendForAccount(location.accountId);
-    if (!sourceBackend || !channelTree) {
+    auto* account = window.navigationAccount(location.accountId);
+    if (!account || !channelTree || !canPresentAccount(*account)) {
+        if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
+            showEmptyConversation();
+            recordLocation(location, nullptr);
+        }
         return;
     }
 
-    BackendChannel* channel = sourceBackend->getStorage().getChannelById(location.channelId);
+    BackendChannel* channel = account->storage()->getChannelById(location.channelId);
     if (!channel) {
         if (hasBoundView()) {
             showEmptyConversation();
@@ -1587,7 +1606,7 @@ void NavigationUiController::navigateTo(const Location& location)
     ChatArea* area = nullptr;
     if (location.rootId.isEmpty()) {
         channelTree->openStoredChannelForAccount(
-            location.channelId, channelTree->accountIdForBackend(sourceBackend));
+            location.channelId, location.accountId);
         area = currentChannelPage();
         if (!area || &area->getChannel() != channel) {
             return;
@@ -1612,7 +1631,7 @@ void NavigationUiController::navigateTo(const Location& location)
         if (existingThreadTab >= 0) {
             activateTab(existingThreadTab, location.postId.isEmpty());
             currentLocation = location;
-            activeArea = findThreadForBackend(*sourceBackend, location.channelId, location.rootId);
+            activeArea = findThreadForAccount(*account, location.channelId, location.rootId);
             if (activeArea && !location.postId.isEmpty()) {
                 restoreSessionBookmark(activeArea, location.postId,
                                        location.viewportAnchor);
@@ -1620,7 +1639,7 @@ void NavigationUiController::navigateTo(const Location& location)
             return;
         }
 
-        area = findThreadForBackend(*sourceBackend, location.channelId, location.rootId);
+        area = findThreadForAccount(*account, location.channelId, location.rootId);
         const bool independentThread =
             area && (area->property("threadTabbed").toBool()
                      || area->property("threadDetached").toBool());
@@ -1632,29 +1651,39 @@ void NavigationUiController::navigateTo(const Location& location)
             location.channelId, location.rootId, location.accountId).route != ThreadParentTabRoute::KeepCurrent;
         if (!independentThread
             && (needsParentTab
-                || shouldOpenParentChannelForThread(*sourceBackend, location.channelId))) {
+                || shouldOpenParentChannelForThread(*account, location.channelId))) {
             // History must obey the same cross-channel tab invariant as
             // regular navigation, even when starting from a thread-only tab.
             // MainWindow handles asynchronous channel admission and restores
             // the pending bookmark after the parent channel settles.
-            pendingHistoryThread = location;
-            currentLocation = location;
-            activeArea = nullptr;
-            window.openChannelPostForBackend(*sourceBackend, location.channelId, QString(), location.rootId,
-                                   {}, false, false, true);
-            return;
+            if (sourceBackend) {
+                pendingHistoryThread = location;
+                currentLocation = location;
+                activeArea = nullptr;
+                window.openChannelPostForBackend(*sourceBackend, location.channelId, QString(), location.rootId,
+                                                {}, false, false, true);
+                return;
+            }
+            // The cached parent needs no asynchronous network admission.
+            selectContextualThreadTab(*account, location.channelId, location.rootId);
+            channelTree->openStoredChannelForAccount(location.channelId, location.accountId);
+            auto* parent = currentChannelPage();
+            if (!parent || &parent->getChannel() != channel) {
+                pendingContextualThread.reset();
+                return;
+            }
+            presentChannel(parent);
+            area = findThreadForAccount(*account, location.channelId, location.rootId);
         }
         if (!area) {
             ChatArea* parent = currentChannelPage();
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            auto* account = window.navigationAccount(location.accountId);
-            if (account && account->backend() == sourceBackend) {
-                area = new ChatArea(account, *channel, location.rootId, parent);
-                if (parent)
-                    parent->threadsAreas.insert(area);
-            }
+            area = new ChatArea(account, *channel, location.rootId, parent,
+                channelTree ? channelTree->teamContextFor(*channel) : QString());
+            if (parent)
+                parent->threadsAreas.insert(area);
         }
         if (area)
             presentThread(area);
@@ -1698,7 +1727,7 @@ bool NavigationUiController::isConversationVisible(
         area = findThreadForBackend(source, channelId, rootId);
     }
 
-    if (!area || &area->getBackend() != &source || area->getChannel().id != channelId
+    if (!area || area->session() != &source || area->getChannel().id != channelId
         || !area->isVisible() || !area->window()) {
         return false;
     }
@@ -1717,19 +1746,26 @@ ChatArea* NavigationUiController::findThread(const QString& channelId,
 
 ChatArea* NavigationUiController::findThreadForEntry(const NavigationTabsModel::Entry& entry) const
 {
-    const Backend* owner = backendForAccount(entry.accountId);
-    return owner ? findThreadForBackend(*owner, entry.channelId, entry.rootId) : nullptr;
+    auto* account = window.navigationAccount(entry.accountId);
+    return account ? findThreadForAccount(*account, entry.channelId, entry.rootId) : nullptr;
 }
 
 ChatArea* NavigationUiController::findThreadForBackend(
     const Backend& owner, const QString& channelId, const QString& rootId) const
 {
-    if (channelId.isEmpty() || rootId.isEmpty()) {
-        return nullptr;
-    }
+    auto* account = window.navigationAccount(accountIdForBackend(owner));
+    auto* area = account ? findThreadForAccount(*account, channelId, rootId) : nullptr;
+    return area && area->session() == &owner ? area : nullptr;
+}
 
-    const auto matches = [&owner, &channelId, &rootId](ChatArea* area) {
-        return area && &area->getBackend() == &owner
+ChatArea* NavigationUiController::findThreadForAccount(
+    Account& account, const QString& channelId, const QString& rootId) const
+{
+    if (channelId.isEmpty() || rootId.isEmpty())
+        return nullptr;
+
+    const auto matches = [&account, &channelId, &rootId](ChatArea* area) {
+        return area && area->account() == &account
             && area->isThread && area->root_id == rootId
             && area->getChannel().id == channelId;
     };
@@ -1780,19 +1816,6 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         action->setProperty("matterleastMenuIconPath",
                             QStringLiteral(":/icons/tab-pin"));
 
-        QAction* before = nullptr;
-        for (QAction* candidate : menu->actions()) {
-            if (candidate
-                && candidate->objectName() == QStringLiteral("searchConversationAction")) {
-                before = candidate;
-                break;
-            }
-        }
-        if (before) {
-            menu->insertAction(before, action);
-        } else {
-            menu->addAction(action);
-        }
 
         connect(action, &QAction::triggered, this,
                 [this, area] {
@@ -1806,6 +1829,22 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         });
     }
 
+    // The menu can be rebuilt without replacing the ChatArea or its action.
+    if (!menu->actions().contains(action)) {
+        QAction* before = nullptr;
+        for (QAction* candidate : menu->actions()) {
+            if (candidate
+                && candidate->objectName() == QStringLiteral("searchConversationAction")) {
+                before = candidate;
+                break;
+            }
+        }
+        if (before) {
+            menu->insertAction(before, action);
+        } else {
+            menu->addAction(action);
+        }
+    }
     updateTabPinAction(area);
 }
 
@@ -1875,7 +1914,7 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
                     attachThread(guard);
                     return;
                 }
-                AppNavigationService::instance(guard->getBackend()).openThreadInTab(
+                guard->account()->navigation().openThreadInTab(
                     guard->getChannel().id, guard->root_id);
             });
         });
@@ -2155,26 +2194,24 @@ void NavigationUiController::syncSplitterEdgeGutters()
 }
 
 bool NavigationUiController::hasIndependentThreadPresentation(
-    Backend& source, const QString& channelId, const QString& rootId) const
+    Account& account, const QString& channelId, const QString& rootId) const
 {
-    if (backendForAccount(accountIdForBackend(source)) != &source
-        || channelId.isEmpty() || rootId.isEmpty()) {
+    if (!canPresentAccount(account) || channelId.isEmpty() || rootId.isEmpty())
         return false;
-    }
     const auto* active = tabModel.at(activeTabIndex);
-    if (active && active->accountId == accountIdForBackend(source)
+    if (active && active->accountId == account.id()
         && active->channelId == channelId && active->rootId == rootId) {
         return true;
     }
-    const ChatArea* thread = findThreadForBackend(source, channelId, rootId);
+    const ChatArea* thread = findThreadForAccount(account, channelId, rootId);
     return thread && thread->property("threadDetached").toBool();
 }
 
 void NavigationUiController::selectContextualThreadTab(
-    Backend& source, const QString& channelId, const QString& rootId)
+    Account& account, const QString& channelId, const QString& rootId)
 {
-    if (backendForAccount(accountIdForBackend(source)) != &source
-        || !navigationTabs || hasIndependentThreadPresentation(source, channelId, rootId)
+    if (!canPresentAccount(account)
+        || !navigationTabs || hasIndependentThreadPresentation(account, channelId, rootId)
         || !MLOptions::instance()->value<bool>(
             THREAD_SIDEBAR_FOLLOWS_CHANNEL,
             THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)) {
@@ -2183,7 +2220,7 @@ void NavigationUiController::selectContextualThreadTab(
 
     ensureInitialTab();
     Location target;
-    target.accountId = accountIdForBackend(source);
+    target.accountId = account.id();
     target.channelId = channelId;
     target.rootId = rootId;
     const auto decision = chooseThreadParentTab(
@@ -2266,7 +2303,7 @@ void NavigationUiController::selectContextualThreadTab(
 }
 
 bool NavigationUiController::shouldOpenParentChannelForThread(
-    Backend& source, const QString& channelId) const
+    Account& account, const QString& channelId) const
 {
     if (!MLOptions::instance()->value<bool>(
             THREAD_SIDEBAR_FOLLOWS_CHANNEL,
@@ -2282,7 +2319,7 @@ bool NavigationUiController::shouldOpenParentChannelForThread(
                                          centralArea ? centralArea->getChannel().id : QString(),
                                          channelId,
                                          centralArea ? centralArea->account()->id() : QString(),
-                                         accountIdForBackend(source));
+                                         account.id());
 }
 
 void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId,

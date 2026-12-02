@@ -828,23 +828,22 @@ void ChatArea::bindComposerSession(QObject& context)
         });
     }
 
-    const QString teamId = teamContextId();
-    if (teamId.isEmpty()) return;
     auto& groups = MentionGroupService::instance(*transport);
     const QPointer<OutgoingPostCreator> editor(ui->outgoingPostCreator);
     const QPointer<Backend> requestSession(transport);
     const QPointer<ChatArea> guard(this);
     connect(&groups, &MentionGroupService::groupsChanged, &context,
-        [guard, requestSession, editor, teamId](const QString& changedTeamId) {
+        [guard, requestSession, editor](const QString& changedTeamId) {
             if (!guard || !requestSession || guard->session() != requestSession.data()
-                || changedTeamId != teamId) return;
-            MentionGroupService::instance(*requestSession).ensureTeamGroups(teamId,
+                || changedTeamId != guard->teamContextId()) return;
+            MentionGroupService::instance(*requestSession).ensureTeamGroups(changedTeamId,
                 [guard, requestSession, editor] {
                     if (guard && requestSession && guard->session() == requestSession.data() && editor)
                         editor->refreshCompletions();
                 });
         });
-    groups.ensureTeamGroups(teamId);
+    const QString teamId = teamContextId();
+    if (!teamId.isEmpty()) groups.ensureTeamGroups(teamId);
     if (editor) editor->refreshCompletions();
 }
 

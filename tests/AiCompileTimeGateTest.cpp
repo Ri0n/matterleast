@@ -6,6 +6,7 @@
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AiThreadMcpServer.h"
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #endif
 
 using namespace Mattermost;
@@ -18,13 +19,18 @@ private slots:
     void aiMcpServerIsScopedToItsBackend()
     {
 #ifdef MATTERLEAST_ENABLE_AI
-        Backend firstBackend;
-        Backend secondBackend;
-        auto& first = AiThreadMcpServer::instance(firstBackend);
-        auto& second = AiThreadMcpServer::instance(secondBackend);
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("first"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("second"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& firstBackend = *firstSession;
+        Backend& secondBackend = *secondSession;
+        auto& first = AiThreadMcpServer::instance(firstBackend, firstAccount.posts());
+        auto& second = AiThreadMcpServer::instance(secondBackend, secondAccount.posts());
         QVERIFY(&first != &second);
-        QCOMPARE(&first, &AiThreadMcpServer::instance(firstBackend));
-        QCOMPARE(&second, &AiThreadMcpServer::instance(secondBackend));
+        QCOMPARE(&first, &AiThreadMcpServer::instance(firstBackend, firstAccount.posts()));
+        QCOMPARE(&second, &AiThreadMcpServer::instance(secondBackend, secondAccount.posts()));
         QCOMPARE(first.parent(), static_cast<QObject*>(&firstBackend));
         QCOMPARE(second.parent(), static_cast<QObject*>(&secondBackend));
         QVERIFY(!first.listening());

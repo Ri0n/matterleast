@@ -248,10 +248,6 @@ void AccountManager::ensureViewSessions()
             if (!stored.isEmpty() && !session->restoreSerializedSnapshot(stored))
                 qCWarning(accountRestoreLog) << "Invalid navigation snapshot for view" << view.id;
             _viewSessions.insert(view.id, session);
-            connect(session, &ViewNavigationSession::historyChanged,
-                    this, &AccountManager::viewDestinationsChanged);
-            connect(session, &QAbstractItemModel::rowsRemoved,
-                    this, &AccountManager::viewDestinationsChanged);
         } else {
             // Retire destinations that no longer belong to this View without
             // resetting its model or allocating a second presenter.
@@ -521,8 +517,8 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
         || item->backend() != backend)
         return;
 
-    // The application has already destroyed the dependent Widgets. Retire
-    // only the network session; Account keeps the last authenticated data.
+    // The presentation has released its remaining transport-dependent views.
+    // Retire only the network session; Account keeps the last authenticated data.
     item->cancelRetry();
     item->suspendBackend();
     emit accountUnregistered(backend);

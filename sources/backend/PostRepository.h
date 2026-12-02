@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QJsonDocument>
@@ -19,6 +20,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
+#include <QSet>
 #include <QTimer>
 #include <QVariant>
 #include <QVector>
@@ -34,9 +36,11 @@ Q_MOC_INCLUDE("backend/types/BackendPost.h")
 namespace Mattermost {
 
 class Backend;
+class ConversationsManager;
 class Storage;
 class BackendChannel;
 class BackendPost;
+class RealtimeFallbackService;
 
 /**
  * Single active owner of post REST retrieval.
@@ -90,13 +94,14 @@ public:
     using PostCallback = std::function<void(const PostResult&)>;
     using CollectionCallback = std::function<void(const CollectionPage&)>;
 
-    static PostRepository& instance(Backend& backend);
-    explicit PostRepository(Storage& storage, QObject* parent = nullptr);
+    explicit PostRepository(Storage& storage, QObject* parent = nullptr,
+                            ConversationsManager* conversations = nullptr);
     ~PostRepository() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
     void clear();
     bool online() const;
+    void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
 
     /** Fetch one post by id and quietly merge it into its known channel cache. */
     void loadPost(const QString& postId, PostCallback callback);
@@ -249,12 +254,15 @@ private:
     struct RequestContext {
         CacheAccount cacheAccount;
         quint64 observationSequence = 0;
+        int httpStatus = 0;
     };
 
     using JsonCallback = std::function<void(QVariant,
                                             const QJsonDocument&,
                                             const RequestContext&)>;
 
+    void deliverServerPost(const QString& channelId, const QJsonObject& post);
+    void applyServerPostEdit(const QString& channelId, const QJsonObject& post);
     void coalescedGet(const QString& path, JsonCallback callback);
 
     void loadChannelCursor(BackendChannel& channel,
@@ -292,8 +300,12 @@ private:
     void noteResidentObservation(const QJsonObject& postObject, quint64 observation);
     void noteResidentPostObservation(const QString& postId, quint64 observation);
     void pruneResidentObservations();
+    void validateLeasedPosts();
+    void queuePostValidation(const QString& key);
+    void pumpPostValidation();
     void initializeResidentMemory();
-    void noteResidentSnapshot(const QJsonObject& postObject, bool forceAdmission);
+    void noteResidentSnapshot(const QJsonObject& postObject, bool forceAdmission,
+                              quint64 serverObservation = 0);
     void scheduleResidentSweep();
     void sweepResidentBodies();
     void releasePostLease(const QString& channelId, const QString& postId);
@@ -303,7 +315,9 @@ private:
     // Must outlive callback/residency members during reverse member destruction.
     bool shuttingDown = false;
     Storage& storage;
+    const QPointer<ConversationsManager> conversations;
     QPointer<Backend> backend;
+    std::unique_ptr<RealtimeFallbackService> realtimeFallback;
     quint64 sessionGeneration = 0;
     PostCacheService postCache;
     struct ResidentObservation {
@@ -313,6 +327,7 @@ private:
     struct ResidentBodyState {
         qint64 accountedBytes = 0;
         qint64 touchedAt = 0;
+        quint64 serverObservation = 0;
     };
 
     QHash<QString, QList<JsonCallback>> inFlightGets;
@@ -320,6 +335,11 @@ private:
     QHash<QString, ResidentObservation> residentObservations;
     QHash<QString, ResidentBodyState> residentBodies;
     QHash<QString, int> residentLeaseCounts;
+    QStringList postValidationQueue;
+    QSet<QString> postValidationPending;
+    quint64 postRecoveryFence = 0;
+    int postValidationInFlight = 0;
+    quint64 postValidationGeneration = 0;
     qint64 residentAccountedBytes = 0;
     QTimer residentSweepTimer;
     bool residentSweepPending = false;

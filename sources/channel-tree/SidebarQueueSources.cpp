@@ -5,6 +5,7 @@
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/FollowingModel.h"
+#include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "ui/UserStatusEmoji.h"
 #include "navigation/ChannelPageHost.h"
@@ -22,15 +23,14 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, std::function<void()> 
 
 SidebarQueueSources::~SidebarQueueSources() = default;
 
-QString SidebarQueueSources::accountId(const Backend& backend)
-{
-    const auto* account = qobject_cast<const Account*>(backend.parent());
-    return account ? account->id() : QString();
-}
-
 QString SidebarQueueSources::key(const QString& accountId, const QString& destination)
 {
     return accountId + QChar(0x1f) + destination;
+}
+
+Account* SidebarQueueSources::account(const QString& accountId) const
+{
+    return sources_.value(accountId).account.data();
 }
 
 Backend* SidebarQueueSources::backend(const QString& accountId) const
@@ -43,7 +43,7 @@ SidebarQueueSources::Accounts SidebarQueueSources::accounts() const
 {
     Accounts result;
     for (auto it = sources_.cbegin(); it != sources_.cend(); ++it)
-        if (it->backend) result.insert(it.key(), it->backend.data());
+        if (it->account) result.insert(it.key(), it->account.data());
     return result;
 }
 
@@ -52,51 +52,76 @@ void SidebarQueueSources::setPageHost(ChannelPageHost& host)
     pageHost_ = &host;
 }
 
-const BackendChannel* SidebarQueueSources::currentChannel(Backend& owner) const
+const BackendChannel* SidebarQueueSources::currentChannel(const Account& owner) const
 {
     auto* page = pageHost_ ? pageHost_->currentPage() : nullptr;
-    return page && page->account()->storage() == &owner.getStorage()
+    return page && page->account() == &owner
         ? &page->getChannel() : nullptr;
 }
 
 void SidebarQueueSources::setAccounts(const Accounts& accounts)
 {
     for (const QString& id : sources_.keys()) {
-        if (backend(id) != accounts.value(id) || !backend(id))
+        if (account(id) != accounts.value(id) || !account(id))
             remove(id);
     }
     for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
-        if (!it.value() || backend(it.key()) == it.value()) continue;
+        auto* owner = it.value();
+        if (!owner || sources_.contains(it.key())) continue;
         const QString id = it.key();
-        Backend* owner = it.value();
         Source source;
-        source.backend = owner;
+        source.account = owner;
         source.context = new QObject(this);
         sources_.insert(id, source);
         auto* context = source.context;
-        const QPointer<Backend> guard(owner);
         connect(owner, &QObject::destroyed, context, [this, id] {
             remove(id);
             changed_();
         });
-        auto& model = FollowingModel::instance(*owner);
-        connect(&model, &FollowingModel::changed, context, [this] { changed_(); });
-        connect(&UserProfileService::instance(*owner), &UserProfileService::profileResolved,
-                context, [this, guard, id](const QString& userId) {
-            if (!guard) return;
-            if (auto* user = guard->getStorage().getUserById(userId))
-                userChanged_(id, *user);
+        connect(owner, &Account::sessionChanged, context, [this, id](Backend* session) {
+            bindSession(id, session);
+            changed_();
         });
+        auto& model = owner->following();
+        connect(&model, &FollowingModel::changed, context, [this] { changed_(); });
         connect(&owner->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
-                context, [this, guard, id](const QString& name) {
-            if (!guard) return;
+                context, [this, id](const QString& name) {
             const auto users = sources_.value(id).users;
             for (const BackendUser* user : users)
                 if (UserStatusEmoji::name(*user) == name)
                     userChanged_(id, *user);
         });
-        model.ensureThreadsFresh();
+        bindSession(id, owner->backend());
     }
+}
+
+void SidebarQueueSources::bindSession(const QString& id, Backend* session)
+{
+    auto it = sources_.find(id);
+    if (it == sources_.end() || !it->account
+        || (it->backend == session && (session || !it->sessionContext)))
+        return;
+    delete it->sessionContext;
+    it->sessionContext = nullptr;
+    it->backend = session;
+    if (!session) return;
+    auto* context = new QObject(it->context);
+    it->sessionContext = context;
+    const QPointer<Backend> guard(session);
+    const auto detach = [this, id] {
+        bindSession(id, nullptr);
+        changed_();
+    };
+    connect(session, &Backend::sessionEnding, context, detach);
+    connect(session, &QObject::destroyed, context, detach);
+    connect(&UserProfileService::instance(*session), &UserProfileService::profileResolved,
+            context, [this, guard, id](const QString& userId) {
+        if (!guard || backend(id) != guard.data()) return;
+        if (auto* owner = account(id))
+            if (auto* user = owner->storage()->getUserById(userId))
+                userChanged_(id, *user);
+    });
+    it->account->following().ensureThreadsFresh();
 }
 
 void SidebarQueueSources::observeUser(const QString& id, BackendUser& user)
@@ -118,7 +143,7 @@ void SidebarQueueSources::observeUser(const QString& id, BackendUser& user)
 void SidebarQueueSources::refreshThreads()
 {
     for (auto* owner : accounts())
-        FollowingModel::instance(*owner).ensureThreadsFresh();
+        owner->following().ensureThreadsFresh();
 }
 
 

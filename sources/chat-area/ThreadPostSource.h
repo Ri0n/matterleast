@@ -23,11 +23,6 @@ class ThreadPostSource : public IndexedPostSource
 {
     Q_OBJECT
 public:
-    explicit ThreadPostSource(Backend& backend,
-                              BackendChannel& channel,
-                              QString rootId,
-                              QObject* parent = nullptr);
-
     explicit ThreadPostSource(PostRepository& repository,
                               BackendChannel& channel,
                               QString rootId,

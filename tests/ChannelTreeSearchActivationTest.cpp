@@ -22,7 +22,8 @@ class ChannelTreeSearchActivationTest : public QObject
 private slots:
     void filteredDmAndGmKeepSelectionUntilFilterClears()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("search"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         const QString selfId = QStringLiteral("self-user");
         const QString peerId = QStringLiteral("remote-user");
@@ -76,10 +77,12 @@ private slots:
         SidebarTeamState state;
         state.order.append(dm.id);
         state.categories.insert(dm.id, dm);
-        ConversationsManager& sidebar = ConversationsManager::instance(backend);
+        ConversationsManager& sidebar = account.conversations();
         sidebar.applyLocalTeamState(teamId, state);
 
         ChannelTree tree;
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         tree.setConversationSearchTerm(QStringLiteral("searchable"));
 
@@ -161,10 +164,8 @@ private slots:
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         QVERIFY(storage.addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("self-user")},
@@ -201,13 +202,13 @@ private slots:
         SidebarTeamState state;
         state.order = QStringList {directs.id};
         state.categories.insert(directs.id, directs);
-        ConversationsManager& sidebar = ConversationsManager::instance(backend);
+        ConversationsManager& sidebar = account.conversations();
         sidebar.applyLocalTeamState(team->id, state);
 
         QStackedWidget stack;
         ChannelTree tree;
         tree.setChatAreaStackedWidget(&stack);
-        QVERIFY(tree.bindSingleAccount(account.id()));
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
         QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         // In the real window this is part of startup: it subscribes to
@@ -360,7 +361,7 @@ private slots:
         {
             ChannelTree replacement;
             replacement.setChatAreaStackedWidget(&stack);
-            QVERIFY(replacement.bindSingleAccount(account.id()));
+            QVERIFY(replacement.setVisibleAccountRoots({account.id()}));
             QVERIFY(replacement.registerAccount(account));
             replacement.addTeam(backend, *team);
             const int pagesBefore = stack.count();

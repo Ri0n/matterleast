@@ -23,6 +23,7 @@
 #include <QVector>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/ConversationsManager.h"
 #include "backend/UserProfileService.h"
 #include "backend/Storage.h"
@@ -104,15 +105,15 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
     });
 }
 
-void ChannelQuickList::initialize(Backend& backend, Mode)
+void ChannelQuickList::initialize(Account& account, Mode)
 {
-    setAccounts({{SidebarQueueSources::accountId(backend), &backend}});
+    setAccounts({{account.id(), &account}});
 }
 
 void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
-    if (sources_.accounts() == accounts) return;
-    if (sources_.backend(retainedAccountId_) != accounts.value(retainedAccountId_))
+    auto* retained = accounts.value(retainedAccountId_);
+    if (sources_.account(retainedAccountId_) != retained)
         releaseSelectionRetention();
     sources_.setAccounts(accounts);
     refresh();
@@ -156,10 +157,10 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
 #endif
     }
 
-    Backend* owner = pressedItem
-        ? sources_.backend(pressedItem->data(0, SidebarItem::AccountIdRole).toString()) : nullptr;
-    if (event && event->button() == Qt::MiddleButton && pressedItem && owner) {
-        auto* model = &FollowingModel::instance(*owner);
+    auto* account = pressedItem
+        ? sources_.account(pressedItem->data(0, SidebarItem::AccountIdRole).toString()) : nullptr;
+    if (event && event->button() == Qt::MiddleButton && pressedItem && account) {
+        auto* model = &account->following();
         const QString channelId =
             pressedItem->data(0, SidebarItem::ChannelIdRole).toString();
         const QString threadId =
@@ -167,7 +168,7 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
         const FollowingModel::Entry* entry =
             model->findEntry(channelId, threadId);
         if (entry || (threadId.isEmpty() && !channelId.isEmpty())) {
-            auto& navigation = AppNavigationService::instance(*owner);
+            auto& navigation = account->navigation();
             if (entry && entry->isThread()) {
                 if (entry->synthetic) {
                     navigation.openPostInTab(entry->threadId);
@@ -215,8 +216,9 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     if (refreshing_ || !current) return;
     const QString accountId = current->data(0, SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
-    if (!owner) return;
-    auto* model = &FollowingModel::instance(*owner);
+    auto* account = sources_.account(accountId);
+    if (!account) return;
+    auto* model = &account->following();
     const QPointer<Backend> sourceGuard(owner);
     const QString key = current->data(0, FollowingKeyRole).toString();
     const bool repeatedActivation =
@@ -250,8 +252,8 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     // snapshot for click stability, without creating a second read cursor.
     if (!entry && threadId.isEmpty()
         && (unreadFilters_.channels || unreadFilters_.muted)) {
-        BackendChannel* channel = owner->getStorage().getChannelById(channelId);
-        auto& sidebar = ConversationsManager::instance(*owner);
+        BackendChannel* channel = account->storage()->getChannelById(channelId);
+        auto& sidebar = account->conversations();
         if (channel && includeChannelInUnread(
                 channel->type == BackendChannel::publicChannel
                     || channel->type == BackendChannel::privateChannel,
@@ -276,23 +278,32 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
     lastActivatedKey_ = key;
 
     if (entry->isThread()) {
-        openThread(*owner, *entry);
+        openThread(*account, *entry);
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
-        emit channelSelected(channelId, owner);
+        if (owner) emit channelSelected(channelId, owner);
         return;
     }
 
-    const BackendChannel* currentChannel = sources_.currentChannel(*owner);
+    const BackendChannel* currentChannel = sources_.currentChannel(*account);
     if (shouldPreserveRepeatedConversationActivation(
             entry->isThread(),
             entry->channelId,
             currentChannel ? currentChannel->id : QString(),
             repeatedActivation)) {
-        AppNavigationService::instance(*owner).openChannel(channelId);
+        account->navigation().openChannel(channelId);
+        return;
+    }
+
+    if (!owner) {
+        if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
+            && channel->postIdToPost.contains(entry->firstUnreadPostId))
+            account->navigation().openPost(entry->firstUnreadPostId);
+        else
+            account->navigation().openChannel(channelId);
         return;
     }
 
@@ -301,14 +312,15 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
         // the server's unread boundary without inventing model membership.
         QPointer<ChannelQuickList> guard(this);
         const QString requestedKey = key;
-        const bool rootsOnly = ConversationsManager::instance(*owner)
+        const bool rootsOnly = account->conversations()
                                    .usesRootUnreadCounts(*channel);
-        const auto request = AppNavigationService::instance(*owner).beginNavigation();
+        const auto request = account->navigation().beginNavigation();
         owner->retrieveChannelUnreadPost(
             *channel, [guard, sourceGuard, accountId, channelId, requestedKey, request](const QString& postId) {
                 if (!guard || !sourceGuard
                     || guard->sources_.backend(accountId) != sourceGuard.data()
-                    || !AppNavigationService::instance(*sourceGuard).isNavigationCurrent(request)
+                || !guard->sources_.account(accountId)
+                    || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
                     || guard->retainedKey_ != requestedKey
                     || guard->lastActivatedKey_ != requestedKey) {
                     return;
@@ -317,9 +329,9 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
                     sourceGuard->getStorage().getChannelById(channelId);
                 if (!currentChannel) return;
                 if (!postId.isEmpty()) {
-                    AppNavigationService::instance(*sourceGuard).openPost(postId);
+                    guard->sources_.account(accountId)->navigation().openPost(postId);
                 } else {
-                    AppNavigationService::instance(*sourceGuard).openChannel(channelId);
+                    guard->sources_.account(accountId)->navigation().openChannel(channelId);
                 }
             }, rootsOnly);
         return;
@@ -327,39 +339,40 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
 
     if (entry->resumeState == FollowingModel::ResumeState::FirstUnread
         && !entry->firstUnreadPostId.isEmpty()) {
-        AppNavigationService::instance(*owner).openPost(entry->firstUnreadPostId);
+        account->navigation().openPost(entry->firstUnreadPostId);
         return;
     }
     if (entry->resumeState == FollowingModel::ResumeState::AtEnd) {
-        AppNavigationService::instance(*owner).openChannel(channelId);
+        account->navigation().openChannel(channelId);
         return;
     }
 
     if (currentChannel == channel && !entry->requiresAttention()) {
-        AppNavigationService::instance(*owner).openChannel(channelId);
+        account->navigation().openChannel(channelId);
         return;
     }
 
     QPointer<ChannelQuickList> guard(this);
     const QString requestedKey = key;
-    const auto request = AppNavigationService::instance(*owner).beginNavigation();
+    const auto request = account->navigation().beginNavigation();
     owner->retrieveChannelUnreadPost(
         *channel, [guard, sourceGuard, accountId, channelId, requestedKey, request](const QString& postId) {
             if (!guard || !sourceGuard
                 || guard->sources_.backend(accountId) != sourceGuard.data()
-                || !AppNavigationService::instance(*sourceGuard).isNavigationCurrent(request)
+                || !guard->sources_.account(accountId)
+                || !guard->sources_.account(accountId)->navigation().isNavigationCurrent(request)
                 || guard->retainedKey_ != requestedKey) {
                 return;
             }
 
-            const FollowingModel::Entry* current = FollowingModel::instance(*sourceGuard).findEntry(channelId);
+            const FollowingModel::Entry* current = guard->sources_.account(accountId)->following().findEntry(channelId);
             if (!current || current->resumeState == FollowingModel::ResumeState::AtEnd) {
-                AppNavigationService::instance(*sourceGuard).openChannel(channelId);
+                guard->sources_.account(accountId)->navigation().openChannel(channelId);
                 return;
             }
             if (current->resumeState == FollowingModel::ResumeState::FirstUnread
                 && !current->firstUnreadPostId.isEmpty()) {
-                AppNavigationService::instance(*sourceGuard).openPost(
+                guard->sources_.account(accountId)->navigation().openPost(
                     current->firstUnreadPostId);
                 return;
             }
@@ -368,9 +381,9 @@ void ChannelQuickList::activateItem(QTreeWidgetItem* current)
                 sourceGuard->getStorage().getChannelById(channelId);
             if (!postId.isEmpty() && currentChannel
                 && !isStaleConversationResumeTarget(*current, *currentChannel, postId)) {
-                AppNavigationService::instance(*sourceGuard).openPost(postId);
+                guard->sources_.account(accountId)->navigation().openPost(postId);
             } else {
-                AppNavigationService::instance(*sourceGuard).openChannel(channelId);
+                guard->sources_.account(accountId)->navigation().openChannel(channelId);
             }
         });
 }
@@ -393,9 +406,9 @@ void ChannelQuickList::releaseSelectionRetention()
     });
 }
 
-QString ChannelQuickList::threadLabel(Backend& owner, const FollowingModel::Entry& entry) const
+QString ChannelQuickList::threadLabel(Account& owner, const FollowingModel::Entry& entry) const
 {
-    const BackendChannel* channel = owner.getStorage().getChannelById(entry.channelId);
+    const BackendChannel* channel = owner.storage()->getChannelById(entry.channelId);
     const QString channelName = channel ? channel->display_name : entry.channelId;
     const QString snippet = compactMessage(entry.message);
     const QString prefix = entry.synthetic || entry.unreadMentions > 0
@@ -406,20 +419,29 @@ QString ChannelQuickList::threadLabel(Backend& owner, const FollowingModel::Entr
         : prefix + channelName + QStringLiteral(" \u2014 ") + snippet;
 }
 
-void ChannelQuickList::openThread(Backend& owner, const FollowingModel::Entry& entry)
+void ChannelQuickList::openThread(Account& owner, const FollowingModel::Entry& entry)
 {
     if (entry.threadId.isEmpty() || entry.channelId.isEmpty()) {
         return;
     }
 
     if (entry.synthetic) {
-        FollowingModel::instance(owner).ensureThreadsFresh();
-        AppNavigationService::instance(owner).openPost(entry.threadId);
+        owner.following().ensureThreadsFresh();
+        owner.navigation().openPost(entry.threadId);
+        return;
+    }
+
+    if (!owner.backend()) {
+        const auto* channel = owner.storage()->getChannelById(entry.channelId);
+        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
+            owner.navigation().openPost(entry.firstUnreadPostId);
+        else
+            owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
     if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
-        AppNavigationService::instance(owner).openThread(entry.channelId, entry.threadId);
+        owner.navigation().openThread(entry.channelId, entry.threadId);
         return;
     }
 
@@ -434,7 +456,7 @@ void ChannelQuickList::openThread(Backend& owner, const FollowingModel::Entry& e
     // Navigation itself is not a read acknowledgement. The thread ChatArea
     // marks it read only when the user has actually reached the newest edge;
     // oversized targets therefore remain unread until their lower edge is seen.
-    AppNavigationService::instance(owner).openThreadAtLastViewed(
+    owner.navigation().openThreadAtLastViewed(
         entry.channelId, entry.threadId, resumeAfter, fallbackPostId, {}, false);
 }
 
@@ -454,13 +476,13 @@ void ChannelQuickList::refresh()
     const auto accounts = sources_.accounts();
     for (auto accountIt = accounts.cbegin(); accountIt != accounts.cend(); ++accountIt) {
         const QString accountId = accountIt.key();
-        Backend* owner = accountIt.value();
-        const auto& model = FollowingModel::instance(*owner);
+        auto* account = accountIt.value();
+        const auto& model = account->following();
         for (const FollowingModel::Entry& entry : model.entries()) {
             if (!includeFollowingInUnread(entry.isThread(), entry.muted, unreadFilters_)) {
                 continue;
             }
-            if (entry.isThread() && !owner->getStorage().getChannelById(entry.channelId)) {
+            if (entry.isThread() && !account->storage()->getChannelById(entry.channelId)) {
                 continue;
             }
 
@@ -481,10 +503,10 @@ void ChannelQuickList::refresh()
         // rows, not necessarily as the channel conversation itself. Joined/
         // tracked membership and unread authority remain in ConversationsManager.
         // The c:<channelId> key avoids duplicate Following conversation rows.
-        auto& sidebar = ConversationsManager::instance(*owner);
+        auto& sidebar = account->conversations();
         if (unreadFilters_.channels || unreadFilters_.muted) {
-            for (auto it = owner->getStorage().channels.cbegin();
-                 it != owner->getStorage().channels.cend(); ++it) {
+            for (auto it = account->storage()->channels.cbegin();
+                 it != account->storage()->channels.cend(); ++it) {
                 BackendChannel* channel = it.value();
                 if (!channel || channel->delete_at != 0
                     || !sidebar.isChannelUnread(*channel)) {
@@ -531,8 +553,8 @@ void ChannelQuickList::refresh()
     // A read DM/GM disappears from the shared model immediately. Keep only the
     // selected row in this view so an action never removes the item under the
     // pointer; this retention must not prolong its cursor/model lifetime.
-    Backend* retainedOwner = sources_.backend(retainedAccountId_);
-    if (retainedOwner && retainedFromFollowing_ && unreadFilters_.following
+    auto* retainedAccount = sources_.account(retainedAccountId_);
+    if (retainedAccount && retainedFromFollowing_ && unreadFilters_.following
         && retainedEntry_ && !retainedEntry_->isThread()) {
         const QString key = SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_));
         bool present = false;
@@ -543,10 +565,10 @@ void ChannelQuickList::refresh()
             }
         }
 
-        BackendChannel* channel = retainedOwner->getStorage().getChannelById(
+        BackendChannel* channel = retainedAccount->storage()->getChannelById(
             retainedEntry_->channelId);
         const bool muted = channel
-            ? ConversationsManager::instance(*retainedOwner).isChannelMuted(*channel)
+            ? retainedAccount->conversations().isChannelMuted(*channel)
             : true;
         if (!present && channel && (!muted || unreadFilters_.muted)) {
             Candidate candidate;
@@ -576,9 +598,9 @@ void ChannelQuickList::refresh()
     QSet<QString> desired;
     uint32_t unreadCount = 0;
     for (const auto& candidate : std::as_const(candidates)) {
-        auto* owner = sources_.backend(candidate.accountId);
+        auto* owner = sources_.account(candidate.accountId);
         if (owner && (candidate.entry.isThread()
-            || owner->getStorage().getChannelById(candidate.entry.channelId))) {
+            || owner->storage()->getChannelById(candidate.entry.channelId))) {
             desired.insert(candidate.key);
             if (candidate.entry.requiresAttention())
                 ++unreadCount;
@@ -595,8 +617,8 @@ void ChannelQuickList::refresh()
     int row = 0;
 
     for (const Candidate& candidate : std::as_const(candidates)) {
-        Backend* owner = sources_.backend(candidate.accountId);
-        if (!owner || !desired.contains(candidate.key)) continue;
+        auto* account = sources_.account(candidate.accountId);
+        if (!account || !desired.contains(candidate.key)) continue;
         const FollowingModel::Entry& entry = candidate.entry;
         auto* item = rows.place(candidate.key, row++);
         item->setData(0, SidebarItem::AccountIdRole, candidate.accountId);
@@ -610,7 +632,7 @@ void ChannelQuickList::refresh()
         item->setData(0, SidebarItem::MutedRole, entry.muted);
 
         if (!entry.isThread()) {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
             if (!channel) {
                 delete item;
                 continue;
@@ -623,13 +645,13 @@ void ChannelQuickList::refresh()
             item->setToolTip(0, channel->getTeamAndChannelName());
 
             if (channel->type == BackendChannel::directChannel) {
-                BackendUser* user = owner->getStorage().getUserById(channel->name);
+                BackendUser* user = account->storage()->getUserById(channel->name);
                 if (user) {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
                     item->setData(0, SidebarItem::PresenceRole, user->status);
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
-                                      owner->emojiRegistry(), *user, 18, font()));
+                                      account->emojiRegistry(), *user, 18, font()));
                     sources_.observeUser(candidate.accountId, *user);
                 } else {
                     item->setIcon(0, QIcon());
@@ -641,8 +663,8 @@ void ChannelQuickList::refresh()
             }
             channelItems_.insert(candidate.key, item);
         } else {
-            BackendChannel* channel = owner->getStorage().getChannelById(entry.channelId);
-            item->setText(0, threadLabel(*owner, entry));
+            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
+            item->setText(0, threadLabel(*account, entry));
             item->setData(0, SidebarItem::KindRole, SidebarItem::Thread);
             item->setData(0, SidebarItem::IdRole, entry.threadId);
             item->setData(0, SidebarItem::ChannelTypeRole,
@@ -670,10 +692,10 @@ void ChannelQuickList::refresh()
 
 void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
-    auto* owner = sources_.backend(accountId);
-    if (!owner || refreshing_) return;
+    auto* account = sources_.account(accountId);
+    if (!account || refreshing_) return;
 
-    BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    BackendChannel* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel) {
         return;
     }
@@ -684,12 +706,12 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
         return;
     }
 
-    if (auto* current = owner->getStorage().getUserById(user.id))
+    if (auto* current = account->storage()->getUserById(user.id))
         sources_.observeUser(accountId, *current);
     item->setData(0, SidebarItem::PresenceRole, user.status);
     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                   UserStatusEmoji::pixmap(
-                      owner->emojiRegistry(), user, 18, font()));
+                      account->emojiRegistry(), user, 18, font()));
     item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
     viewport()->update();
 }

@@ -430,8 +430,10 @@ void NavigationUiController::restoreBoundViewSession()
 
     deferredDock = state.dockVisible ? std::optional<Location>(state.dock) : std::nullopt;
     deferredDetached = state.detached;
-    for (auto* source : visibleBackends())
-        restoreDeferredThreadSurfaces(*source);
+    for (auto* account : window.navigationAccounts()) {
+        if (auto* source = account->backend(); source && canPresentAccount(*account))
+            restoreDeferredThreadSurfaces(*source);
+    }
 
     if (presentationLocation(state.current, semanticCurrent))
         currentLocation = semanticCurrent;

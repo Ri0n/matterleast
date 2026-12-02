@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/CustomEmojiService.h"
 #include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
@@ -10,7 +11,6 @@
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
-#include "navigation/ViewNavigationSession.h"
 #include "navigation/AppNavigationService.h"
 #include "chat-area/OutboxPostSource.h"
 #include "backend/types/BackendChannel.h"
@@ -37,17 +37,12 @@ Account::Account(const QString& id, AccountManager& manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
-    , _emojiRegistry(std::make_shared<EmojiRegistry>())
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     , _avatars(std::make_unique<AvatarService>(*_storage))
 #endif
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
-    connect(&manager, &AccountManager::viewDestinationsChanged,
-            this, &Account::openTimelinesChanged);
-    connect(&manager, &AccountManager::layoutChanged,
-            this, &Account::openTimelinesChanged);
 }
 
 Account::~Account()
@@ -69,14 +64,14 @@ const WorkspaceLayout::Account* Account::record() const
 PostRepository& Account::posts()
 {
     if (!_posts)
-        _posts = std::make_unique<PostRepository>(*_storage);
+        _posts = std::make_unique<PostRepository>(*_storage, nullptr, &conversations());
     return *_posts;
 }
 
 FollowingModel& Account::following()
 {
     if (!_following)
-        _following = std::make_unique<FollowingModel>(*_storage);
+        _following = std::make_unique<FollowingModel>(*_storage, conversations());
     return *_following;
 }
 
@@ -90,7 +85,7 @@ ConversationsManager& Account::conversations()
 PendingPostService& Account::outbox()
 {
     if (!_outbox)
-        _outbox = std::make_unique<PendingPostService>(*_storage);
+        _outbox = std::make_unique<PendingPostService>(*_storage, drafts());
     return *_outbox;
 }
 
@@ -115,55 +110,16 @@ AttachmentService& Account::attachments()
     return *_attachments;
 }
 
-AbstractPostSource* Account::acquirePostSource(BackendChannel& channel, const QString& rootId,
-                                             QObject& owner, bool& restored)
+AbstractPostSource* Account::createPostSource(BackendChannel& channel, const QString& rootId,
+                                            QObject& owner)
 {
-    restored = false;
     if (storage() != &channel.storage)
         return nullptr;
-    for (auto* retained : channel.findChildren<OutboxPostSource*>(
-             QString(), Qt::FindDirectChildrenOnly)) {
-        if (retained->rootPostId() == rootId) {
-            disconnect(this, &Account::openTimelinesChanged, retained, nullptr);
-            retained->setParent(&owner);
-            restored = true;
-            return retained;
-        }
-    }
     auto* source = OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
+    source->authoritativeSource()->setRecoveryDemand(false);
     connect(this, &Account::typingReset, source->authoritativeSource(),
             &AbstractPostSource::clearTyping);
     return source;
-}
-
-void Account::retainPostSource(BackendChannel& channel, const QString& rootId,
-                               AbstractPostSource& source, QObject& owner)
-{
-    if (storage() != &channel.storage || source.parent() != &owner
-        || !hasOpenTimeline(channel.id, rootId))
-        return;
-    source.setParent(&channel);
-    const QPointer<Account> accountGuard(this);
-    const QPointer<BackendChannel> channelGuard(&channel);
-    const QPointer<AbstractPostSource> sourceGuard(&source);
-    connect(this, &Account::openTimelinesChanged, &source,
-        [accountGuard, channelGuard, sourceGuard, rootId] {
-            if (accountGuard && channelGuard && sourceGuard
-                && sourceGuard->parent() == channelGuard.data()
-                && !accountGuard->hasOpenTimeline(channelGuard->id, rootId))
-                delete sourceGuard.data();
-        }, Qt::QueuedConnection);
-}
-
-bool Account::hasOpenTimeline(const QString& channelId, const QString& rootId) const
-{
-    if (channelId.isEmpty())
-        return false;
-    for (auto* view : _manager._viewSessions) {
-        if (view->hasOpenTimeline(id(), channelId, rootId))
-            return true;
-    }
-    return false;
 }
 
 Backend* Account::backend() const
@@ -192,9 +148,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
-        &posts(), &following(), &conversations(), &outbox(), &drafts(),
-        _emojiRegistry, &navigation(), &attachments()));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -408,6 +362,24 @@ void Account::onNetworkChanged()
         retryNow();
 }
 
+void Account::bindSessionServices(Backend* session)
+{
+    // The owner binds retained application services to the verified session.
+    // Backend only publishes protocol events; it never attaches these services.
+    CustomEmojiService::instance(*session).setRegistry(&_emojiRegistry);
+    posts().setBackend(session);
+    navigation().setBackend(session);
+    attachments().setBackend(session);
+    // Outbox startup may recover unsent messages into the draft store.
+    drafts().setBackend(session);
+    outbox().setBackend(session);
+    conversations().setBackend(session);
+    following().setBackend(session);
+#ifdef MATTERLEAST_HAVE_GRAPHICS
+    _avatars->setBackend(session);
+#endif
+}
+
 void Account::observeBackend(Backend* session)
 {
     connect(session, &Backend::userTyping, this,
@@ -473,19 +445,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
         return false;
 
-    // The owner binds retained application services to the verified session.
-    // Backend only publishes protocol events; it never attaches these services.
-    posts().setBackend(session);
-    navigation().setBackend(session);
-    attachments().setBackend(session);
-    // Outbox startup may recover unsent messages into the draft store.
-    drafts().setBackend(session);
-    outbox().setBackend(session);
-    conversations().setBackend(session);
-    following().setBackend(session);
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars->setBackend(session);
-#endif
+    bindSessionServices(session);
     _manuallyDisconnected = false;
     cancelRetry();
     observeBackend(session);
@@ -517,7 +477,7 @@ void Account::clearSessionServices()
 {
     if (_attachments)
         _attachments->clearSessionState();
-    _emojiRegistry->clearCustomEmojis();
+    _emojiRegistry.clearCustomEmojis();
     if (_navigation)
         _navigation->cancelPendingNavigation();
     if (_outbox)

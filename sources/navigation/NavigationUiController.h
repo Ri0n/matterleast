@@ -48,6 +48,8 @@ public:
     ChatArea* findThread(const QString& channelId, const QString& rootId) const;
     ChatArea* findThreadForBackend(const Backend& owner, const QString& channelId,
                                    const QString& rootId) const;
+    ChatArea* findThreadForAccount(Account& account, const QString& channelId,
+                                   const QString& rootId) const;
     /** Whether the exact conversation is visible in a focused window. */
     bool isConversationVisible(const QString& channelId,
                                const QString& rootId) const;
@@ -56,33 +58,31 @@ public:
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
     /** Choose the parent channel tab for an ordinary contextual thread click. */
-    void selectContextualThreadTab(Backend& source, const QString& channelId,
+    void selectContextualThreadTab(Account& account, const QString& channelId,
                                    const QString& rootId);
     /** Thread-only tabs and detached windows must stay independent. */
-    bool hasIndependentThreadPresentation(Backend& source, const QString& channelId,
+    bool hasIndependentThreadPresentation(Account& account, const QString& channelId,
                                           const QString& rootId) const;
     /** Whether ordinary thread navigation should first switch the central channel. */
-    bool shouldOpenParentChannelForThread(Backend& source, const QString& channelId) const;
-    void openInTab(Backend& source, const QString& channelId,
-                   const QString& rootId,
-                   const QString& postId,
-                   const QStringList& contextPostIds,
-                   bool reachedOldest,
-                   bool reachedNewest);
-    bool activateExistingTab(Backend& source, const QString& channelId,
-                             const QString& rootId = QString(),
-                             bool restoreBookmark = true);
+    bool shouldOpenParentChannelForThread(Account& account, const QString& channelId) const;
+    bool activateExistingTab(Account& account, const QString& channelId,
+                             const QString& rootId, bool restoreBookmark);
+    void openInTab(Account& account, const QString& channelId,
+                   const QString& rootId, const QString& postId,
+                   const QStringList& contextPostIds, bool reachedOldest, bool reachedNewest);
+    void openCachedConversation(Account& account, const QString& channelId,
+                                const QString& rootId, const QString& postId);
     void saveSession();
     void restoreSession();
     // Called from MainWindow's destructor while all Widget descendants are
     // still valid. Flush once, then stop reacting to their destruction.
     void beginShutdown();
     void observeAccount(Account& account, QObject& context);
-    void releaseSessionViews(Account& account, Backend& source);
+    void releaseSessionViews(Account& account, bool retainAccountData);
     void refreshAttachedDestination(Backend& source);
     void cancelOtherNavigationRequests(const Backend* source);
     bool canPresentBackend(const Backend& source) const;
-    QVector<Backend*> visibleBackends() const;
+    bool canPresentAccount(Account& account) const;
     // Bind the View using its immutable account-qualified destinations.
     void bindViewSession(ViewNavigationSession* session);
     // Stop writing presentation state into an inactive view.

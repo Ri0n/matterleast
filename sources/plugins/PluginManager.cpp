@@ -141,9 +141,9 @@ public:
     void open(const QString& conversationId,
               const QString& threadRootId) override
     {
-        Backend* backend = accounts_.activeBackend();
-        if (!backend) return;
-        auto& navigation = AppNavigationService::instance(*backend);
+        auto* account = accounts_.account(accounts_.selectedAccountId());
+        if (!account || !accounts_.activeBackend()) return;
+        auto& navigation = account->navigation();
         if (threadRootId.isEmpty()) navigation.openChannel(conversationId);
         else navigation.openThread(conversationId, threadRootId);
     }
@@ -151,9 +151,9 @@ public:
     void openInNewTab(const QString& conversationId,
                       const QString& threadRootId) override
     {
-        Backend* backend = accounts_.activeBackend();
-        if (!backend) return;
-        auto& navigation = AppNavigationService::instance(*backend);
+        auto* account = accounts_.account(accounts_.selectedAccountId());
+        if (!account || !accounts_.activeBackend()) return;
+        auto& navigation = account->navigation();
         if (threadRootId.isEmpty()) navigation.openChannelInTab(conversationId);
         else navigation.openThreadInTab(conversationId, threadRootId);
     }

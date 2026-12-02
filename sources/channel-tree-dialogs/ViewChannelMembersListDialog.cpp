@@ -131,16 +131,15 @@ bool matchesUser(const BackendUser& user, const QString& term)
 class ChannelMemberRow final : public QWidget
 {
 public:
-    ChannelMemberRow(Backend& backend,
+    ChannelMemberRow(Account& account,
                      const BackendUser* user,
                      QString fallbackName,
                      QString role,
                      std::function<void(const BackendUser*, const QPoint&)> contextMenu,
                      std::function<void(bool)> changeRole,
-                     Account* account,
                      QWidget* parent = nullptr)
         : QWidget(parent)
-        , backend_(backend)
+        , account_(&account)
         , user_(user)
         , fallbackName_(std::move(fallbackName))
         , role_(std::move(role))
@@ -192,10 +191,10 @@ public:
                     this, [this] { updateText(); updateAvatar(); });
             connect(user_, &BackendUser::onCustomStatusChanged,
                     this, [this] { updateText(); });
-            connect(&backend_.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
+            connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            if (account && account->avatars())
-                account->avatars()->ensureAvatar(*user_);
+            if (account.avatars())
+                account.avatars()->ensureAvatar(*user_);
         }
 
         updateText();
@@ -252,12 +251,12 @@ private:
         const auto expiry = QDateTime::fromString(custom.expiresAt, Qt::ISODateWithMs);
         if (expiry.isValid() && expiry <= QDateTime::currentDateTimeUtc()) return;
         QString icon;
-        if (!custom.emoji.isEmpty()) {
-            const auto emoji = backend_.emojiRegistry().resolveByName(custom.emoji);
+        if (!custom.emoji.isEmpty() && account_) {
+            const auto emoji = account_->emojiRegistry().resolveByName(custom.emoji);
             icon = emoji ? emoji->unicodeString : QStringLiteral(":%1:").arg(custom.emoji);
             icon = icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
                 ? EmojiPresentation::normalizeHtml(icon, font(), EmojiPresentation::Mode::Reaction,
-                                                   &backend_.emojiRegistry())
+                                                   &account_->emojiRegistry())
                 : icon.toHtmlEscaped();
         }
         customStatus_->setText(icon + (icon.isEmpty() || custom.text.isEmpty() ? QString() : QStringLiteral(" "))
@@ -279,7 +278,7 @@ private:
             palette().color(QPalette::Window)));
     }
 
-    Backend& backend_;
+    QPointer<Account> account_;
     const BackendUser* user_ = nullptr;
     QString fallbackName_;
     QString role_;
@@ -316,14 +315,15 @@ private:
 } // namespace
 
 ViewChannelMembersListDialog::ViewChannelMembersListDialog(
-    Backend& backend,
-    BackendChannel& channel,
-    QWidget* parent, Account* account)
+    Account& account, Backend& backend,
+    BackendChannel& channel, QWidget* parent)
     : UserListDialog(parent)
     , channel(channel)
     , backend(backend)
 {
-    setProfileBackend(&backend, account);
+    Q_ASSERT(account.backend() == &backend);
+    setProfileBackend(&backend, &account);
+    connect(&backend, &Backend::sessionEnding, this, &QDialog::close);
     setupVirtualList();
     resetPagedMembers();
     refreshAddPermission();
@@ -738,11 +738,12 @@ QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
     const auto it = channel.members.constFind(userId);
     const BackendChannelMember* membership = it == channel.members.cend()
         ? nullptr : &it.value();
+    if (!profileAccount) return nullptr;
     auto* row = new ChannelMemberRow(
-        backend, user, userId, channelMemberRole(membership, user),
+        *profileAccount, user, userId, channelMemberRole(membership, user),
         [this](const BackendUser* rowUser, const QPoint& globalPos) {
             showMemberContextMenu(rowUser, globalPos);
-        }, [this, userId](bool admin) { setMemberRole(userId, admin); }, profileAccount.data());
+        }, [this, userId](bool admin) { setMemberRole(userId, admin); });
     refreshMemberRoleRow(row);
     return row;
 }

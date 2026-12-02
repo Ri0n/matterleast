@@ -21,6 +21,7 @@
 #define POSTPOLL_H
 
 #include <QFrame>
+#include <QPointer>
 #include "fwd.h"
 
 class QPushButton;
@@ -36,11 +37,13 @@ class BackendPoll;
 class PostPoll: public QFrame {
     Q_OBJECT
 public:
-    explicit PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll, QWidget *parent = nullptr);
+    explicit PostPoll(Backend* session, const BackendPost& post, BackendPoll& poll, QWidget* parent = nullptr);
+    void setSession(Backend* session);
     ~PostPoll();
 private:
     Ui::PostPoll* ui_;
-    Backend& backend_;
+    QPointer<Backend> backend_;
+    QPointer<BackendPoll> poll_;
     QVector<QPushButton*> optionButtons_;
     QVector<QPushButton*> addOptionButtons_;
     QVector<QPushButton*> managementButtons_;

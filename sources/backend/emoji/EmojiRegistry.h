@@ -17,7 +17,7 @@ namespace Mattermost {
  *
  * Generated built-ins remain immutable in EmojiInfo. Runtime custom emoji are
  * stored by Mattermost name and retained across replacement network sessions
- * of the same account. Standalone backends own a private registry.
+ * of the same account. Network sessions only bind their custom-emoji resolver.
  */
 class EmojiRegistry final : public QObject
 {
@@ -45,7 +45,7 @@ private:
 
     QCache<QString, QString> _customEmojiPathsByName;
     QSet<QString> _customEmojiDirectories;
-    QSet<QString> _builtInCustomEmojiPaths;
+    static const QSet<QString>& builtInCustomEmojiPaths();
 };
 
 } // namespace Mattermost

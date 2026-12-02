@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QTreeWidgetItem>
 
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/HTTPConnector.h"
 #include "backend/HttpResponseCallback.h"
@@ -46,7 +47,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
 {
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelID};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
     if (sidebarDragActive) {
         pendingStoredChannelOpens.insert(key);
         return;
@@ -61,7 +62,13 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
 
     Backend* owner = backendForAccount(key.first);
     if (!owner) {
-        emit storedChannelOpenFinished(key.first, channelID, false);
+        auto* account = accountForId(key.first);
+        auto* channel = account ? account->storage()->getChannelById(channelID) : nullptr;
+        if (channel)
+            activateConversation(channelID, {}, key.first);
+        auto* page = getCurrentPage();
+        emit storedChannelOpenFinished(key.first, channelID,
+                                      channel && page && &page->getChannel() == channel);
         return;
     }
 
@@ -86,7 +93,12 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         }
     }
 
-    auto& sidebar = ConversationsManager::instance(*owner);
+    auto* model = sidebarContext(key.first).model;
+    if (!model) {
+        emit storedChannelOpenFinished(key.first, channelID, false);
+        return;
+    }
+    auto& sidebar = *model;
 
     // Prefer the Direct Messages category when a channel occurs in more than
     // one server category. A materialized current DM is retained by the sidebar
@@ -225,7 +237,13 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                             return;
                         }
 
-                        ConversationsManager::instance(*ownerGuard.data()).retrieveCategories(
+                        auto* currentModel = guard->sidebarContext(key.first).model;
+                        if (!currentModel) {
+                            guard->pendingChannelAdmissions.remove(key);
+                            emit guard->storedChannelOpenFinished(key.first, channelID, false);
+                            return;
+                        }
+                        currentModel->retrieveCategories(
                             *team,
                             [guard, ownerGuard, channelID, key](
                                 const SidebarTeamState& joinedState) {

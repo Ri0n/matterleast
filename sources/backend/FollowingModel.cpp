@@ -35,13 +35,8 @@ QString manualUnreadKey(const QString& channelId, const QString& threadId)
 
 } // namespace
 
-FollowingModel& FollowingModel::instance(Backend& backend)
-{
-    return backend.followingModel();
-}
-
-FollowingModel::FollowingModel(Storage& storage, QObject* parent)
-    : QObject(parent), storage_(storage)
+FollowingModel::FollowingModel(Storage& storage, ConversationsManager& conversations, QObject* parent)
+    : QObject(parent), storage_(storage), conversations_(conversations)
 {
     threadRefreshTimer_.setSingleShot(true);
     threadRefreshTimer_.setInterval(ThreadRefreshDelayMs);
@@ -98,7 +93,7 @@ void FollowingModel::setBackend(Backend* backend)
     connect(backend, &Backend::serverThreadStateChanged, context,
             [this] { noteThreadUpdated(); });
 
-    auto& sidebar = ConversationsManager::instance(*backend_);
+    auto& sidebar = conversations_;
     connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
             [this](const QString&) { refresh(); });
     connect(&sidebar, &ConversationsManager::channelActivityReset,
@@ -120,9 +115,9 @@ void FollowingModel::setBackend(Backend* backend)
         scheduleThreadRefresh();
     });
 
-    // Standalone Backend fixtures retain synchronous initialization. Managed
-    // accounts keep their previous projection until the new catalog is loaded.
-    if (parent() == backend || backend->accountCatalogReady())
+    // Local snapshots need no membership request. Authenticated sessions
+    // keep their previous projection until the new catalog is loaded.
+    if (!backend->loggedIn() || backend->accountCatalogReady())
         reconcileCatalog();
 }
 
@@ -171,10 +166,10 @@ void FollowingModel::reconcileCatalog()
         emit guard->changed();
         guard->scheduleThreadRefresh();
     };
-    if (parent() == backend_.data())
+    if (!backend_->loggedIn())
         apply();
     else
-        ConversationsManager::instance(*backend_).retrieveChannelMemberships(apply);
+        conversations_.retrieveChannelMemberships(apply);
 }
 
 void FollowingModel::seedCachedMentions()
@@ -256,7 +251,7 @@ void FollowingModel::syncConversations()
         }
     }
 
-    auto& sidebar = ConversationsManager::instance(*backend_);
+    auto& sidebar = conversations_;
     for (auto it = storage_.channels.cbegin();
          it != storage_.channels.cend(); ++it) {
         BackendChannel* channel = it.value();
@@ -344,7 +339,7 @@ void FollowingModel::noteIncomingPost(BackendChannel& channel,
 
     if (!post.isOwnPost()) {
         const bool rootUnreadConversation =
-            ConversationsManager::instance(*backend_).usesRootUnreadCounts(channel);
+            conversations_.usesRootUnreadCounts(channel);
         if ((!rootUnreadConversation || post.root_id.isEmpty())) {
             if (Entry* conversation = findEntryMutable(channel.id, QString())) {
                 noteIncomingForResume(*conversation, post);
@@ -390,7 +385,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     // A cached/late posted event for a post already behind the server read
     // cursor must not resurrect an Attention entry after reconnect.
     const uint64_t viewedAt =
-        ConversationsManager::instance(*backend_).channelLastViewedTime(channel.id);
+        conversations_.channelLastViewedTime(channel.id);
     if (viewedAt != 0 && post.create_at <= viewedAt) {
         return;
     }
@@ -417,7 +412,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     existing->lastReplyAt = post.create_at;
     existing->unreadMentions = 1;
     existing->mentioned = true;
-    existing->muted = ConversationsManager::instance(*backend_).isChannelMuted(channel);
+    existing->muted = conversations_.isChannelMuted(channel);
     noteAttentionTransition(*existing, wasAttention);
 }
 
@@ -534,18 +529,26 @@ void FollowingModel::refreshThreads()
 
     QPointer<FollowingModel> guard(this);
     ThreadFollowService::instance(*backend_).queryFollowingThreads(
-        [guard, generation = sessionGeneration_](QVector<ThreadFollowService::ThreadSummary> threads) {
+        [guard, generation = sessionGeneration_](bool success,
+                                                 QVector<ThreadFollowService::ThreadSummary> threads) {
             if (!guard || guard->sessionGeneration_ != generation) {
                 return;
             }
-            guard->applyThreadSnapshot(std::move(threads));
             guard->threadRefreshInFlight_ = false;
-            emit guard->changed();
+            if (success && !guard->threadSnapshotDirty_) {
+                guard->applyThreadSnapshot(std::move(threads));
+                emit guard->changed();
+            } else {
+                // Keep the previous authoritative snapshot if a realtime
+                // mutation occurred during the request or the request failed.
+                // A later refresh can retry failure without looping on 500s.
+                guard->threadSnapshotDirty_ = true;
+            }
 
             if (guard->threadRefreshRequested_) {
                 guard->threadRefreshRequested_ = false;
                 guard->scheduleThreadRefresh();
-            } else if (guard->threadSnapshotDirty_) {
+            } else if (success && guard->threadSnapshotDirty_) {
                 guard->scheduleThreadRefresh();
             }
         });
@@ -603,7 +606,7 @@ void FollowingModel::applyThreadSnapshot(
 
         BackendChannel* channel = storage_.getChannelById(thread.channelId);
         entry.muted = channel
-            ? ConversationsManager::instance(*backend_).isChannelMuted(*channel)
+            ? conversations_.isChannelMuted(*channel)
             : false;
 
         const QString manualKey = manualUnreadKey(entry.channelId, entry.threadId);

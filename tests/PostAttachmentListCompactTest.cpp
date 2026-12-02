@@ -60,7 +60,6 @@ private slots:
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-widget-test"));
         auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         const QByteArray payload("batch saved attachment");
@@ -78,7 +77,7 @@ private slots:
             {QStringLiteral("size"), payload.size()}
         };
         const BackendFile file(json);
-        auto& service = AttachmentService::instance(backend);
+        auto& service = account.attachments();
 
         // The row/card is created before the batch save finishes, then the
         // successful transfer registers a non-default destination.
@@ -119,10 +118,9 @@ private slots:
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-test"));
         auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
-        auto& service = AttachmentService::instance(backend);
+        auto& service = account.attachments();
         const QString id = QStringLiteral("same-attachment");
         const QByteArray data("same payload");
         const QString first = folder.filePath(QStringLiteral("first.txt"));
@@ -142,7 +140,7 @@ private slots:
         QVERIFY(!service.online());
         QCOMPARE(service.localFilePath(id, data.size()), first);
         session = AccountTestSession::create(account);
-        QCOMPARE(&session->attachments(), &service);
+        QCOMPARE(&account.attachments(), &service);
         QCOMPARE(service.localFilePath(id, data.size()), first);
         service.clearSessionState();
         QCOMPARE(service.localFilePath(id), QString());
@@ -150,8 +148,8 @@ private slots:
 
     void fourAttachmentsUseCollapsedRowsWithoutPreviews()
     {
-        Backend backend;
-        PostAttachmentList attachments(backend.attachments());
+        AttachmentService service;
+        PostAttachmentList attachments(service);
         attachments.setFiles(files(5), QStringLiteral("Test"));
 
         auto* list = attachments.findChild<QListWidget*>();
@@ -182,7 +180,7 @@ private slots:
 #if BUILD_MULTIMEDIA
     void savingAlreadyCachedMediaAvoidsNetwork()
     {
-        Backend backend;
+        AttachmentService service;
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const QString cached = directory.filePath(QStringLiteral("cached.mp4"));
@@ -196,7 +194,7 @@ private slots:
         // The nonexistent remote ID must never be requested. Both the
         // thumbnail and the full original belong to the application cache.
         AttachmentSaveFile::saveToPath(
-            backend.attachments(), QStringLiteral("not-on-the-server"), destination,
+            service, QStringLiteral("not-on-the-server"), destination,
             nullptr, cached);
         QTRY_VERIFY(QFileInfo::exists(destination));
         QFile saved(destination);
@@ -206,8 +204,8 @@ private slots:
 
     void inlineVideoResizesAttachmentListAndDestroysWithoutCallbacks()
     {
-        Backend backend;
-        auto* attachments = new PostAttachmentList(backend.attachments());
+        AttachmentService service;
+        auto* attachments = new PostAttachmentList(service);
         QJsonObject video {
             {QStringLiteral("id"), QStringLiteral("inline-video")},
             {QStringLiteral("name"), QStringLiteral("inline.mp4")},
@@ -243,8 +241,8 @@ private slots:
 
     void inlineAudioOnlyReservesArtworkSpaceWhenCoverExists()
     {
-        Backend backend;
-        PostAttachmentList attachments(backend.attachments());
+        AttachmentService service;
+        PostAttachmentList attachments(service);
         QJsonObject audio {
             {QStringLiteral("id"), QStringLiteral("inline-audio")},
             {QStringLiteral("name"), QStringLiteral("voice.mp3")},
@@ -285,8 +283,8 @@ private slots:
 
     void detachedMediaPlayerSurvivesOriginalAttachmentDestruction()
     {
-        Backend backend;
-        auto* attachments = new PostAttachmentList(backend.attachments());
+        AttachmentService service;
+        auto* attachments = new PostAttachmentList(service);
         QJsonObject video {
             {QStringLiteral("id"), QStringLiteral("test-video")},
             {QStringLiteral("name"), QStringLiteral("test.mp4")},
@@ -349,8 +347,8 @@ private slots:
 
     void videoAndAudioPreviewsStayLazyAndNonNative()
     {
-        Backend backend;
-        PostAttachmentList attachments(backend.attachments());
+        AttachmentService service;
+        PostAttachmentList attachments(service);
         std::list<BackendFile> media;
         for (const auto& spec : {
                  QPair<QString, QString>{QStringLiteral("sample.mp4"), QStringLiteral("video/mp4")},
@@ -381,8 +379,8 @@ private slots:
 
     void threeFilesKeepExistingCards()
     {
-        Backend backend;
-        PostAttachmentList attachments(backend.attachments());
+        AttachmentService service;
+        PostAttachmentList attachments(service);
         // Non-image files avoid attempting network previews in this test.
         auto data = files(3);
         std::list<BackendFile> binaries;

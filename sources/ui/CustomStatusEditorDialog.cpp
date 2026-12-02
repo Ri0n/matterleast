@@ -97,8 +97,8 @@ QString durationLabel(const QString& duration)
 } // namespace
 
 CustomStatusEditorDialog::CustomStatusEditorDialog(
-    Backend& backend, const BackendUserCustomStatus& current, QWidget* parent)
-    : QDialog(parent), m_backend(backend), m_registry(backend.emojiRegistry())
+    EmojiRegistry& registry, Backend* session, const BackendUserCustomStatus& current, QWidget* parent)
+    : QDialog(parent), m_session(session), m_registry(registry)
 {
     setObjectName(QStringLiteral("customStatusEditor"));
     setWindowTitle(tr("Set a custom status"));
@@ -137,7 +137,7 @@ CustomStatusEditorDialog::CustomStatusEditorDialog(
     m_text->installEventFilter(this);
     connect(m_emojiAction, &QAction::triggered, this, [this] {
         QPointer<CustomStatusEditorDialog> guard(this);
-        ChooseEmojiDialog::showFor(m_backend, *this, [guard](const Emoji& emoji) {
+        ChooseEmojiDialog::showFor(m_registry, m_session.data(), *this, [guard](const Emoji& emoji) {
             if (guard)
                 guard->setSelectedEmoji(emoji.name);
         });

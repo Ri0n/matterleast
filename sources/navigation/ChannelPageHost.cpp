@@ -2,7 +2,7 @@
 
 #include <QStackedWidget>
 
-#include "backend/Backend.h"
+#include "backend/Storage.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
@@ -36,17 +36,14 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
                                    const QString& teamId)
 {
     // Never accept a channel belonging to another account.
-    Backend* backend = account.backend();
-    if (!backend || &channel.storage != account.storage()
-        || backend->getStorage().getChannelById(channel.id) != &channel)
+    if (&channel.storage != account.storage()
+        || account.storage()->getChannelById(channel.id) != &channel)
         return nullptr;
 
     ChatArea* previous = currentPage();
     ChatArea* page = pageFor(channel);
     if (!page) {
-        const QString context = teamId.isEmpty() ? backend->getCurrentTeamContextId()
-                                                 : teamId;
-        page = new ChatArea(&account, channel, context, false);
+        page = new ChatArea(&account, channel, teamId, false);
         _pages.insert(&channel, page);
         // Storage may free the channel immediately after onLeave. Retire
         // the page synchronously even if every sidebar is absent or dragging.
@@ -60,7 +57,7 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
         });
         _stack.addWidget(page);
     } else if (!teamId.isEmpty()) {
-        page->sidebarTeamId = teamId;
+        page->setTeamContextId(teamId);
     }
 
     if (previous && previous != page)

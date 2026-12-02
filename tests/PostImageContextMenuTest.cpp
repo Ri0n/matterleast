@@ -22,6 +22,7 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/post/attachments/AttachedImageFile.h"
 #include "chat-area/post/attachments/AttachmentSaveFile.h"
 #if BUILD_MULTIMEDIA
@@ -190,13 +191,16 @@ class PostImageContextMenuTest : public QObject
 
 private:
     FileServer _server;
+    AccountManager _manager;
+    Account* _account = nullptr;
     std::unique_ptr<Backend> _backend;
 
 private slots:
     void initTestCase()
     {
         QVERIFY(_server.listen(QHostAddress::LocalHost));
-        _backend = std::make_unique<Backend>();
+        _account = &AccountTestSession::createAccount(_manager, QStringLiteral("image-fixture"));
+        _backend = AccountTestSession::create(*_account);
         _backend->networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(_server.serverPort()));
     }
@@ -213,7 +217,7 @@ private slots:
         const QString destination = directory.filePath(
             QStringLiteral("saved-original.png"));
         AttachmentSaveFile::saveToPath(
-            _backend->attachments(), FileId, destination);
+            _account->attachments(), FileId, destination);
         QTRY_VERIFY(QFileInfo::exists(destination));
         QFile file(destination);
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -225,7 +229,7 @@ private slots:
     void attachedImageOffersCopyOfOriginal()
     {
         BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
-        PostWidget widget(*_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(*_account, post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -266,7 +270,7 @@ private slots:
             {QStringLiteral("mime_type"), QStringLiteral("video/mp4")},
             {QStringLiteral("size"), 4096},
         });
-        PostWidget widget(*_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(*_account, post, nullptr, nullptr, nullptr);
         widget.resize(900, 850);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -301,7 +305,7 @@ private slots:
     void messageTextDoesNotOfferCopyImage()
     {
         BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
-        PostWidget widget(*_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(*_account, post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
@@ -325,7 +329,7 @@ private slots:
         BackendPost post = makePost(
             _backend->getStorage(),
             QStringLiteral("Look at this mug\n\n![mug](/api/v4/files/%1) trailing text").arg(FileId));
-        PostWidget widget(*_backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(*_account, post, nullptr, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));

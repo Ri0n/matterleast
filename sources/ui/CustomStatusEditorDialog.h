@@ -32,7 +32,7 @@ public:
     using RemoveRecent = std::function<void(
         const BackendUserCustomStatus&, std::function<void(bool)>)>;
 
-    CustomStatusEditorDialog(Backend& backend,
+    CustomStatusEditorDialog(EmojiRegistry& registry, Backend* session,
                              const BackendUserCustomStatus& current,
                              QWidget* parent = nullptr);
 
@@ -54,7 +54,7 @@ private:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
 
-    Backend& m_backend;
+    QPointer<Backend> m_session;
     EmojiRegistry& m_registry;
     QLineEdit* m_text = nullptr;
     QAction* m_emojiAction = nullptr;

@@ -98,12 +98,8 @@ public:
 	ChannelTree (QWidget* parent = nullptr);
 	virtual ~ChannelTree ();
 public:
-    // The existing QWidget tree belongs to one Backend. Stamp its existing
-    // model rows with that Backend's durable local account ID; never rebind
-    // it to a different account (that requires a separate presentation).
-    bool bindSingleAccount(const QString& accountId);
-    QString boundAccountId() const { return _visibleAccountRootIds.size() == 1
-        ? _visibleAccountRootIds.front() : _boundAccountId; }
+    // Unqualified operations are valid only in a single-account view.
+    QString boundAccountId() const;
     QStringList visibleAccountRoots() const { return _visibleAccountRootIds; }
     bool accountVisible(const QString& id) const { return _visibleAccountRootIds.isEmpty()
         || _visibleAccountRootIds.contains(id); }
@@ -150,6 +146,7 @@ public:
 	void setChatAreaStackedWidget (QStackedWidget* chatAreaStackedWidget);
 	ChatArea* getCurrentPage ();
     const BackendChannel* currentChannelFor(const Storage& storage);
+    QString teamContextFor(const BackendChannel& channel, const QString& preferred = {}) const;
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
@@ -174,7 +171,7 @@ public:
         if (_visibleAccountRootIds.size() > 1)
             return;
         // Old Recent/Attention widgets belong to a single-account window.
-        showChannelContextMenuForAccount(channelID, _boundAccountId, globalPos);
+        showChannelContextMenuForAccount(channelID, boundAccountId(), globalPos);
     }
 
     // Merged projections must supply the originating account: remote
@@ -185,7 +182,7 @@ public:
     {
         if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
             return;
-        const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId,
+        const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId,
                             channelID};
         Backend* owner = backendForAccount(key.first);
         if (!owner)
@@ -209,7 +206,6 @@ signals:
     // navigation to the owning account workspace instead of cloning chats.
     void conversationOpenRequested(const QString& accountId, const QString& channelId);
     void teamSidebarPopulated(const QString& teamId);
-    void virtualDestinationRequested(int destination, const QString& teamId);
     void virtualDestinationRequestedForAccount(const QString& accountId,
                                                int destination, const QString& teamId);
     /** Completion of a stored-channel open that required asynchronous admission/join. */
@@ -233,19 +229,19 @@ protected:
 private:
     static void tagAccount(QTreeWidgetItem* item, const QString& accountId);
     void attachTeamToAccountRoot(QTreeWidgetItem* team);
-    void observeSidebarSignals(Backend& backend, ConversationsManager& sidebar);
+    void observeSidebarSignals(ConversationsManager& sidebar);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
     ScopedId scopedId(const QString& remoteId) const
     {
-        return {_boundAccountId, remoteId};
+        return {boundAccountId(), remoteId};
     }
     ScopedId scopedId(const QString& remoteId, const QTreeWidgetItem* item) const
     {
         const QString account = item
             ? item->data(0, ItemAccountIdRole).toString() : QString();
-        return {account.isEmpty() ? _boundAccountId : account, remoteId};
+        return {account.isEmpty() ? boundAccountId() : account, remoteId};
     }
     friend class ChannelTreeDragScrollTest;
     friend class ::ChannelTreeAccountIdentityTest;
@@ -262,13 +258,15 @@ private:
 	                       const SidebarTeamState& state);
     void reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                               const SidebarTeamState& state);
+    void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
+                              TeamItem& teamItem, const SidebarTeamState& state);
     void destroySidebarRow(QTreeWidgetItem* item);
     void removeTeamSidebar(const ScopedId& teamKey);
 	QTreeWidgetItem* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
 	                                    const QString& displayName, bool collapsed);
 	ChannelItem* createChannelItem(const QString& accountId, TeamItem* teamItem,
 	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
-    ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createPersonalItem(TeamItem& teamItem,
                                     QTreeWidgetItem& parentItem);
     ChannelItem* createSavedItem(TeamItem& teamItem,
                                  QTreeWidgetItem& parentItem);
@@ -334,7 +332,14 @@ private:
 	void refreshSidebarTeam(const ScopedId& teamKey);
     void verifySidebarTeam(const ScopedId& teamKey, quint64 mutation);
     void flushDeferredSidebarReconciles();
-    Backend* backendForSidebarSignal() const;
+    struct SidebarContext {
+        QString accountId;
+        Storage* storage = nullptr;
+        ConversationsManager* model = nullptr;
+    };
+    SidebarContext sidebarContext(const QString& accountId) const;
+    SidebarContext sidebarContextForSignal() const;
+    QSet<QString> sidebarAccountIds() const;
     Backend* backendForStorage(const Storage& storage) const;
     Backend* backendForUser(const BackendUser& user) const;
     void onSidebarCategoriesChanged(const QString& teamId);
@@ -346,8 +351,6 @@ private:
     QSet<ScopedId>                      connectedSidebarUsers;
     QSet<Backend*>                      profileSourcesConnected;
     QSet<ScopedId>                        pendingChannelAdmissions;
-    QPointer<Backend>                   backendForSidebar;
-    QString                             _boundAccountId;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;
     QMap<QString, QPointer<Backend>>     _accountBackends;
@@ -358,7 +361,6 @@ private:
     QHash<QString, QString>             _accountRootLabels;
     QHash<QString, QTreeWidgetItem*>    _accountRootItems;
 	bool							renderingSidebar;
-    bool                                personalUserConnected = false;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;

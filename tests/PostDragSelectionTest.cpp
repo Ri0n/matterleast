@@ -396,7 +396,7 @@ private slots:
         QVERIFY(user);
 
         // A profile is a separate window even though it is parented to a post.
-        UserProfileDialog profile(*thread.backend, *user, thread.rootPost);
+        UserProfileDialog profile(*thread.account, *user, thread.rootPost);
         profile.show();
         QVERIFY(QTest::qWaitForWindowExposed(&profile));
         auto* buttons = profile.findChild<QDialogButtonBox*>();
@@ -459,7 +459,7 @@ private slots:
         // opening a thread directly. Exercise the same real window dispatch.
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
-        auto* row = new PostWidget(*thread.backend, thread.rootPost->post,
+        auto* row = new PostWidget(*thread.account, thread.rootPost->post,
                                    &window, nullptr, nullptr);
         layout->addWidget(row);
         auto* button = new QPushButton(QStringLiteral("Control"), row);

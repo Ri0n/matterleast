@@ -21,6 +21,7 @@
 #include "backend/emoji/EmojiRegistry.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/PostListWidget.h"
 #include "chat-area/post/ReactionChipStyle.h"
 #include "chat-area/post/reactions/PostReaction.h"
@@ -30,6 +31,8 @@ using namespace Mattermost;
 
 class HoverTestList final : public PostListWidget
 {
+public:
+    using PostListWidget::hoverHighlightOverlayColor;
 protected:
     QWidget* createItemWidget(int) override { return nullptr; }
 };
@@ -41,7 +44,8 @@ class PostReactionInteractionTest : public QObject
 private slots:
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost post(
             QJsonObject {
@@ -54,7 +58,7 @@ private slots:
         HoverTestList list;
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(backend, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr, nullptr);
         row->resize(400, 140);
         row->move(0, 10);
         row->show();
@@ -84,7 +88,8 @@ private slots:
 
     void oneFloatingToolbarFollowsTheHoveredPost()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost first(
             QJsonObject {
@@ -104,8 +109,8 @@ private slots:
         HoverTestList list;
         list.resize(450, 360);
         list.show();
-        auto* one = new PostWidget(backend, first, list.viewport(), nullptr, nullptr);
-        auto* two = new PostWidget(backend, second, list.viewport(), nullptr, nullptr);
+        auto* one = new PostWidget(account, first, list.viewport(), nullptr, nullptr);
+        auto* two = new PostWidget(account, second, list.viewport(), nullptr, nullptr);
         one->resize(400, 100);
         two->resize(400, 100);
         two->move(0, 120);
@@ -146,14 +151,15 @@ private slots:
                  static_cast<QObject*>(nullptr));
     }
 
-    void floatingToolbarIconsFollowApplicationPaletteWithoutRecreation()
+    void floatingToolbarAndPostHoverFollowApplicationPaletteWithoutRecreation()
     {
         struct PaletteRestore {
             QPalette original;
             ~PaletteRestore() { qApp->setPalette(original); }
         } restore {qApp->palette()};
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost post(
             QJsonObject {
@@ -165,12 +171,15 @@ private slots:
 
         QPalette first = restore.original;
         first.setColor(QPalette::WindowText, Qt::white);
+        first.setColor(QPalette::Base, QColor(30, 30, 30));
+        first.setColor(QPalette::Highlight, QColor(210, 90, 60));
         qApp->setPalette(first);
 
         HoverTestList list;
+        list.viewport()->setBackgroundRole(QPalette::Base);
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(backend, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr, nullptr);
         row->resize(400, 140);
         row->show();
         QApplication::processEvents();
@@ -179,6 +188,9 @@ private slots:
         auto* toolbar = list.viewport()->findChild<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly);
         QVERIFY(toolbar);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(210, 90, 60, 40));
+        QCOMPARE(toolbar->palette().color(QPalette::Window), first.color(QPalette::Base));
+        QCOMPARE(toolbar->palette().color(QPalette::Button), first.color(QPalette::Base));
         const auto buttons = toolbar->findChildren<QPushButton*>();
         QCOMPARE(buttons.size(), 4);
         QList<QImage> whiteIcons;
@@ -190,11 +202,16 @@ private slots:
 
         QPalette second = restore.original;
         second.setColor(QPalette::WindowText, Qt::black);
+        second.setColor(QPalette::Base, QColor(250, 250, 250));
+        second.setColor(QPalette::Highlight, QColor(30, 110, 210));
         qApp->setPalette(second);
         QApplication::processEvents();
 
         QCOMPARE(list.viewport()->findChild<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly), toolbar);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(30, 110, 210, 40));
+        QCOMPARE(toolbar->palette().color(QPalette::Window), second.color(QPalette::Base));
+        QCOMPARE(toolbar->palette().color(QPalette::Button), second.color(QPalette::Base));
         for (int i = 0; i < buttons.size(); ++i) {
             const QImage icon = buttons.at(i)->icon().pixmap(24, 24).toImage();
             QVERIFY(!icon.isNull());
@@ -204,6 +221,7 @@ private slots:
 
         qApp->setPalette(first);
         QApplication::processEvents();
+        QCOMPARE(toolbar->palette().color(QPalette::Window), first.color(QPalette::Base));
         for (int i = 0; i < buttons.size(); ++i) {
             QCOMPARE(buttons.at(i)->icon().pixmap(24, 24).toImage(),
                      whiteIcons.at(i));
@@ -293,7 +311,8 @@ private slots:
 
     void serverEmojiNameRemainsReactionIdentity()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz");
@@ -311,7 +330,7 @@ private slots:
         // reaction identity being replaced by EmojiInfo's canonical name.
         const QString wireName = QStringLiteral("thumbsup");
         const auto presentation =
-            backend.emojiRegistry().resolveByName(wireName);
+            account.emojiRegistry().resolveByName(wireName);
         QVERIFY(presentation);
         QCOMPARE(presentation->name, QStringLiteral("+1"));
         QVERIFY(presentation->name != wireName);
@@ -342,7 +361,7 @@ private slots:
         QVERIFY(post.hasReaction(userId, wireName));
         QVERIFY(!post.hasReaction(userId, presentation->name));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* chip = widget.findChild<PostReaction*>();
         QVERIFY(chip);
         QVERIFY2(chip->toolTip().startsWith(wireName + QStringLiteral("  ")),
@@ -355,7 +374,8 @@ private slots:
 
     void customReactionSurvivesUntilEmojiRegistration()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("dddddddddddddddddddddddddd");
@@ -371,7 +391,7 @@ private slots:
 
         const QString customName =
             QStringLiteral("matterleast_pending_reaction_regression");
-        QVERIFY(!backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(!account.emojiRegistry().resolveByName(customName));
 
         QJsonArray reactionArray {
             QJsonObject {
@@ -401,8 +421,8 @@ private slots:
         QCOMPARE(customReaction->second, BackendPostReaction {userId});
         QVERIFY(post.hasReaction(userId, customName));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
-        PostWidget secondWidget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget secondWidget(account, post, nullptr, nullptr, nullptr);
         auto* list = widget.findChild<PostReactionList*>();
         auto* secondList = secondWidget.findChild<PostReactionList*>();
         QVERIFY2(list,
@@ -435,9 +455,9 @@ private slots:
 
         // Registration can happen later through either the eager /emoji load or
         // CustomEmojiService. The existing post/widget must adopt it in place.
-        backend.emojiRegistry().addCustomEmoji(customName, imagePath);
+        account.emojiRegistry().addCustomEmoji(customName, imagePath);
 
-        QVERIFY(backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(account.emojiRegistry().resolveByName(customName));
         customReaction = post.reactions.find(customName);
         QVERIFY(customReaction != post.reactions.end());
         QCOMPARE(customReaction->second, BackendPostReaction {userId});
@@ -541,7 +561,8 @@ private slots:
 
     void liveReactionUpdateCommitsPostGeometry()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -565,7 +586,7 @@ private slots:
             },
             storage);
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         widget.resize(480, widget.sizeHint().height());
         widget.show();
         QApplication::processEvents();

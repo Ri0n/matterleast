@@ -18,7 +18,7 @@ reason to need it:
    reaction ranking is resolved by name. Built-ins stay local; unknown custom
    names use the lazy resolver.
 2. **Message/reaction rendering.** An unknown valid `:name:` resolved through
-   the backend's `EmojiRegistry` emits `customEmojiRequested`.
+   the account's `EmojiRegistry` emits `customEmojiRequested`.
    `CustomEmojiService` resolves it through the batch/per-name Mattermost API
    and caches its image.
 3. **Picker search.** The picker filters already-known emoji immediately and
@@ -32,16 +32,22 @@ emoji catalog.
 
 ## Ownership and synchronization
 
-Each managed `Account` owns one `EmojiRegistry`. Backend keeps a lease until
-deferred session destruction finishes; standalone Backend fixtures keep a private
-registry. `CustomEmojiService` remains a direct child of Backend: only the
-verified current session subscribes to registry misses. Retirement disconnects
-that resolver and cancels its requests before a replacement can subscribe.
-Completion emits `customEmojiAdded` only to UI bound to the same registry.
+Each `Account` directly owns one `EmojiRegistry`. Backend neither owns nor
+exposes a registry. `CustomEmojiService` remains a direct child of Backend,
+but binds a guarded explicit registry only after the Account accepts the
+authenticated identity. Retirement disconnects that resolver and cancels its
+requests before a replacement can subscribe. Completion emits
+`customEmojiAdded` only to UI bound to the same registry. Picker, status
+editor, profile and reaction presentation consume the account catalog.
 
 Consumers that retain presentation/search state refresh on
 `EmojiRegistry::customEmojiAdded`. The picker updates its searchable/custom
-views and post widgets re-render matching unresolved reaction names.
+views and post widgets re-render matching unresolved reaction names. The
+embedded picker binds the catalog and the optional network session separately.
+Replacing the session with the same catalog does not rebuild category pages or
+discard local search results; switching accounts does refresh the custom catalog.
+Server search and browsing require a live session. Chooser requests use the explicit registry and optional current session;
+requests associated with a network session close on its retirement.
 
 Suspension preserves the bounded registry and its cache-directory classification,
 so existing rendered documents keep their registry identity. Resolver transient
@@ -109,7 +115,7 @@ Future changes must preserve these invariants:
 
 - wire-level/application identity is always the Mattermost emoji name;
 - generated lookup coordinates describe immutable built-in storage only;
-- runtime custom emoji are backend-scoped, bounded, and resolved by name;
+- runtime custom emoji are account-scoped, bounded, and resolved by name;
 - loading runtime custom emoji never mutates generated maps or vectors;
 - aliases may share generated storage coordinates but are not persistent
   application identity;
@@ -235,3 +241,5 @@ index. A matching custom catalog size alone is not a cache identity. Backend
 or requester destruction invalidates the pending selection; no custom emoji
 from the previous session may remain selectable. Embedded composer pickers
 continue to use their own chat's Backend.
+
+The image-backed built-in path classification is a single lazy immutable set shared by all EmojiRegistry instances. Only runtime name/path cache entries and their directories belong to an account.

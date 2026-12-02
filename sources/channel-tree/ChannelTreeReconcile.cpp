@@ -15,6 +15,7 @@
 
 #include "VirtualDestinationBlock.h"
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
@@ -99,15 +100,20 @@ void ChannelTree::verifySidebarTeam(const ScopedId& teamKey, quint64 mutation)
 
     QPointer<ChannelTree> guard(this);
     QPointer<Backend> ownerGuard(owner);
-    ConversationsManager::instance(*owner).retrieveCategories(
+    auto* model = sidebarContext(teamKey.first).model;
+    if (!model)
+        return;
+    model->retrieveCategories(
         *team,
         [guard, ownerGuard, teamKey, mutation](const SidebarTeamState& serverState) {
             if (!guard || !ownerGuard
                 || guard->backendForAccount(teamKey.first) != ownerGuard.data()
                 || guard->sidebarMutationGeneration.value(teamKey) != mutation)
                 return;
-            auto& sidebar = ConversationsManager::instance(*ownerGuard.data());
-            sidebar.applyLocalTeamState(teamKey.second, serverState);
+            auto* sidebar = guard->sidebarContext(teamKey.first).model;
+            if (!sidebar)
+                return;
+            sidebar->applyLocalTeamState(teamKey.second, serverState);
             if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
                 guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, serverState);
         },
@@ -134,14 +140,12 @@ void ChannelTree::flushDeferredSidebarReconciles()
     pendingStoredChannelOpens.clear();
 
     for (const ScopedId& teamKey : pendingReconciles) {
-        Backend* owner = backendForAccount(teamKey.first);
+        const auto context = sidebarContext(teamKey.first);
         TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr);
-        if (!owner || !teamItem)
+        if (!context.model || !teamItem || &teamItem->storage != context.storage)
             continue;
-        const SidebarTeamState* state =
-            ConversationsManager::instance(*owner).teamState(teamKey.second);
-        if (state)
-            reconcileTeamSidebar(*owner, *teamItem, *state);
+        if (const auto* state = context.model->teamState(teamKey.second))
+            reconcileTeamSidebar(context.accountId, *context.model, *teamItem, *state);
     }
 
     // Membership changes during a drag are applied after the drag releases
@@ -172,13 +176,23 @@ void ChannelTree::destroySidebarRow(QTreeWidgetItem* item)
 void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                                        const SidebarTeamState& state)
 {
+    const QString accountId = accountIdForBackend(&backend);
+    const auto context = sidebarContext(accountId);
+    if (context.model && &teamItem.storage == context.storage)
+        reconcileTeamSidebar(accountId, *context.model, teamItem, state);
+}
+
+void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
+                                       TeamItem& teamItem, const SidebarTeamState& state)
+{
+    auto& storage = teamItem.storage;
     // A live QDrag owns the tree structure until it finishes. Reconciliation
     // during a drag would unhide/reparent the real source item underneath the
     // drag pixmap, producing a visible duplicate and invalidating gap anchors.
     // ConversationsManager still receives network state normally; coalesce structural
     // updates per team and apply only the newest state once the drag finishes.
     if (sidebarDragActive) {
-        pendingSidebarReconcileTeams.insert({accountIdForBackend(&backend), teamItem.teamId});
+        pendingSidebarReconcileTeams.insert({accountId, teamItem.teamId});
         return;
     }
 
@@ -205,9 +219,8 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
     const QSignalBlocker suppressTransientSelection(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
 
-    auto& sidebar = ConversationsManager::instance(backend);
-    BackendChannel* personalChannel = backend.getStorage().getDirectChannelByUserId(
-        backend.getLoginUser().id);
+    BackendChannel* personalChannel = storage.loginUser
+        ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
 
     // Virtual destinations are a local presentation block, not Mattermost
     // categories. Keep exactly one stable row for each destination directly
@@ -229,7 +242,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
         if (!row) {
             switch (destination) {
             case SidebarItem::PersonalDestination:
-                row = createPersonalItem(backend, teamItem, teamItem);
+                row = createPersonalItem(teamItem, teamItem);
                 break;
             case SidebarItem::SavedDestination:
                 row = createSavedItem(teamItem, teamItem);
@@ -271,15 +284,15 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
         if (!category) {
             continue;
         }
-        const auto* current = currentChannelFor(backend.getStorage());
+        const auto* current = currentChannelFor(storage);
         QStringList ids = sidebar.visibleChannelIds(*category, true, current);
         if (_visibleAccountRootIds.size() > 1) {
             // DM/GM have one combined branch per View. They must not also
             // appear beneath each account's team, including Favorites.
             ids.erase(std::remove_if(ids.begin(), ids.end(),
-                [&backend](const QString& id) {
+                [&storage](const QString& id) {
                     const BackendChannel* channel =
-                        backend.getStorage().getChannelById(id);
+                        storage.getChannelById(id);
                     return channel && (channel->type == BackendChannel::directChannel
                                        || channel->type == BackendChannel::groupChannel);
                 }), ids.end());
@@ -388,7 +401,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
         int rowIndex = 0;
         const auto matches = searchMatches.constFind(entry.category->id);
         for (const QString& channelId : desiredChannels.value(entry.category->id)) {
-            BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+            BackendChannel* channel = storage.getChannelById(channelId);
             if (!channel) {
                 continue;
             }
@@ -411,7 +424,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                 }
             }
             if (!row) {
-                row = createChannelItem(accountIdForBackend(&backend), &teamItem, *categoryItem, *channel);
+                row = createChannelItem(accountId, &teamItem, *categoryItem, *channel);
                 if (!row) continue;
             }
             // Conversion preserves the channel ID, so a reused GM row must
@@ -519,10 +532,10 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
         if (ChatArea* page = getCurrentPage()) {
             const QString channelId = page->getChannel().id;
             const QString teamId = page->teamContextId();
-            const ScopedId pageKey {accountIdForBackend(&page->getBackend()), channelId};
+            const ScopedId pageKey {page->account()->id(), channelId};
             for (QTreeWidgetItem* row : channelToItemMap.value(pageKey)) {
                 if (row->data(0, ItemTeamIdRole).toString() == teamId
-                    && backendForRow(row) == &page->getBackend()) {
+                    && row->data(0, ItemAccountIdRole).toString() == pageKey.first) {
                     restored = row;
                     break;
                 }
@@ -530,7 +543,7 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
             if (!restored) {
                 QTreeWidgetItem* personal = personalItemForTeam(teamId, pageKey.first);
                 if (personal && personal->data(0, ItemChannelIdRole).toString() == channelId
-                    && backendForRow(personal) == &page->getBackend()) {
+                    && personal->data(0, ItemAccountIdRole).toString() == pageKey.first) {
                     restored = personal;
                 }
             }

@@ -42,7 +42,6 @@ const QString sidebarSettingsCategory = QStringLiteral("sidebar_settings");
 const QString visibleDirectMessagesName = QStringLiteral("limit_visible_dms_gms");
 const QString directChannelShowCategory = QStringLiteral("direct_channel_show");
 const QString groupChannelShowCategory = QStringLiteral("group_channel_show");
-constexpr int channelMembershipsPerPage = 200;
 constexpr int defaultVisibleDirectMessages = 40;
 
 } // namespace
@@ -120,16 +119,6 @@ const SidebarCategory* SidebarTeamState::categoryByType(const QString& type) con
     return nullptr;
 }
 
-ConversationsManager* ConversationsManager::existing(Backend& backend)
-{
-    return backend.existingConversations();
-}
-
-ConversationsManager& ConversationsManager::instance(Backend& backend)
-{
-    return backend.conversations();
-}
-
 ConversationsManager::ConversationsManager(Storage& storage, QObject* parent)
     : QObject(parent), storage_(storage)
 {
@@ -160,6 +149,17 @@ void ConversationsManager::setBackend(Backend* session)
     auto* context = sessionConnections.data();
     connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
+    connect(session, &Backend::realtimeGapCatalogRecovered, context, [this] {
+        activityTracker.beginMembershipEpoch();
+        ++membershipRequestGeneration;
+        ++preferenceRequestGeneration;
+        ++catalogSnapshotGeneration;
+        membershipsLoading = false;
+        preferencesLoading = false;
+        invalidateCachedReads();
+    });
+    connect(session, &Backend::serverChannelActivitySnapshot, context,
+            [this](const QJsonArray& memberships) { applyChannelMemberships(memberships, true); });
     connect(session, &Backend::serverChannelViewed, context,
             [this](const BackendChannel& channel, uint64_t viewedAt) {
         applyServerChannelViewed(channel, viewedAt);
@@ -239,6 +239,10 @@ void ConversationsManager::detachBackend(Backend& session)
     if (backend != &session)
         return;
     backend.clear();
+    activityTracker.beginMembershipEpoch();
+    ++membershipRequestGeneration;
+    ++preferenceRequestGeneration;
+    ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
     delete sessionConnections.data();
     if (httpConnector) {
@@ -279,6 +283,9 @@ void ConversationsManager::refreshAccountSnapshot()
 
 void ConversationsManager::clear()
 {
+    ++membershipRequestGeneration;
+    ++preferenceRequestGeneration;
+    ++catalogSnapshotGeneration;
     if (httpConnector) httpConnector->reset();
     mutedChannelIds.clear();
     mutedCategoryChannelIds.clear();
@@ -322,9 +329,7 @@ bool ConversationsManager::isChannelFavorite(const BackendChannel& channel,
     // DM and GM BackendChannel objects do not necessarily have a team, but
     // they can be favorites in each team's server-owned sidebar.
     const QString preferred = !teamId.isEmpty() ? teamId
-        : backend && !backend->getCurrentTeamContextId().isEmpty()
-            ? backend->getCurrentTeamContextId()
-            : channel.team ? channel.team->id : QString();
+        : channel.team ? channel.team->id : QString();
     const SidebarTeamState* preferredState = teamState(preferred);
     if (preferredState) {
         const SidebarCategory* favorites =
@@ -1315,77 +1320,67 @@ void ConversationsManager::retrieveChannelMemberships(std::function<void()> call
         return;
     }
 
-    const auto memberships = std::make_shared<QJsonArray>();
-    const auto fetchPage = std::make_shared<std::function<void(int)>>();
+    const QPointer<QObject> context(sessionConnections);
+    backend->fetchChannelMemberships([this, context, generation = ++membershipRequestGeneration](
+                                          bool success, const QJsonArray& memberships) {
+        if (!context || generation != membershipRequestGeneration)
+            return;
+        if (!success) {
+            membershipsLoading = false;
+            QTimer::singleShot(5000, context.data(), [this, generation] {
+                if (generation == membershipRequestGeneration)
+                    retrieveChannelMemberships();
+            });
+            return;
+        }
+        applyChannelMemberships(memberships);
+        finishMembershipLoad();
+    });
+}
 
-    *fetchPage = [this, memberships, fetchPage](int page) {
-        NetworkRequest request(backend->networkSession(), 
-            QStringLiteral("users/") + currentUserId()
-            + QStringLiteral("/channel_members?page=") + QString::number(page)
-            + QStringLiteral("&per_page=") + QString::number(channelMembershipsPerPage));
+void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships, bool partial)
+{
+    if (!partial)
+        mutedChannelIds.clear();
+    for (const auto& value : memberships) {
+        const auto object = value.toObject();
+        const QString channelId = object.value(QStringLiteral("channel_id")).toString();
+        const auto notifyProps = object.value(QStringLiteral("notify_props")).toObject();
+        const bool muted = notifyProps.value(QStringLiteral("mark_unread")).toString()
+            == QStringLiteral("mention");
+        const uint64_t readMessageCount = object.value(QStringLiteral("msg_count"))
+            .toVariant().toULongLong();
+        const bool hasReadRootMessageCount = object.contains(QStringLiteral("msg_count_root"));
+        const uint64_t readRootMessageCount = hasReadRootMessageCount
+            ? object.value(QStringLiteral("msg_count_root")).toVariant().toULongLong()
+            : 0;
+        const uint64_t mentionCount = object.value(QStringLiteral("mention_count"))
+            .toVariant().toULongLong();
+        const bool hasRootMentionCount = object.contains(QStringLiteral("mention_count_root"));
+        const uint64_t rootMentionCount = hasRootMentionCount
+            ? object.value(QStringLiteral("mention_count_root")).toVariant().toULongLong()
+            : 0;
 
-        httpConnector->get(request, HttpResponseCallback(
-            [this, memberships, fetchPage, page](QVariant status,
-                                                  const QJsonDocument& doc) {
-                if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
-                    membershipsLoading = false;
-                    QTimer::singleShot(5000, sessionConnections.data(), [this] {
-                        retrieveChannelMemberships();
-                    });
-                    return;
-                }
-                const QJsonArray pageMemberships = doc.array();
-                for (const auto& value : pageMemberships) {
-                    memberships->push_back(value);
-                }
+        if (muted)
+            mutedChannelIds.insert(channelId);
+        else
+            mutedChannelIds.remove(channelId);
 
-                if (pageMemberships.size() == channelMembershipsPerPage) {
-                    (*fetchPage)(page + 1);
-                    return;
-                }
+        activityTracker.setMembership(
+            channelId,
+            object.value(QStringLiteral("last_viewed_at")).toVariant().toULongLong(),
+            readMessageCount,
+            readRootMessageCount,
+            hasReadRootMessageCount,
+            mentionCount,
+            rootMentionCount,
+            hasRootMentionCount,
+            muted);
+        if (partial)
+            activityTracker.reconcileObservedActivity(channelId);
+    }
 
-                mutedChannelIds.clear();
-                for (const auto& value : *memberships) {
-                    const auto object = value.toObject();
-                    const QString channelId = object.value(QStringLiteral("channel_id")).toString();
-                    const auto notifyProps = object.value(QStringLiteral("notify_props")).toObject();
-                    const bool muted = notifyProps.value(QStringLiteral("mark_unread")).toString()
-                        == QStringLiteral("mention");
-                    const uint64_t readMessageCount = object.value(QStringLiteral("msg_count"))
-                        .toVariant().toULongLong();
-                    const bool hasReadRootMessageCount = object.contains(QStringLiteral("msg_count_root"));
-                    const uint64_t readRootMessageCount = hasReadRootMessageCount
-                        ? object.value(QStringLiteral("msg_count_root")).toVariant().toULongLong()
-                        : 0;
-                    const uint64_t mentionCount = object.value(QStringLiteral("mention_count"))
-                        .toVariant().toULongLong();
-                    const bool hasRootMentionCount = object.contains(QStringLiteral("mention_count_root"));
-                    const uint64_t rootMentionCount = hasRootMentionCount
-                        ? object.value(QStringLiteral("mention_count_root")).toVariant().toULongLong()
-                        : 0;
-
-                    if (muted) {
-                        mutedChannelIds.insert(channelId);
-                    }
-
-                    activityTracker.setMembership(
-                        channelId,
-                        object.value(QStringLiteral("last_viewed_at")).toVariant().toULongLong(),
-                        readMessageCount,
-                        readRootMessageCount,
-                        hasReadRootMessageCount,
-                        mentionCount,
-                        rootMentionCount,
-                        hasRootMentionCount,
-                        muted);
-                }
-
-                synchronizeChannelActivity();
-                finishMembershipLoad();
-            }));
-    };
-
-    (*fetchPage)(0);
+    synchronizeChannelActivity();
 }
 
 void ConversationsManager::finishPreferenceLoad()
@@ -1426,12 +1421,16 @@ void ConversationsManager::retrieveChannelPreferences(std::function<void()> call
     }
 
     NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + currentUserId() + QStringLiteral("/preferences"));
+    const QPointer<QObject> context(sessionConnections);
     httpConnector->get(request, HttpResponseCallback(
-        [this](QVariant status, const QJsonDocument& doc) {
+        [this, context, generation = ++preferenceRequestGeneration](QVariant status, const QJsonDocument& doc) {
+        if (!context || generation != preferenceRequestGeneration)
+            return;
         if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
             preferencesLoading = false;
-            QTimer::singleShot(5000, sessionConnections.data(), [this] {
-                retrieveChannelPreferences();
+            QTimer::singleShot(5000, context.data(), [this, generation] {
+                if (generation == preferenceRequestGeneration)
+                    retrieveChannelPreferences();
             });
             return;
         }
@@ -1562,7 +1561,7 @@ void ConversationsManager::setChannelMuted(BackendChannel& channel, bool muted,
 
 void ConversationsManager::storeCategories(QString teamId, SidebarTeamState state,
                                      std::function<void(const SidebarTeamState&)> callback,
-                                     bool storeResponse)
+                                     std::function<void()> errorCallback, bool storeResponse)
 {
     QStringList directUserIds;
     for (auto it = state.categories.cbegin(); it != state.categories.cend(); ++it) {
@@ -1578,14 +1577,21 @@ void ConversationsManager::storeCategories(QString teamId, SidebarTeamState stat
         return;
     const auto statePtr = std::make_shared<SidebarTeamState>(std::move(state));
     const QPointer<QObject> sessionGuard(sessionConnections);
+    const auto generation = catalogSnapshotGeneration;
     UserProfileService::instance(*backend).ensureUsers(directUserIds,
-        [this, sessionGuard, teamId = std::move(teamId), statePtr, directUserIds, callback, storeResponse] {
-            if (!sessionGuard || !backend)
+        [this, sessionGuard, generation, teamId = std::move(teamId), statePtr, directUserIds, callback, errorCallback, storeResponse] {
+            if (!sessionGuard) return;
+            if (!backend || generation != catalogSnapshotGeneration || !storage_.getTeamById(teamId)) {
+                if (errorCallback) errorCallback();
                 return;
+            }
             UserProfileService::instance(*backend).ensureStatuses(directUserIds,
-                [this, sessionGuard, teamId, statePtr, callback, storeResponse] {
-                    if (!sessionGuard)
+                [this, sessionGuard, generation, teamId, statePtr, callback, errorCallback, storeResponse] {
+                    if (!sessionGuard) return;
+                    if (generation != catalogSnapshotGeneration || !storage_.getTeamById(teamId)) {
+                        if (errorCallback) errorCallback();
                         return;
+                    }
                     if (storeResponse) {
                         categoriesByTeam.insert(teamId, *statePtr);
                         rebuildMutedCategoryIndex();
@@ -1612,12 +1618,18 @@ void ConversationsManager::retrieveCategories(BackendTeam& team,
     const QString teamId = team.id;
     retrieveChannelMemberships([this, teamId, callback, errorCallback, storeResponse] {
         retrieveChannelPreferences([this, teamId, callback, errorCallback, storeResponse] {
-            if (!backend || !httpConnector) return;
+            if (!backend || !httpConnector || !storage_.getTeamById(teamId)) {
+                if (errorCallback) errorCallback();
+                return;
+            }
             NetworkRequest request(backend->networkSession(), categoriesPath(teamId));
+            const QPointer<QObject> context(sessionConnections);
             httpConnector->get(request, HttpResponseCallback(
-                [this, teamId, callback, errorCallback, storeResponse](
+                [this, context, generation = catalogSnapshotGeneration, teamId, callback, errorCallback, storeResponse](
                     QVariant status, const QJsonDocument& doc) {
-                    if (status.toInt() != QNetworkReply::NoError || !doc.isObject()) {
+                    if (!context) return;
+                    if (generation != catalogSnapshotGeneration || !storage_.getTeamById(teamId)
+                        || status.toInt() != QNetworkReply::NoError || !doc.isObject()) {
                         if (errorCallback) {
                             errorCallback();
                         }
@@ -1625,12 +1637,23 @@ void ConversationsManager::retrieveCategories(BackendTeam& team,
                     }
                     SidebarTeamState state;
                     const auto object = doc.object();
+                    const auto categories = object.value(QStringLiteral("categories"));
+                    const auto order = object.value(QStringLiteral("order"));
+                    if ((!categories.isArray() && !categories.isNull())
+                        || (!order.isArray() && !order.isNull())) {
+                        if (errorCallback) errorCallback();
+                        return;
+                    }
 
-                    for (const auto& categoryValue : object.value(QStringLiteral("categories")).toArray()) {
+                    for (const auto& categoryValue : categories.toArray()) {
                         SidebarCategory category = SidebarCategory::fromJson(categoryValue.toObject());
+                        if (category.id.isEmpty() || state.categories.contains(category.id)) {
+                            if (errorCallback) errorCallback();
+                            return;
+                        }
                         state.categories.insert(category.id, std::move(category));
                     }
-                    for (const auto& categoryId : object.value(QStringLiteral("order")).toArray()) {
+                    for (const auto& categoryId : order.toArray()) {
                         state.order.push_back(categoryId.toString());
                     }
 
@@ -1640,7 +1663,7 @@ void ConversationsManager::retrieveCategories(BackendTeam& team,
                         }
                     }
 
-                    storeCategories(teamId, std::move(state), callback, storeResponse);
+                    storeCategories(teamId, std::move(state), callback, errorCallback, storeResponse);
                 }));
         });
     });

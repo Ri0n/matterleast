@@ -20,6 +20,7 @@
 #include <QToolButton>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
@@ -91,6 +92,18 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     // Local DM/GM conversations are available synchronously. Remote discovery
     // augments them only after the user starts typing.
     showUsers({});
+    const auto retire = [this] {
+        if (!sessionActive_) return;
+        sessionActive_ = false;
+        searchTimer.stop();
+        ++searchGeneration;
+        groupMemberWaiters.clear();
+        lastServerUsers.clear();
+        setEnabled(false);
+        reject();
+    };
+    connect(&backend, &Backend::sessionEnding, this, retire);
+    connect(&backend, &QObject::destroyed, this, retire);
 }
 
 UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
@@ -136,6 +149,15 @@ UserSearchDialog* UserSearchDialog::showChannelMemberPicker(
     auto* dialog = new UserSearchDialog(
         backend, config, options, existing, parent, Mode::ChannelMembers, account);
     dialog->memberChannel = &channel;
+    const auto revoke = [dialog] {
+        dialog->sessionActive_ = false;
+        dialog->searchTimer.stop();
+        ++dialog->searchGeneration;
+        dialog->setEnabled(false);
+        dialog->reject();
+    };
+    connect(&channel, &BackendChannel::onLeave, dialog, revoke);
+    connect(&channel, &QObject::destroyed, dialog, revoke);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
     return dialog;
@@ -190,6 +212,7 @@ void UserSearchDialog::setupConversationUi()
 
 const BackendUser* UserSearchDialog::getSelectedUser()
 {
+    if (!sessionActive_) return nullptr;
     const BackendUser* user = UserListDialog::getSelectedUser();
     if (handledExistingConversation
         || (mode == Mode::ChannelMembers && user && disabledUserIds.contains(user->id))) {
@@ -206,6 +229,7 @@ void UserSearchDialog::setItemCountLabel(uint32_t count)
 
 void UserSearchDialog::accept()
 {
+    if (!sessionActive_) return;
     if (mode == Mode::ChannelMembers) {
         addSelectedChannelMembers();
         return;
@@ -230,7 +254,7 @@ void UserSearchDialog::accept()
             const QString channelId = firstItem->data(ExistingConversationRole).toString();
             if (!channelId.isEmpty()) {
                 handledExistingConversation = true;
-                AppNavigationService::instance(backend).openChannel(channelId);
+                if (profileAccount) profileAccount->navigation().openChannel(channelId);
                 QDialog::accept();
                 return;
             }
@@ -241,7 +265,7 @@ void UserSearchDialog::accept()
     if (user) {
         if (BackendChannel* channel = backend.getStorage().getDirectChannelByUserId(user->id)) {
             handledExistingConversation = true;
-            AppNavigationService::instance(backend).openChannel(channel->id);
+            if (profileAccount) profileAccount->navigation().openChannel(channel->id);
         }
     }
     QDialog::accept();
@@ -266,6 +290,7 @@ bool UserSearchDialog::matchesSearch(const BackendChannel& channel) const
 
 void UserSearchDialog::filterEdited(const QString& text)
 {
+    if (!sessionActive_) return;
     searchTimer.stop();
     searchTerm = text.trimmed();
     ++searchGeneration;
@@ -282,13 +307,14 @@ void UserSearchDialog::filterEdited(const QString& text)
 
 void UserSearchDialog::performSearch()
 {
+    if (!sessionActive_) return;
     UserSearchOptions options = searchOptions;
     options.term = searchTerm;
     const int generation = searchGeneration;
     QPointer<UserSearchDialog> guard(this);
 
     const auto publish = [guard, generation](QVector<const BackendUser*> users) {
-        if (!guard || generation != guard->searchGeneration) {
+        if (!guard || !guard->sessionActive_ || generation != guard->searchGeneration) {
             return;
         }
 
@@ -302,7 +328,7 @@ void UserSearchDialog::performSearch()
 
         UserProfileService::instance(guard->backend).ensureStatuses(
             userIds, [guard, generation, users = std::move(users)]() mutable {
-                if (!guard || generation != guard->searchGeneration) {
+                if (!guard || !guard->sessionActive_ || generation != guard->searchGeneration) {
                     return;
                 }
                 guard->showUsers(users);
@@ -317,7 +343,7 @@ void UserSearchDialog::performSearch()
         auto results = std::make_shared<Results>();
         const auto receive = [guard, generation, results, publish](
                                  bool members, QVector<const BackendUser*> users) {
-            if (!guard || generation != guard->searchGeneration) return;
+            if (!guard || !guard->sessionActive_ || generation != guard->searchGeneration) return;
             for (const BackendUser* user : std::as_const(users)) {
                 if (members && user) guard->disabledUserIds.insert(user->id);
                 results->users.push_back(user);
@@ -390,6 +416,7 @@ void UserSearchDialog::ensureGroupParticipants(
     BackendChannel& channel,
     std::function<void()> callback)
 {
+    if (!sessionActive_) return;
     if (channel.type != BackendChannel::groupChannel) {
         if (callback) {
             callback();
@@ -417,7 +444,7 @@ void UserSearchDialog::ensureGroupParticipants(
     QPointer<UserSearchDialog> guard(this);
     UserProfileService::instance(backend).ensureGroupChannelMembers(
         channel, [guard, channelId] {
-            if (!guard) {
+            if (!guard || !guard->sessionActive_) {
                 return;
             }
 
@@ -441,6 +468,7 @@ void UserSearchDialog::ensureGroupParticipants(
 
 void UserSearchDialog::showUsers(const QVector<const BackendUser*>& serverUsers)
 {
+    if (!sessionActive_) return;
     lastServerUsers = serverUsers;
 
     const QString selectedConversation =
@@ -614,6 +642,7 @@ QStringList UserSearchDialog::participantIdsForRow(int row) const
 
 void UserSearchDialog::handleConversationDoubleClick(int row)
 {
+    if (!sessionActive_) return;
     if (mode == Mode::UserSelection || addingMembers || row < 0) {
         return;
     }
@@ -637,7 +666,7 @@ void UserSearchDialog::handleConversationDoubleClick(int row)
 
     QPointer<UserSearchDialog> guard(this);
     ensureGroupParticipants(*channel, [guard, conversationId] {
-        if (!guard) {
+        if (!guard || !guard->sessionActive_) {
             return;
         }
         BackendChannel* current =
@@ -653,6 +682,7 @@ void UserSearchDialog::addParticipants(
     const QStringList& userIds,
     const QString& preferredId)
 {
+    if (!sessionActive_) return;
     const QString selfId = backend.getLoginUser().id;
     bool changed = false;
     for (const QString& userId : userIds) {
@@ -678,6 +708,7 @@ void UserSearchDialog::addParticipants(
 
 void UserSearchDialog::removeParticipant(const QString& userId)
 {
+    if (!sessionActive_) return;
     if (!selectedParticipantIds.remove(userId)) {
         return;
     }
@@ -688,6 +719,7 @@ void UserSearchDialog::removeParticipant(const QString& userId)
 
 void UserSearchDialog::rebuildParticipantChips()
 {
+    if (!sessionActive_) return;
     if (!participantLayout) {
         return;
     }
@@ -747,6 +779,7 @@ void UserSearchDialog::rebuildParticipantChips()
 
 void UserSearchDialog::updateConversationActions()
 {
+    if (!sessionActive_) return;
     if (mode == Mode::ChannelMembers) {
         addMembersButton->setEnabled(!addingMembers
             && (!selectedParticipantIds.isEmpty() || getSelectedUser()));
@@ -807,18 +840,20 @@ void UserSearchDialog::updateConversationActions()
 
 void UserSearchDialog::openSelectedConversation()
 {
+    if (!sessionActive_) return;
     const QString channelId =
         conversationIdForRow(ui->tableWidget->currentRow());
     if (channelId.isEmpty()) {
         return;
     }
 
-    AppNavigationService::instance(backend).openChannel(channelId);
+    if (profileAccount) profileAccount->navigation().openChannel(channelId);
     QDialog::accept();
 }
 
 void UserSearchDialog::createConversation()
 {
+    if (!sessionActive_) return;
     QStringList userIds;
     if (!selectedParticipantIds.isEmpty()) {
         userIds = selectedParticipantIds.values();
@@ -844,7 +879,7 @@ void UserSearchDialog::createConversation()
         const QString userId = userIds.first();
         if (BackendChannel* existing =
                 backend.getStorage().getDirectChannelByUserId(userId)) {
-            AppNavigationService::instance(backend).openChannel(existing->id);
+            if (profileAccount) profileAccount->navigation().openChannel(existing->id);
             QDialog::accept();
             return;
         }
@@ -855,10 +890,10 @@ void UserSearchDialog::createConversation()
         }
         backend.createDirectChannel(
             *user, [guard](BackendChannel& channel) {
-                if (!guard) {
+                if (!guard || !guard->sessionActive_) {
                     return;
                 }
-                AppNavigationService::instance(guard->backend).openChannel(channel.id);
+                if (guard->profileAccount) guard->profileAccount->navigation().openChannel(channel.id);
                 guard->QDialog::accept();
             });
         return;
@@ -866,10 +901,10 @@ void UserSearchDialog::createConversation()
 
     backend.createGroupChannel(
         userIds, [guard](BackendChannel& channel) {
-            if (!guard) {
+            if (!guard || !guard->sessionActive_) {
                 return;
             }
-            AppNavigationService::instance(guard->backend).openChannel(channel.id);
+            if (guard->profileAccount) guard->profileAccount->navigation().openChannel(channel.id);
             guard->QDialog::accept();
         });
 }
@@ -885,6 +920,7 @@ void UserSearchDialog::setAddingMembers(bool adding)
 
 void UserSearchDialog::addSelectedChannelMembers()
 {
+    if (!sessionActive_) return;
     if (addingMembers || !memberChannel) return;
     if (selectedParticipantIds.isEmpty()) {
         if (const BackendUser* user = getSelectedUser()) {
@@ -903,6 +939,7 @@ void UserSearchDialog::addSelectedChannelMembers()
 
 void UserSearchDialog::addNextChannelMember()
 {
+    if (!sessionActive_) return;
     if (!memberChannel) return;
     if (memberAddQueue.isEmpty()) {
         QDialog::accept();
@@ -912,7 +949,7 @@ void UserSearchDialog::addNextChannelMember()
     QPointer<UserSearchDialog> guard(this);
     backend.addChannelMember(*memberChannel, userId,
         [guard, userId](bool success, const QString& error) {
-        if (!guard) return;
+        if (!guard || !guard->sessionActive_) return;
         if (!success) {
             guard->memberError->setText(error);
             guard->memberError->show();

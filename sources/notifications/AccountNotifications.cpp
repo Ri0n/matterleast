@@ -16,6 +16,7 @@
 #include "DesktopPostFreshnessPolicy.h"
 #include "Settings.h"
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/ServerUiService.h"
@@ -61,15 +62,18 @@ AccountNotifications::~AccountNotifications()
         delete subscription.context;
 }
 
-void AccountNotifications::watch(Backend& source)
+void AccountNotifications::watch(Account& owner)
 {
-    if (subscriptions_.contains(&source)) return;
+    auto* session = owner.backend();
+    if (!session || subscriptions_.contains(session)) return;
+    auto& source = *session;
     auto* context = new QObject(this);
-    subscriptions_.insert(&source, {&source, context});
+    subscriptions_.insert(&source, {&owner, &source, context});
     const QPointer<Backend> guard(&source);
     connect(&source, &Backend::onNewPost, context,
-            [this, guard](BackendChannel& channel, const BackendPost& post) {
-        if (guard) notify(*guard, channel, post);
+            [this, guard, account = QPointer<Account>(&owner)](BackendChannel& channel, const BackendPost& post) {
+        if (account && guard && account->backend() == guard.data())
+            notify(*account, *guard, channel, post);
     });
     connect(&source, &QObject::destroyed, context, [this, key = &source] {
         unwatch(key);
@@ -105,7 +109,8 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     Backend* source = sourceForAccount(call.accountId);
     if (!source || call.id.isEmpty()) return;
     const auto* channel = source->getStorage().getChannelById(call.channelId);
-    if (!channel || ConversationsManager::instance(*source).isChannelMuted(*channel)) return;
+    auto* owner = subscriptions_.value(source).owner.data();
+    if (!owner || !channel || owner->conversations().isChannelMuted(*channel)) return;
     const auto* caller = source->getStorage().getUserById(call.ownerId);
     const QString callerName = caller ? caller->getDisplayName() : channel->display_name;
     // Account + call ID is the key, not a server-wide call ID alone. A late
@@ -165,7 +170,7 @@ void AccountNotifications::stopRingtoneIfIdle()
 #endif
 }
 
-void AccountNotifications::notify(Backend& source, BackendChannel& channel,
+void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,
                                       const BackendPost& post)
 {
     if (post.type == QLatin1String("custom_calls")
@@ -186,7 +191,7 @@ void AccountNotifications::notify(Backend& source, BackendChannel& channel,
         return;
     }
 
-    auto& sidebar = ConversationsManager::instance(source);
+    auto& sidebar = owner.conversations();
     // ConversationsManager::recordChannelPost() already tracks reply mentions in
     // the thread domain. Never promote a reply mention to a root-channel
     // mention: with CRT enabled this would pin the parent DM in Attention
@@ -203,7 +208,7 @@ void AccountNotifications::notify(Backend& source, BackendChannel& channel,
     // use the optimistic local read cursor (or the channel cursor for CRT
     // replies): only server-confirmed progress suppresses a desktop popup.
     const FollowingModel::Entry* threadState = post.root_id.isEmpty()
-        ? nullptr : FollowingModel::instance(source).findEntry(channel.id, post.root_id);
+        ? nullptr : owner.following().findEntry(channel.id, post.root_id);
     const quint64 threadServerReadAt = threadState && threadState->isThread()
         && !threadState->synthetic ? threadState->lastViewedAt : 0;
     if (!isUnreadDesktopPost(

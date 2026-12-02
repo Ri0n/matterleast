@@ -27,7 +27,6 @@ class DraftService final : public QObject
 {
     Q_OBJECT
 public:
-    static DraftService& instance(Backend& backend);
     explicit DraftService(Storage& storage, QObject* parent = nullptr);
     ~DraftService() override;
     void setBackend(Backend* backend);

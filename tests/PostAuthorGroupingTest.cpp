@@ -18,6 +18,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 
 using namespace Mattermost;
 
@@ -176,11 +177,12 @@ private slots:
 
     void collectionUsesVisibleRegionalFullTimestamp()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const qint64 timestamp = localMs(QDate(2026, 11, 4), QTime(9, 45));
         auto post = makePost(backend.getStorage(), QStringLiteral("tttttttttttttttttttttttttt"),
                              QStringLiteral("user"), timestamp);
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("time"));
         QVERIFY(label);
         const QLocale locale = QLocale::system();
@@ -200,11 +202,12 @@ private slots:
 
     void dayDividerIsPresentationOnlyAndCanBeReclassified()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage(), QStringLiteral("dddddddddddddddddddddddddd"),
                              QStringLiteral("user"),
                              localMs(QDate(2026, 11, 4), QTime(12, 0)));
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         // Ordinary rows must not eagerly allocate hidden separator widgets.
         QVERIFY(!widget.findChild<QWidget*>(
             QStringLiteral("postDayBoundary")));
@@ -232,12 +235,13 @@ private slots:
 
     void dateDividerCaptionFollowsLightAndDarkPalettes()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage(),
             QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 11, 4), QTime(13, 0)));
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
 
         // A dark theme can define Mid as black even though its text is light.
         QPalette dark = widget.palette();
@@ -306,13 +310,14 @@ private slots:
 
     void authorUsesSameSizeAsConfiguredChatFont()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 0)));
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* author = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(author);
 
@@ -329,16 +334,17 @@ private slots:
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 5)));
 
-        PostWidget pending(backend, post, nullptr, nullptr, nullptr,
+        PostWidget pending(account, post, nullptr, nullptr, nullptr,
                            PostWidget::PresentationMode::Pending);
-        PostWidget delivered(backend, post, nullptr, nullptr, nullptr);
+        PostWidget delivered(account, post, nullptr, nullptr, nullptr);
         auto* indicator = pending.findChild<QWidget*>(
             QStringLiteral("pendingDeliveryIndicator"));
         auto* header = pending.findChild<QHBoxLayout*>(
@@ -370,13 +376,14 @@ private slots:
 
     void avatarToTextGapMatchesLeftInset()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("avatarspacingtestpost000001"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 11, 4), QTime(12, 0)));
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* row = widget.findChild<QHBoxLayout*>(
             QStringLiteral("horizontalLayout_2"));
         auto* avatar = widget.findChild<QWidget*>(
@@ -415,14 +422,15 @@ private slots:
 
     void widgetCanMutateBetweenHeadAndContinuation()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("gggggggggggggggggggggggggg"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 0)));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         auto* avatar = widget.findChild<QWidget*>(
             QStringLiteral("authorAvatar"));
         auto* authorName = widget.findChild<QLabel*>(
@@ -475,6 +483,8 @@ private slots:
         auto* hoverActions =
             widget.findChild<QFrame*>(QStringLiteral("postHoverActions"));
         QVERIFY(hoverActions);
+        QCOMPARE(hoverActions->palette().color(QPalette::Window),
+                 widget.palette().color(QPalette::Base));
         auto* hoverOpacity =
             qobject_cast<QGraphicsOpacityEffect*>(hoverActions->graphicsEffect());
         QVERIFY(hoverOpacity);
@@ -490,14 +500,15 @@ private slots:
 
     void expandedQuickBarKeepsReactionButtonStableThroughClick()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("iiiiiiiiiiiiiiiiiiiiiiiiii"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 15)));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr, nullptr);
         widget.resize(640, 180);
         widget.show();
         widget.setHovered(true, true);
@@ -543,7 +554,8 @@ private slots:
 
     void widgetKeepsSnapshotLeaseUntilDeferredDelete()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto snapshot = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("hhhhhhhhhhhhhhhhhhhhhhhhhh"),
@@ -552,7 +564,7 @@ private slots:
         std::weak_ptr<BackendPost> weakSnapshot = snapshot;
 
         auto* widget = new PostWidget(
-            backend, *snapshot, nullptr, nullptr, nullptr,
+            account, *snapshot, nullptr, nullptr, nullptr,
             PostWidget::PresentationMode::Interactive, snapshot);
         widget->deleteLater();
         snapshot.reset();

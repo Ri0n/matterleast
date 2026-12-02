@@ -112,7 +112,6 @@ signals:
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();
     void layoutChanged();
-    void viewDestinationsChanged();
     // Transport is stopped, but Storage remains intact until the frontend
     // acknowledges with finishSessionRetirement. Suspension keeps credentials.
     void sessionRetirementRequested(Account* account, Backend* backend);

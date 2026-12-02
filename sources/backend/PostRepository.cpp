@@ -18,7 +18,9 @@
 #include <QVariant>
 
 #include "Backend.h"
+#include "ConversationsManager.h"
 #include "NetworkRequest.h"
+#include "RealtimeFallbackService.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 #include "types/BackendPost.h"
@@ -164,14 +166,11 @@ QStringList combineContext(const QStringList& before,
 
 } // namespace
 
-PostRepository& PostRepository::instance(Backend& backend)
-{
-    return backend.postRepository();
-}
-
-PostRepository::PostRepository(Storage& accountStorage, QObject* parent)
+PostRepository::PostRepository(Storage& accountStorage, QObject* parent,
+                               ConversationsManager* accountConversations)
     : QObject(parent)
     , storage(accountStorage)
+    , conversations(accountConversations)
 {
     initializeResidentMemory();
 }
@@ -181,6 +180,7 @@ PostRepository::~PostRepository()
     // QPointer is cleared only by QObject's destructor, after our members.
     // Pending callbacks can own leases and release them during that interval.
     shuttingDown = true;
+    realtimeFallback.reset();
     residentSweepTimer.stop();
 }
 
@@ -192,8 +192,13 @@ void PostRepository::setBackend(Backend* session)
         return;
     if (backend)
         disconnect(backend, nullptr, this, nullptr);
+    realtimeFallback.reset();
     backend.clear();
     ++sessionGeneration;
+    ++postValidationGeneration;
+    postValidationQueue.clear();
+    postValidationPending.clear();
+    postValidationInFlight = 0;
     auto pending = std::move(inFlightGets);
     inFlightGets.clear();
     // Release range gates when the transport disappears. Late replies carry
@@ -207,18 +212,86 @@ void PostRepository::setBackend(Backend* session)
     }
     backend = session;
     if (session) {
+        realtimeFallback.reset(new RealtimeFallbackService(*session, *this));
         connect(session, &Backend::sessionEnding, this,
                 [this, session] { detachBackend(*session); });
+        connect(session, &Backend::serverPostBodyObserved, this,
+                [this](const QJsonObject& post) { cachePostObject(post); });
+        connect(session, &Backend::serverPostBodyInvalidated, this,
+                [this](const QString& postId) { invalidateCachedPost(postId); });
+        connect(session, &Backend::serverPostReady, this, &PostRepository::deliverServerPost);
+        connect(session, &Backend::serverPostEdited, this, &PostRepository::applyServerPostEdit);
         connect(session, &Backend::onNewPost, this,
                 &PostRepository::channelPostObserved);
         connect(session, &Backend::onRealtimeRecovered, this,
                 &PostRepository::timelineRecoveryRequested);
+        connect(session, &Backend::realtimeGapCatalogRecovered, this,
+                &PostRepository::validateLeasedPosts);
         // Initial startup is driven by viewport demand. Replacement sessions
         // validate existing sources after the catalog has been reconciled.
         if (sessionGeneration > 1)
             connect(session, &Backend::onAllTeamChannelsPopulated, this,
-                    [this] { emit timelineRecoveryRequested(); });
+                    [this] {
+                        validateLeasedPosts();
+                        emit timelineRecoveryRequested();
+                    });
     }
+}
+
+void PostRepository::deliverServerPost(const QString& channelId, const QJsonObject& postObject)
+{
+    BackendChannel* channel = storage.getChannelById(channelId);
+    if (!channel || !backend)
+        return;
+
+    // Advance timeline edge metadata independently of body admission.
+    const uint64_t createAt = postObject.value(QStringLiteral("create_at")).toVariant().toULongLong();
+    channel->last_post_at = std::max(channel->last_post_at, createAt);
+    const QString rootId = postObject.value(QStringLiteral("root_id")).toString();
+    if (rootId.isEmpty())
+        channel->last_root_post_at = std::max(channel->last_root_post_at, createAt);
+
+    const QString postId = postObject.value(QStringLiteral("id")).toString();
+    if (!postId.isEmpty() && channel->postIdToPost.contains(postId))
+        return;
+
+    // A leased thread may remain open even while the parent channel is cold.
+    const bool openThreadReply = !rootId.isEmpty() && isPostLeased(channelId, rootId);
+    if (!shouldRetainChannelInMemory(channelId) && !openThreadReply) {
+        // The existing same-thread notification contract does not require
+        // a resident body for cold conversations.
+        BackendPost transientPost(postObject, storage);
+        emit backend->onNewPost(*channel, transientPost);
+        return;
+    }
+
+    if (auto* post = channel->addPost(postObject)) {
+        emit channel->onNewPost(*post);
+        if (backend)
+            emit backend->onNewPost(*channel, *post);
+    }
+}
+
+void PostRepository::applyServerPostEdit(const QString& channelId, const QJsonObject& postObject)
+{
+    auto* channel = storage.getChannelById(channelId);
+    if (!channel)
+        return;
+    const QString postId = postObject.value(QStringLiteral("id")).toString();
+    if (!shouldRetainChannelInMemory(channelId) && !channel->postIdToPost.contains(postId))
+        return;
+    BackendPost post(postObject, storage);
+    channel->editPost(post);
+}
+
+void PostRepository::setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested)
+{
+    if (!realtimeFallback)
+        return;
+    if (requested && backend && backend->loggedIn() && &channel.storage == &storage)
+        realtimeFallback->watch(consumer, channel);
+    else
+        realtimeFallback->unwatch(&consumer);
 }
 
 bool PostRepository::online() const
@@ -240,6 +313,7 @@ void PostRepository::clear()
     residentObservations.clear();
     residentBodies.clear();
     residentLeaseCounts.clear();
+    postRecoveryFence = 0;
     residentAccountedBytes = 0;
 }
 
@@ -293,7 +367,7 @@ quint64 PostRepository::cachePostObject(const QJsonObject& postObject)
     noteResidentObservation(postObject, sourceObservation);
 
     const QString channelId = postObject.value(QStringLiteral("channel_id")).toString();
-    noteResidentSnapshot(postObject, false);
+    noteResidentSnapshot(postObject, false, sourceObservation);
     if (shouldCacheChannelOnDisk(channelId)) {
         QJsonObject posts;
         posts.insert(postId, postObject);
@@ -372,6 +446,7 @@ void PostRepository::coalescedGet(const QString& path, JsonCallback callback)
 
             const QJsonDocument doc = QJsonDocument::fromJson(data);
             const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            requestContext.httpStatus = httpStatus;
 
             qCDebug(lcTimelineRepository).nospace()
                 << "GET_FINISHED sequence=" << requestContext.observationSequence
@@ -1129,7 +1204,7 @@ void PostRepository::ingest(BackendChannel& channel,
     // must nevertheless reach every presentation of that object.
     channel.mergePostContext(newestFirst, acceptedPosts, !quiet);
     for (auto it = acceptedPosts.constBegin(); it != acceptedPosts.constEnd(); ++it) {
-        noteResidentSnapshot(it->toObject(), true);
+        noteResidentSnapshot(it->toObject(), true, sourceObservation);
     }
     pruneResidentObservations();
 }

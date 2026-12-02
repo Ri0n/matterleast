@@ -39,6 +39,7 @@ public:
                      QObject* parent = nullptr);
 
     const QString& rootPostId() const { return rootId; }
+    const QString& conversationChannelId() const { return channelId; }
     int itemCount() const override;
     bool isAvailable(int index) const override;
     BackendPost* postAt(int index) const override;

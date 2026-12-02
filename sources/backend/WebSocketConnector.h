@@ -71,6 +71,7 @@ signals:
 	void onDisconnect ();
     void connectionStateChanged(ConnectionState state);
     void serverVersionChanged();
+    void catalogEventReceived();
 private:
     void setConnectionState(ConnectionState state);
     void setServerVersion(const QString& version);

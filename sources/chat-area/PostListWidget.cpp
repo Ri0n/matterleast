@@ -108,13 +108,11 @@ PostListWidget::PostListWidget(QWidget* parent)
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
-    const QColor base = viewport()->palette().color(viewport()->backgroundRole());
-    if (base.lightness() >= 128) {
-        // Darken the light content surface by approximately ten percent.
-        // The shared hover toolbar uses the same composited surface color.
-        return QColor(0, 0, 0, 26);
-    }
-    return LongListWidget::hoverHighlightOverlayColor();
+    QColor highlight = LongListWidget::hoverHighlightOverlayColor();
+    // Keep the theme's selection hue, but use a slightly stronger overlay
+    // than ordinary LongList rows without changing message text colors.
+    highlight.setAlpha(40);
+    return highlight;
 }
 
 PostListWidget::~PostListWidget()
@@ -202,12 +200,12 @@ void PostListWidget::ensureHoverActions()
 
     connect(reactionButton_, &QPushButton::clicked, this, [this] {
         QPointer<PostWidget> target = toolbarPost_;
-        if (!target || target->post.isDeleted) {
+        if (!target || target->post.isDeleted || !target->session()) {
             return;
         }
-        ChooseEmojiDialog::showFor(target->getBackend(), *target, [target](Emoji emoji) {
-            if (target && !target->post.isDeleted) {
-                target->getBackend().addPostReaction(target->post.id, emoji.name);
+        ChooseEmojiDialog::showFor(target->emojiRegistry(), target->session(), *target, [target](Emoji emoji) {
+            if (target && !target->post.isDeleted && target->session()) {
+                target->session()->addPostReaction(target->post.id, emoji.name);
             }
         });
     });
@@ -217,16 +215,16 @@ void PostListWidget::ensureHoverActions()
         }
     });
     connect(saveButton_, &QPushButton::clicked, this, [this] {
-        if (!toolbarPost_ || toolbarPost_->post.isDeleted) {
+        if (!toolbarPost_ || toolbarPost_->post.isDeleted || !toolbarPost_->session()) {
             return;
         }
         PostWidget& post = *toolbarPost_;
         const BackendUserPreferences preference {
             QStringLiteral("flagged_post"), post.post.id, QStringLiteral("true")};
-        if (post.getBackend().isPostFlagged(post.post.id)) {
-            post.getBackend().deleteUserPreferences(preference);
+        if (post.session()->isPostFlagged(post.post.id)) {
+            post.session()->deleteUserPreferences(preference);
         } else {
-            post.getBackend().updateUserPreferences(preference);
+            post.session()->updateUserPreferences(preference);
         }
     });
     connect(moreButton_, &QPushButton::clicked, this, [this] {
@@ -329,14 +327,8 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
             QVariant::fromValue(static_cast<QObject*>(nullptr)));
         hideToolbar(true);
     });
-    toolbarFlaggedChanged_ = connect(&post->getBackend(),
-        &Backend::onFlaggedPostChanged, this,
-        [this](const QString& postId, bool flagged) {
-            if (toolbarPost_ && toolbarPost_->post.id == postId) {
-                saveButton_->setToolTip(
-                    flagged ? tr("Remove from saved") : tr("Save message"));
-            }
-        });
+    toolbarFlaggedChanged_ = connect(post, &PostWidget::networkActionsChanged, this,
+                                     &PostListWidget::updateToolbarActions);
 }
 
 void PostListWidget::updateToolbarActions()
@@ -347,7 +339,9 @@ void PostListWidget::updateToolbarActions()
     PostWidget& post = *toolbarPost_;
     threadButton_->setVisible(post.parentChatArea
         && !post.parentChatArea->isThread && post.post.root_id.isEmpty());
-    const QString saveText = post.getBackend().isPostFlagged(post.post.id)
+    reactionButton_->setEnabled(post.session() != nullptr);
+    saveButton_->setEnabled(post.session() != nullptr);
+    const QString saveText = post.session() && post.session()->isPostFlagged(post.post.id)
         ? tr("Remove from saved") : tr("Save message");
     saveButton_->setToolTip(saveText);
     saveButton_->setAccessibleName(saveText);
@@ -445,7 +439,7 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
     if (!toolbar_ || toolbarPost_ != &post) {
         return;
     }
-    const QColor background = hoverHighlightSurfaceColor();
+    const QColor background = viewport()->palette().color(viewport()->backgroundRole());
     const QColor outline = post.palette().color(QPalette::Mid);
 
     QPalette barPalette = toolbar_->palette();
