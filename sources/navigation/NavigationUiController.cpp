@@ -1293,14 +1293,16 @@ void NavigationUiController::openInTab(
 
 void NavigationUiController::recordArea(ChatArea* area)
 {
-    if (!area || !canPresentBackend(area->getBackend())) {
+    auto* session = area ? area->session() : nullptr;
+    if (!session || !canPresentBackend(*session)) {
         return;
     }
     trackSessionArea(area);
     if (!area->property("headerNavigationConnected").toBool()) {
         connect(area, &ChatArea::searchInConversationRequested, this,
                 [this, area](const QString& channelId) {
-            window.openMessageSearchForBackend(area->getBackend(), channelId);
+            if (auto* transport = area->session(); transport && canPresentBackend(*transport))
+                window.openMessageSearchForBackend(*transport, channelId);
         });
         area->setProperty("headerNavigationConnected", true);
     }
@@ -1312,7 +1314,7 @@ void NavigationUiController::recordArea(ChatArea* area)
     scheduleSessionSave();
 
     const Location next = captureLocation(area);
-    if (!next.valid() || backendForAccount(next.accountId) != &area->getBackend()) {
+    if (!next.valid() || backendForAccount(next.accountId) != session) {
         return;
     }
 
@@ -1392,7 +1394,7 @@ void NavigationUiController::recordArea(ChatArea* area)
         && currentLocation.channelId == next.channelId
         && threadStack && !threadStack->isHidden()) {
         auto* docked = qobject_cast<ChatArea*>(threadStack->currentWidget());
-        if (docked && &docked->getBackend() == &area->getBackend()
+        if (docked && docked->account() == area->account()
             && docked->root_id == currentLocation.rootId
             && docked->getChannel().id == next.channelId) {
             return;
@@ -1703,7 +1705,7 @@ bool NavigationUiController::isConversationVisible(
         area = findThreadForBackend(source, channelId, rootId);
     }
 
-    if (!area || &area->getBackend() != &source || area->getChannel().id != channelId
+    if (!area || area->session() != &source || area->getChannel().id != channelId
         || !area->isVisible() || !area->window()) {
         return false;
     }
@@ -1734,7 +1736,7 @@ ChatArea* NavigationUiController::findThreadForBackend(
     }
 
     const auto matches = [&owner, &channelId, &rootId](ChatArea* area) {
-        return area && &area->getBackend() == &owner
+        return area && area->session() == &owner
             && area->isThread && area->root_id == rootId
             && area->getChannel().id == channelId;
     };

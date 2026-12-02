@@ -3189,6 +3189,22 @@ private slots:
                  detached.data());
         QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904)));
 
+        // A cached detached thread may exist without any transport. Looking
+        // for another account's thread must not dereference a missing Backend.
+        Account& offline = AccountTestSession::createAccount(accountManager, QStringLiteral("offline"));
+        QVERIFY(offline.storage()->addUser(
+            QJsonObject{{"id", "user"}, {"username", "cached"}}, true));
+        auto* cached = offline.storage()->addGroupChannel(
+            QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(cached);
+        QScopedPointer<ChatArea> offlineThread(new ChatArea(
+            &offline, *cached, rootId(905), nullptr));
+        offlineThread->setProperty("threadDetached", true);
+        offlineThread->show();
+        QVERIFY(!offlineThread->session());
+        QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(905)));
+        QVERIFY(!navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(905)));
+
         navB.openThreadInTab(QStringLiteral("channel"), rootId(904));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904)));
         auto* tab = navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904));
