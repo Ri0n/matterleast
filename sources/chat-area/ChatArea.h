@@ -154,6 +154,7 @@ signals:
     /** Emitted before an active channel timeline is detached. */
     void aboutToDeactivate();
     void searchInConversationRequested(const QString& channelId);
+    void headerActionsChanged();
 
 private slots:
     void on_userAvatar_clicked();

@@ -2994,6 +2994,28 @@ private slots:
         QCOMPARE(teamRow(), retainedTeam);
         QVERIFY(!retainedNavigation->isNavigationCurrent(generation));
         QVERIFY(window.navigationAccounts().contains(&accountB));
+
+        // The offline account can reuse a channel tab and create an explicit
+        // thread tab without contacting the other account's server.
+        retainedNavigation->openChannel("channel");
+        QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
+        auto& navigation = NavigationUiController::instance(window);
+        const QString retainedRoot = rootId(906);
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        QPointer<ChatArea> retainedThread(
+            navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        QVERIFY(!retainedThread->session());
+        QVERIFY(!navigation.findThreadForAccount(accountA, "channel", retainedRoot));
+        // Switching tabs still retires an inactive thread presentation.
+        retainedNavigation->openChannel("channel");
+        QTRY_VERIFY(retainedThread.isNull());
+        QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        retainedThread = navigation.findThreadForAccount(accountB, "channel", retainedRoot);
+        QVERIFY(!retainedThread->session());
+
         secondSession = AccountTestSession::create(accountB);
         auto& replacement = *secondSession;
         replacement.networkSession().setHost(serverBaseUrl(serverB));
@@ -3002,14 +3024,32 @@ private slots:
         QCOMPARE(&accountB.navigation(), retainedNavigation);
         QVERIFY(retainedDrafts);
         QCOMPARE(retainedDrafts->account(), &accountB);
+        QVERIFY(retainedThread);
+        QCOMPARE(navigation.findThreadForAccount(accountB, "channel", retainedRoot),
+                 retainedThread.data());
+        QCOMPARE(retainedThread->session(), &replacement);
         retainedNavigation->openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && tree->getCurrentPage()->account() == &accountB
             && &tree->getCurrentPage()->getBackend() == &replacement);
         QCOMPARE(tree->getCurrentPage(), secondPage.data());
         QCOMPARE(secondPage->session(), &replacement);
+        auto* pin = secondPage->findChild<QAction*>(QStringLiteral("tabPinAction"));
+        QVERIFY(pin && secondPage->headerActionsMenu()->actions().contains(pin));
+        QTRY_VERIFY(retainedThread.isNull());
         QVERIFY(firstPage);
-        QCOMPARE(combined.tabs().count(), 2);
+        QCOMPARE(combined.tabs().count(), 3);
+
+        // Retire a real session while the thread itself is the active surface.
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        retainedThread = navigation.findThreadForAccount(accountB, "channel", retainedRoot);
+        window.releaseSessionViews(accountB, replacement, true);
+        secondSession.reset();
+        QVERIFY(retainedThread);
+        QCOMPARE(navigation.findThreadForAccount(accountB, "channel", retainedRoot),
+                 retainedThread.data());
+        QVERIFY(!retainedThread->session());
     }
 
     void oneCentralSurfaceAdmitsTwoAccountsWithCollidingIds()

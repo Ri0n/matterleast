@@ -998,11 +998,11 @@ int NavigationUiController::releaseThreadFromTabSurface(ChatArea* area)
 void NavigationUiController::activateTab(int index, bool restoreBookmark)
 {
     const auto* entry = tabModel.at(index);
-    if (!entry || !navigationTabs
-        || (!backendForAccount(entry->accountId)
-            && !(hasBoundView() && viewNavigationSession->allowsAccount(entry->accountId)))) {
+    if (!entry || !navigationTabs) return;
+    auto* tabAccount = window.navigationAccount(entry->accountId);
+    if ((!tabAccount || !canPresentAccount(*tabAccount))
+        && !(hasBoundView() && viewNavigationSession->allowsAccount(entry->accountId)))
         return;
-    }
 
     if (activeTabIndex != index) {
         saveActiveTabLocation();
@@ -1326,8 +1326,6 @@ void NavigationUiController::openCachedConversation(
     location.accountId = account.id();
     location.channelId = channelId;
     location.rootId = rootId;
-    if (!rootId.isEmpty())
-        selectContextualThreadTab(account, channelId, rootId);
     navigateTo(location);
     auto* area = rootId.isEmpty() ? currentChannelPage()
         : findThreadForAccount(account, channelId, rootId);
@@ -1348,6 +1346,8 @@ void NavigationUiController::recordArea(ChatArea* area)
             if (auto* transport = area->session(); transport && canPresentBackend(*transport))
                 window.openMessageSearchForBackend(*transport, channelId);
         });
+        connect(area, &ChatArea::headerActionsChanged, this,
+                [this, area] { ensureTabPinAction(area); });
         area->setProperty("headerNavigationConnected", true);
     }
     if (!area->isThread) {
@@ -1785,7 +1785,6 @@ ChatArea* NavigationUiController::findThreadForEntry(const NavigationTabsModel::
 ChatArea* NavigationUiController::findThreadForBackend(
     const Backend& owner, const QString& channelId, const QString& rootId) const
 {
-    if (!canPresentBackend(owner)) return nullptr;
     auto* account = window.navigationAccount(accountIdForBackend(owner));
     auto* area = account ? findThreadForAccount(*account, channelId, rootId) : nullptr;
     return area && area->session() == &owner ? area : nullptr;
@@ -1794,7 +1793,7 @@ ChatArea* NavigationUiController::findThreadForBackend(
 ChatArea* NavigationUiController::findThreadForAccount(
     Account& account, const QString& channelId, const QString& rootId) const
 {
-    if (!canPresentAccount(account) || channelId.isEmpty() || rootId.isEmpty())
+    if (channelId.isEmpty() || rootId.isEmpty())
         return nullptr;
 
     const auto matches = [&account, &channelId, &rootId](ChatArea* area) {
@@ -1849,19 +1848,6 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         action->setProperty("matterleastMenuIconPath",
                             QStringLiteral(":/icons/tab-pin"));
 
-        QAction* before = nullptr;
-        for (QAction* candidate : menu->actions()) {
-            if (candidate
-                && candidate->objectName() == QStringLiteral("searchConversationAction")) {
-                before = candidate;
-                break;
-            }
-        }
-        if (before) {
-            menu->insertAction(before, action);
-        } else {
-            menu->addAction(action);
-        }
 
         connect(action, &QAction::triggered, this,
                 [this, area] {
@@ -1875,6 +1861,22 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         });
     }
 
+    // The menu can be rebuilt without replacing the ChatArea or its action.
+    if (!menu->actions().contains(action)) {
+        QAction* before = nullptr;
+        for (QAction* candidate : menu->actions()) {
+            if (candidate
+                && candidate->objectName() == QStringLiteral("searchConversationAction")) {
+                before = candidate;
+                break;
+            }
+        }
+        if (before) {
+            menu->insertAction(before, action);
+        } else {
+            menu->addAction(action);
+        }
+    }
     updateTabPinAction(area);
 }
 

@@ -442,6 +442,7 @@ void ChatArea::rebuildHeaderActions()
     chatActionsButton->setMenu(chatActionsMenu);
     chatActionsButton->setEnabled(session());
     refreshHeaderActionIcons();
+    emit headerActionsChanged();
 }
 
 void ChatArea::setThreadFollowing(bool following)
