@@ -967,7 +967,6 @@ private slots:
         QPointer<DraftService> drafts(&account->drafts());
         QPointer<PendingPostService> outbox(&account->outbox());
         QPointer<ConversationsManager> sidebar(&account->conversations());
-        QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
         QPointer<PostRepository> repository(&account->posts());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
@@ -1100,7 +1099,6 @@ private slots:
         QCOMPARE(account->avatars(), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&account->following(), following.data());
-        QCOMPARE(&ConversationsManager::instance(*account->backend()), sidebar.data());
         QCOMPARE(&account->outbox(), outbox.data());
         QCOMPARE(&account->drafts(), drafts.data());
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));

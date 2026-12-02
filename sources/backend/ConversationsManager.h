@@ -56,10 +56,6 @@ struct SidebarTeamState {
 class ConversationsManager : public QObject {
     Q_OBJECT
 public:
-    static ConversationsManager& instance(Backend& backend);
-    // Looking up an existing service must never trigger HTTP startup work.
-    static ConversationsManager* existing(Backend& backend);
-
     explicit ConversationsManager(Storage& storage, QObject* parent = nullptr);
     ~ConversationsManager() override;
     void setBackend(Backend* backend);

@@ -126,7 +126,7 @@ private slots:
         Backend& backend = *session;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
-        ConversationsManager::instance(backend).applyLocalTeamState(
+        account.conversations().applyLocalTeamState(
             QStringLiteral("team"), teamStateFor(channelId));
 
         QWidget host;
@@ -192,7 +192,7 @@ private slots:
         directs.channelIds = QStringList{QStringLiteral("direct-id"), QStringLiteral("group-id")};
         state.categories.insert(directs.id, directs);
         state.order.append(directs.id);
-        ConversationsManager::instance(backend).applyLocalTeamState(
+        account.conversations().applyLocalTeamState(
             QStringLiteral("team"), state);
 
         QWidget host;
@@ -399,7 +399,7 @@ private slots:
         Backend& backend = *session;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
-        auto& sidebarState = ConversationsManager::instance(backend);
+        auto& sidebarState = account.conversations();
         SidebarTeamState state = teamStateFor(channelId);
         sidebarState.applyLocalTeamState(QStringLiteral("team"), state);
 

@@ -133,10 +133,13 @@ private slots:
     void invisibleMembershipEventDoesNotCreateUnread()
     {
         QFETCH(QString, type);
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
 
         // Even if the websocket mentions flag were set accidentally, an event
         // not visible in the timeline cannot create unread or mention state.
@@ -151,10 +154,13 @@ private slots:
 
     void membershipEventAboutCurrentUserIsStillVisible()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
         publish(backend, *channel, QStringLiteral("system_join_channel"),
                 QStringLiteral("self"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));
@@ -165,13 +171,16 @@ private slots:
         ReadCheckpointHttpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         channel->last_post_at = 2000;
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
         QSignalSpy rewinds(&sidebar,
                            &ConversationsManager::channelUnreadRewound);
 
@@ -211,11 +220,13 @@ private slots:
 
     void postedMentionMetadataIsRecipientSpecific()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        FollowingModel following(backend.getStorage(), ConversationsManager::instance(backend));
-        following.setBackend(&backend);
+        auto& following = account.following();
 
         // Exercise the actual posted WebSocket event -> BackendPost ->
         // Following/Attention path, not a separately implemented parser.
@@ -276,7 +287,7 @@ private slots:
 
         // A real mention in a post already behind the read watermark is
         // still recipient-specific, but does not create fresh Attention.
-        ConversationsManager::instance(backend).applyServerChannelViewed(*channel, 2000);
+        account.conversations().applyServerChannelViewed(*channel, 2000);
         const auto sendAlreadyRead = [&](const QString& postId,
                                          const QString& authorId,
                                          double createAt) {
@@ -312,7 +323,7 @@ private slots:
         Backend& backend = *session;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
 
         SidebarCategory category;
         category.id = QStringLiteral("joined");
@@ -382,7 +393,7 @@ private slots:
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
         SidebarCategory category;
         category.id = QStringLiteral("joined");
         category.teamId = QStringLiteral("team");
@@ -456,10 +467,13 @@ private slots:
 
     void meaningfulSystemChangeIsNotSuppressed()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = ConversationsManager::instance(backend);
+        auto& sidebar = account.conversations();
         publish(backend, *channel, QStringLiteral("system_header_change"),
                 QStringLiteral("other"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));

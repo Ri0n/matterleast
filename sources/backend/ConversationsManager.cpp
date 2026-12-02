@@ -119,16 +119,6 @@ const SidebarCategory* SidebarTeamState::categoryByType(const QString& type) con
     return nullptr;
 }
 
-ConversationsManager* ConversationsManager::existing(Backend& backend)
-{
-    return backend.existingConversations();
-}
-
-ConversationsManager& ConversationsManager::instance(Backend& backend)
-{
-    return backend.conversations();
-}
-
 ConversationsManager::ConversationsManager(Storage& storage, QObject* parent)
     : QObject(parent), storage_(storage)
 {

@@ -56,10 +56,8 @@
 #include <QList>
 
 #include "NetworkRequest.h"
-#include "PostRepository.h"
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
-#include "ConversationsManager.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
@@ -230,13 +228,11 @@ Backend::Backend(QObject *parent)
 }
 
 Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 ConversationsManager* conversations,
                  std::shared_ptr<EmojiRegistry> emojiRegistry)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
-,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
 ,_standaloneEmojiRegistry(!emojiRegistry)
 ,serverDialogsMap (*this)
@@ -766,9 +762,7 @@ void Backend::resetSession(bool clearStorage)
     webSocketConnector.close();
     _lastTypingSentMs.clear();
     if (clearStorage) {
-        // Account-owned projections are cleared by their owner. Only the
-        // legacy services owned by a standalone Backend are local resources.
-        if (_conversations && _conversations->parent() == this) _conversations->clear();
+        // Account-owned projections are cleared by their owner.
         storage.reset();
     } else
         storage.localPostDeleteTracker.clear();
@@ -2367,20 +2361,6 @@ PostCreateService& Backend::postCreator()
     if (!_postCreator)
         _postCreator = new PostCreateService(*this);
     return *_postCreator;
-}
-
-ConversationsManager* Backend::existingConversations() const
-{
-    return _conversations.data();
-}
-
-ConversationsManager& Backend::conversations()
-{
-    if (!_conversations)
-        _conversations = new ConversationsManager(storage, this);
-    if (_conversations->parent() == this && !_sessionEndingNotified)
-        _conversations->setBackend(this);
-    return *_conversations;
 }
 
 Storage& Backend::getStorage ()

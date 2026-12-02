@@ -4,7 +4,6 @@
 #include <QNetworkReply>
 #include <QDebug>
 
-#include "ConversationsManager.h"
 #include "UserProfileService.h"
 #include "WebappPluginService.h"
 #include "types/BackendChannel.h"
@@ -17,11 +16,6 @@ void Backend::startAccountData()
     if (_accountDataStarted || !storage.loginUser || storage.loginUser->id.isEmpty())
         return;
     _accountDataStarted = true;
-    // Transitional standalone compatibility: create only locally owned
-    // services. Managed sessions have already been composed by Account.
-    if (!_conversations || _conversations->parent() == this) {
-        conversations();
-    }
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);
     webappPlugins.clear();

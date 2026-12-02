@@ -56,8 +56,6 @@ namespace Mattermost {
 
 struct BackendNewPollData;
 
-class PostRepository;
-class ConversationsManager;
 class AttachmentUploadService;
 class PostCreateService;
 
@@ -69,7 +67,6 @@ public:
     // The composing owner supplies retained data and services; Backend has
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
-            ConversationsManager* conversations = nullptr,
             std::shared_ptr<EmojiRegistry> emojiRegistry = {});
     // End the session while preserving the externally supplied data store.
     void suspendSession();
@@ -335,10 +332,8 @@ public:
     // Account-scoped transport. Ordinary services reuse this manager/queue;
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
-    ConversationsManager& conversations();
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
-    ConversationsManager* existingConversations() const;
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
@@ -478,7 +473,6 @@ private:
     const std::shared_ptr<Storage>   _storage;
     const QString                    _expectedIdentity;
     Storage&                         storage;
-    QPointer<ConversationsManager>          _conversations;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
     // Lease the account registry until deferred session destruction completes.
