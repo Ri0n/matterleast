@@ -31,6 +31,8 @@ using namespace Mattermost;
 
 class HoverTestList final : public PostListWidget
 {
+public:
+    using PostListWidget::hoverHighlightOverlayColor;
 protected:
     QWidget* createItemWidget(int) override { return nullptr; }
 };
@@ -149,7 +151,7 @@ private slots:
                  static_cast<QObject*>(nullptr));
     }
 
-    void floatingToolbarIconsFollowApplicationPaletteWithoutRecreation()
+    void floatingToolbarAndPostHoverFollowApplicationPaletteWithoutRecreation()
     {
         struct PaletteRestore {
             QPalette original;
@@ -169,9 +171,12 @@ private slots:
 
         QPalette first = restore.original;
         first.setColor(QPalette::WindowText, Qt::white);
+        first.setColor(QPalette::Base, QColor(30, 30, 30));
+        first.setColor(QPalette::Highlight, QColor(210, 90, 60));
         qApp->setPalette(first);
 
         HoverTestList list;
+        list.viewport()->setBackgroundRole(QPalette::Base);
         list.resize(450, 350);
         list.show();
         auto* row = new PostWidget(account, post, list.viewport(), nullptr, nullptr);
@@ -183,6 +188,9 @@ private slots:
         auto* toolbar = list.viewport()->findChild<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly);
         QVERIFY(toolbar);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(210, 90, 60, 40));
+        QCOMPARE(toolbar->palette().color(QPalette::Window), first.color(QPalette::Base));
+        QCOMPARE(toolbar->palette().color(QPalette::Button), first.color(QPalette::Base));
         const auto buttons = toolbar->findChildren<QPushButton*>();
         QCOMPARE(buttons.size(), 4);
         QList<QImage> whiteIcons;
@@ -194,11 +202,16 @@ private slots:
 
         QPalette second = restore.original;
         second.setColor(QPalette::WindowText, Qt::black);
+        second.setColor(QPalette::Base, QColor(250, 250, 250));
+        second.setColor(QPalette::Highlight, QColor(30, 110, 210));
         qApp->setPalette(second);
         QApplication::processEvents();
 
         QCOMPARE(list.viewport()->findChild<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly), toolbar);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(30, 110, 210, 40));
+        QCOMPARE(toolbar->palette().color(QPalette::Window), second.color(QPalette::Base));
+        QCOMPARE(toolbar->palette().color(QPalette::Button), second.color(QPalette::Base));
         for (int i = 0; i < buttons.size(); ++i) {
             const QImage icon = buttons.at(i)->icon().pixmap(24, 24).toImage();
             QVERIFY(!icon.isNull());
@@ -208,6 +221,7 @@ private slots:
 
         qApp->setPalette(first);
         QApplication::processEvents();
+        QCOMPARE(toolbar->palette().color(QPalette::Window), first.color(QPalette::Base));
         for (int i = 0; i < buttons.size(); ++i) {
             QCOMPARE(buttons.at(i)->icon().pixmap(24, 24).toImage(),
                      whiteIcons.at(i));

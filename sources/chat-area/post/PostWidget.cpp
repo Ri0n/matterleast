@@ -1196,10 +1196,7 @@ void PostWidget::updateHoverActionsPalette()
         return;
     }
 
-    QColor background = palette().color(QPalette::Base);
-    if (ChatLogWidget* log = chatLog()) {
-        background = log->hoverHighlightSurfaceColor();
-    }
+    const QColor background = palette().color(QPalette::Base);
     const QColor outline = palette().color(QPalette::Mid);
 
     QPalette toolbarPalette = hoverActions_->palette();
