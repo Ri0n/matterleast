@@ -942,6 +942,76 @@ private slots:
         QCOMPARE(persisted.value("threads").toArray().size(), 1);
     }
 
+    void replacingDockRetainsConfirmedPartialThreadHistory()
+    {
+        Server server;
+        server.replyCount = 107;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [manager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(
+            QJsonObject {{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        for (int number : {401, 402}) {
+            auto root = post(number);
+            root.insert("reply_count", server.replyCount);
+            root.insert("last_reply_at", 1000000000000LL + number * 1000 + server.replyCount);
+            channel->addPost(root);
+        }
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        QVERIFY(attachSnapshotFixture(window, account));
+        window.resize(1000, 700);
+        window.show();
+        auto& controller = NavigationUiController::instance(window);
+        controller.restoreSession();
+
+        const auto present = [&](int number) {
+            auto* area = new ChatArea(&account, *channel, rootId(number), nullptr);
+            controller.presentThread(area);
+            return area;
+        };
+        QPointer<ChatArea> first = present(401);
+        auto* firstLog = first->findChild<ChatLogWidget*>("listWidget");
+        QVERIFY(firstLog);
+        QTRY_VERIFY(firstLog->findPost(replyId(401, server.replyCount)));
+        QTRY_VERIFY(firstLog->source()->authoritativeSource()
+                        ->isPostPositionAuthoritative(replyId(401, server.replyCount)));
+        QPointer<AbstractPostSource> firstSource = firstLog->source();
+        QTRY_VERIFY(server.threadLookups.contains(rootId(401)));
+        // Demand completion and geometry settling can follow first paint.
+        QTest::qWait(200);
+
+        QPointer<ChatArea> second = present(402);
+        auto* secondLog = second->findChild<ChatLogWidget*>("listWidget");
+        QVERIFY(secondLog);
+        QTRY_VERIFY(first.isNull());
+        QTRY_VERIFY(secondLog->findPost(replyId(402, server.replyCount)));
+        QTRY_VERIFY(secondLog->source()->authoritativeSource()
+                        ->isPostPositionAuthoritative(replyId(402, server.replyCount)));
+        QPointer<AbstractPostSource> secondSource = secondLog->source();
+        QTest::qWait(200);
+        QVERIFY(firstSource);
+        const int firstRequests = server.threadLookups.count(rootId(401));
+        const int secondRequests = server.threadLookups.count(rootId(402));
+
+        for (int number : {401, 402, 401, 402}) {
+            QPointer<ChatArea> reopened = present(number);
+            auto* log = reopened->findChild<ChatLogWidget*>("listWidget");
+            QVERIFY(log);
+            QCOMPARE(log->source(), number == 401 ? firstSource.data() : secondSource.data());
+            QTRY_VERIFY(log->findPost(replyId(number, server.replyCount)));
+            QTest::qWait(100);
+        }
+        QCOMPARE(server.threadLookups.count(rootId(401)), firstRequests);
+        QCOMPARE(server.threadLookups.count(rootId(402)), secondRequests);
+        QCOMPARE(window.findChild<QStackedWidget*>("threadStack")->count(), 1);
+    }
+
     void startupOnlyMaterializesSelectedTabAndVisibleDock()
     {
         Server server;

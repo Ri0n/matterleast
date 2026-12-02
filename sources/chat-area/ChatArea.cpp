@@ -304,6 +304,14 @@ ChatArea::~ChatArea()
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     deinit();
+    if (isThread && postSource) {
+        // Drop every view connection and body lease before transferring the
+        // logical chain. A failed retention leaves ordinary QObject ownership.
+        ui->listWidget->setSource(nullptr);
+        disconnect(postSource->authoritativeSource(), nullptr, this, nullptr);
+        account_.retainThreadPostSource(channel, *postSource);
+        postSource = nullptr;
+    }
     if (isThread && parentArea) {
         parentArea->threadsAreas.remove(this);
     }
