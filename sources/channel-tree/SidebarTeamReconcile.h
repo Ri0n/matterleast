@@ -33,7 +33,6 @@ struct SidebarTeamReconcileInput {
 
 struct SidebarTeamReconcileResult {
     QVector<SidebarTreeNode*> created;
-    QVector<SidebarTreeNode*> typeChanged;
     QVector<SidebarTreeNode*> searchVisibilityChanged;
 };
 

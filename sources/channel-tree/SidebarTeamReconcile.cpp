@@ -94,13 +94,7 @@ void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& dat
 
 SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team)
 {
-    for (int i = 0; i < team.childCount(); ++i) {
-        auto* row = team.childNode(i);
-        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination
-            && row->data(SidebarItem::DestinationRole).toInt() == SidebarItem::PersonalDestination)
-            return row;
-    }
-    return nullptr;
+    return findVirtualChild(&team, SidebarItem::PersonalDestination);
 }
 
 SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& accountId,
@@ -292,8 +286,6 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
                 row = insertSidebarChannel(*categoryItem, accountId, teamId, channelId, *channel);
                 result.created.push_back(row);
             } else {
-                if (row->data(SidebarItem::ChannelTypeRole).toInt() != channel->type)
-                    result.typeChanged.push_back(row);
                 applySidebarChannelData(*row, *channel);
             }
             moveChild(*categoryItem, row, rowIndex++);
@@ -356,8 +348,6 @@ SidebarTeamReconcileResult reconcileSidebarMergedConversations(
             row->setFlags(row->flags() & ~Qt::ItemIsDragEnabled);
             result.created.push_back(row);
         } else {
-            if (row->data(SidebarItem::ChannelTypeRole).toInt() != entry.data.type)
-                result.typeChanged.push_back(row);
             applySidebarChannelData(*row, entry.data);
         }
         root.insertChild(position++, row);

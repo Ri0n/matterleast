@@ -17,9 +17,9 @@ class BackendTeam;
 class BackendUser;
 class ConversationsManager;
 
-// Subscriptions for one Channels projection, independent of QWidget and
-// model nodes. Account-owned state survives transport replacement; session
-// connections are disconnected synchronously on detach.
+// Account-backed source for one Channels projection, independent of QWidget.
+// Account-owned state survives transport replacement; session connections are
+// disconnected synchronously on detach.
 class SidebarChannelSources final : public QObject
 {
     Q_OBJECT

@@ -205,9 +205,7 @@ void SidebarChannelSources::observeChannel(const QString& id, BackendChannel& ch
 {
     auto it = _sources.find(id);
     if (it == _sources.end() || !it->account
-        || it->account->storage() != &channel.storage)
-        return;
-    if (it->channels.contains(&channel))
+        || it->account->storage() != &channel.storage || it->channels.contains(&channel))
         return;
     it->channels.insert(&channel);
     auto* context = it->context;

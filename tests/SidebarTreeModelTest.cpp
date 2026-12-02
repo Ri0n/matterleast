@@ -233,7 +233,13 @@ private slots:
         data.label = QStringLiteral("Private channel");
         const auto moved = reconcile();
         QVERIFY(moved.created.isEmpty());
-        QVERIFY(moved.typeChanged.contains(channel));
+        QCOMPARE(index.data(SidebarItem::ChannelTypeRole).toInt(), data.type);
+        bool typeRoleChanged = false;
+        for (const auto& emission : changed) {
+            if (emission.at(2).value<QVector<int>>().contains(SidebarItem::ChannelTypeRole))
+                typeRoleChanged = true;
+        }
+        QVERIFY(typeRoleChanged);
         QVERIFY(moved.searchVisibilityChanged.contains(channel));
         QCOMPARE(index.parent(), model.indexForNode(favoriteNode));
         QCOMPARE(model.node(index), channel);
