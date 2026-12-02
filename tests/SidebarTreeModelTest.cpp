@@ -3,6 +3,8 @@
 
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/SidebarTreeModel.h"
+#include "channel-tree/SidebarTeamReconcile.h"
+#include "channel-tree/VirtualDestinationBlock.h"
 
 using namespace Mattermost;
 
@@ -10,6 +12,117 @@ class SidebarTreeModelTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void teamProjectionReconcilesTheActualHeadlessTree()
+    {
+        SidebarTreeModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy moves(&model, &QAbstractItemModel::rowsMoved);
+        auto* team = new SidebarTreeNode;
+        team->setData(SidebarItem::KindRole, SidebarItem::Team);
+        team->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
+        team->setData(SidebarItem::TeamIdRole, QStringLiteral("team"));
+        model.rootNode()->addChild(team);
+
+        SidebarTeamState state;
+        SidebarCategory favorite;
+        favorite.id = QStringLiteral("favorites");
+        favorite.type = QStringLiteral("favorites");
+        SidebarCategory direct;
+        direct.id = QStringLiteral("dm");
+        direct.type = QStringLiteral("direct_messages");
+        direct.collapsed = true;
+        state.categories.insert(favorite.id, favorite);
+        state.categories.insert(direct.id, direct);
+        state.order = QStringList{favorite.id, direct.id};
+
+        SidebarTeamProjection projection;
+        projection.categoryOrder = state.order;
+        const QString channelId = QStringLiteral("channel");
+        projection.channelIds.insert(direct.id, QStringList{channelId});
+        SidebarTeamReconcileInput input;
+        input.destinationLabels.insert(SidebarItem::PersonalDestination, QStringLiteral("Personal"));
+        input.personalChannelId = QStringLiteral("self");
+        SidebarChannelData data;
+        data.label = QStringLiteral("Alice");
+        data.type = 2;
+        data.unread = true;
+        input.channel = [&](const QString& id) -> std::optional<SidebarChannelData> {
+            return id == channelId ? std::optional<SidebarChannelData>(data) : std::nullopt;
+        };
+        QStringList retired;
+        const auto reconcile = [&] {
+            return reconcileSidebarTeam(*team, state, projection, input,
+                [&](SidebarTreeNode& row) {
+                    QVERIFY(!row.ownerModel());
+                    retired.append(row.data(SidebarItem::IdRole).toString());
+                });
+        };
+
+        const auto initial = reconcile();
+        QCOMPARE(initial.created.size(), VirtualDestinationBlock::size() + 3);
+        QCOMPARE(team->childCount(), VirtualDestinationBlock::size() + 2);
+        auto* personal = team->childNode(0);
+        auto* favoriteNode = team->childNode(VirtualDestinationBlock::size());
+        auto* directNode = team->childNode(VirtualDestinationBlock::size() + 1);
+        auto* channel = directNode->childNode(0);
+        QVERIFY(channel);
+        const QPersistentModelIndex index(model.indexForNode(channel));
+        QVERIFY(index.data(SidebarItem::UnreadRole).toBool());
+        QCOMPARE(index.data(SidebarItem::AccountIdRole).toString(), QStringLiteral("a"));
+        QCOMPARE(index.data(SidebarItem::TeamIdRole).toString(), QStringLiteral("team"));
+        QCOMPARE(personal->data(SidebarItem::ChannelIdRole).toString(), QStringLiteral("self"));
+        QVERIFY(directNode->data(SidebarItem::CategoryCollapsedRole).toBool());
+
+        QSignalSpy inserts(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removes(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+        QVERIFY(reconcile().created.isEmpty());
+        QCOMPARE(inserts.count(), 0);
+        QCOMPARE(removes.count(), 0);
+        QCOMPARE(changed.count(), 0);
+
+        // Keep a filtered occurrence alive; the frontend controls visibility.
+        projection.searchMatches.insert(direct.id, QSet<QString>{});
+        auto filtered = reconcile();
+        QVERIFY(filtered.searchVisibilityChanged.contains(channel));
+        QVERIFY(index.data(SidebarItem::ConversationSearchExcludedRole).toBool());
+        projection.searchMatches.clear();
+
+        // A server category move and channel conversion preserve the same body
+        // of model data and persistent occurrence index.
+        projection.channelIds[direct.id].clear();
+        projection.channelIds[favorite.id] = QStringList{channelId};
+        data.type = 1;
+        data.muted = true;
+        data.label = QStringLiteral("Private channel");
+        const auto moved = reconcile();
+        QVERIFY(moved.created.isEmpty());
+        QVERIFY(moved.typeChanged.contains(channel));
+        QVERIFY(moved.searchVisibilityChanged.contains(channel));
+        QCOMPARE(index.parent(), model.indexForNode(favoriteNode));
+        QCOMPARE(model.node(index), channel);
+        QVERIFY(!index.data(SidebarItem::ConversationSearchExcludedRole).toBool());
+        QVERIFY(index.data(SidebarItem::MutedRole).toBool());
+        QCOMPARE(index.data(Qt::DisplayRole).toString(), data.label);
+        QCOMPARE(moves.count(), 1);
+        QCOMPARE(inserts.count(), 0);
+        QCOMPARE(removes.count(), 0);
+        QVERIFY(retired.isEmpty());
+
+        // Remove the old category, then retire the final channel occurrence.
+        projection.categoryOrder.removeAll(direct.id);
+        reconcile();
+        QVERIFY(index.isValid());
+        QVERIFY(retired.contains(direct.id));
+        projection.channelIds[favorite.id].clear();
+        reconcile();
+        QVERIFY(!index.isValid());
+        QVERIFY(retired.contains(channelId));
+        QCOMPARE(team->childNode(0), personal);
+        QCOMPARE(resets.count(), 0);
+    }
+
     void incrementalMovesKeepIndexesAndRoles()
     {
         SidebarTreeModel model;

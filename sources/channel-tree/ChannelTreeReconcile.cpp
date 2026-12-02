@@ -12,7 +12,6 @@
 #include <QSignalBlocker>
 
 #include "SidebarTeamReconcile.h"
-#include "SidebarTeamProjection.h"
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/ConversationsManager.h"

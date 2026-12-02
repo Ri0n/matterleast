@@ -64,7 +64,6 @@ void moveChild(SidebarTreeNode& parent, SidebarTreeNode* child, int index)
     parent.insertChild(index, child);
 }
 
-
 QString destinationId(int destination)
 {
     switch (destination) {
@@ -135,7 +134,8 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
     int destinationIndex = 0;
     for (const int destination : VirtualDestinationBlock::Destinations) {
         SidebarTreeNode* row = findVirtualChild(&teamItem, destination);
-        if (!row) {
+        const bool created = !row;
+        if (created) {
             row = new SidebarTreeNode;
             row->setData(SidebarItem::KindRole, SidebarItem::VirtualDestination);
             row->setData(SidebarItem::IdRole, destinationId(destination));
@@ -144,17 +144,16 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
             row->setData(SidebarItem::DestinationRole, destination);
             row->setFlags(row->flags()
                 & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-            row->setText(input.destinationLabels.value(destination));
-            if (destination == SidebarItem::PersonalDestination) {
-                row->setData(SidebarItem::ChannelTypeRole, input.personalChannelType);
-                row->setData(SidebarItem::ChannelIdRole, input.personalChannelId);
-                row->setData(SidebarItem::PresenceRole, input.personalPresence);
-            }
+        }
+        row->setText(input.destinationLabels.value(destination));
+        if (destination == SidebarItem::PersonalDestination) {
+            row->setData(SidebarItem::ChannelTypeRole, input.personalChannelType);
+            row->setData(SidebarItem::ChannelIdRole, input.personalChannelId);
+            row->setData(SidebarItem::PresenceRole, input.personalPresence);
+        }
+        if (created) {
             teamItem.addChild(row);
             result.created.push_back(row);
-        }
-        if (!row) {
-            continue;
         }
 
         // Defensive de-duplication keeps reconciliation idempotent even after a
@@ -323,7 +322,6 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
             removeNode(stale);
         }
     }
-
 
     return result;
 }
