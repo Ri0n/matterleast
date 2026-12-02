@@ -26,7 +26,6 @@
 
 #include <QAbstractAnimation>
 #include <QColor>
-#include <QDateTime>
 #include <QDebug>
 #include <QDragMoveEvent>
 #include <QDynamicPropertyChangeEvent>
@@ -706,6 +705,10 @@ void OutgoingPostCreator::sendPostButtonAction()
 
 	const QString replyToPostId = property(PostProps::ReplyToPostId).toString();
 	if (message.startsWith("/poll")) {
+        if (attachmentList) {
+            setStatusLabelText(tr("Remove attachments before creating a poll"));
+            return;
+        }
 		if (!replyToPostId.isEmpty()) {
 			QMessageBox::warning(this, tr("Cannot quote poll"),
 			                     tr("Polls cannot be sent as quoted replies. Cancel the reply first."),
@@ -936,17 +939,13 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	qCInfo(lcUploadTrace).nospace()
         << "COMPOSER_SEND_FINISH postId=" << confirmedPostId;
 
-#ifdef MATTERLEAST_VOICE_RECORDING
-    // The outbox has acknowledged the post. Do not delete the source file
-    // earlier: retrying a failed upload must retain its original path.
-    for (const auto& attachment : outgoingPostData->attachments) {
-        // An outbox entry may still need its local file after editor release.
-        if (wasEdit && VoiceMessageRecorder::isOwnedVoiceFile(attachment.path))
-            QFile::remove(attachment.path);
-    }
-#endif
-    if (wasEdit)
+    if (wasEdit) {
         releaseComposerAttachmentUploads();
+        for (const auto& attachment : outgoingPostData->attachments)
+            AttachmentUploadService::removeManagedLocalFile(attachment.path);
+    }
+    // Ordinary sends transfer generated files to the durable outbox; it
+    // releases them only after confirmation/cancellation is persisted.
 	outgoingPostData.reset();
 	editResidencyLease.reset();
 	sendFailed = false;
@@ -1060,12 +1059,7 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
                     if (backend) {
                         AttachmentUploadService::instance(*backend).release(itemId);
                     }
-#ifdef MATTERLEAST_VOICE_RECORDING
-                    // Only our recorder's own files are disposable.
-                    if (VoiceMessageRecorder::isOwnedVoiceFile(path)) {
-                        QFile::remove(path);
-                    }
-#endif
+                    AttachmentUploadService::removeManagedLocalFile(path);
                     schedulePersistentDraftSave();
                     updateSendButtonState();
                     emit previewAttachmentsChanged();

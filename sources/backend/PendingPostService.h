@@ -171,7 +171,7 @@ private:
     void ensureStorePath();
     void loadStore();
     bool persist() const;
-    void persistBestEffort();
+    bool persistBestEffort();
     bool isVisibleAuthoritativePost(const QString& channelId,
                                     const QString& rootId,
                                     const BackendPost& post) const;

@@ -3,6 +3,11 @@
 #include <utility>
 #include <memory>
 #include <QTimer>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QStandardPaths>
 
 #include <QUuid>
 #include <QPointer>
@@ -13,6 +18,47 @@
 #include "types/BackendChannel.h"
 
 namespace Mattermost {
+
+namespace {
+QString localAttachmentDirectory(const QString& name)
+{
+    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return root.isEmpty() ? QString() : QDir(root).filePath(name);
+}
+} // namespace
+
+QString AttachmentUploadService::newClipboardFilePath()
+{
+    const QString directory = localAttachmentDirectory(QStringLiteral("clipboard-attachments"));
+    if (directory.isEmpty() || !QDir().mkpath(directory))
+        return {};
+    return QDir(directory).filePath(QStringLiteral("clipboard-image-")
+        + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
+}
+
+bool AttachmentUploadService::isManagedLocalFile(const QString& path)
+{
+    const QFileInfo info(path);
+    if (!info.isAbsolute())
+        return false;
+    const QString directory = QDir::cleanPath(info.absolutePath());
+    // Recognize only filenames produced by the app, never arbitrary files
+    // selected by a user. Voice recorder UUID names predate this helper.
+    static const QRegularExpression clipboardPattern(QStringLiteral(
+        "^clipboard-image-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.png$"));
+    static const QRegularExpression voicePattern(QStringLiteral(
+        "^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]+$"));
+    return (directory == QDir::cleanPath(localAttachmentDirectory(QStringLiteral("clipboard-attachments")))
+            && clipboardPattern.match(info.fileName()).hasMatch())
+        || (directory == QDir::cleanPath(localAttachmentDirectory(QStringLiteral("voice-recordings")))
+            && voicePattern.match(info.fileName()).hasMatch());
+}
+
+void AttachmentUploadService::removeManagedLocalFile(const QString& path)
+{
+    if (isManagedLocalFile(path))
+        QFile::remove(path);
+}
 
 AttachmentUploadService& AttachmentUploadService::instance(Backend& backend)
 {

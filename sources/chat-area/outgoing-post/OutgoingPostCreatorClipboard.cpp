@@ -11,13 +11,11 @@
 
 #include "OutgoingPostCreator.h"
 
-#include <QDateTime>
 #include <QDebug>
-#include <QDir>
-#include <QFileInfo>
 #include <QImage>
 #include <QMimeData>
 #include <QPixmap>
+#include "backend/AttachmentUploadService.h"
 
 namespace Mattermost {
 
@@ -52,28 +50,15 @@ void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
         return;
     }
 
-    if (!clipboardAttachmentDir) {
-        auto directory = std::make_unique<QTemporaryDir>(
-            QDir::tempPath() + QStringLiteral("/mattermost-qt-clipboard-XXXXXX"));
-        if (!directory->isValid()) {
-            qWarning() << "Cannot create temporary directory for pasted image";
-            MessageTextEditWidget::insertFromMimeData(source);
-            return;
-        }
-        clipboardAttachmentDir = std::move(directory);
-    }
-
-    const QString baseName = QStringLiteral("clipboard-image-%1")
-        .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")));
-    QString fileName = baseName + QStringLiteral(".png");
-    QString filePath = clipboardAttachmentDir->filePath(fileName);
-    int suffix = 2;
-    while (QFileInfo::exists(filePath)) {
-        fileName = baseName + QStringLiteral("-%1.png").arg(suffix++);
-        filePath = clipboardAttachmentDir->filePath(fileName);
+    const QString filePath = AttachmentUploadService::newClipboardFilePath();
+    if (filePath.isEmpty()) {
+        qWarning() << "Cannot create durable directory for pasted image";
+        MessageTextEditWidget::insertFromMimeData(source);
+        return;
     }
 
     if (!image.save(filePath, "PNG")) {
+        AttachmentUploadService::removeManagedLocalFile(filePath);
         qWarning() << "Cannot encode pasted clipboard image as PNG";
         MessageTextEditWidget::insertFromMimeData(source);
         return;

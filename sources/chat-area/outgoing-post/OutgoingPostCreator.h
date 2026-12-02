@@ -27,7 +27,6 @@
 #include <memory>
 #include <QBoxLayout>
 #include <QPointer>
-#include <QTemporaryDir>
 #include <QTextCursor>
 
 #include "MessageTextEditWidget.h"
@@ -209,7 +208,6 @@ private:
 	PostResidencyLease					editResidencyLease;
 	OutgoingAttachmentList*				attachmentList;
 	std::unique_ptr<OutgoingPostData> 	outgoingPostData;
-	std::unique_ptr<QTemporaryDir>		clipboardAttachmentDir;
 	bool								sendFailed = false;
 	QBoxLayout* 						attachmentParent = nullptr;
 	QString						root_id;

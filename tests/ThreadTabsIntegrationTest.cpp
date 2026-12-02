@@ -419,7 +419,7 @@ private slots:
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
         auto data = PostCreateService::parsePollCommand(
-            QStringLiteral("/poll \\"Question --anonymous\\" \\"one\\" \\"two\\" --anonymous-creator --progress --votes=2"),
+            QStringLiteral(R"(/poll "Question --anonymous" "one" "two" --anonymous-creator --progress --votes=2)"),
             rootId(1), QStringLiteral("team"));
         QCOMPARE(data.question, QStringLiteral("Question --anonymous"));
         QVERIFY(!data.isAnonymous);
@@ -434,6 +434,11 @@ private slots:
             success = ok;
         });
         QTRY_COMPARE(server.pollCommands, 1);
+        bool duplicateRejected = false;
+        backend.postCreator().submitPoll(*channel, data, [&](bool ok) {
+            duplicateRejected = !ok;
+        });
+        QVERIFY(duplicateRejected);
         QTest::qWait(50);
         QCOMPARE(completions, 0); // Command HTTP 200 is not acknowledgement.
         auto* generated = channel->addPost(post(1, 1));
@@ -499,6 +504,32 @@ private slots:
         QVERIFY(error.isEmpty());
         QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
         QCOMPARE(server.attachmentUploads, 1);
+
+        const QString retryPath = directory.filePath("retry.txt");
+        const QString retryId = uploads.stage(*channel, retryPath);
+        QVERIFY(!retryId.isEmpty());
+        QTRY_VERIFY(uploads.upload(retryId)->state == AttachmentUploadState::Failed);
+        QFile retryFile(retryPath);
+        QVERIFY(retryFile.open(QIODevice::WriteOnly));
+        QCOMPARE(retryFile.write("retry"), qint64(5));
+        retryFile.close();
+        uploads.resolveBatch(*channel, {{retryId, retryPath, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 3);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 2);
+
+        auto* retired = new QObject;
+        uploads.resolveBatch(*channel, {{retryId, retryPath, {}}}, *retired,
+            [&](QList<PendingAttachment>, QString) { ++completions; });
+        delete retired;
+        QTest::qWait(50);
+        QCOMPARE(completions, 3);
     }
 
     void navigationServiceUsesOptionalPresentationBinding()

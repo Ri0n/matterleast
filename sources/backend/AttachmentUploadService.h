@@ -53,6 +53,12 @@ class AttachmentUploadService final : public QObject
 public:
     static AttachmentUploadService& instance(Backend& backend);
 
+    // App-generated local files have a durable location, independent of
+    // the lifetime of a particular editor or transport.
+    static QString newClipboardFilePath();
+    static bool isManagedLocalFile(const QString& path);
+    static void removeManagedLocalFile(const QString& path);
+
     QString stage(BackendChannel& channel,
                   const QString& path,
                   const QString& uploadId = QString());

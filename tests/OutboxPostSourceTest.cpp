@@ -2,6 +2,9 @@
 #include <vector>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -178,6 +181,41 @@ private slots:
         QVERIFY(!pending->metadata.isEmpty());
         QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
         QVERIFY(outbox.cancel(id));
+    }
+
+    void generatedFilesSurviveHandoffAndAreRemovedOnDurableCancellation()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {"id", "managed-file-user"}, {"username", "managed-file-user"}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        outbox.setBackend(&backend);
+
+        const QString managed = AttachmentUploadService::newClipboardFilePath();
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(managed));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString external = directory.filePath(QFileInfo(managed).fileName());
+        QVERIFY(!AttachmentUploadService::isManagedLocalFile(external));
+        for (const auto& path : {managed, external}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("image"), qint64(5));
+        }
+
+        const QString id = outbox.newPendingPostId();
+        QVERIFY(!id.isEmpty());
+        QVERIFY(id != outbox.newPendingPostId());
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
+            {{QString(), managed, QStringLiteral("file-1")},
+             {QString(), external, QStringLiteral("file-2")}}, {}, {}, id), id);
+        QVERIFY(QFile::exists(managed));
+        QVERIFY(outbox.cancel(id));
+        QVERIFY(!QFile::exists(managed));
+        QVERIFY(QFile::exists(external));
     }
 
     void authoritativeRowsInsertBeforePendingTail()

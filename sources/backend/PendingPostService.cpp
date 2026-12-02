@@ -793,6 +793,11 @@ void PendingPostService::remove(const QString& pendingPostId, bool startNext)
     }
     const QString channelId = current->channelId;
     const QString rootId = current->rootId;
+    QSet<QString> managedPaths;
+    for (const auto& attachment : current->attachments) {
+        if (AttachmentUploadService::isManagedLocalFile(attachment.path))
+            managedPaths.insert(attachment.path);
+    }
 
     if (backend) {
         auto& uploads = AttachmentUploadService::instance(*backend);
@@ -813,7 +818,22 @@ void PendingPostService::remove(const QString& pendingPostId, bool startNext)
             return post && post->pendingPostId == pendingPostId;
         }),
         posts.end());
-    persistBestEffort();
+    const bool durableRemoval = persistBestEffort();
+    // Never delete files before durable removal. Failed persistence may leave
+    // a recoverable record on disk; retaining a file is safer than data loss.
+    if (durableRemoval && !managedPaths.isEmpty()) {
+        for (const auto& post : posts)
+            for (const auto& attachment : post->attachments)
+                managedPaths.remove(attachment.path);
+        for (const auto& record : recoveryBacklog)
+            for (const auto& path : record.value(QStringLiteral("attachment_paths")).toArray())
+                managedPaths.remove(path.toString());
+        for (const auto& draft : drafts_.drafts())
+            for (const auto& path : draft.attachmentPaths)
+                managedPaths.remove(path);
+        for (const auto& path : managedPaths)
+            AttachmentUploadService::removeManagedLocalFile(path);
+    }
 
     if (startNext) {
         QPointer<PendingPostService> guard(this);
@@ -903,14 +923,14 @@ bool PendingPostService::isVisibleAuthoritativePost(
         || it.value()(post);
 }
 
-void PendingPostService::persistBestEffort()
+bool PendingPostService::persistBestEffort()
 {
     if (persist()) {
         persistRetryScheduled = false;
-        return;
+        return true;
     }
     if (persistRetryScheduled) {
-        return;
+        return false;
     }
 
     persistRetryScheduled = true;
@@ -922,6 +942,7 @@ void PendingPostService::persistBestEffort()
         guard->persistRetryScheduled = false;
         guard->persistBestEffort();
     });
+    return false;
 }
 
 bool PendingPostService::attachmentsReady(const PendingPost& post) const
