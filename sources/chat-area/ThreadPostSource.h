@@ -48,6 +48,10 @@ public:
     /** A bounded, renderable context is sufficient to present a permalink. */
     bool isPostReadyForNavigation(const QString& postId) const;
 
+    // A new presentation starts its own seek generations. Never recycle a
+    // source whose old presentation still owns an unresolved demand.
+    bool prepareForReuse();
+
     /** Reconcile the server tail without reconstructing the thread. */
     void resyncAfterReconnect() override;
 
@@ -66,6 +70,8 @@ private:
     void seedCachedPosts();
     void hydrateCachedTail();
     void validateCachedTail();
+    void requestRangeImpl(int first, int last, RequestReason reason,
+                          quint64 generation, bool notifyPresentation);
     bool isAuthoritativeIndex(int index) const;
     bool isCursorReadyIndex(int index) const;
     uint64_t cursorCreateAt(int index) const;
@@ -96,7 +102,6 @@ private:
     void seedSeekIsland(const std::shared_ptr<Demand>& demand);
     std::shared_ptr<IslandLoad> islandLoad;
     quint64 islandEpoch = 0;
-    void placeInitial(const QStringList& ids);
     void placeTail(const QStringList& ids);
     int estimatedIndexForPost(const BackendPost& post) const;
     void appendLiveReply(BackendPost& post);
@@ -116,6 +121,7 @@ private:
     // A confirmed newest-boundary overlap may prove that reply_count includes
     // unavailable replies. Preserve that proven delta across later root updates.
     int _unavailableReplyCount = 0;
+    bool _cacheHydrationPending = true;
     bool _recoveryInFlight = false;
     bool _recoveryPending = false;
     quint64 latestGeneration = 0;

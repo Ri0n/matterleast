@@ -585,8 +585,15 @@ void ThreadPostSource::continueIslandDemand(const std::shared_ptr<Demand>& deman
 
 void ThreadPostSource::requestRange(int first, int last, RequestReason reason, quint64 generation)
 {
+    requestRangeImpl(first, last, reason, generation, true);
+}
+
+void ThreadPostSource::requestRangeImpl(int first, int last, RequestReason reason,
+                                        quint64 generation, bool notifyPresentation)
+{
     if (!channelGuard || !repository_.online()) {
-        emit rangeRequestFinished(first, last);
+        if (notifyPresentation)
+            emit rangeRequestFinished(first, last);
         return;
     }
     qCDebug(lcThreadTimelineTrace).nospace()
@@ -596,7 +603,7 @@ void ThreadPostSource::requestRange(int first, int last, RequestReason reason, q
     latestGeneration = std::max(latestGeneration, generation);
     const Island* interestedIsland = nullptr;
     for (const auto& candidate : islands) {
-        if (first <= candidate.last() + 1 && last >= candidate.first - 1
+        if (notifyPresentation && first <= candidate.last() + 1 && last >= candidate.first - 1
             && !(first < candidate.first - 1 && isCursorReadyIndex(first - 1))) {
             interestedIsland = &candidate;
             break;
@@ -632,7 +639,8 @@ void ThreadPostSource::requestRange(int first, int last, RequestReason reason, q
         if (canMerge && first <= last && active->generation == latestGeneration
             && active->navigationTarget.isEmpty() && active->expectedFirst >= 0
             && first <= active->expectedLast + 1 && last >= active->expectedFirst - 1) {
-            active->requests.push_back(qMakePair(first, last));
+            if (notifyPresentation)
+                active->requests.push_back(qMakePair(first, last));
             active->first = std::min(active->first, first);
             active->last = std::max(active->last, last);
             qCDebug(lcThreadTimelineTrace) << "THREAD_DEMAND_ATTACH" << first << last
@@ -644,7 +652,8 @@ void ThreadPostSource::requestRange(int first, int last, RequestReason reason, q
     demand->first = first;
     demand->last = last;
     demand->generation = latestGeneration;
-    demand->requests.push_back(qMakePair(first, last));
+    if (notifyPresentation)
+        demand->requests.push_back(qMakePair(first, last));
     activeDemands.push_back(demand);
     if (islandInterest) {
         demand->navigationTarget = interestedIsland->targetId;
@@ -1213,12 +1222,14 @@ void ThreadPostSource::seedCachedPosts()
 
 void ThreadPostSource::hydrateCachedTail()
 {
+    _cacheHydrationPending = false;
     if (!channelGuard)
         return;
     BackendPost* root = rootPost();
     if (!root || postIds.size() <= 1 || root->reply_count <= 0) {
         return;
     }
+    _cacheHydrationPending = true;
 
     PostRepository& repository = repository_;
     repository.recordChannelOpened(channel.id);
@@ -1226,9 +1237,11 @@ void ThreadPostSource::hydrateCachedTail()
     repository.loadCachedThreadTail(
         channel, rootId, ServerBlockSize,
         [guard](const PostRepository::Page& result) {
-            if (!guard || !result.success || result.postIds.isEmpty()) {
+            if (!guard)
                 return;
-            }
+            guard->_cacheHydrationPending = false;
+            if (!guard->channelGuard || !result.success || result.postIds.isEmpty())
+                return;
             guard->rememberCursorCreateAt(result.createAtById);
             BackendPost* root = guard->rootPost();
             BackendPost* newest = guard->channel.postIdToPost.value(
@@ -1332,36 +1345,31 @@ void ThreadPostSource::hydrateCachedTail()
 
 void ThreadPostSource::validateCachedTail()
 {
-    if (!channelGuard || !repository_.online())
-        return;
-    BackendPost* root = rootPost();
-    if (!root) {
-        return;
-    }
+    // A disk suffix is provisional, but its validation is ordinary logical
+    // demand. Attach to an overlapping viewport fetch (and vice versa) instead
+    // of starting a second, independent HTTP request for the same tail.
+    const int last = itemCount() - 1;
+    int first = std::max(1, last - ServerBlockSize + 1);
+    while (first <= last && isAuthoritativeIndex(first))
+        ++first;
+    if (first <= last)
+        requestRangeImpl(first, last, RequestReason::Initial, latestGeneration, false);
+}
 
-    QPointer<ThreadPostSource> guard(this);
-    if (static_cast<int>(postIds.size()) - 1 <= ServerBlockSize) {
-        repository_.loadThreadPage(
-            channel, rootId, ServerBlockSize, QString(), 0,
-            [guard](const PostRepository::Page& result) {
-                if (!guard || !result.success || result.postIds.isEmpty()) {
-                    return;
-                }
-                guard->rememberCursorCreateAt(result.createAtById);
-                guard->placeInitial(result.postIds);
-            });
-        return;
+bool ThreadPostSource::prepareForReuse()
+{
+    if (!channelGuard || !rootPost() || _cacheHydrationPending
+        || _recoveryInFlight || _recoveryPending || islandLoad
+        || !provisionalPostIds.isEmpty() || navigationPlacement.isActive())
+        return false;
+    for (const auto& weak : activeDemands) {
+        const auto demand = weak.lock();
+        if (demand && !demand->finished)
+            return false;
     }
-
-    repository_.loadThreadTail(
-        channel, rootId, ServerBlockSize,
-        [guard](const PostRepository::Page& result) {
-            if (!guard || !result.success || result.postIds.isEmpty()) {
-                return;
-            }
-            guard->rememberCursorCreateAt(result.createAtById);
-            guard->placeTail(result.postIds);
-        });
+    activeDemands.clear();
+    latestGeneration = 0;
+    return true;
 }
 
 bool ThreadPostSource::isAuthoritativeIndex(int index) const
@@ -1505,37 +1513,6 @@ bool ThreadPostSource::placeExactWindow(int first, const QStringList& ids)
 
     pruneProvisionalPostIds();
     return true;
-}
-
-void ThreadPostSource::placeInitial(const QStringList& ids)
-{
-    if (postIds.isEmpty() || ids.isEmpty()) {
-        return;
-    }
-
-    const int first = ids.first() == rootId ? 0 : 1;
-    const int count = std::min(static_cast<int>(ids.size()),
-                               static_cast<int>(postIds.size()) - first);
-    if (count <= 0) {
-        return;
-    }
-    const QStringList page = ids.mid(0, count);
-    qCDebug(lcThreadTimelineTrace).nospace()
-        << "THREAD_PLACE_INITIAL source=" << static_cast<const void*>(this)
-        << " ids=" << idsSummary(page)
-        << " target=[" << first << ',' << (first + count - 1) << ']'
-        << " before=" << slotSummary(postIds);
-
-    placeExactWindow(first, page);
-    if (first > 0 && !postIds.isEmpty()) {
-        postIds[0] = rootId;
-        rebuildIndex();
-        emit rangeAvailable(0, 0);
-    }
-
-    qCDebug(lcThreadTimelineTrace).nospace()
-        << "THREAD_PLACE_INITIAL_DONE source=" << static_cast<const void*>(this)
-        << ' ' << slotSummary(postIds);
 }
 
 void ThreadPostSource::placeTail(const QStringList& ids)

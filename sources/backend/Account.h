@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QList>
 #include <QString>
 #include <QTimer>
 
@@ -58,9 +59,11 @@ public:
     AttachmentService& attachments();
     EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
     const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
-    // The frontend owns its source chain, independently of the network session.
+    // One source chain per live presentation. A retired thread can transfer
+    // its confirmed logical history to the bounded account-local idle cache.
     AbstractPostSource* createPostSource(BackendChannel& channel, const QString& rootId,
                                          QObject& owner);
+    void retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -104,6 +107,13 @@ private:
     void releaseBackend();
     void retireSession();
     void clearSessionServices();
+    void clearIdleThreadSources();
+    struct IdleThreadSource {
+        QPointer<BackendChannel> channel;
+        QString rootId;
+        QPointer<AbstractPostSource> source;
+    };
+    QList<IdleThreadSource> _idleThreadSources;
 
     const QString _accountId;
     AccountManager& _manager;

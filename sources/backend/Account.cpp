@@ -13,6 +13,7 @@
 #include "backend/SessionTokenStore.h"
 #include "navigation/AppNavigationService.h"
 #include "chat-area/OutboxPostSource.h"
+#include "chat-area/ThreadPostSource.h"
 #include "backend/types/BackendChannel.h"
 #include <QLoggingCategory>
 #include <QUrl>
@@ -48,6 +49,7 @@ Account::Account(const QString& id, AccountManager& manager)
 Account::~Account()
 {
     _retryTimer.stop();
+    clearIdleThreadSources();
     // Destroy the owned Backend before retained services. Previously released
     // sessions are already inert and no longer children of this Account.
     if (auto* session = _session.data()) {
@@ -115,11 +117,64 @@ AbstractPostSource* Account::createPostSource(BackendChannel& channel, const QSt
 {
     if (storage() != &channel.storage)
         return nullptr;
+    if (!rootId.isEmpty()) {
+        for (int i = static_cast<int>(_idleThreadSources.size()) - 1; i >= 0; --i) {
+            const auto entry = _idleThreadSources.at(i);
+            if (!entry.channel || !entry.source) {
+                _idleThreadSources.removeAt(i);
+                delete entry.source.data();
+            } else if (entry.channel.data() == &channel && entry.rootId == rootId) {
+                _idleThreadSources.removeAt(i);
+                auto* source = entry.source.data();
+                source->setParent(&owner);
+                return source;
+            }
+        }
+    }
     auto* source = OutboxPostSource::create(posts(), outbox(), channel, rootId, owner);
     source->authoritativeSource()->setRecoveryDemand(false);
     connect(this, &Account::typingReset, source->authoritativeSource(),
             &AbstractPostSource::clearTyping);
+    if (!rootId.isEmpty()) {
+        // An idle chain must not survive the canonical channel it references.
+        // Live presentations have their own synchronous membership teardown.
+        connect(&channel, &QObject::destroyed, source, [this, source] {
+            if (source->parent() == this)
+                delete source;
+        });
+    }
     return source;
+}
+
+void Account::retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source)
+{
+    auto* thread = qobject_cast<ThreadPostSource*>(source.authoritativeSource());
+    if (!thread || storage() != &channel.storage || !thread->prepareForReuse())
+        return;
+    // Never share an active source between frontends: their demand/seek
+    // generations are independent. Only detached, quiescent sources enter LRU.
+    thread->setTypingRequested(false);
+    thread->setRecoveryDemand(false);
+    const QString rootId = thread->rootPostId();
+    for (int i = static_cast<int>(_idleThreadSources.size()) - 1; i >= 0; --i) {
+        const auto entry = _idleThreadSources.at(i);
+        if (!entry.channel || !entry.source
+            || (entry.channel.data() == &channel && entry.rootId == rootId)) {
+            _idleThreadSources.removeAt(i);
+            delete entry.source.data();
+        }
+    }
+    source.setParent(this);
+    _idleThreadSources.append(IdleThreadSource{&channel, rootId, &source});
+    constexpr int MaxIdleThreads = 16;
+    while (_idleThreadSources.size() > MaxIdleThreads)
+        delete _idleThreadSources.takeFirst().source.data();
+}
+
+void Account::clearIdleThreadSources()
+{
+    while (!_idleThreadSources.isEmpty())
+        delete _idleThreadSources.takeFirst().source.data();
 }
 
 Backend* Account::backend() const
@@ -475,6 +530,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    clearIdleThreadSources();
     if (_attachments)
         _attachments->clearSessionState();
     _emojiRegistry.clearCustomEmojis();
