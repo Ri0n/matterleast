@@ -207,7 +207,7 @@ public:
     QMap<QString, BackendPost*>		postIdToPost;
     QSet<QString>			missingRootPostIds;
     std::list<BackendPost>			posts;
-    std::list<BackendPost>			pinnedPosts;
+    std::list<std::shared_ptr<BackendPost>> pinnedPosts;
 
     QVector<QPair<QString, QString>> rootIdAndPostList;
 };

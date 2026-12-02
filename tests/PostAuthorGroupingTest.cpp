@@ -14,6 +14,10 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/Account.h"
+#include "backend/emoji/EmojiRegistry.h"
+#include "post-collection/PostCollectionView.h"
 #include "chat-area/post/PostAuthorRunPolicy.h"
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
@@ -550,6 +554,44 @@ private slots:
         QCOMPARE(clicked.count(), 1);
         QTRY_COMPARE(quickSlot->maximumWidth(), 0);
         QTRY_VERIFY(hoverActions->width() < expandedToolbarWidth);
+    }
+
+    void pinnedCollectionKeepsSnapshotAliveDuringRefresh()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("pinned-post-lifetime"));
+        auto& [manager, account, session, backend] = fixture;
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(
+            QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        const QString id = QStringLiteral("pinned-post");
+        const QJsonObject raw{{"id", id}, {"channel_id", channel->id},
+                              {"user_id", "user"}, {"message", "Pinned"},
+                              {"create_at", 1000}, {"is_pinned", true}};
+        channel->addPinnedPosts(QJsonArray{id}, QJsonObject{{id, raw}});
+        QCOMPARE(channel->pinnedPosts.size(), std::size_t(1));
+        std::weak_ptr<BackendPost> weak = channel->pinnedPosts.front();
+
+        PostCollectionView collection(account, PostCollectionView::Mode::Pinned);
+        collection.resize(640, 480);
+        collection.show();
+        collection.activatePinned(*channel);
+        QTRY_VERIFY(collection.findChild<PostWidget*>());
+        QPointer<PostWidget> row(collection.findChild<PostWidget*>());
+        QCOMPARE(&row->post, channel->pinnedPosts.front().get());
+
+        channel->addPinnedPosts({}, {});
+        QVERIFY(!weak.expired());
+        collection.activatePinned(*channel);
+        QVERIFY(row);
+        QVERIFY(!weak.expired());
+        // A late account-scoped emoji event may run before DeferredDelete.
+        emit account.emojiRegistry().customEmojiAdded(QStringLiteral("test_custom_emoji"));
+        QCOMPARE(row->post.id, id);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!row);
+        QVERIFY(weak.expired());
     }
 
     void widgetKeepsSnapshotLeaseUntilDeferredDelete()
