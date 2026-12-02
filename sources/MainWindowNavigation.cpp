@@ -188,7 +188,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     }
 
     auto& navigationUi = NavigationUiController::instance(*this);
-    if (!navigationUi.canPresentBackend(source)) return;
+    auto* account = navigationAccount(accountId);
+    if (!account || account->backend() != &source || !navigationUi.canPresentAccount(*account)) return;
 
     // openStoredChannel() may have to join a public channel asynchronously.
     // Preserve the complete semantic navigation request so the eventual channel
@@ -233,13 +234,13 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     // irrespective of whether the active tab is pinned. Explicit thread-only
     // tabs (middle click / move to tab) and detached windows stay independent.
     if (!rootId.isEmpty()) {
-        navigationUi.selectContextualThreadTab(source, channelId, rootId);
+        navigationUi.selectContextualThreadTab(*account, channelId, rootId);
         const bool independentThread =
-            navigationUi.hasIndependentThreadPresentation(source, channelId, rootId);
+            navigationUi.hasIndependentThreadPresentation(*account, channelId, rootId);
         ChatArea* centralArea = ui->channelList->getCurrentPage();
         if (!independentThread
             && (!centralArea
-                || navigationUi.shouldOpenParentChannelForThread(source, channelId))) {
+                || navigationUi.shouldOpenParentChannelForThread(*account, channelId))) {
             const auto retryConnection = armStoredChannelRetry();
             ui->channelList->openStoredChannelForAccount(channelId, accountId);
             centralArea = ui->channelList->getCurrentPage();
@@ -280,9 +281,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 parentArea = nullptr;
             }
 
-            auto* account = navigationAccount(accountId);
-            if (!account || account->backend() != &source)
-                return;
+
             threadArea = new ChatArea(account, *channel, rootId, parentArea,
                                       ui->channelList->teamContextFor(*channel));
             if (parentArea) {

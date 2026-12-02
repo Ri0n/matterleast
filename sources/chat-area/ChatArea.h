@@ -81,7 +81,6 @@ public:
     Account* account() const;
     Backend* session() const;
     // Temporary accessor for navigation callers that still require a live session.
-	Backend& getBackend ();
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     QString teamContextId() const;

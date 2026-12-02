@@ -459,15 +459,6 @@ bool NavigationUiController::canPresentAccount(Account& account) const
         && (!hasBoundView() || viewNavigationSession->allowsAccount(account.id()));
 }
 
-QVector<Backend*> NavigationUiController::visibleBackends() const
-{
-    QVector<Backend*> result;
-    for (auto* account : window.navigationAccounts())
-        if (auto* session = account->backend(); session && canPresentBackend(*session))
-            result.append(session);
-    return result;
-}
-
 void NavigationUiController::cancelOtherNavigationRequests(const Backend* source)
 {
     for (auto* account : window.navigationAccounts()) {
@@ -1210,16 +1201,6 @@ void NavigationUiController::tabifyThread(ChatArea* area, int tabIndex)
 }
 
 bool NavigationUiController::activateExistingTab(
-    Backend& source, const QString& channelId,
-    const QString& rootId,
-    bool restoreBookmark)
-{
-    if (!canPresentBackend(source)) return false;
-    auto* account = window.navigationAccount(accountIdForBackend(source));
-    return account && activateExistingTab(*account, channelId, rootId, restoreBookmark);
-}
-
-bool NavigationUiController::activateExistingTab(
     Account& account, const QString& channelId, const QString& rootId, bool restoreBookmark)
 {
     if (!canPresentAccount(account) || !navigationTabs || channelId.isEmpty())
@@ -1246,19 +1227,6 @@ bool NavigationUiController::activateExistingTab(
     }
     activateTab(index, restoreBookmark);
     return true;
-}
-
-void NavigationUiController::openInTab(
-    Backend& source, const QString& channelId,
-    const QString& rootId,
-    const QString& postId,
-    const QStringList& contextPostIds,
-    bool reachedOldest,
-    bool reachedNewest)
-{
-    if (!canPresentBackend(source)) return;
-    if (auto* account = window.navigationAccount(accountIdForBackend(source)))
-        openInTab(*account, channelId, rootId, postId, contextPostIds, reachedOldest, reachedNewest);
 }
 
 void NavigationUiController::openInTab(
@@ -2226,14 +2194,6 @@ void NavigationUiController::syncSplitterEdgeGutters()
 }
 
 bool NavigationUiController::hasIndependentThreadPresentation(
-    Backend& source, const QString& channelId, const QString& rootId) const
-{
-    if (!canPresentBackend(source)) return false;
-    auto* account = window.navigationAccount(accountIdForBackend(source));
-    return account && hasIndependentThreadPresentation(*account, channelId, rootId);
-}
-
-bool NavigationUiController::hasIndependentThreadPresentation(
     Account& account, const QString& channelId, const QString& rootId) const
 {
     if (!canPresentAccount(account) || channelId.isEmpty() || rootId.isEmpty())
@@ -2245,14 +2205,6 @@ bool NavigationUiController::hasIndependentThreadPresentation(
     }
     const ChatArea* thread = findThreadForAccount(account, channelId, rootId);
     return thread && thread->property("threadDetached").toBool();
-}
-
-void NavigationUiController::selectContextualThreadTab(
-    Backend& source, const QString& channelId, const QString& rootId)
-{
-    if (!canPresentBackend(source)) return;
-    if (auto* account = window.navigationAccount(accountIdForBackend(source)))
-        selectContextualThreadTab(*account, channelId, rootId);
 }
 
 void NavigationUiController::selectContextualThreadTab(
@@ -2348,13 +2300,6 @@ void NavigationUiController::selectContextualThreadTab(
     if (index >= 0) {
         activateTab(index);
     }
-}
-
-bool NavigationUiController::shouldOpenParentChannelForThread(
-    Backend& source, const QString& channelId) const
-{
-    auto* account = window.navigationAccount(accountIdForBackend(source));
-    return account && shouldOpenParentChannelForThread(*account, channelId);
 }
 
 bool NavigationUiController::shouldOpenParentChannelForThread(

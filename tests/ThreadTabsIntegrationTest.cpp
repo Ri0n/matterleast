@@ -550,7 +550,7 @@ private slots:
                     && account.conversations().teamState("team")->category("dm"));
         account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+        QCOMPARE(tree->getCurrentPage()->session(), &backend);
     }
 
     void serverUnreadReplyCannotRedirectRootOnlyConversation()
@@ -2904,7 +2904,7 @@ private slots:
             QTRY_VERIFY(tree->getCurrentPage()->isVisible()
                 && tree->getCurrentPage()->width() > 200
                 && tree->getCurrentPage()->height() > 200);
-            QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+            QCOMPARE(tree->getCurrentPage()->session(), &backend);
         }
     }
 
@@ -2953,7 +2953,7 @@ private slots:
         sidebar.applyLocalTeamState(direct.teamId, state);
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getChannel(), group);
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+        QCOMPARE(tree->getCurrentPage()->session(), &backend);
         QCOMPARE(view.tabs().count(), 1);
         QCOMPARE(view.activeTab(), 0);
         QCOMPARE(sidebar.teamState("team")->category("dm")->channelIds,
@@ -3004,11 +3004,11 @@ private slots:
         QTRY_VERIFY(accountB.conversations().teamState("team"));
         accountA.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &first);
+            && tree->getCurrentPage()->session() == &first);
         QPointer<ChatArea> firstPage(tree->getCurrentPage());
         accountB.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &second);
+            && tree->getCurrentPage()->session() == &second);
         QPointer<ChatArea> secondPage(tree->getCurrentPage());
         QCOMPARE(window.backendOrNull(), &first);
 
@@ -3147,7 +3147,7 @@ private slots:
         retainedNavigation->openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && tree->getCurrentPage()->account() == &accountB
-            && &tree->getCurrentPage()->getBackend() == &replacement);
+            && tree->getCurrentPage()->session() == &replacement);
         QCOMPARE(tree->getCurrentPage(), secondPage.data());
         QCOMPARE(secondPage->session(), &replacement);
         auto* pin = secondPage->findChild<QAction*>(QStringLiteral("tabPinAction"));
@@ -3228,16 +3228,16 @@ private slots:
         window.bindViewNavigation(&combined);
         navA.openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendA);
+            && tree->getCurrentPage()->session() == &backendA);
         navB.openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendB);
+            && tree->getCurrentPage()->session() == &backendB);
         auto* tabs = window.findChild<QTabBar*>("navigationTabs");
         QVERIFY(tabs);
         QCOMPARE(tabs->count(), 2);
         navA.openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendA);
+            && tree->getCurrentPage()->session() == &backendA);
         navB.openThreadInTab("channel", rootId(905));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, "channel", rootId(905)));
         QVERIFY(!navigation.findThreadForBackend(backendA, "channel", rootId(905)));
@@ -3255,7 +3255,7 @@ private slots:
         QTRY_COMPARE(onlyA.tabs().count(), 1);
         navB.openChannel("channel");
         QCoreApplication::processEvents();
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backendA);
+        QCOMPARE(tree->getCurrentPage()->session(), &backendA);
         QCOMPARE(onlyA.tabs().count(), 1);
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tabs->count(), 3);
@@ -3370,7 +3370,7 @@ private slots:
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904)));
         auto* tab = navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904));
         QVERIFY(tab != detached.data());
-        QCOMPARE(&tab->getBackend(), &backendB);
+        QCOMPARE(tab->session(), &backendB);
         QVERIFY(detached->property("threadDetached").toBool());
         QCOMPARE(navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(904)),
                  detached.data());

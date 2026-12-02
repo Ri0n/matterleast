@@ -58,22 +58,13 @@ public:
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
     /** Choose the parent channel tab for an ordinary contextual thread click. */
-    void selectContextualThreadTab(Backend& source, const QString& channelId,
+    void selectContextualThreadTab(Account& account, const QString& channelId,
                                    const QString& rootId);
     /** Thread-only tabs and detached windows must stay independent. */
-    bool hasIndependentThreadPresentation(Backend& source, const QString& channelId,
+    bool hasIndependentThreadPresentation(Account& account, const QString& channelId,
                                           const QString& rootId) const;
     /** Whether ordinary thread navigation should first switch the central channel. */
-    bool shouldOpenParentChannelForThread(Backend& source, const QString& channelId) const;
-    void openInTab(Backend& source, const QString& channelId,
-                   const QString& rootId,
-                   const QString& postId,
-                   const QStringList& contextPostIds,
-                   bool reachedOldest,
-                   bool reachedNewest);
-    bool activateExistingTab(Backend& source, const QString& channelId,
-                             const QString& rootId = QString(),
-                             bool restoreBookmark = true);
+    bool shouldOpenParentChannelForThread(Account& account, const QString& channelId) const;
     bool activateExistingTab(Account& account, const QString& channelId,
                              const QString& rootId, bool restoreBookmark);
     void openInTab(Account& account, const QString& channelId,
@@ -92,7 +83,6 @@ public:
     void cancelOtherNavigationRequests(const Backend* source);
     bool canPresentBackend(const Backend& source) const;
     bool canPresentAccount(Account& account) const;
-    QVector<Backend*> visibleBackends() const;
     // Bind the View using its immutable account-qualified destinations.
     void bindViewSession(ViewNavigationSession* session);
     // Stop writing presentation state into an inactive view.
@@ -136,9 +126,6 @@ private:
     void recordCollection(PostCollectionView* page);
     void recordLocation(const Location& location, ChatArea* area);
     void navigateTo(const Location& location);
-    void selectContextualThreadTab(Account& account, const QString& channelId, const QString& rootId);
-    bool hasIndependentThreadPresentation(Account& account, const QString& channelId, const QString& rootId) const;
-    bool shouldOpenParentChannelForThread(Account& account, const QString& channelId) const;
     PostCollectionView* findCollection(const Location& location) const;
 
     NavigationTabsModel::Entry tabEntry(const Location& location) const;

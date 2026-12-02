@@ -928,12 +928,6 @@ Ui::ChatArea* ChatArea::getUi()
     return ui;
 }
 
-Backend& ChatArea::getBackend()
-{
-    Q_ASSERT(account_.backend());
-    return *account_.backend();
-}
-
 BackendChannel& ChatArea::getChannel()
 {
     return channel;
