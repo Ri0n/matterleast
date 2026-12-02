@@ -2393,7 +2393,7 @@ ConversationsManager& Backend::conversations()
 PostRepository& Backend::postRepository()
 {
     if (!_posts) {
-        _posts = new PostRepository(storage, this);
+        _posts = new PostRepository(storage, this, &conversations());
         _posts->setBackend(this);
     }
     return *_posts;

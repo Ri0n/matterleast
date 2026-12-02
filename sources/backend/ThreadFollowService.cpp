@@ -28,7 +28,6 @@
 #include "NetworkRequest.h"
 #include "PostUnreadRequest.h"
 #include "QByteArrayCreator.h"
-#include "ConversationsManager.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 
@@ -44,107 +43,6 @@ constexpr int UnreadThreadsPerPage = 100;
 
 Q_LOGGING_CATEGORY(lcFollowing, "mattermost.following", QtWarningMsg)
 
-void logFollowingState(Backend& backend,
-                       const QVector<ThreadFollowService::ThreadSummary>& threads,
-                       bool unreadOnly)
-{
-    auto& storage = backend.getStorage();
-    auto& sidebar = ConversationsManager::instance(backend);
-
-    int directChannels = 0;
-    int groupChannels = 0;
-    int unreadDirectChannels = 0;
-    int unreadGroupChannels = 0;
-    int mutedUnreadConversations = 0;
-
-    for (auto it = storage.channels.cbegin(); it != storage.channels.cend(); ++it) {
-        const BackendChannel* channel = it.value();
-        if (!channel) {
-            continue;
-        }
-
-        const bool direct = channel->type == BackendChannel::directChannel;
-        const bool group = channel->type == BackendChannel::groupChannel;
-        if (!direct && !group) {
-            continue;
-        }
-
-        directChannels += direct ? 1 : 0;
-        groupChannels += group ? 1 : 0;
-        if (!sidebar.isChannelUnread(*channel)) {
-            continue;
-        }
-        if (sidebar.isChannelMuted(*channel)) {
-            ++mutedUnreadConversations;
-            continue;
-        }
-        unreadDirectChannels += direct ? 1 : 0;
-        unreadGroupChannels += group ? 1 : 0;
-    }
-
-    int emptyThreadId = 0;
-    int emptyChannelId = 0;
-    int missingChannel = 0;
-    int unreadThreads = 0;
-    int readThreads = 0;
-    qint64 unreadReplies = 0;
-    qint64 unreadMentions = 0;
-
-    for (const auto& thread : threads) {
-        unreadReplies += thread.unreadReplies;
-        unreadMentions += thread.unreadMentions;
-        if (thread.id.isEmpty()) {
-            ++emptyThreadId;
-            continue;
-        }
-        if (thread.channelId.isEmpty()) {
-            ++emptyChannelId;
-            continue;
-        }
-
-        const BackendChannel* channel = storage.getChannelById(thread.channelId);
-        if (!channel) {
-            ++missingChannel;
-            continue;
-        }
-
-        if (channel->type == BackendChannel::directChannel
-            || channel->type == BackendChannel::groupChannel) {
-            qCDebug(lcFollowing).nospace()
-                << "direct-thread mode=" << (unreadOnly ? "unread" : "all")
-                << " channel=" << thread.channelId
-                << " thread=" << thread.id
-                << " unreadReplies=" << thread.unreadReplies
-                << " unreadMentions=" << thread.unreadMentions
-                << " lastViewedAt=" << thread.lastViewedAt
-                << " lastReplyAt=" << thread.lastReplyAt
-                << " muted=" << sidebar.isChannelMuted(*channel);
-        }
-
-        if (thread.unreadReplies > 0 || thread.unreadMentions > 0) {
-            ++unreadThreads;
-        } else {
-            ++readThreads;
-        }
-    }
-
-    qCDebug(lcFollowing).nospace()
-        << "state mode=" << (unreadOnly ? "unread" : "all")
-        << " channels=" << storage.channels.size()
-        << " dm=" << directChannels
-        << " gm=" << groupChannels
-        << " unreadDm=" << unreadDirectChannels
-        << " unreadGm=" << unreadGroupChannels
-        << " mutedUnreadConversation=" << mutedUnreadConversations
-        << " serverThreads=" << threads.size()
-        << " unreadThreads=" << unreadThreads
-        << " readThreads=" << readThreads
-        << " emptyThreadId=" << emptyThreadId
-        << " emptyChannelId=" << emptyChannelId
-        << " missingChannel=" << missingChannel
-        << " unreadReplies=" << unreadReplies
-        << " unreadMentions=" << unreadMentions;
-}
 
 } // namespace
 
@@ -320,7 +218,6 @@ void ThreadFollowService::queryThreads(bool unreadOnly, ThreadListCallback callb
 
     if (teamIds->isEmpty()) {
         qCDebug(lcFollowing) << "query finished immediately: no teams in Storage";
-        logFollowingState(_backend, {}, unreadOnly);
         if (callback) {
             callback({});
         }
@@ -343,7 +240,6 @@ void ThreadFollowService::queryTeamPage(
         qCDebug(lcFollowing).nospace()
             << "query complete mode=" << (unreadOnly ? "unread" : "all")
             << " collected=" << collected->size();
-        logFollowingState(_backend, *collected, unreadOnly);
         if (callback) {
             callback(*collected);
         }

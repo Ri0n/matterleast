@@ -36,6 +36,7 @@ Q_MOC_INCLUDE("backend/types/BackendPost.h")
 namespace Mattermost {
 
 class Backend;
+class ConversationsManager;
 class Storage;
 class BackendChannel;
 class BackendPost;
@@ -94,7 +95,8 @@ public:
     using CollectionCallback = std::function<void(const CollectionPage&)>;
 
     static PostRepository& instance(Backend& backend);
-    explicit PostRepository(Storage& storage, QObject* parent = nullptr);
+    explicit PostRepository(Storage& storage, QObject* parent = nullptr,
+                            ConversationsManager* conversations = nullptr);
     ~PostRepository() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
@@ -314,6 +316,7 @@ private:
     // Must outlive callback/residency members during reverse member destruction.
     bool shuttingDown = false;
     Storage& storage;
+    const QPointer<ConversationsManager> conversations;
     QPointer<Backend> backend;
     std::unique_ptr<RealtimeFallbackService> realtimeFallback;
     quint64 sessionGeneration = 0;

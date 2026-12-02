@@ -18,6 +18,7 @@
 #include <QVariant>
 
 #include "Backend.h"
+#include "ConversationsManager.h"
 #include "NetworkRequest.h"
 #include "RealtimeFallbackService.h"
 #include "Storage.h"
@@ -170,9 +171,11 @@ PostRepository& PostRepository::instance(Backend& backend)
     return backend.postRepository();
 }
 
-PostRepository::PostRepository(Storage& accountStorage, QObject* parent)
+PostRepository::PostRepository(Storage& accountStorage, QObject* parent,
+                               ConversationsManager* accountConversations)
     : QObject(parent)
     , storage(accountStorage)
+    , conversations(accountConversations)
 {
     initializeResidentMemory();
 }

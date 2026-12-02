@@ -70,7 +70,7 @@ const WorkspaceLayout::Account* Account::record() const
 PostRepository& Account::posts()
 {
     if (!_posts)
-        _posts = std::make_unique<PostRepository>(*_storage);
+        _posts = std::make_unique<PostRepository>(*_storage, nullptr, &conversations());
     return *_posts;
 }
 
