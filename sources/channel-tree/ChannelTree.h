@@ -35,6 +35,7 @@
 
 #include "SidebarTreeView.h"
 #include "SidebarItem.h"
+#include "SidebarChannelSources.h"
 
 class QDragLeaveEvent;
 class QDragMoveEvent;
@@ -133,7 +134,6 @@ public:
 	void addTeam (Backend& backend, BackendTeam& team);
 	void populateSidebars(Backend& backend);
     /** Re-fetch read state, preferences and server categories after reconnect. */
-    void observeAccountSidebar(Backend& owner);
     void refreshServerSnapshot();
     void refreshServerSnapshotForAccount(const QString& accountId);
     // Reconcile a temporary, non-persistent view of older conversations while
@@ -226,7 +226,6 @@ protected:
 private:
     static void tagAccount(SidebarTreeNode* item, const QString& accountId);
     void attachTeamToAccountRoot(SidebarTreeNode* team);
-    void observeSidebarSignals(ConversationsManager& sidebar);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
@@ -248,9 +247,8 @@ private:
     void showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
     static void updateChannelLabel(SidebarTreeNode& row, const BackendChannel& channel,
                                    const QString& label);
-	void handleChannelLeave();
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
-    void handleChannelUpdated();
+    void handleChannelUpdated(const QString& accountId, const QString& channelId);
     void onDirectCustomStatusChanged();
     void bindDirectUser(Backend& backend, BackendUser& user);
     void updateDirectUserVisuals(const BackendUser& user);
@@ -280,11 +278,11 @@ private:
 	void setCategoryCollapsed(SidebarTreeNode* item, bool collapsed);
     void showCategoryMenu(const QString& accountId, const QString& teamId,
                           const QString& categoryId);
-	void setChannelMutedVisual(const QString& channelId, bool muted);
-    void refreshChannelUnreadVisual(const QString& channelId);
-    void refreshAllChannelActivityVisuals();
-	void setChannelUnreadVisual(const QString& channelId, bool unread);
-	void setChannelMentionedVisual(const QString& channelId, bool mentioned);
+	void setChannelMutedVisual(const QString& accountId, const QString& channelId, bool muted);
+    void refreshChannelUnreadVisual(const QString& accountId, const QString& channelId);
+    void refreshAllChannelActivityVisuals(const QString& accountId);
+	void setChannelUnreadVisual(const QString& accountId, const QString& channelId, bool unread);
+	void setChannelMentionedVisual(const QString& accountId, const QString& channelId, bool mentioned);
 	bool resolveChannelDropTarget(SidebarTreeNode* source, const QPoint& pos,
 	                              SidebarTreeNode*& targetCategoryItem,
 	                              QString& targetChannelId, bool& afterTarget) const;
@@ -332,11 +330,11 @@ private:
         ConversationsManager* model = nullptr;
     };
     SidebarContext sidebarContext(const QString& accountId) const;
-    SidebarContext sidebarContextForSignal() const;
     QSet<QString> sidebarAccountIds() const;
-    Backend* backendForStorage(const Storage& storage) const;
     Backend* backendForUser(const BackendUser& user) const;
-    void onSidebarCategoriesChanged(const QString& teamId);
+    void onSidebarCategoriesChanged(const QString& accountId, const QString& teamId);
+    void onTeamMembershipChanged(const QString& accountId, const QString& teamId);
+    void onTeamLeft(const QString& accountId, const QString& teamId);
     void refreshPaletteDependentIcons();
 
     QPointer<ChannelPageHost>          _channelPages;
@@ -347,8 +345,7 @@ private:
     QSet<ScopedId>                        pendingChannelAdmissions;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;
-    QMap<QString, QPointer<Backend>>     _accountBackends;
-    QMap<ScopedId, QPointer<BackendTeam>> _observedTeams;
+    SidebarChannelSources _sources;
     SidebarTreeNode* _sharedConversationsRoot = nullptr;
     QString _mergedConversationSorting = QStringLiteral("recent");
     QStringList                         _visibleAccountRootIds;

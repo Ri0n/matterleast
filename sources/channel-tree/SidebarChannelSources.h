@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QMap>
+#include <QObject>
+#include <QPointer>
+#include <QSet>
+
+namespace Mattermost {
+
+class Account;
+class Backend;
+class BackendChannel;
+class BackendTeam;
+class BackendUser;
+
+// Subscriptions for one Channels projection, independent of QWidget and
+// model nodes. Account-owned state survives transport replacement; session
+// connections are disconnected synchronously on detach.
+class SidebarChannelSources final : public QObject
+{
+    Q_OBJECT
+public:
+    explicit SidebarChannelSources(QObject* parent = nullptr);
+    ~SidebarChannelSources() override;
+
+    bool attach(Account& account, Backend& backend);
+    void detach(const QString& id, bool retainAccount);
+    bool contains(const QString& id) const { return _sources.contains(id); }
+    QSet<QString> ids() const;
+    Backend* backend(const QString& id) const;
+    QString accountId(const Backend* backend) const;
+    void observeTeam(const QString& id, BackendTeam& team);
+    void forgetTeam(const QString& id, const QString& teamId);
+    void observeChannel(const QString& id, BackendChannel& channel);
+
+signals:
+    void catalogReady(const QString& accountId);
+    void directConversationsChanged(const QString& accountId);
+    void categoriesChanged(const QString& accountId, const QString& teamId);
+    void channelMutedChanged(const QString& accountId, const QString& channelId, bool muted);
+    void channelMentionedChanged(const QString& accountId, const QString& channelId, bool mentioned);
+    void channelActivityChanged(const QString& accountId, const QString& channelId);
+    void channelActivityReset(const QString& accountId);
+    void teamMembershipChanged(const QString& accountId, const QString& teamId);
+    void teamLeft(const QString& accountId, const QString& teamId);
+    void channelChanged(const QString& accountId, const QString& channelId);
+    void channelLeft(const QString& accountId, const QString& channelId);
+
+private:
+    struct Source {
+        QPointer<Account> account;
+        QPointer<Backend> backend;
+        QObject* context = nullptr;
+        QObject* sessionContext = nullptr;
+        QMap<QString, QPointer<BackendTeam>> teams;
+        QSet<BackendChannel*> channels;
+    };
+    QMap<QString, Source> _sources;
+};
+
+} // namespace Mattermost

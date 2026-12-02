@@ -18,17 +18,13 @@
 
 namespace Mattermost {
 
-void ChannelTree::handleChannelUpdated()
+void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& channelId)
 {
-    auto* channel = qobject_cast<BackendChannel*>(sender());
-    if (!channel) {
+    const auto context = sidebarContext(accountId);
+    auto* channel = context.storage ? context.storage->getChannelById(channelId) : nullptr;
+    if (!channel)
         return;
-    }
-
-    Backend* owner = backendForStorage(channel->storage);
-    if (!owner)
-        return;
-    const auto items = channelToItemMap.value({accountIdForBackend(owner), channel->id});
+    const auto items = channelToItemMap.value({accountId, channelId});
     for (SidebarTreeNode* row : items) {
         if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
             continue;
@@ -39,7 +35,7 @@ void ChannelTree::handleChannelUpdated()
         || channel->type == BackendChannel::groupChannel)
         refreshMergedConversations();
     if (channel->type == BackendChannel::directChannel) {
-        if (const BackendUser* user = owner->getStorage().getUserById(channel->name)) {
+        if (const BackendUser* user = context.storage->getUserById(channel->name)) {
             updateDirectCustomStatus(*user);
         }
     }
