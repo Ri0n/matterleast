@@ -376,7 +376,7 @@ void MainWindow::releaseSessionViews(Account& account, Backend& source, bool ret
     delete binding->sessionSubscriptions;
     binding->sessionSubscriptions = nullptr;
     if (_profileBackend == &source) setProfileBackend(nullptr);
-    NavigationUiController::instance(*this).releaseSessionViews(account, source);
+    NavigationUiController::instance(*this).releaseSessionViews(account, retainAccountData);
     binding->session.clear();
     ui->channelList->unregisterAccountBackend(account.id(), &source, retainAccountData);
     if (_backend == &source)
@@ -1105,13 +1105,14 @@ void MainWindow::showCollectionPage(PostCollectionView* page)
 
 void MainWindow::openSavedMessages(const QString& teamId)
 {
-    if (!backendOrNull()) return;
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
+    if (!backendOrNull() || !account) return;
     Q_UNUSED(teamId)
-    if (!savedMessagesPage || &savedMessagesPage->backendInstance() != backendOrNull()) {
+    if (!savedMessagesPage || savedMessagesPage->account() != account) {
         savedMessagesPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == backendOrNull()
+            if (page->account() == account
                 && page->viewMode() == PostCollectionView::Mode::Saved) {
                 savedMessagesPage = page;
                 break;
@@ -1120,8 +1121,7 @@ void MainWindow::openSavedMessages(const QString& teamId)
     }
     if (!savedMessagesPage) {
         savedMessagesPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget,
-            navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
+            *account, PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
     }
     showCollectionPage(savedMessagesPage);
     savedMessagesPage->activateSaved();
@@ -1129,13 +1129,14 @@ void MainWindow::openSavedMessages(const QString& teamId)
 
 void MainWindow::openDrafts(const QString& teamId)
 {
-    if (!backendOrNull()) return;
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
+    if (!backendOrNull() || !account) return;
     Q_UNUSED(teamId)
-    if (!draftsPage || &draftsPage->backendInstance() != backendOrNull()) {
+    if (!draftsPage || draftsPage->account() != account) {
         draftsPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == backendOrNull()
+            if (page->account() == account
                 && page->viewMode() == PostCollectionView::Mode::Drafts) {
                 draftsPage = page;
                 break;
@@ -1144,13 +1145,13 @@ void MainWindow::openDrafts(const QString& teamId)
     }
     if (!draftsPage) {
         draftsPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Drafts,
-            ui->chatAreaStackedWidget, navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
+            *account, PostCollectionView::Mode::Drafts, ui->chatAreaStackedWidget);
         auto* page = draftsPage.data();
         connect(page, &PostCollectionView::draftActivated, this,
                 [this, page](const QString& channelId, const QString& rootId,
                              const QString& draftKey) {
-            openDraftForBackend(page->backendInstance(), channelId, rootId, draftKey);
+            if (auto* owner = page->account(); owner && owner->backend())
+                openDraftForBackend(*owner->backend(), channelId, rootId, draftKey);
         });
     }
     showCollectionPage(draftsPage);
@@ -1170,12 +1171,13 @@ void MainWindow::openMessageSearchInChannel(const QString& channelId)
 
 void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId)
 {
-    if (!NavigationUiController::instance(*this).canPresentBackend(source)) return;
-    if (!searchMessagesPage || &searchMessagesPage->backendInstance() != &source) {
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(&source));
+    if (!account || !NavigationUiController::instance(*this).canPresentBackend(source)) return;
+    if (!searchMessagesPage || searchMessagesPage->account() != account) {
         searchMessagesPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == &source
+            if (page->account() == account
                 && page->viewMode() == PostCollectionView::Mode::Search) {
                 searchMessagesPage = page;
                 break;
@@ -1184,8 +1186,7 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget,
-            navigationAccount(ui->channelList->accountIdForBackend(&source)));
+            *account, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
     }
 
     const bool scopedSearch = !channelId.isEmpty();

@@ -78,7 +78,7 @@ public:
     // still valid. Flush once, then stop reacting to their destruction.
     void beginShutdown();
     void observeAccount(Account& account, QObject& context);
-    void releaseSessionViews(Account& account, Backend& source);
+    void releaseSessionViews(Account& account, bool retainAccountData);
     void refreshAttachedDestination(Backend& source);
     void cancelOtherNavigationRequests(const Backend* source);
     bool canPresentBackend(const Backend& source) const;

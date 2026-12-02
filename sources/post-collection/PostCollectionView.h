@@ -53,11 +53,11 @@ public:
         Pinned,
     };
 
-    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr, Account* account = nullptr);
+    explicit PostCollectionView(Account& account, Mode mode, QWidget* parent = nullptr);
     ~PostCollectionView() override;
 
     Mode viewMode() const { return mode; }
-    Backend& backendInstance() const { return backend; }
+    Account* account() const;
 
     void activateSaved();
     void activateDrafts();
@@ -74,6 +74,7 @@ public:
     }
 
 signals:
+    void networkAvailabilityChanged(bool available);
     void postActivated(const QString& postId);
     void draftActivated(const QString& channelId,
                         const QString& rootId,
@@ -82,6 +83,7 @@ signals:
 private:
     class CollectionList;
 
+    void bindSession(Backend* session);
     void buildUi();
     void rebuildSearchScopes(const QString& preferredTeamId);
     void configureSearchCompletions();
@@ -103,7 +105,8 @@ private:
     void updateStatus();
 
     QPointer<Account> _account;
-    Backend& backend;
+    QPointer<Backend> session_;
+    QObject* sessionConnections_ = nullptr;
     Mode mode;
     CollectionList* list = nullptr;
     QLabel* statusLabel = nullptr;
@@ -133,6 +136,7 @@ private:
     int nextPage = 0;
     bool loading = false;
     bool serverHasMore = false;
+    bool retryPage_ = false;
 
     static constexpr int PageSize = 10;
 };

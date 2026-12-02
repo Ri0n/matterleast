@@ -493,7 +493,7 @@ void NavigationUiController::refreshAttachedDestination(Backend& source)
     }
 }
 
-void NavigationUiController::releaseSessionViews(Account& account, Backend& source)
+void NavigationUiController::releaseSessionViews(Account& account, bool retainAccountData)
 {
     saveActiveTabLocation();
     syncViewSession();
@@ -514,7 +514,11 @@ void NavigationUiController::releaseSessionViews(Account& account, Backend& sour
         if (area && area->isThread && area->account() == &account)
             threads.append(area);
     }
-    if (currentLocation.accountId == accountId && mainStack) {
+    const auto* currentCollection = mainStack
+        ? qobject_cast<PostCollectionView*>(mainStack->currentWidget()) : nullptr;
+    const bool keepCurrentCollection = retainAccountData && currentCollection
+        && currentCollection->account() == &account;
+    if (currentLocation.accountId == accountId && mainStack && !keepCurrentCollection) {
         if (auto* previous = currentChannelPage(); previous && previous->account() == &account)
             previous->onDeactivate();
         if (!emptyConversation) {
@@ -543,7 +547,7 @@ void NavigationUiController::releaseSessionViews(Account& account, Backend& sour
             auto* area = qobject_cast<ChatArea*>(page);
             auto* collection = qobject_cast<PostCollectionView*>(page);
             if ((!area || area->account() != &account)
-                && (!collection || &collection->backendInstance() != &source))
+                && (!collection || collection->account() != &account || retainAccountData))
                 continue;
             if (area) {
                 area->onDeactivate();
@@ -684,7 +688,8 @@ NavigationUiController::captureCollection(PostCollectionView* page) const
         return location;
     }
 
-    location.accountId = accountIdForBackend(page->backendInstance());
+    if (!page->account()) return location;
+    location.accountId = page->account()->id();
     switch (page->viewMode()) {
     case PostCollectionView::Mode::Saved:
         location.kind = Location::Kind::Saved;
@@ -1407,7 +1412,8 @@ void NavigationUiController::recordCollection(PostCollectionView* page)
 {
     const Location next = captureCollection(page);
     if (!next.valid() || next.isChat()
-        || backendForAccount(next.accountId) != &page->backendInstance()) {
+        || window.navigationAccount(next.accountId) != page->account()
+        || (hasBoundView() && !viewNavigationSession->allowsAccount(next.accountId))) {
         return;
     }
     recordLocation(next, nullptr);
@@ -1548,14 +1554,7 @@ void NavigationUiController::showEmptyConversation()
 void NavigationUiController::navigateTo(const Location& location)
 {
     if (!location.valid()) return;
-    if (!backendForAccount(location.accountId)) {
-        if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
-            showEmptyConversation();
-            recordLocation(location, nullptr);
-        }
-        return;
-    }
-
+    if (hasBoundView() && !viewNavigationSession->allowsAccount(location.accountId)) return;
     if (!location.isChat()) {
         PostCollectionView* page = findCollection(location);
         if (!page || !mainStack) {
@@ -1573,6 +1572,10 @@ void NavigationUiController::navigateTo(const Location& location)
 
     Backend* sourceBackend = backendForAccount(location.accountId);
     if (!sourceBackend || !channelTree) {
+        if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
+            showEmptyConversation();
+            recordLocation(location, nullptr);
+        }
         return;
     }
 

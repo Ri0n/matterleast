@@ -463,21 +463,16 @@ void ChatArea::bindSession(Backend* transport)
     sessionConnections_ = nullptr;
     session_ = transport;
 
-    // These two surfaces still contain session-bound Widgets. Retire them
-    // separately, without disturbing the editor, main list or source chain.
+    // Member management is session-bound. Pinned presentation keeps the
+    // account-owned channel and cached rows while its actions are rebound.
     if (channelMembersDialog)
         delete channelMembersDialog.data();
-    if (pinnedPostsView) {
-        showPinnedPosts(false);
-        contentStack->removeWidget(pinnedPostsView);
-        delete pinnedPostsView;
-        pinnedPostsView = nullptr;
-    }
     rebuildHeaderActions();
     if (threadFollowButton) threadFollowButton->setEnabled(false);
     if (composerKTalkAction_) composerKTalkAction_->setVisible(false);
     ui->usersButton->setEnabled(transport);
-    ui->pinnedPostsButton->setEnabled(transport);
+    ui->pinnedPostsButton->setEnabled(true);
+    if (!isThread) setupPinnedPostsView();
     if (!transport) {
         setTypingOverlayVisible(false, true);
         refreshCallButton();
@@ -509,7 +504,6 @@ void ChatArea::bindSession(Backend* transport)
         } else {
             requestChannelMemberCount();
         }
-        setupPinnedPostsView();
         transport->retrieveChannelPinnedPosts(channel);
     }
     if (threadFollowButton) {
@@ -535,7 +529,7 @@ void ChatArea::bindSession(Backend* transport)
 
 void ChatArea::setupPinnedPostsView()
 {
-    if (isThread || pinnedPostsView || !session() || !ui || !ui->listWidget) {
+    if (isThread || pinnedPostsView || !ui || !ui->listWidget) {
         return;
     }
 
@@ -549,7 +543,7 @@ void ChatArea::setupPinnedPostsView()
     }
 
     pinnedPostsView = new PostCollectionView(
-        *session(), PostCollectionView::Mode::Pinned, contentStack, &account_);
+        account_, PostCollectionView::Mode::Pinned, contentStack);
     contentStack->addWidget(pinnedPostsView);
     contentStack->setCurrentWidget(ui->listWidget);
 

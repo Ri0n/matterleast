@@ -30,6 +30,7 @@
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
+#include "post-collection/PostCollectionView.h"
 #include "channel-tree-dialogs/ChannelMemberPagePolicy.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
@@ -929,11 +930,15 @@ private slots:
         auto* editor = area->findChild<OutgoingPostCreator*>("outgoingPostCreator");
         auto* log = area->findChild<ChatLogWidget*>("listWidget");
         auto* send = area->findChild<QPushButton*>("sendButton");
-        QVERIFY(editor && log && send);
+        auto* pinned = area->findChild<PostCollectionView*>();
+        QVERIFY(editor && log && send && pinned);
+        QCOMPARE(pinned->account(), &account);
+        QCOMPARE(pinned->viewMode(), PostCollectionView::Mode::Pinned);
         editor->setPlainText(QStringLiteral("draft across reconnect"));
         QVERIFY(send->isEnabled());
         AccountTestSession::retire(account);
         QCOMPARE(area->session(), nullptr);
+        QCOMPARE(area->findChild<PostCollectionView*>(), pinned);
         QVERIFY(!send->isEnabled());
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
         backend.handleEphemeralMessage(frame(channel->id, true));
@@ -944,6 +949,7 @@ private slots:
         QCOMPARE(area->session(), backendSession.get());
         QCOMPARE(area->findChild<OutgoingPostCreator*>("outgoingPostCreator"), editor);
         QCOMPARE(area->findChild<ChatLogWidget*>("listWidget"), log);
+        QCOMPARE(area->findChild<PostCollectionView*>(), pinned);
         QCOMPARE(editor->toPlainText(), QStringLiteral("draft across reconnect"));
         QVERIFY(send->isEnabled());
         // Registration follows QObject lifetime, including after rebinding.

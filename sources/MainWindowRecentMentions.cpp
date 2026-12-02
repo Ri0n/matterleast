@@ -13,12 +13,14 @@ void MainWindow::on_channelList_virtualDestinationRequested(
         return;
     }
     Q_UNUSED(teamId)
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
+    if (!account) return;
 
-    if (!recentMentionsPage || &recentMentionsPage->backendInstance() != backendOrNull()) {
+    if (!recentMentionsPage || recentMentionsPage->account() != account) {
         recentMentionsPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == backendOrNull()
+            if (page->account() == account
                 && page->viewMode() == PostCollectionView::Mode::RecentMentions) {
                 recentMentionsPage = page;
                 break;
@@ -27,9 +29,7 @@ void MainWindow::on_channelList_virtualDestinationRequested(
     }
     if (!recentMentionsPage) {
         recentMentionsPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::RecentMentions,
-            ui->chatAreaStackedWidget,
-            navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
+            *account, PostCollectionView::Mode::RecentMentions, ui->chatAreaStackedWidget);
     }
     showCollectionPage(recentMentionsPage);
     recentMentionsPage->activateRecentMentions();

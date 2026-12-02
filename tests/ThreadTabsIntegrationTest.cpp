@@ -48,6 +48,7 @@
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/ThreadPostSource.h"
+#include "post-collection/PostCollectionView.h"
 #include "mainwindow.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
@@ -2923,7 +2924,14 @@ private slots:
         };
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
+        // A materialized collection belongs to Account, not its transport.
+        auto* drafts = new PostCollectionView(accountB, PostCollectionView::Mode::Drafts, stack);
+        stack->addWidget(drafts);
+        QPointer<PostCollectionView> retainedDrafts(drafts);
+        drafts->activateDrafts();
         window.releaseSessionViews(accountB, second, true);
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
         QCOMPARE(teamRow(), retainedTeam);
         QVERIFY(secondPage.isNull());
         QVERIFY(firstPage);
@@ -2944,6 +2952,9 @@ private slots:
         const auto generation = retainedNavigation->beginNavigation();
         secondSession.reset();
         QVERIFY(!accountB.backend());
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
+        retainedDrafts->activateDrafts();
         QCOMPARE(teamRow(), retainedTeam);
 
         // Cached category reconciliation and filtering must not depend on a
@@ -2986,6 +2997,8 @@ private slots:
         QVERIFY(AccountTestSession::present(window, accountB));
         QCOMPARE(teamRow(), retainedTeam);
         QCOMPARE(&accountB.navigation(), retainedNavigation);
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
         retainedNavigation->openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
             && tree->getCurrentPage()->account() == &accountB
