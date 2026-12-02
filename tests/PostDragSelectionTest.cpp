@@ -256,7 +256,10 @@ private slots:
 
     void postHoverUsesSystemHighlightInBothThemes()
     {
-        PostListWidget list;
+        class TestPostListWidget final : public PostListWidget
+        {
+            QWidget* createItemWidget(int) override { return new QWidget; }
+        } list;
         list.viewport()->setBackgroundRole(QPalette::Base);
         const QColor backgrounds[] = {QColor(250, 250, 250), QColor(30, 30, 30)};
         const QColor highlights[] = {QColor(30, 110, 210), QColor(210, 90, 60)};
