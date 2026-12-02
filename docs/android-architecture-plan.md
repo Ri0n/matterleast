@@ -1,6 +1,6 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing, A3 active. Updated after #455; retained post presentation extraction pending CI.
+Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing. A9 ownership corrections in [#458](https://github.com/Ri0n/matterleast/pull/458) are under CI; desktop acceptance is not complete.
 Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
@@ -74,7 +74,7 @@ Inspected current master source tree, CMakeLists.txt, AGENTS.md, existing post-s
 | A5 | Started: semantic navigation/presentation boundary accepted (#445); shared timeline acquisition, retention, recovery and read dispatch accepted (#446); stable read/outbox/repository bindings and explicit per-view team context accepted (#454); account-owned navigation accepted (#455); cached reaction presentation, mandatory Account-owned ChatArea construction and stable post navigation bindings pending CI; full view/session independence remains. |
 | A6 | Active: shared semantic read dispatch accepted (#446); generic QtCore height index, viewport ranges and anchor arithmetic accepted (#448). Logical state, demand and eviction planning accepted (#449); seek generation, sticky-end intent and persistent viewport lock state accepted (#450). Test suite consolidation accepted (#451). Shared sync/restore priority, geometry visibility, unread queries, sparse availability reconciliation and manual-unread gate accepted (#453). Keep per-view navigation/read coordination in the frontend until a concrete second consumer justifies shared state. Account-owned unread completion, stable service bindings and source replacement fixes accepted (#454); session-independent views and manual desktop regression remain. |
 | A7 | Started: direct account draft binding, shared quote/priority submission and explicit Backend-owned upload/mutation services accepted (#447); ranked emoji presentation bound to retained registry and missing-session send guard pending CI; remaining editor/view lifetime and upload orchestration pending. |
-| A8–A9 | Pending. |
+| A8–A9 | In progress (#458): explicit team context, retained account service bindings, post event ingestion, gap catalog reconciliation and picker lifetime. Remaining compatibility accessors and view/session dependencies are not accepted yet. |
 | B1–B7 | Pending; no Android frontend yet. |
 
 ## Phase A — frontend separation (no QML)
@@ -188,3 +188,12 @@ The semantic navigation/presentation boundary was accepted in #445; the existing
 - Product parity and phone/tablet layout need separate UX review. CLI is not being implemented.
 
 MainWindow account observation and navigation service bindings now persist across session retirement; temporary transport-dependent desktop views still retire before Backend destruction. The remaining A5 work is removing that view lifetime dependency and session-scoped sidebar rows, rather than registering accounts on reconnect. The ownership correction is in progress: WebSocket retry/replay decisions now live in Backend; replacement is fenced until the prior object is destroyed; managed service binding belongs to Account and sessionEnding revokes scoped subscriptions. Remaining transitional dependencies include constructor service injection and Backend compatibility getters, saved-credential/initial-login retry in Account, full in-place gap reconciliation, and AccountManager's view registry. Continue removing those dependencies before considering the architecture complete.
+
+### A9 ownership corrections in #458
+
+- Account composes drafts, outbox, navigation, following and attachments; Backend no longer exports their compatibility getters. PostRepository consumes raw post body observations, invalidations and delivery/edit events synchronously. The repository preserves admission and cache causality rather than exposing its policy to WebSocketEventHandler or REST post creation.
+- Account-provided ConversationsManager supplies channel-open history to PostRepository. Sidebar and collection reads are being migrated to account context. The plugin host uses the selected account for its existing conversation-only SDK; the ABI has not gained an account identifier.
+- Account activates the custom emoji resolver only after accepting the session identity. The picker binds catalog and transport separately and keeps cached custom emoji when transport is absent. The standalone Backend/legacy picker compatibility path remains for existing tests and auxiliary dialogs.
+- Realtime gap recovery refreshes team/channel catalogs in place and validates retained/rehydrated post bodies; this is not a full scan of all cold history. Session replacement is still the bounded fallback when catalog recovery fails.
+- Remaining work: remove Backend constructor injection and compatibility accessors for PostRepository, ConversationsManager and EmojiRegistry; migrate legacy tests and remaining GUI consumers without introducing a reverse Account lookup; remove session-bound collection/dialog and navigation presentation dependencies; finish resync coverage and verify real reconnect/retirement. Retained timeline sources and actual Widgets lifetimes are distinct acceptance items.
+- Verification: headless Qt 5/6 passed at 1d9b4b4; full desktop and Calls packaging/test results not yet available. No A9 acceptance or merge until required CI passes and runtime checks are performed.
