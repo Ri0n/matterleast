@@ -100,15 +100,20 @@ void ChannelTree::verifySidebarTeam(const ScopedId& teamKey, quint64 mutation)
 
     QPointer<ChannelTree> guard(this);
     QPointer<Backend> ownerGuard(owner);
-    ConversationsManager::instance(*owner).retrieveCategories(
+    auto* model = sidebarContext(teamKey.first).model;
+    if (!model)
+        return;
+    model->retrieveCategories(
         *team,
         [guard, ownerGuard, teamKey, mutation](const SidebarTeamState& serverState) {
             if (!guard || !ownerGuard
                 || guard->backendForAccount(teamKey.first) != ownerGuard.data()
                 || guard->sidebarMutationGeneration.value(teamKey) != mutation)
                 return;
-            auto& sidebar = ConversationsManager::instance(*ownerGuard.data());
-            sidebar.applyLocalTeamState(teamKey.second, serverState);
+            auto* sidebar = guard->sidebarContext(teamKey.first).model;
+            if (!sidebar)
+                return;
+            sidebar->applyLocalTeamState(teamKey.second, serverState);
             if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
                 guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, serverState);
         },

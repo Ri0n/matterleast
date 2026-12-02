@@ -930,8 +930,8 @@ void ChannelTree::refreshServerSnapshot()
 
 void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
 {
-    if (auto* owner = backendForAccount(accountId))
-        ConversationsManager::instance(*owner).refreshAccountSnapshot();
+    if (auto* model = sidebarContext(accountId).model)
+        model->refreshAccountSnapshot();
 }
 
 void ChannelTree::observeAccountSidebar(Backend& owner)
@@ -957,7 +957,10 @@ void ChannelTree::refreshTeamSidebar(Backend& backend, BackendTeam& team)
     const QString teamId = team.id;
     QPointer<ChannelTree> treeGuard(this);
     QPointer<Backend> backendGuard(&backend);
-    ConversationsManager::instance(backend).retrieveCategories(team,
+    auto* model = sidebarContext(accountIdForBackend(&backend)).model;
+    if (!model)
+        return;
+    model->retrieveCategories(team,
         [treeGuard, backendGuard, teamId](const SidebarTeamState& state) {
             // A delayed server response must not resurrect a disposed sidebar
             // or apply another Backend's matching remote team ID.
@@ -1264,8 +1267,11 @@ void ChannelTree::updateDirectCustomStatus(const BackendUser& user)
     const BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
     if (!channel)
         return;
+    auto* account = accountForId(accountIdForBackend(owner));
+    if (!account)
+        return;
     const QPixmap image = UserStatusEmoji::pixmap(
-        owner->emojiRegistry(), user, 18, font());
+        account->emojiRegistry(), user, 18, font());
     for (QTreeWidgetItem* row : channelToItemMap.value(
              {accountIdForBackend(owner), channel->id})) {
         if (row && row->data(0, ItemKindRole).toInt() == ChannelItemKind) {
@@ -1622,7 +1628,10 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     if (!owner || teamId.isEmpty() || categoryId.isEmpty())
         return;
     QPointer<Backend> ownerGuard(owner);
-    auto& sidebar = ConversationsManager::instance(*owner);
+    auto* model = sidebarContext(accountId).model;
+    if (!model)
+        return;
+    auto& sidebar = *model;
     const SidebarTeamState* state = sidebar.teamState(teamId);
     const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category) {
@@ -1814,14 +1823,17 @@ void ChannelTree::setCategoryCollapsed(QTreeWidgetItem* item, bool collapsed)
 
     const QString teamId = item->data(0, ItemTeamIdRole).toString();
     const QString categoryId = item->data(0, ItemIdRole).toString();
-    SidebarTeamState* state = ConversationsManager::instance(*owner).teamState(teamId);
+    auto* model = sidebarContext(accountIdForBackend(owner)).model;
+    if (!model)
+        return;
+    SidebarTeamState* state = model->teamState(teamId);
     SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category || category->collapsed == collapsed) {
         return;
     }
 
     category->collapsed = collapsed;
-    ConversationsManager::instance(*owner).updateCategory(*category);
+    model->updateCategory(*category);
 }
 
 void ChannelTree::setChannelMutedVisual(const QString& channelId, bool muted)
@@ -1916,7 +1928,10 @@ void ChannelTree::moveChannel(ChannelItem* item,
     QTreeWidgetItem* sourceCategoryItem = item->parent();
     const QString teamId = sourceCategoryItem->data(0, ItemTeamIdRole).toString();
     const ScopedId teamKey = scopedId(teamId, item);
-    auto& sidebar = ConversationsManager::instance(*owner);
+    auto* model = sidebarContext(teamKey.first).model;
+    if (!model)
+        return;
+    auto& sidebar = *model;
     SidebarTeamState* state = sidebar.teamState(teamId);
     if (!state) {
         return;
@@ -1989,8 +2004,10 @@ void ChannelTree::moveChannel(ChannelItem* item,
             || guard->backendForAccount(teamKey.first) != ownerGuard.data()
             || guard->sidebarMutationGeneration.value(teamKey) != mutation)
             return;
-        auto& currentSidebar = ConversationsManager::instance(*ownerGuard.data());
-        currentSidebar.applyLocalTeamState(teamKey.second, before);
+        auto* currentSidebar = guard->sidebarContext(teamKey.first).model;
+        if (!currentSidebar)
+            return;
+        currentSidebar->applyLocalTeamState(teamKey.second, before);
         if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
             guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
         // The rollback is immediate; the GET is only an authoritative check
@@ -2077,7 +2094,10 @@ void ChannelTree::moveCategory(QTreeWidgetItem* item,
     const QString teamId = item->data(0, ItemTeamIdRole).toString();
     const QString categoryId = item->data(0, ItemIdRole).toString();
     const ScopedId teamKey = scopedId(teamId, item);
-    auto& sidebar = ConversationsManager::instance(*owner);
+    auto* model = sidebarContext(teamKey.first).model;
+    if (!model)
+        return;
+    auto& sidebar = *model;
     SidebarTeamState* state = sidebar.teamState(teamId);
     if (!state || categoryId.isEmpty() || !state->category(categoryId)
         || !state->category(targetCategoryId)) {
@@ -2103,8 +2123,10 @@ void ChannelTree::moveCategory(QTreeWidgetItem* item,
             || guard->backendForAccount(teamKey.first) != ownerGuard.data()
             || guard->sidebarMutationGeneration.value(teamKey) != mutation)
             return;
-        auto& currentSidebar = ConversationsManager::instance(*ownerGuard.data());
-        currentSidebar.applyLocalTeamState(teamKey.second, before);
+        auto* currentSidebar = guard->sidebarContext(teamKey.first).model;
+        if (!currentSidebar)
+            return;
+        currentSidebar->applyLocalTeamState(teamKey.second, before);
         if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
             guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
         guard->verifySidebarTeam(teamKey, mutation);

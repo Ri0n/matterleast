@@ -86,7 +86,12 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         }
     }
 
-    auto& sidebar = ConversationsManager::instance(*owner);
+    auto* model = sidebarContext(key.first).model;
+    if (!model) {
+        emit storedChannelOpenFinished(key.first, channelID, false);
+        return;
+    }
+    auto& sidebar = *model;
 
     // Prefer the Direct Messages category when a channel occurs in more than
     // one server category. A materialized current DM is retained by the sidebar
@@ -225,7 +230,13 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                             return;
                         }
 
-                        ConversationsManager::instance(*ownerGuard.data()).retrieveCategories(
+                        auto* currentModel = guard->sidebarContext(key.first).model;
+                        if (!currentModel) {
+                            guard->pendingChannelAdmissions.remove(key);
+                            emit guard->storedChannelOpenFinished(key.first, channelID, false);
+                            return;
+                        }
+                        currentModel->retrieveCategories(
                             *team,
                             [guard, ownerGuard, channelID, key](
                                 const SidebarTeamState& joinedState) {

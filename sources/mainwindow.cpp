@@ -150,15 +150,15 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 this, [this](const QString& accountId, const QString& teamId,
                              const QString& categoryId) {
             auto* owner = ui->channelList->backendForAccount(accountId);
-            if (!owner) return;
-            const SidebarTeamState* state =
-                ConversationsManager::instance(*owner).teamState(teamId);
+            auto* account = navigationAccount(accountId);
+            if (!owner || !account) return;
+            const SidebarTeamState* state = account->conversations().teamState(teamId);
             const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
             if (!category) {
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this, navigationAccount(accountId));
+                UserSearchDialog::showConversationPicker(*owner, this, account);
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
                     TeamChannelsListDialog::showForTeam(
