@@ -1,5 +1,6 @@
 #include "ConversationsManager.h"
 
+#include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
 
