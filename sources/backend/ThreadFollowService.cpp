@@ -146,7 +146,11 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
     // snapshot instead of trusting those fields. Unread threads outside the
     // first history page are appended so the view can still promote them.
     queryThreads(false,
-                 [this, callback = std::move(callback)](QVector<ThreadSummary> followed) mutable {
+                 [this, callback = std::move(callback)](bool success, QVector<ThreadSummary> followed) mutable {
+        if (!success) {
+            if (callback) callback(false, {});
+            return;
+        }
         for (ThreadSummary& thread : followed) {
             thread.unreadReplies = 0;
             thread.unreadMentions = 0;
@@ -154,7 +158,11 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
 
         queryThreads(true,
                      [callback = std::move(callback), followed = std::move(followed)](
-                         QVector<ThreadSummary> unread) mutable {
+                         bool unreadSuccess, QVector<ThreadSummary> unread) mutable {
+            if (!unreadSuccess) {
+                if (callback) callback(false, {});
+                return;
+            }
             QHash<QString, int> followedIndex;
             followedIndex.reserve(followed.size());
             for (int i = 0; i < followed.size(); ++i) {
@@ -182,7 +190,7 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
                 << " result=" << followed.size();
 
             if (callback) {
-                callback(std::move(followed));
+                callback(true, std::move(followed));
             }
         });
     });
@@ -199,7 +207,7 @@ void ThreadFollowService::queryThreads(bool unreadOnly, ThreadListCallback callb
     if (!user || user->id.isEmpty()) {
         qCDebug(lcFollowing) << "query skipped: login user id is empty";
         if (callback) {
-            callback({});
+            callback(false, {});
         }
         return;
     }
@@ -219,7 +227,7 @@ void ThreadFollowService::queryThreads(bool unreadOnly, ThreadListCallback callb
     if (teamIds->isEmpty()) {
         qCDebug(lcFollowing) << "query finished immediately: no teams in Storage";
         if (callback) {
-            callback({});
+            callback(true, {});
         }
         return;
     }
@@ -241,7 +249,7 @@ void ThreadFollowService::queryTeamPage(
             << "query complete mode=" << (unreadOnly ? "unread" : "all")
             << " collected=" << collected->size();
         if (callback) {
-            callback(*collected);
+            callback(true, std::move(*collected));
         }
         return;
     }
@@ -277,13 +285,23 @@ void ThreadFollowService::queryTeamPage(
 
     NetworkRequest request(_backend.networkSession(), path);
     _httpConnector.get(request, HttpResponseCallback(
-        [this, teamIds, teamIndex, teamId, continuationPage, unreadOnly, perPage, collected,
+        [this, teamIds, teamIndex, teamId, before, continuationPage, unreadOnly, perPage, collected,
          callback = std::move(callback)](const QJsonDocument& doc,
                                           const QNetworkReply& reply) mutable {
             const int httpStatus = reply.attribute(
                 QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const QJsonObject root = doc.object();
-            const QJsonArray threads = root.value(QStringLiteral("threads")).toArray();
+            const auto threadList = root.value(QStringLiteral("threads"));
+            // A transport error or malformed response is not an authoritative
+            // empty list. Discard the whole multi-team/multi-page snapshot.
+            if (reply.error() != QNetworkReply::NoError || !doc.isObject()
+                || (!threadList.isArray() && !threadList.isNull())) {
+                qCWarning(lcFollowing) << "Thread snapshot failed" << teamId
+                    << "unread" << unreadOnly << "HTTP" << httpStatus << reply.error();
+                if (callback) callback(false, {});
+                return;
+            }
+            const QJsonArray threads = threadList.toArray();
 
             qCDebug(lcFollowing).nospace()
                 << "response mode=" << (unreadOnly ? "unread" : "all")
@@ -358,7 +376,14 @@ void ThreadFollowService::queryTeamPage(
                 return;
             }
 
-            if (threads.size() == perPage && !lastThreadId.isEmpty()) {
+            if (threads.size() == perPage) {
+                // An invalid or non-advancing cursor cannot be treated as
+                // completion, nor can it trigger an unbounded request loop.
+                if (lastThreadId.isEmpty() || lastThreadId == before) {
+                    qCWarning(lcFollowing) << "Thread snapshot pagination did not advance" << teamId;
+                    if (callback) callback(false, {});
+                    return;
+                }
                 queryTeamPage(teamIds, teamIndex, lastThreadId, true, collected,
                               std::move(callback));
                 return;

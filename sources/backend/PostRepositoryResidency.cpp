@@ -355,6 +355,16 @@ void PostRepository::pumpPostValidation()
                     return;
                 --guard->postValidationInFlight;
                 guard->postValidationPending.remove(key);
+                // A joined request may predate the current recovery fence.
+                // It cannot validate a retained body, even if it succeeds.
+                // The coalescer has already removed it, so a new GET can
+                // now establish a fresh authoritative observation.
+                if (request.observationSequence != 0
+                    && request.observationSequence < guard->postRecoveryFence) {
+                    guard->queuePostValidation(key);
+                    guard->pumpPostValidation();
+                    return;
+                }
                 auto* channel = guard->storage.getChannelById(channelId);
                 if (channel && channel->postIdToPost.contains(postId)
                     && request.observationSequence >= guard->postRecoveryFence

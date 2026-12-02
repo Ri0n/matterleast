@@ -529,18 +529,25 @@ void FollowingModel::refreshThreads()
 
     QPointer<FollowingModel> guard(this);
     ThreadFollowService::instance(*backend_).queryFollowingThreads(
-        [guard, generation = sessionGeneration_](QVector<ThreadFollowService::ThreadSummary> threads) {
+        [guard, generation = sessionGeneration_](bool success,
+                                                 QVector<ThreadFollowService::ThreadSummary> threads) {
             if (!guard || guard->sessionGeneration_ != generation) {
                 return;
             }
-            guard->applyThreadSnapshot(std::move(threads));
             guard->threadRefreshInFlight_ = false;
-            emit guard->changed();
+            if (success) {
+                guard->applyThreadSnapshot(std::move(threads));
+                emit guard->changed();
+            } else {
+                // Keep the previous authoritative snapshot. A later refresh
+                // or realtime event can retry; do not loop on persistent 500s.
+                guard->threadSnapshotDirty_ = true;
+            }
 
             if (guard->threadRefreshRequested_) {
                 guard->threadRefreshRequested_ = false;
                 guard->scheduleThreadRefresh();
-            } else if (guard->threadSnapshotDirty_) {
+            } else if (success && guard->threadSnapshotDirty_) {
                 guard->scheduleThreadRefresh();
             }
         });

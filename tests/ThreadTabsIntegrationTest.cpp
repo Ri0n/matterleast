@@ -35,6 +35,7 @@
 #include "notifications/NotificationManager.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
+#include "backend/ThreadFollowService.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
@@ -145,6 +146,9 @@ public:
     bool secondChannel = false;
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
+    bool threadSnapshotFixture = false;
+    bool failUnreadThreadSnapshot = false;
+    bool emptyThreadSnapshot = false;
     Server()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -164,7 +168,18 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (unreadReplyFixture
+                    if (threadSnapshotFixture && url.path().endsWith("/threads")) {
+                        const bool unread = QUrlQuery(url).queryItemValue("unread") == "true";
+                        failed = unread && failUnreadThreadSnapshot;
+                        QJsonArray threads;
+                        if (!emptyThreadSnapshot) {
+                            threads.append(QJsonObject{
+                                {"id", rootId(101)}, {"post", post(101)},
+                                {"unread_replies", unread ? 2 : 0}});
+                        }
+                        body = QJsonDocument(QJsonObject{{"threads", threads}})
+                            .toJson(QJsonDocument::Compact);
+                    } else if (unreadReplyFixture
                         && url.path() == "/api/v4/users/me/channels/channel/posts/unread") {
                         body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
                     } else if (crtMentionFixture && url.path() == "/api/v4/config/client") {
@@ -1399,6 +1414,50 @@ private slots:
         emit backend.onNewPost(*channel, *rootPost);
         QVERIFY(sidebar.isChannelUnread(*channel));
         QVERIFY(sidebar.hasUnreadMention(channel->id));
+    }
+
+    void failedThreadSnapshotDoesNotDiscardUnreadState()
+    {
+        Server server;
+        server.threadSnapshotFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("snapshot"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        auto& storage = session->getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}}));
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+
+        auto& model = account.following();
+        emit session->onAllTeamChannelsPopulated();
+        model.refreshThreads();
+        QTRY_VERIFY(model.findEntry("channel", rootId(101))
+                    && model.findEntry("channel", rootId(101))->unreadReplies == 2);
+
+        server.failUnreadThreadSnapshot = true;
+        // The protocol callback must distinguish an incomplete snapshot from
+        // a successful empty response, even after its followed page succeeded.
+        bool completed = false;
+        bool succeeded = true;
+        ThreadFollowService::instance(*session).queryFollowingThreads(
+            [&](bool success, QVector<ThreadFollowService::ThreadSummary>) {
+                succeeded = success;
+                completed = true;
+            });
+        model.refreshThreads();
+        QTRY_VERIFY(completed);
+        QVERIFY(!succeeded);
+        QTest::qWait(100);
+        const auto* retained = model.findEntry("channel", rootId(101));
+        QVERIFY(retained);
+        QCOMPARE(retained->unreadReplies, 2);
+
+        server.failUnreadThreadSnapshot = false;
+        server.emptyThreadSnapshot = true;
+        model.refreshThreads();
+        QTRY_VERIFY(!model.findEntry("channel", rootId(101)));
     }
 
     void threadTabAttentionIsIndependentFromParentChannel()
