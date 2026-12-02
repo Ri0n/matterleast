@@ -198,10 +198,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 2;
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(),
@@ -240,10 +238,8 @@ private slots:
         QFETCH(int, target);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -303,10 +299,8 @@ private slots:
         QFETCH(bool, transportError);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -333,10 +327,8 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -365,10 +357,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 669;
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -427,10 +417,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = replies;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -488,10 +476,8 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -539,10 +525,8 @@ private slots:
         QFETCH(int, target);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -578,10 +562,8 @@ private slots:
         server.replyCount = 5;
         server.deletedReplies.insert(3);
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -634,10 +616,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 3;
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -682,10 +662,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 500;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -706,10 +684,8 @@ private slots:
         server.replyCount = 541;
         server.reportedReplyCount = 569; // 28 replies are not in /thread
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -769,10 +745,8 @@ private slots:
         server.replyCount = 10;
         server.reportedReplyCount = 10;
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -810,10 +784,8 @@ private slots:
         server.replyCount = 267;
         server.reportedReplyCount = 269; // two unavailable/phantom replies
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -892,10 +864,8 @@ private slots:
         server.replyCount = 267;
         server.reportedReplyCount = 269;
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -964,10 +934,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.omitLastReplyAt = true;
         server.omitHasNext = missingHasNext;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1003,10 +971,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.emptyAtBoundary = true;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1055,10 +1021,8 @@ private slots:
         QFETCH(int, replyCount);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1106,10 +1070,8 @@ private slots:
         QFETCH(int, expectedReplies);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1143,10 +1105,8 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1188,10 +1148,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 10000;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1225,10 +1183,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 10000;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1266,10 +1222,8 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1335,10 +1289,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.pageLimit = 13;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("thread-source"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});

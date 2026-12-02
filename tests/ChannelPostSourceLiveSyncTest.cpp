@@ -138,10 +138,8 @@ private slots:
     {
         ChannelServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-live-sync"));
+        auto& [manager, account, session, backend] = fixture;
         // Use only the origin of this test's HTTP fixture.
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
@@ -182,10 +180,8 @@ private slots:
 
     void transientBackendEventExtendsSemanticTail()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-live-sync"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         BackendPost* first = channel.addPost(rootPost(1));
@@ -227,10 +223,8 @@ private slots:
 
     void residentBackendEventIsNotAppendedTwice()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-live-sync"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         QVERIFY(channel.addPost(rootPost(1)));

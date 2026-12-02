@@ -316,10 +316,8 @@ private slots:
         server.hiddenCount = 487;
         server.interleaved = true;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -384,10 +382,8 @@ private slots:
         server.ordinaryCount = 124;
         server.hiddenCount = 0;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -434,10 +430,8 @@ private slots:
         // the accumulated navigation context larger than the entire estimate.
         server.postOverrides.insert(44, rootPost(44, 80));
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -505,10 +499,8 @@ private slots:
         server.ordinaryCount = 100;
         server.hiddenCount = 100;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto metadata = channelJson(100, 100);
@@ -610,10 +602,8 @@ private slots:
         // Force the background ten-row cache validation to arrive first.
         server.viewportResponseDelayMs = 50;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -665,10 +655,8 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
@@ -696,10 +684,8 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
@@ -734,10 +720,8 @@ private slots:
         server.hiddenCount = 58;
         QVERIFY(server.start());
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -846,10 +830,8 @@ private slots:
         server.ordinaryCount = ordinaryCount;
         server.hiddenCount = hiddenCount;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {

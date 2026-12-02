@@ -177,10 +177,8 @@ private slots:
 
     void collectionUsesVisibleRegionalFullTimestamp()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const qint64 timestamp = localMs(QDate(2026, 11, 4), QTime(9, 45));
         auto post = makePost(backend.getStorage(), QStringLiteral("tttttttttttttttttttttttttt"),
                              QStringLiteral("user"), timestamp);
@@ -204,10 +202,8 @@ private slots:
 
     void dayDividerIsPresentationOnlyAndCanBeReclassified()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage(), QStringLiteral("dddddddddddddddddddddddddd"),
                              QStringLiteral("user"),
                              localMs(QDate(2026, 11, 4), QTime(12, 0)));
@@ -239,10 +235,8 @@ private slots:
 
     void dateDividerCaptionFollowsLightAndDarkPalettes()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage(),
             QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
@@ -316,10 +310,8 @@ private slots:
 
     void authorUsesSameSizeAsConfiguredChatFont()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
@@ -342,10 +334,8 @@ private slots:
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
@@ -386,10 +376,8 @@ private slots:
 
     void avatarToTextGapMatchesLeftInset()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("avatarspacingtestpost000001"),
@@ -434,10 +422,8 @@ private slots:
 
     void widgetCanMutateBetweenHeadAndContinuation()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("gggggggggggggggggggggggggg"),
@@ -512,10 +498,8 @@ private slots:
 
     void expandedQuickBarKeepsReactionButtonStableThroughClick()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(
             backend.getStorage(),
             QStringLiteral("iiiiiiiiiiiiiiiiiiiiiiiiii"),
@@ -568,10 +552,8 @@ private slots:
 
     void widgetKeepsSnapshotLeaseUntilDeferredDelete()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto snapshot = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("hhhhhhhhhhhhhhhhhhhhhhhhhh"),

@@ -53,4 +53,18 @@ public:
     }
 };
 
+// One ordinary account/session. Explicit multi-account and real login tests
+// continue to use AccountTestSession's static setup and retirement functions.
+struct SingleAccountTestSession
+{
+    explicit SingleAccountTestSession(const QString& id)
+        : account(AccountTestSession::createAccount(manager, id)),
+          session(AccountTestSession::create(account)), backend(*session) {}
+
+    AccountManager manager;
+    Account& account;
+    std::unique_ptr<Backend> session;
+    Backend& backend;
+};
+
 } // namespace Mattermost

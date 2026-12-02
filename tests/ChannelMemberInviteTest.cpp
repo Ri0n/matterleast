@@ -344,10 +344,8 @@ private slots:
         QVERIFY(server.start());
         server.failRoles = failure == 0;
         server.deletedRole = failure == 1;
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -366,10 +364,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -393,10 +389,8 @@ private slots:
         server.roleFixture = true;
         server.count = 4;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -445,10 +439,8 @@ private slots:
         server.roleFixture = true;
         server.existingMembers.insert(QStringLiteral("person04"));
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -517,10 +509,8 @@ private slots:
         server.count = 4;
         server.extraPermissions.append(QStringLiteral("manage_channel_roles"));
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -747,10 +737,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("member-dialog"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("member-dialog"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -780,10 +768,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -871,10 +857,8 @@ private slots:
 
     void rawEphemeralDispatchRoutesToConsumerOrFallback()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& ui = ServerUiService::instance(backend);
@@ -1030,10 +1014,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -1085,10 +1067,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel* channel = makeChannel(backend);
@@ -1137,10 +1117,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);
@@ -1187,10 +1165,8 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto* channel = makeChannel(backend);

@@ -42,10 +42,8 @@ class PostReactionInteractionTest : public QObject
 private slots:
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost post(
             QJsonObject {
@@ -88,10 +86,8 @@ private slots:
 
     void oneFloatingToolbarFollowsTheHoveredPost()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost first(
             QJsonObject {
@@ -160,10 +156,8 @@ private slots:
             ~PaletteRestore() { qApp->setPalette(original); }
         } restore {qApp->palette()};
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
         BackendPost post(
             QJsonObject {
@@ -303,10 +297,8 @@ private slots:
 
     void serverEmojiNameRemainsReactionIdentity()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz");
@@ -368,10 +360,8 @@ private slots:
 
     void customReactionSurvivesUntilEmojiRegistration()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("dddddddddddddddddddddddddd");
@@ -557,10 +547,8 @@ private slots:
 
     void liveReactionUpdateCommitsPostGeometry()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa");

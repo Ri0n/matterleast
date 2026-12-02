@@ -362,10 +362,8 @@ private slots:
         MLOptions::instance()->optionObject<bool>(
             FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)
             ->setValue(usePermalink);
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         QVERIFY(addChannel(backend, QStringLiteral("destination"),
                            QStringLiteral("P"), QStringLiteral("destination")));
         backend.getStorage().addUser(QJsonObject{

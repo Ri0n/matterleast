@@ -302,10 +302,8 @@ private slots:
 
     void ownEmojiOnlyCustomStatusAppearsOnPostHeader()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const QJsonObject customStatus {
             {QStringLiteral("emoji"), QStringLiteral("coffee")},
             {QStringLiteral("text"), QString()},
@@ -373,10 +371,8 @@ private slots:
 
     void lateProfileUpdatesAlreadyVisibleAuthor()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         auto post = makePost(backend.getStorage());
         QCOMPARE(post.author, nullptr);
 
@@ -419,10 +415,8 @@ private slots:
 
     void directChatSubscribesToLatePeerPresence()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         auto& storage = backend.getStorage();
         const QString selfId = QStringLiteral("local-user");
         QVERIFY(storage.addUser({{QStringLiteral("id"), selfId},
@@ -505,10 +499,8 @@ private slots:
 
     void dottedMentionsRemainClickableAfterBodyRebuild()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("post-widget-fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendUser* author = backend.getStorage().addUser(userJson());
         QVERIFY(author);
         auto post = BackendPost(QJsonObject {
