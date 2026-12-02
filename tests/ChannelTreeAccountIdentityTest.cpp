@@ -705,6 +705,8 @@ private slots:
         QCOMPARE(personal->data(SidebarItem::PresenceRole).toString(), storage.loginUser->status);
         auto* selfDm = storage.addDirectChannel({{"id", "personal"}, {"name", "self__self"}, {"type", "D"}});
         QVERIFY(selfDm);
+        // Storage admission itself is silent; Backend publishes this event.
+        emit storage.directChannels.onNewChannel(*selfDm);
         QCOMPARE(personal->data(SidebarItem::ChannelIdRole).toString(), selfDm->id);
         sources.detach(account.id(), true);
         peer->status = QStringLiteral("offline");
@@ -1069,7 +1071,13 @@ private slots:
             QStringLiteral("Zebra"));
         QCOMPARE(root->childCount(), 1);
         QCOMPARE(root->childNode(0), zebra);
+        tree.sidebarDragActive = true;
         secondAccount.conversations().setConversationSearchTerm({});
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(tree.pendingMergedRefresh);
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        QVERIFY(!tree.pendingMergedRefresh);
         QCOMPARE(root->childCount(), 2);
         QCOMPARE(root->childNode(1), zebra);
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));

@@ -243,7 +243,9 @@ void SidebarChannelSources::observeDirectUser(const QString& id, const BackendCh
     auto* user = owner ? owner->storage()->getUserById(channel.name) : nullptr;
     if (!user || !observeUser(id, *user))
         return;
-    auto* session = backend(id);
+    const auto source = _sources.constFind(id);
+    auto* session = source != _sources.cend() && source->sessionContext
+        ? source->backend.data() : nullptr;
     if (session && owner->backend() == session && session->loggedIn() && user->status.isEmpty())
         UserProfileService::instance(*session).ensureStatuses({user->id});
 }
@@ -298,7 +300,7 @@ void SidebarChannelSources::refreshPersonalRows(SidebarTreeModel& model, const Q
         return;
     const auto* channel = owner->storage()->getDirectChannelByUserId(self->id);
     for (auto it = model.teamRows().cbegin(); it != model.teamRows().cend(); ++it) {
-        if (it.key().first != id)
+        if (it.key().first != id || !it.value())
             continue;
         if (auto* row = sidebarPersonalRow(*it.value())) {
             row->setData(SidebarItem::PresenceRole, self->status);

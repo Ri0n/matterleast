@@ -680,15 +680,15 @@ void ChannelTree::onSidebarCategoriesChanged(const QString& accountId, const QSt
 
 void ChannelTree::populateSidebars(Backend& backend)
 {
-    auto* sidebar = sidebarContext(accountIdForBackend(&backend)).model;
-    if (!sidebar)
+    const QString accountId = accountIdForBackend(&backend);
+    if (accountId.isEmpty())
         return;
 
-    for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
-        // Multiple servers can legitimately use the same remote team ID.
-        if (it.value() && it.key().first == accountIdForBackend(&backend)) {
-            _sources.refreshTeam(it.key().first, it.key().second);
-        }
+    // Multiple servers can legitimately use the same remote team ID.
+    const auto keys = sidebarModel()->teamRows().keys();
+    for (const auto& key : keys) {
+        if (key.first == accountId)
+            _sources.refreshTeam(accountId, key.second);
     }
 }
 
