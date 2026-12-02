@@ -1404,11 +1404,11 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                 icon(QStringLiteral(":/icons/members")),
                 tr("View %1's profile").arg(post.author->getDisplayName()));
             connect(profileAction, &QAction::triggered, this, [this] {
-                if (!post.author || !session()) {
+                if (!post.author || !_account) {
                     return;
                 }
                 auto* dialog =
-                    new UserProfileDialog(*session(), *post.author, this, _account.data());
+                    new UserProfileDialog(*_account, *post.author, this);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             });
@@ -1531,10 +1531,10 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             icon(QStringLiteral(":/icons/members")),
             tr("View %1's profile").arg(post.author->getDisplayName()));
         connect(profileAction, &QAction::triggered, this, [this] {
-            if (!post.author || !session()) {
+            if (!post.author || !_account) {
                 return;
             }
-            auto* dialog = new UserProfileDialog(*session(), *post.author, this, _account.data());
+            auto* dialog = new UserProfileDialog(*_account, *post.author, this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
         });
@@ -2057,12 +2057,14 @@ void PostWidget::openUserProfile(const QString& username)
 {
     if (!session()) return;
     QPointer<PostWidget> guard(this);
+    const QPointer<Backend> requestSession(session());
     UserProfileService::instance(*session()).ensureUserByUsername(
-        username, [guard](const BackendUser* user) {
-            if (!guard || !user || !guard->session()) {
+        username, [guard, requestSession](const BackendUser* user) {
+            if (!guard || !guard->_account || !user || !requestSession
+                || guard->session() != requestSession.data()) {
                 return;
             }
-            UserProfileDialog::showTransient(*guard->session(), *user, guard, guard->_account.data());
+            UserProfileDialog::showTransient(*guard->_account, *user, guard);
         });
 }
 

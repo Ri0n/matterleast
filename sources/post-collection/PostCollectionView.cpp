@@ -794,6 +794,12 @@ void PostCollectionView::loadNextPage()
             return;
         }
 
+        // Coalesced GET cancellation is delivered by PostRepository before
+        // our sessionEnding slot runs. Preserve the request for rebinding.
+        if (!result.success && guard->_account && !guard->_account->posts().online()) {
+            guard->retryPage_ = true;
+            return;
+        }
         guard->loading = false;
         if (!result.success) {
             guard->serverHasMore = false;

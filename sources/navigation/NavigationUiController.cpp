@@ -557,8 +557,8 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
             delete page;
         }
     }
-    // The View retains its semantic destinations. They can become available
-    // again with a new Backend, but no tab retains a pointer to old Storage.
+    // The View retains semantic destinations and account-owned collections on
+    // suspension. Transport-dependent chat areas are still retired.
     syncSplitterEdgeGutters();
 }
 

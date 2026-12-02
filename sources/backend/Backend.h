@@ -63,7 +63,7 @@ class Backend: public QObject
     Q_OBJECT
 public:
 	explicit Backend (QObject *parent = nullptr);
-    // The composing owner supplies retained data and services; Backend has
+    // The composing owner supplies retained Storage; Backend has
     // no dependency on the type or lifetime policy of that owner.
     Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity);
     // End the session while preserving the externally supplied data store.
