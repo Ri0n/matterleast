@@ -330,7 +330,6 @@ private:
     void moveCategory(QTreeWidgetItem* item, const QString& targetCategoryId,
                       bool afterTarget);
 	void refreshSidebarTeam(const ScopedId& teamKey);
-    void verifySidebarTeam(const ScopedId& teamKey, quint64 mutation);
     void flushDeferredSidebarReconciles();
     struct SidebarContext {
         QString accountId;
@@ -390,7 +389,6 @@ private:
     QSet<ScopedId>                       pendingSidebarReconcileTeams;
     QSet<ScopedId>                       pendingSidebarRefreshTeams;
     QSet<ScopedId>                       pendingStoredChannelOpens;
-    QMap<ScopedId, quint64>              sidebarMutationGeneration;
 };
 
 } /* namespace Mattermost */

@@ -49,6 +49,14 @@ public:
     void moveChannelToCategory(const QString& teamId, const QString& channelId,
                                const QString& targetCategoryId,
                                std::function<void(bool)> callback = {});
+    // Semantic drag commands. Current channel is a view-local hint for the
+    // existing visibility policy; no presentation object is retained.
+    bool moveChannelRelative(const QString& teamId, const QString& sourceCategoryId,
+                             const QString& targetCategoryId, const QString& channelId,
+                             const QString& targetChannelId, bool afterTarget,
+                             bool explicitPosition, const QString& currentChannelId = {});
+    bool moveCategoryRelative(const QString& teamId, const QString& categoryId,
+                              const QString& targetCategoryId, bool afterTarget);
     void removeChannelFromCustomCategory(const QString& teamId,
                                          const QString& channelId,
                                          std::function<void(bool)> callback = {});
@@ -167,6 +175,8 @@ private:
                          std::function<void(const SidebarTeamState&)> callback,
                          std::function<void()> errorCallback, bool storeResponse);
     void rebuildMutedCategoryIndex();
+    void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
+                           const SidebarTeamState& optimistic, const QStringList& changedCategories);
 
     Storage& storage_;
     QPointer<Backend> backend;
@@ -177,6 +187,7 @@ private:
     QSet<QString> mutedCategoryChannelIds;
     QString _conversationSearchTerm;
     QMap<QString, SidebarTeamState> categoriesByTeam;
+    QHash<QString, quint64> sidebarMutationGeneration;
     ChannelActivityTracker activityTracker;
     // Only the latest server verification may issue a read receipt. Incoming
     // posts, explicit read/unread actions, and session resets invalidate it.

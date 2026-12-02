@@ -88,39 +88,6 @@ void moveChild(QTreeWidgetItem& parent, QTreeWidgetItem* child, int index)
 
 } // namespace
 
-void ChannelTree::verifySidebarTeam(const ScopedId& teamKey, quint64 mutation)
-{
-    Backend* owner = backendForAccount(teamKey.first);
-    if (!owner || sidebarMutationGeneration.value(teamKey) != mutation)
-        return;
-
-    BackendTeam* team = owner->getStorage().getTeamById(teamKey.second);
-    if (!team)
-        return;
-
-    QPointer<ChannelTree> guard(this);
-    QPointer<Backend> ownerGuard(owner);
-    auto* model = sidebarContext(teamKey.first).model;
-    if (!model)
-        return;
-    model->retrieveCategories(
-        *team,
-        [guard, ownerGuard, teamKey, mutation](const SidebarTeamState& serverState) {
-            if (!guard || !ownerGuard
-                || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-                || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-                return;
-            auto* sidebar = guard->sidebarContext(teamKey.first).model;
-            if (!sidebar)
-                return;
-            sidebar->applyLocalTeamState(teamKey.second, serverState);
-            if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
-                guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, serverState);
-        },
-        {},
-        false);
-}
-
 void ChannelTree::flushDeferredSidebarReconciles()
 {
     if (sidebarDragActive) {

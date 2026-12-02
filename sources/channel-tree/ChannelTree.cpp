@@ -1921,87 +1921,18 @@ void ChannelTree::moveChannel(ChannelItem* item,
 {
     if (!item || !item->parent() || targetCategoryId.isEmpty())
         return;
-    Backend* owner = backendForRow(item);
+    auto* owner = backendForRow(item);
     if (!owner)
         return;
-
-    QTreeWidgetItem* sourceCategoryItem = item->parent();
-    const QString teamId = sourceCategoryItem->data(0, ItemTeamIdRole).toString();
-    const ScopedId teamKey = scopedId(teamId, item);
-    auto* model = sidebarContext(teamKey.first).model;
+    const auto* parent = item->parent();
+    const QString teamId = parent->data(0, ItemTeamIdRole).toString();
+    auto* model = sidebarContext(scopedId(teamId, item).first).model;
     if (!model)
         return;
-    auto& sidebar = *model;
-    SidebarTeamState* state = sidebar.teamState(teamId);
-    if (!state) {
-        return;
-    }
-
-    const QString sourceCategoryId = sourceCategoryItem->data(0, ItemIdRole).toString();
-    const QString channelId = item->data(0, ItemIdRole).toString();
-    const SidebarTeamState before = *state;
     const auto* current = currentChannelFor(owner->getStorage());
-    const auto prepared = prepareSidebarChannelMove(
-        before, teamId, sourceCategoryId, targetCategoryId, channelId,
-        targetChannelId, afterTarget, explicitPosition,
-        [&sidebar, current](const SidebarCategory& category, bool applySearch) {
-            return sidebar.visibleChannelIds(category, applySearch, current);
-        });
-    if (!prepared)
-        return;
-
-    const SidebarTeamState& optimistic = *prepared;
-    const bool sameCategory = sourceCategoryId == targetCategoryId;
-    const quint64 mutation = ++sidebarMutationGeneration[teamKey];
-    sidebar.applyLocalTeamState(teamId, optimistic);
-    if (TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr)) {
-        if (const SidebarTeamState* local = sidebar.teamState(teamId))
-            reconcileTeamSidebar(*owner, *teamItem, *local);
-    }
-
-    QPointer<ChannelTree> guard(this);
-    QPointer<Backend> ownerGuard(owner);
-    auto verify = [guard, ownerGuard, teamKey, mutation] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-    auto rollback = [guard, ownerGuard, teamKey, mutation, before] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        auto* currentSidebar = guard->sidebarContext(teamKey.first).model;
-        if (!currentSidebar)
-            return;
-        currentSidebar->applyLocalTeamState(teamKey.second, before);
-        if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
-            guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
-        // The rollback is immediate; the GET is only an authoritative check
-        // and is reconciled incrementally when it arrives.
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-
-    if (sameCategory) {
-        const SidebarCategory payload = *optimistic.category(sourceCategoryId);
-        sidebar.updateCategory(
-            payload,
-            [verify](const SidebarCategory&) { verify(); },
-            rollback,
-            false);
-    } else {
-        const QVector<SidebarCategory> payload {
-            *optimistic.category(sourceCategoryId),
-            *optimistic.category(targetCategoryId),
-        };
-        sidebar.updateCategories(
-            teamId, payload,
-            [verify](const SidebarTeamState&) { verify(); },
-            rollback,
-            false);
-    }
+    model->moveChannelRelative(teamId, parent->data(0, ItemIdRole).toString(),
+        targetCategoryId, item->data(0, ItemIdRole).toString(), targetChannelId,
+        afterTarget, explicitPosition, current ? current->id : QString());
 }
 
 bool ChannelTree::resolveChannelDropTarget(QTreeWidgetItem* source,
@@ -2054,63 +1985,13 @@ void ChannelTree::moveCategory(QTreeWidgetItem* item,
                                bool afterTarget)
 {
     if (!item || targetCategoryId.isEmpty()
-        || item->data(0, ItemKindRole).toInt() != CategoryItemKind)
+        || item->data(0, ItemKindRole).toInt() != CategoryItemKind
+        || !backendForRow(item))
         return;
-    Backend* owner = backendForRow(item);
-    if (!owner)
-        return;
-
     const QString teamId = item->data(0, ItemTeamIdRole).toString();
-    const QString categoryId = item->data(0, ItemIdRole).toString();
-    const ScopedId teamKey = scopedId(teamId, item);
-    auto* model = sidebarContext(teamKey.first).model;
-    if (!model)
-        return;
-    auto& sidebar = *model;
-    SidebarTeamState* state = sidebar.teamState(teamId);
-    if (!state || categoryId.isEmpty() || !state->category(categoryId)
-        || !state->category(targetCategoryId)) {
-        return;
-    }
-
-    const SidebarTeamState before = *state;
-    SidebarTeamState optimistic = before;
-    if (!reorderSidebarCategory(optimistic.order, categoryId,
-                                targetCategoryId, afterTarget)) {
-        return;
-    }
-
-    const quint64 mutation = ++sidebarMutationGeneration[teamKey];
-    sidebar.applyLocalTeamState(teamId, optimistic);
-    if (TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr))
-        reconcileTeamSidebar(*owner, *teamItem, optimistic);
-
-    QPointer<ChannelTree> guard(this);
-    QPointer<Backend> ownerGuard(owner);
-    auto rollback = [guard, ownerGuard, teamKey, mutation, before] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        auto* currentSidebar = guard->sidebarContext(teamKey.first).model;
-        if (!currentSidebar)
-            return;
-        currentSidebar->applyLocalTeamState(teamKey.second, before);
-        if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
-            guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-
-    sidebar.updateCategoryOrder(
-        teamId, optimistic.order,
-        [guard, ownerGuard, teamKey, mutation] {
-            if (guard && ownerGuard
-                && guard->backendForAccount(teamKey.first) == ownerGuard.data()
-                && guard->sidebarMutationGeneration.value(teamKey) == mutation)
-                guard->verifySidebarTeam(teamKey, mutation);
-        },
-        rollback,
-        false);
+    if (auto* model = sidebarContext(scopedId(teamId, item).first).model)
+        model->moveCategoryRelative(teamId, item->data(0, ItemIdRole).toString(),
+                                    targetCategoryId, afterTarget);
 }
 
 bool ChannelTree::resolveCategoryDropTarget(QTreeWidgetItem* source,

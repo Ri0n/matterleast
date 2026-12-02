@@ -171,6 +171,7 @@ void ConversationsManager::detachBackend(Backend& session)
     ++preferenceRequestGeneration;
     ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
+    sidebarMutationGeneration.clear();
     delete sessionConnections.data();
     if (httpConnector) {
         httpConnector->reset();
@@ -218,6 +219,7 @@ void ConversationsManager::clear()
     mutedCategoryChannelIds.clear();
     _conversationSearchTerm.clear();
     categoriesByTeam.clear();
+    sidebarMutationGeneration.clear();
     activityTracker.clear();
     _pendingDeletedUnreadChecks.clear();
     pendingReadCheckpoints_.clear();

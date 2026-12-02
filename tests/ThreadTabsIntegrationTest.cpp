@@ -150,6 +150,9 @@ public:
     bool failUnreadThreadSnapshot = false;
     bool emptyThreadSnapshot = false;
     bool malformedCategorySnapshot = false;
+    bool rejectSidebarMutation = false;
+    QJsonObject sidebarMutationSnapshot;
+    QList<QJsonDocument> sidebarMutations;
     Server()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -160,8 +163,21 @@ public:
                     const QByteArray input = socket->property("input").toByteArray() + socket->readAll();
                     socket->setProperty("input", input);
                     if (!input.contains("\r\n\r\n") || socket->property("replied").toBool()) return;
-                    socket->setProperty("replied", true);
                     const QUrl url(QString::fromUtf8(input.split(' ').value(1)));
+                    const bool sidebarPut = !sidebarMutationSnapshot.isEmpty()
+                        && input.startsWith("PUT ") && url.path().contains("/channels/categories");
+                    QJsonDocument sidebarPayload;
+                    if (sidebarPut) {
+                        const int end = input.indexOf("\r\n\r\n");
+                        int length = 0;
+                        for (const auto& line : input.left(end).split('\n')) {
+                            if (line.toLower().startsWith("content-length:"))
+                                length = line.mid(line.indexOf(':') + 1).trimmed().toInt();
+                        }
+                        if (input.size() < end + 4 + length) return;
+                        sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
+                    }
+                    socket->setProperty("replied", true);
                     const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
                     QByteArray body = "[]";
                     bool failed = false;
@@ -169,7 +185,28 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (threadSnapshotFixture && url.path().endsWith("/threads")) {
+                    if (sidebarPut) {
+                        sidebarMutations.append(sidebarPayload);
+                        failed = rejectSidebarMutation;
+                        if (!failed) {
+                            if (url.path().endsWith("/order")) {
+                                sidebarMutationSnapshot.insert("order", sidebarPayload.array());
+                            } else {
+                                QJsonArray categories = sidebarMutationSnapshot.value("categories").toArray();
+                                const QJsonArray updates = sidebarPayload.isArray()
+                                    ? sidebarPayload.array() : QJsonArray{sidebarPayload.object()};
+                                for (const auto& update : updates) {
+                                    const QString id = update.toObject().value("id").toString();
+                                    for (int i = 0; i < categories.size(); ++i) {
+                                        if (categories.at(i).toObject().value("id").toString() == id)
+                                            categories.replace(i, update);
+                                    }
+                                }
+                                sidebarMutationSnapshot.insert("categories", categories);
+                            }
+                        }
+                        body = sidebarPayload.toJson(QJsonDocument::Compact);
+                    } else if (threadSnapshotFixture && url.path().endsWith("/threads")) {
                         const bool unread = QUrlQuery(url).queryItemValue("unread") == "true";
                         failed = unread && failUnreadThreadSnapshot;
                         QJsonArray threads;
@@ -208,7 +245,9 @@ public:
                         body = QJsonDocument(channels).toJson(QJsonDocument::Compact);
                     } else if (startupChannels && url.path().endsWith("/channels/categories")) {
                         ++sidebarCategoryRequests;
-                        body = malformedCategorySnapshot ? R"({"categories":[{"type":"custom"}],"order":[]})" : secondChannel
+                        body = !sidebarMutationSnapshot.isEmpty()
+                            ? QJsonDocument(sidebarMutationSnapshot).toJson(QJsonDocument::Compact)
+                            : malformedCategorySnapshot ? R"({"categories":[{"type":"custom"}],"order":[]})" : secondChannel
                             ? R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel","channel_other"]}],"order":["dm"]})"
                             : R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}],"order":["dm"]})";
                     }
@@ -1419,6 +1458,65 @@ private slots:
         QVERIFY(rejected);
         QVERIFY(!accepted);
         QVERIFY(conversations.teamState("team")->category("dm"));
+    }
+
+    void sidebarDropTransactionsDoNotDependOnAWidget()
+    {
+        Server server;
+        server.startupChannels = true;
+        server.sidebarMutationSnapshot = QJsonDocument::fromJson(R"({
+            "categories":[
+                {"id":"source","team_id":"team","type":"custom","sorting":"manual","channel_ids":["channel"]},
+                {"id":"target","team_id":"team","type":"custom","sorting":"manual","channel_ids":["channel_other"]}
+            ],"order":["source","target"]})").object();
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-mutation"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel_other"}, {"type", "G"}}));
+        auto& sidebar = account.conversations();
+        bool loaded = false;
+        sidebar.retrieveCategories(*team, [&](const SidebarTeamState&) { loaded = true; });
+        QTRY_VERIFY(loaded);
+        QSignalSpy changes(&sidebar, &ConversationsManager::categoriesChanged);
+
+        QVERIFY(sidebar.moveChannelRelative("team", "source", "target",
+                                            "channel", "channel_other", false, true));
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel", "channel_other"}));
+        QVERIFY(sidebar.teamState("team")->category("source")->channelIds.isEmpty());
+        QTRY_COMPARE(server.sidebarMutations.size(), 1);
+        QTRY_VERIFY(changes.size() >= 2); // optimistic state and verified GET
+        const auto move = server.sidebarMutations.first().array();
+        QCOMPARE(move.size(), 2);
+        QCOMPARE(move.at(0).toObject().value("channel_ids").toArray().size(), 0);
+        QCOMPARE(move.at(1).toObject().value("channel_ids").toArray(),
+                 (QJsonArray{"channel", "channel_other"}));
+
+        changes.clear();
+        server.rejectSidebarMutation = true;
+        QVERIFY(sidebar.moveChannelRelative("team", "target", "target",
+                                            "channel", "channel_other", true, true));
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel_other", "channel"}));
+        QTRY_COMPARE(server.sidebarMutations.size(), 2);
+        QTRY_VERIFY(changes.size() >= 3); // optimistic, immediate rollback, GET
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel", "channel_other"}));
+
+        changes.clear();
+        server.rejectSidebarMutation = false;
+        QVERIFY(sidebar.moveCategoryRelative("team", "target", "source", false));
+        QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
+        QTRY_COMPARE(server.sidebarMutations.size(), 3);
+        QTRY_VERIFY(changes.size() >= 2);
+        QCOMPARE(server.sidebarMutations.last().array(), (QJsonArray{"target", "source"}));
+        QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
     }
 
     void failedThreadSnapshotDoesNotDiscardUnreadState()
