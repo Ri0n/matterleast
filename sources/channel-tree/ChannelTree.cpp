@@ -866,18 +866,6 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
     }
 }
 
-void ChannelTree::updateChannelLabel(SidebarTreeNode& row, const BackendChannel& channel,
-                                     const QString& label)
-{
-    const bool typeChanged = row.data(ItemChannelTypeRole).isValid()
-        && row.data(ItemChannelTypeRole).toInt() != channel.type;
-    row.setText(label);
-    row.setData(ItemChannelTypeRole, channel.type);
-    if (channel.type != BackendChannel::directChannel
-        && (typeChanged || row.data(Qt::DecorationRole).value<QIcon>().isNull()))
-        row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
-}
-
 void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
 {
     const QString accountId = accountIdForBackend(&owner);

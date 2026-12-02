@@ -10,6 +10,7 @@
  */
 
 #include "ChannelTree.h"
+#include "ChannelIcons.h"
 
 #include "backend/types/BackendChannel.h"
 #include "backend/Backend.h"
@@ -29,7 +30,9 @@ void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& 
         if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
             continue;
         }
-        updateChannelLabel(*row, *channel, channel->display_name);
+        // The source has already updated semantic roles. Only desktop decoration remains.
+        if (channel->type != BackendChannel::directChannel)
+            row->setData(Qt::DecorationRole, ChannelIcons::conversation(channel->type));
     }
     if (channel->type == BackendChannel::directChannel
         || channel->type == BackendChannel::groupChannel)

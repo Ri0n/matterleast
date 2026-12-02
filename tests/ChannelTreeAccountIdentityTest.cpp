@@ -672,10 +672,18 @@ private slots:
         QVERIFY(sources.reconcileTeam(account.id(), *team, state, false, nullptr, {}).created.isEmpty());
         QCOMPARE(model.node(retained), row);
 
+        auto* duplicate = sources.insertChannel(account.id(), category.teamId,
+                                                *model.rootNode(), *channel);
+        QVERIFY(duplicate);
         QSignalSpy updates(&sources, &SidebarChannelSources::channelChanged);
+        channel->display_name = QStringLiteral("Renamed group");
         emit channel->onUpdated();
         QCOMPARE(updates.count(), 1);
         QCOMPARE(updates.first().at(0).toString(), account.id());
+        QCOMPARE(retained.data(Qt::DisplayRole).toString(), channel->display_name);
+        QCOMPARE(duplicate->text(), channel->display_name);
+        QCOMPARE(model.node(retained), row);
+        delete duplicate;
         category.channelIds.clear();
         state.categories[category.id] = category;
         sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});

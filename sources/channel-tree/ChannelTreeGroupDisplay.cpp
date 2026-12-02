@@ -1,11 +1,5 @@
 #include "ChannelTree.h"
 
-#include <QPointer>
-
-#include "backend/Backend.h"
-#include "backend/Storage.h"
-#include "backend/UserProfileService.h"
-#include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
 
@@ -22,33 +16,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
         return;
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
-    Backend* owner = backendForAccount(key.first);
-    if (!owner || channelId.isEmpty())
-        return;
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
-    if (!channel || channel->type != BackendChannel::groupChannel)
-        return;
-
-    QPointer<ChannelTree> treeGuard(this);
-    QPointer<Backend> ownerGuard(owner);
-    QPointer<BackendChannel> channelGuard(channel);
-    UserProfileService::instance(*owner).ensureGroupChannelMembers(
-        *channel, [treeGuard, ownerGuard, channelGuard, key] {
-            if (!treeGuard || !ownerGuard || !channelGuard
-                || treeGuard->backendForAccount(key.first) != ownerGuard.data())
-                return;
-
-            const auto rows = treeGuard->sidebarModel()->channelRows().value(key);
-            for (SidebarTreeNode* row : rows) {
-                if (!row || treeGuard->backendForRow(row) != ownerGuard.data()
-                    || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel)
-                    continue;
-                treeGuard->updateChannelLabel(*row, *channelGuard, channelGuard->display_name);
-            }
-
-            if (treeGuard->viewport())
-                treeGuard->viewport()->update();
-        });
+    _sources.ensureGroupChannelDisplayName(key.first, key.second);
 }
 
 } // namespace Mattermost

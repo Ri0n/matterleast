@@ -242,8 +242,6 @@ private:
 	void showContextMenu (const QPoint& pos);
     void showConversationContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
     void showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
-    static void updateChannelLabel(SidebarTreeNode& row, const BackendChannel& channel,
-                                   const QString& label);
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
     void handleChannelUpdated(const QString& accountId, const QString& channelId);
     void bindDirectUser(Backend& backend, BackendUser& user);

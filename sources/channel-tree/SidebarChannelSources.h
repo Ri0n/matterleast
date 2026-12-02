@@ -38,8 +38,9 @@ public:
     void observeChannel(const QString& id, BackendChannel& channel);
     bool observeUser(const QString& id, BackendUser& user);
     QStringList observedUserIds(const QString& id) const;
-    // Connect semantic activity updates directly to the projection model.
+    // Connect live semantic updates directly to the projection model.
     void bindActivity(SidebarTreeModel& model);
+    void ensureGroupChannelDisplayName(const QString& accountId, const QString& channelId);
     static SidebarChannelData channelData(const BackendChannel& channel,
                                           ConversationsManager& conversations);
     SidebarTeamReconcileResult reconcileTeam(

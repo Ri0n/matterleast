@@ -276,6 +276,16 @@ QStringList SidebarChannelSources::observedUserIds(const QString& id) const
 
 void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
 {
+    connect(this, &SidebarChannelSources::channelChanged, &model,
+        [this, &model](const QString& id, const QString& channelId) {
+            auto* owner = account(id);
+            const auto* channel = owner ? owner->storage()->getChannelById(channelId) : nullptr;
+            if (!channel)
+                return;
+            const auto data = channelData(*channel, owner->conversations());
+            for (auto* row : model.channelRows().value({id, channelId}))
+                applySidebarChannelData(*row, data);
+        });
     connect(this, &SidebarChannelSources::channelMutedChanged, &model,
         [&model](const QString& id, const QString& channelId, bool muted) {
             model.setChannelRole({id, channelId}, SidebarItem::MutedRole, muted);
@@ -310,6 +320,27 @@ void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
                     model.setChannelRole(key, SidebarItem::MentionedRole, sidebar.hasUnreadMention(key.second));
                 }
             }
+        });
+}
+
+void SidebarChannelSources::ensureGroupChannelDisplayName(const QString& id, const QString& channelId)
+{
+    auto* session = backend(id);
+    auto* channel = session ? session->getStorage().getChannelById(channelId) : nullptr;
+    if (!channel || channel->type != BackendChannel::groupChannel)
+        return;
+
+    const QPointer<SidebarChannelSources> self(this);
+    const QPointer<Backend> sessionGuard(session);
+    const QPointer<BackendChannel> channelGuard(channel);
+    UserProfileService::instance(*session).ensureGroupChannelMembers(
+        *channel, [self, sessionGuard, channelGuard, id, channelId] {
+            if (!self || !sessionGuard || !channelGuard
+                || self->backend(id) != sessionGuard.data())
+                return;
+            auto* owner = self->account(id);
+            if (owner && owner->storage()->getChannelById(channelId) == channelGuard.data())
+                emit self->channelChanged(id, channelId);
         });
 }
 

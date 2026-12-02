@@ -80,7 +80,9 @@ QString destinationId(int destination)
     }
 }
 
-void applyChannelData(SidebarTreeNode& row, const SidebarChannelData& data)
+} // namespace
+
+void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& data)
 {
     row.setText(data.label);
     row.setData(SidebarItem::ChannelTypeRole, data.type);
@@ -89,8 +91,6 @@ void applyChannelData(SidebarTreeNode& row, const SidebarChannelData& data)
     row.setData(SidebarItem::UnreadRole, data.unread);
     row.setData(SidebarItem::MentionedRole, data.mentioned);
 }
-
-} // namespace
 
 SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& accountId,
                                       const QString& teamId, const QString& channelId,
@@ -102,7 +102,7 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
     row->setData(SidebarItem::AccountIdRole, accountId);
     row->setData(SidebarItem::TeamIdRole, teamId);
     row->setFlags((row->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
-    applyChannelData(*row, data);
+    applySidebarChannelData(*row, data);
     parent.addChild(row);
     return row;
 }
@@ -283,7 +283,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
             } else {
                 if (row->data(SidebarItem::ChannelTypeRole).toInt() != channel->type)
                     result.typeChanged.push_back(row);
-                applyChannelData(*row, *channel);
+                applySidebarChannelData(*row, *channel);
             }
             moveChild(*categoryItem, row, rowIndex++);
             const bool excluded = matches != projection.searchMatches.cend() && !matches->contains(channelId);
@@ -347,7 +347,7 @@ SidebarTeamReconcileResult reconcileSidebarMergedConversations(
         } else {
             if (row->data(SidebarItem::ChannelTypeRole).toInt() != entry.data.type)
                 result.typeChanged.push_back(row);
-            applyChannelData(*row, entry.data);
+            applySidebarChannelData(*row, entry.data);
         }
         root.insertChild(position++, row);
     }
