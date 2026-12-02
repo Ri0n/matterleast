@@ -3012,14 +3012,19 @@ private slots:
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
-        QSystemTrayIcon tray;
         QVector<Backend*> queried;
-        AccountNotifications notifications(NotificationManager::instance(tray), plugins,
-            [&queried](Backend& owner, const QString& channelId, const QString& root) {
+        QVector<NotificationTarget> delivered;
+        AccountNotifications notifications(plugins,
+            [&queried, &first](Backend& owner, const QString& channelId, const QString& root) {
                 if (channelId == "channel" && root.isEmpty())
                     queried.append(&owner);
-                return true; // No actual desktop popup required by the test.
-            }, {});
+                return &owner == &first;
+            });
+        connect(&notifications, &AccountNotifications::notificationRequested, &notifications,
+                [&delivered](const QString&, const QString&, const NotificationTarget& target, bool attention) {
+            QVERIFY(attention);
+            delivered.append(target);
+        });
         notifications.watch(accountA);
         notifications.watch(accountA); // Repeated registration is idempotent.
         notifications.watch(accountB);
@@ -3035,11 +3040,15 @@ private slots:
         QCOMPARE(queried.size(), 2);
         QCOMPARE(queried.at(0), &first);
         QCOMPARE(queried.at(1), &second);
+        QCOMPARE(delivered.size(), 1);
+        QCOMPARE(delivered.front().accountSession.data(), static_cast<QObject*>(&second));
         notifications.unwatch(&first);
         send(first);
         send(second);
         QCOMPARE(queried.size(), 3);
         QCOMPARE(queried.last(), &second);
+        QCOMPARE(delivered.size(), 2);
+        QCOMPARE(delivered.last().accountSession.data(), static_cast<QObject*>(&second));
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()

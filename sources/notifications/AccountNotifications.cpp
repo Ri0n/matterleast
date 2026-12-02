@@ -1,17 +1,9 @@
 #include "AccountNotifications.h"
 
 #include <utility>
-#include <QApplication>
 #include <QDateTime>
-#include <QUrl>
-#include "build-config.h"
-#if BUILD_MULTIMEDIA
-#include <QSoundEffect>
-#endif
 #include <QPointer>
-#include <QWidget>
-
-#include "NotificationManager.h"
+#include <QTimer>
 #include "RootNotificationPolicy.h"
 #include "DesktopPostFreshnessPolicy.h"
 #include "Settings.h"
@@ -29,30 +21,28 @@
 
 namespace Mattermost {
 
-AccountNotifications::AccountNotifications(NotificationManager& notifications,
-                                                   PluginManager& plugins,
-                                                   Visibility visible, Window window,
-                                                   QObject* parent)
-    : QObject(parent), notifications_(notifications), plugins_(plugins),
-      visible_(std::move(visible)), window_(std::move(window))
+AccountNotifications::AccountNotifications(PluginManager& plugins, Visibility visible,
+                                           QObject* parent)
+    : QObject(parent), plugins_(plugins), visible_(std::move(visible))
 {
-    ringTimer_.setInterval(2600);
-    connect(&ringTimer_, &QTimer::timeout, this, &AccountNotifications::playRingtone);
     connect(&plugins_, &PluginManager::incomingCallStarted,
             this, &AccountNotifications::incomingCall);
     connect(&plugins_, &PluginManager::incomingCallClosed, this,
             [this](const QString& accountId, const QString& callId) {
         if (auto* source = sourceForAccount(accountId)) {
             stopRinging(source, callId);
-            notifications_.closeIncomingCall(*source, callId);
+            emit callClosed(*source, callId);
         }
     });
-    connect(&notifications_, &NotificationManager::incomingCallAnswered, this,
-            [this](const NotificationTarget& target, bool accept) {
-        auto* source = qobject_cast<Backend*>(target.accountSession.data());
-        if (!source || !subscriptions_.contains(source)) return;
-        plugins_.answerIncomingCall(plugins_.accountId(*source), target.callId, accept);
-    });
+}
+
+void AccountNotifications::answerIncomingCall(const NotificationTarget& target, bool accept)
+{
+    auto* source = qobject_cast<Backend*>(target.accountSession.data());
+    const auto subscription = subscriptions_.value(source);
+    if (!source || target.callId.isEmpty() || !subscription.owner
+        || subscription.owner->backend() != source) return;
+    plugins_.answerIncomingCall(plugins_.accountId(*source), target.callId, accept);
 }
 
 AccountNotifications::~AccountNotifications()
@@ -80,7 +70,7 @@ void AccountNotifications::watch(Account& owner)
     });
     connect(&ServerUiService::instance(source), &ServerUiService::ephemeralMessageReceived,
             context, [this](const QString& message) {
-        notifications_.show(tr("Mattermost"), message, NotificationTarget{});
+        emit notificationRequested(tr("Mattermost"), message, NotificationTarget{}, false);
     });
 }
 
@@ -89,9 +79,10 @@ void AccountNotifications::unwatch(const Backend* source)
     const auto subscription = subscriptions_.take(source);
     delete subscription.context;
     if (subscription.source)
-        notifications_.clearAccountSession(*subscription.source);
+        emit sessionCleared(*subscription.source);
+    const bool wasRinging = !ringing_.isEmpty();
     ringing_.remove(source);
-    stopRingtoneIfIdle();
+    if (wasRinging && ringing_.isEmpty()) emit ringingChanged(false);
 }
 
 Backend* AccountNotifications::sourceForAccount(const QString& accountId) const
@@ -116,19 +107,17 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     // Account + call ID is the key, not a server-wide call ID alone. A late
     // timeout for a previous invitation cannot stop a replacement.
     const quint64 generation = ++callGeneration_;
+    const bool wasRinging = !ringing_.isEmpty();
     ringing_[source].insert(call.id, generation);
-    if (!ringTimer_.isActive()) {
-        playRingtone();
-        ringTimer_.start();
-    }
+    if (!wasRinging) emit ringingChanged(true);
     QPointer<Backend> guard(source);
     QTimer::singleShot(30000, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
     });
-    notifications_.show(tr("Incoming audio call"), callerName,
-                        {call.channelId, call.postId,
-                         call.threadId == call.postId ? QString() : call.threadId,
-                         call.id, source});
+    emit notificationRequested(tr("Incoming audio call"), callerName,
+                               {call.channelId, call.postId,
+                                call.threadId == call.postId ? QString() : call.threadId,
+                                call.id, source}, false);
 }
 
 void AccountNotifications::stopRinging(const Backend* source, const QString& callId,
@@ -142,32 +131,7 @@ void AccountNotifications::stopRinging(const Backend* source, const QString& cal
     account->erase(invitation);
     if (account->isEmpty())
         ringing_.erase(account);
-    stopRingtoneIfIdle();
-}
-
-void AccountNotifications::playRingtone()
-{
-#if BUILD_MULTIMEDIA
-    if (!ringtone_) {
-        ringtone_ = new QSoundEffect(this);
-        ringtone_->setVolume(0.45f);
-        ringtone_->setSource(QUrl(QStringLiteral("qrc:/sounds/incoming-call.wav")));
-    }
-    if (ringtone_->status() != QSoundEffect::Error) {
-        ringtone_->play();
-        return;
-    }
-#endif
-    QApplication::beep();
-}
-
-void AccountNotifications::stopRingtoneIfIdle()
-{
-    if (!ringing_.isEmpty()) return;
-    ringTimer_.stop();
-#if BUILD_MULTIMEDIA
-    if (ringtone_) ringtone_->stop();
-#endif
+    if (ringing_.isEmpty()) emit ringingChanged(false);
 }
 
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,
@@ -267,12 +231,8 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
         title = post.getDisplayAuthorName() + " posted in '" + channel.display_name + "'";
     }
 
-    notifications_.show(title, post.message,
-                        NotificationTarget {channel.id, post.id, post.root_id, {}, &source});
-    // Taskbar urgency belongs to the actual application window, not to a
-    // hidden account's presentation.
-    if (auto* window = window_ ? window_() : nullptr)
-        notifications_.requestTaskbarAttention(*window);
+    emit notificationRequested(title, post.message,
+                               {channel.id, post.id, post.root_id, {}, &source}, true);
 }
 
 
