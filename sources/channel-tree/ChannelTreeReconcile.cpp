@@ -27,7 +27,7 @@ void ChannelTree::flushDeferredSidebarReconciles()
     }
     if (pendingSidebarReconcileTeams.isEmpty()
         && pendingSidebarRefreshTeams.isEmpty()
-        && pendingStoredChannelOpens.isEmpty()) {
+        && pendingStoredChannelOpens.isEmpty() && !pendingMergedRefresh) {
         return;
     }
 
@@ -37,6 +37,8 @@ void ChannelTree::flushDeferredSidebarReconciles()
     pendingSidebarReconcileTeams.clear();
     pendingSidebarRefreshTeams.clear();
     pendingStoredChannelOpens.clear();
+    const bool refreshMerged = pendingMergedRefresh;
+    pendingMergedRefresh = false;
 
     for (const ScopedId& teamKey : pendingReconciles) {
         const auto context = sidebarContext(teamKey.first);
@@ -56,6 +58,8 @@ void ChannelTree::flushDeferredSidebarReconciles()
     // only after the drag-owned tree structure has been released.
     for (const ScopedId& channelKey : pendingOpens)
         openStoredChannelForAccount(channelKey.second, channelKey.first);
+    if (refreshMerged)
+        refreshMergedConversations();
 }
 
 void ChannelTree::destroySidebarRow(SidebarTreeNode* item)

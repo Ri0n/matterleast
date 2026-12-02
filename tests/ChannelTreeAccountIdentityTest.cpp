@@ -13,6 +13,7 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
+#include "backend/types/BackendUser.h"
 #include "channel-tree/SidebarItem.h"
 
 using namespace Mattermost;
@@ -684,6 +685,33 @@ private slots:
         QCOMPARE(duplicate->text(), channel->display_name);
         QCOMPARE(model.node(retained), row);
         delete duplicate;
+
+        // Presence and Personal are semantic data, not decoration side effects.
+        auto* peer = storage.addUser({{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(peer);
+        auto* dm = storage.addDirectChannel({{"id", "dm"}, {"name", "self__peer"}, {"type", "D"}});
+        QVERIFY(dm);
+        auto* dmRow = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
+        auto* dmDuplicate = sources.insertChannel(account.id(), category.teamId, *model.rootNode(), *dm);
+        QVERIFY(dmRow && dmDuplicate);
+        peer->status = QStringLiteral("away");
+        emit peer->onStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::PresenceRole).toString(), peer->status);
+        QCOMPARE(dmDuplicate->data(SidebarItem::PresenceRole).toString(), peer->status);
+        auto* personal = sidebarPersonalRow(*team);
+        QVERIFY(personal);
+        storage.loginUser->status = QStringLiteral("dnd");
+        emit storage.loginUser->onStatusChanged();
+        QCOMPARE(personal->data(SidebarItem::PresenceRole).toString(), storage.loginUser->status);
+        auto* selfDm = storage.addDirectChannel({{"id", "personal"}, {"name", "self__self"}, {"type", "D"}});
+        QVERIFY(selfDm);
+        QCOMPARE(personal->data(SidebarItem::ChannelIdRole).toString(), selfDm->id);
+        sources.detach(account.id(), true);
+        peer->status = QStringLiteral("offline");
+        emit peer->onStatusChanged();
+        QCOMPARE(dmRow->data(SidebarItem::PresenceRole).toString(), peer->status);
+        delete dmRow;
+        delete dmDuplicate;
         category.channelIds.clear();
         state.categories[category.id] = category;
         sources.reconcileTeam(account.id(), *team, state, false, nullptr, {});

@@ -92,6 +92,17 @@ void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& dat
     row.setData(SidebarItem::MentionedRole, data.mentioned);
 }
 
+SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team)
+{
+    for (int i = 0; i < team.childCount(); ++i) {
+        auto* row = team.childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination
+            && row->data(SidebarItem::DestinationRole).toInt() == SidebarItem::PersonalDestination)
+            return row;
+    }
+    return nullptr;
+}
+
 SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& accountId,
                                       const QString& teamId, const QString& channelId,
                                       const SidebarChannelData& data)

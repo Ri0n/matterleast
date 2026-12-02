@@ -21,6 +21,7 @@ struct SidebarChannelData {
 
 // Update the same semantic roles for newly reconciled and live channel rows.
 void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& data);
+SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team);
 
 struct SidebarTeamReconcileInput {
     QHash<int, QString> destinationLabels;

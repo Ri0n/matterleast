@@ -51,7 +51,6 @@
 
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
@@ -172,11 +171,11 @@ ChannelTree::ChannelTree (QWidget* parent)
             refreshMergedConversations();
         }
     });
+    _sources.bindActivity(*sidebarModel());
     connect(&_sources, &SidebarChannelSources::directConversationsChanged,
             this, &ChannelTree::refreshMergedConversations);
     connect(&_sources, &SidebarChannelSources::categoriesChanged,
             this, &ChannelTree::onSidebarCategoriesChanged);
-    _sources.bindActivity(*sidebarModel());
     // Type changes are semantic model events; repaint the desktop icon only
     // when the role changes, not for every channel/profile update.
     connect(sidebarModel(), &QAbstractItemModel::dataChanged, this,
@@ -208,7 +207,8 @@ ChannelTree::ChannelTree (QWidget* parent)
             const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
             if (!channel || !sidebarModel()->channelRows().contains({id, channel->id}))
                 return;
-            bindDirectUser(*owner, *user);
+            if (auto* account = accountForId(id); account && account->avatars())
+                account->avatars()->ensureAvatar(*user);
             updateDirectUserVisuals(id, *user);
             updateDirectCustomStatusForAccount(id, *user);
         });
@@ -536,7 +536,7 @@ void ChannelTree::onTeamMembershipChanged(const QString& accountId, const QStrin
                     reconcileTeamSidebar(*owner, *row, *state);
         refreshMergedConversations();
     } else {
-        refreshTeamSidebar(*owner, *team);
+        _sources.refreshTeam(accountId, teamId);
     }
 }
 
@@ -594,9 +594,12 @@ bool ChannelTree::setMergedConversationSorting(const QString& sorting)
 
 void ChannelTree::refreshMergedConversations()
 {
-    if (!_sharedConversationsRoot || _visibleAccountRootIds.size() < 2
-        || sidebarDragActive)
+    if (!_sharedConversationsRoot || _visibleAccountRootIds.size() < 2)
         return;
+    if (sidebarDragActive) {
+        pendingMergedRefresh = true;
+        return;
+    }
 
     auto* page = getCurrentPage();
     const QSignalBlocker suppressSelectionSignals(this);
@@ -684,8 +687,7 @@ void ChannelTree::populateSidebars(Backend& backend)
     for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
         // Multiple servers can legitimately use the same remote team ID.
         if (it.value() && it.key().first == accountIdForBackend(&backend)) {
-            if (BackendTeam* team = backend.getStorage().getTeamById(it.key().second))
-                refreshTeamSidebar(backend, *team);
+            _sources.refreshTeam(it.key().first, it.key().second);
         }
     }
 }
@@ -708,41 +710,10 @@ void ChannelTree::refreshSidebarTeam(const ScopedId& teamKey)
     Backend* owner = backendForAccount(teamKey.first);
     if (!owner)
         return;
-    BackendTeam* team = owner->getStorage().getTeamById(teamKey.second);
-    if (team)
-        refreshTeamSidebar(*owner, *team);
+    if (owner->getStorage().getTeamById(teamKey.second))
+        _sources.refreshTeam(teamKey.first, teamKey.second);
     else
         removeTeamSidebar(teamKey);
-}
-
-void ChannelTree::refreshTeamSidebar(Backend& backend, BackendTeam& team)
-{
-    const QString teamId = team.id;
-    QPointer<ChannelTree> treeGuard(this);
-    QPointer<Backend> backendGuard(&backend);
-    auto* model = sidebarContext(accountIdForBackend(&backend)).model;
-    if (!model)
-        return;
-    model->retrieveCategories(team,
-        [treeGuard, backendGuard, teamId](const SidebarTeamState& state) {
-            // A delayed server response must not resurrect a disposed sidebar
-            // or apply another Backend's matching remote team ID.
-            if (!treeGuard || !backendGuard)
-                return;
-            BackendTeam* liveTeam = backendGuard->getStorage().getTeamById(teamId);
-            const ScopedId key {treeGuard->accountIdForBackend(backendGuard.data()), teamId};
-            SidebarTreeNode* item = treeGuard->sidebarModel()->teamRows().value(key, nullptr);
-            if (!liveTeam || !item || treeGuard->backendForAccount(key.first) != backendGuard.data())
-                return;
-            treeGuard->renderTeamSidebar(*backendGuard.data(), *item, state);
-            emit treeGuard->teamSidebarPopulated(teamId);
-        });
-}
-
-void ChannelTree::renderTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
-                                    const SidebarTeamState& state)
-{
-    reconcileTeamSidebar(backend, teamItem, state);
 }
 
 void ChannelTree::removeTeamSidebar(const ScopedId& teamKey)
@@ -784,7 +755,6 @@ void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
             return;
         if (!self->avatar.isNull())
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
-        _sources.observeUser(account->id(), *self);
         if (account->avatars())
             account->avatars()->ensureAvatar(*self);
         break;
@@ -807,21 +777,8 @@ SidebarTreeNode* ChannelTree::personalItemForTeam(const QString& teamId,
                                                   const QString& accountId) const
 {
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, teamId};
-    SidebarTreeNode* teamItem = sidebarModel()->teamRows().value(key, nullptr);
-    if (!teamItem) {
-        return nullptr;
-    }
-
-    for (int rowIndex = 0; rowIndex < teamItem->childCount(); ++rowIndex) {
-        SidebarTreeNode* row = teamItem->childNode(rowIndex);
-        if (row
-            && row->data(ItemKindRole).toInt() == VirtualDestinationItemKind
-            && row->data(ItemDestinationRole).toInt()
-                == SidebarItem::PersonalDestination) {
-            return row;
-        }
-    }
-    return nullptr;
+    auto* team = sidebarModel()->teamRows().value(key, nullptr);
+    return team ? sidebarPersonalRow(*team) : nullptr;
 }
 
 void ChannelTree::refreshPersonalItems(const QString& accountId)
@@ -836,13 +793,10 @@ void ChannelTree::refreshPersonalItems(const QString& accountId)
         if (!storage.loginUser)
             continue;
         const BackendUser& self = *storage.loginUser;
-        BackendChannel* channel = storage.getDirectChannelByUserId(self.id);
         SidebarTreeNode* row = personalItemForTeam(it.key().second, it.key().first);
         if (!row)
             continue;
-        row->setData(ItemStatusRole, self.status);
         row->setData(Qt::DecorationRole, self.avatar.isNull() ? QIcon() : QIcon(avatarPixmap(self.avatar)));
-        row->setData(ItemChannelIdRole, channel ? channel->id : QString());
     }
 }
 
@@ -862,11 +816,10 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
     auto* account = accountForId(row.data(ItemAccountIdRole).toString());
     if (!account || account->storage() != &channel.storage)
         return;
-    auto* backend = backendForAccount(account->id());
     if (channel.type == BackendChannel::directChannel) {
         if (auto* user = account->storage()->getUserById(channel.name)) {
-            if (backend)
-                bindDirectUser(*backend, *user);
+            if (account->avatars())
+                account->avatars()->ensureAvatar(*user);
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
             row.setData(SidebarItem::CustomStatusEmojiRole,
                         UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
@@ -874,18 +827,6 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
     } else {
         row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
     }
-}
-
-void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
-{
-    const QString accountId = accountIdForBackend(&owner);
-    if (!_sources.observeUser(accountId, user))
-        return;
-    auto& profiles = UserProfileService::instance(owner);
-    if (auto* account = accountForId(accountId); account && account->avatars())
-        account->avatars()->ensureAvatar(user);
-    if (user.status.isEmpty() && owner.loggedIn())
-        profiles.ensureStatuses({user.id});
 }
 
 void ChannelTree::updateDirectUserVisuals(const QString& accountId, const BackendUser& user)
@@ -900,7 +841,6 @@ void ChannelTree::updateDirectUserVisuals(const QString& accountId, const Backen
     for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
              {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
-            row->setData(ItemStatusRole, user.status);
             row->setData(Qt::DecorationRole, avatar);
         }
     }
@@ -937,6 +877,8 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
     // ChannelPageHost retires the chat independently of sidebar rows.
     const QList<SidebarTreeNode*> items = sidebarModel()->channelRows().value(key);
     if (sidebarDragActive) {
+        if (_sharedConversationsRoot)
+            pendingMergedRefresh = true;
         for (SidebarTreeNode* item : items) {
             SidebarTreeNode* category = item ? item->parentNode() : nullptr;
             if (!category) {
@@ -1047,7 +989,7 @@ void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
         QPointer<ChannelTree> guard(this);
         QPointer<Backend> ownerGuard(owner);
         owner->createDirectChannel(owner->getLoginUser(),
-            [guard, ownerGuard, teamId, accountId](BackendChannel& created) {
+            [guard, ownerGuard, teamId, accountId](BackendChannel&) {
                 if (!guard || !ownerGuard
                     || guard->backendForAccount(accountId) != ownerGuard.data())
                     return;
@@ -1055,8 +997,7 @@ void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
                     teamId, accountId);
                 if (!currentPersonal)
                     return;
-                currentPersonal->setData(ItemChannelIdRole, created.id);
-                guard->refreshPersonalItems();
+                guard->_sources.refreshPersonalRows(*guard->sidebarModel(), accountId);
                 // Only the selected destination may activate after a reply.
                 if (guard->currentItem() == currentPersonal)
                     guard->activateVirtualDestination(currentPersonal);
@@ -1064,7 +1005,7 @@ void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
         return;
     }
 
-    item->setData(ItemChannelIdRole, channel->id);
+    _sources.refreshPersonalRows(*sidebarModel(), accountId);
     activateConversation(channel->id, item->data(ItemTeamIdRole).toString(),
                          accountId);
 }

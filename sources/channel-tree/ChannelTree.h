@@ -244,12 +244,8 @@ private:
     void showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
     void handleChannelUpdated(const QString& accountId, const QString& channelId);
-    void bindDirectUser(Backend& backend, BackendUser& user);
     void updateDirectUserVisuals(const QString& accountId, const BackendUser& user);
     void updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user);
-	void refreshTeamSidebar(Backend& backend, BackendTeam& team);
-	void renderTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
-	                       const SidebarTeamState& state);
     void reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
                               const SidebarTeamState& state);
     void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
@@ -362,6 +358,7 @@ private:
     QVector<CategoryDragBoundary>       categoryDragBoundaries;
     QSet<ScopedId>                       pendingSidebarReconcileTeams;
     QSet<ScopedId>                       pendingSidebarRefreshTeams;
+    bool                                pendingMergedRefresh = false;
     QSet<ScopedId>                       pendingStoredChannelOpens;
 };
 

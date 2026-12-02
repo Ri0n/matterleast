@@ -36,10 +36,11 @@ public:
     void observeTeam(const QString& id, BackendTeam& team);
     void forgetTeam(const QString& id, const QString& teamId);
     void observeChannel(const QString& id, BackendChannel& channel);
-    bool observeUser(const QString& id, BackendUser& user);
     QStringList observedUserIds(const QString& id) const;
     // Connect live semantic updates directly to the projection model.
     void bindActivity(SidebarTreeModel& model);
+    void refreshTeam(const QString& accountId, const QString& teamId);
+    void refreshPersonalRows(SidebarTreeModel& model, const QString& accountId);
     void ensureGroupChannelDisplayName(const QString& accountId, const QString& channelId);
     static SidebarChannelData channelData(const BackendChannel& channel,
                                           ConversationsManager& conversations);
@@ -81,6 +82,9 @@ private:
         QMap<QString, QPointer<BackendUser>> users;
     };
     Account* account(const QString& id) const;
+    bool observeUser(const QString& id, BackendUser& user);
+    void observeDirectUser(const QString& id, const BackendChannel& channel);
+    void updatePresence(SidebarTreeModel& model, const QString& id, const QString& userId);
     void observeCreatedRows(const SidebarTeamReconcileResult& changes);
     QMap<QString, Source> _sources;
 };
