@@ -163,10 +163,8 @@ private slots:
 
     void channelManualUnreadIsConsumedByReadThroughAtEnd()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("manual-read"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -197,10 +195,8 @@ private slots:
 
     void threadManualUnreadAdvancesPastTheMarker()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("manual-read"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -250,10 +246,8 @@ private slots:
     {
         QFETCH(QString, channelType);
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("manual-read"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("manual-read"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeConversationChannel(backend, channelType);
         QVERIFY(channel);
         QCOMPARE(channel->last_root_post_at, uint64_t(100));

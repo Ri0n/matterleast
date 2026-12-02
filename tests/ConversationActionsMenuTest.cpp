@@ -120,10 +120,8 @@ private slots:
 
     void headerAndSidebarExposeExactlyTheSameActions()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         account.conversations().applyLocalTeamState(
@@ -158,10 +156,8 @@ private slots:
 
     void directAndGroupConversationMenusAreIdenticalAcrossSurfaces()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         QVERIFY(addTeamChannel(backend, QStringLiteral("normal")));
         Storage& storage = backend.getStorage();
         storage.addUser(QJsonObject {
@@ -221,10 +217,8 @@ private slots:
 
     void conversionPreservesChannelIdentityAndUpdatesPersistentMenu()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         QVERIFY(addTeamChannel(backend, QStringLiteral("normal")));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "me"}, {"username", "me"}}, true);
@@ -367,10 +361,8 @@ private slots:
 
     void openInNewTabRequestsTheClickedConversation()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         QWidget host;
@@ -393,10 +385,8 @@ private slots:
 
     void favoritesStatusAndIconUpdateInBothMenus()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         const QString channelId = QStringLiteral("general-id");
         QVERIFY(addTeamChannel(backend, channelId));
         auto& sidebarState = account.conversations();

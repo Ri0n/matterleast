@@ -72,10 +72,8 @@ private slots:
         settings->setValue(key, QStringLiteral("team-alpha"));
         QCOMPARE(settings->value<QString>(key), QStringLiteral("team-alpha"));
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("toolbar"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("toolbar"));
+        auto& [manager, account, session, backend] = fixture;
         backend.getStorage().addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("test-user")},
             {QStringLiteral("username"), QStringLiteral("test-user")}

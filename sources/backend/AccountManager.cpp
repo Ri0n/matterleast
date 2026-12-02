@@ -248,10 +248,6 @@ void AccountManager::ensureViewSessions()
             if (!stored.isEmpty() && !session->restoreSerializedSnapshot(stored))
                 qCWarning(accountRestoreLog) << "Invalid navigation snapshot for view" << view.id;
             _viewSessions.insert(view.id, session);
-            connect(session, &ViewNavigationSession::historyChanged,
-                    this, &AccountManager::viewDestinationsChanged);
-            connect(session, &QAbstractItemModel::rowsRemoved,
-                    this, &AccountManager::viewDestinationsChanged);
         } else {
             // Retire destinations that no longer belong to this View without
             // resetting its model or allocating a second presenter.

@@ -130,10 +130,8 @@ private slots:
 
     void profileDisplaysCustomStatusAndTracksEdits()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("profile"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("profile"));
+        auto& [manager, account, session, backend] = fixture;
         const QJsonObject customStatus {
             {QStringLiteral("emoji"), QStringLiteral("coffee")},
             {QStringLiteral("text"), QStringLiteral("<focus & work>")},

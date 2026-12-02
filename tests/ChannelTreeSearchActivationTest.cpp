@@ -22,10 +22,8 @@ class ChannelTreeSearchActivationTest : public QObject
 private slots:
     void filteredDmAndGmKeepSelectionUntilFilterClears()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("search"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("search"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         const QString selfId = QStringLiteral("self-user");
         const QString peerId = QStringLiteral("remote-user");
@@ -166,10 +164,8 @@ private slots:
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
     {
-        AccountManager accountManager;
-        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("fixture-account"));
-        auto backendSession = AccountTestSession::create(account);
-        Backend& backend = *backendSession;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         QVERIFY(storage.addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("self-user")},

@@ -133,10 +133,8 @@ private slots:
     void invisibleMembershipEventDoesNotCreateUnread()
     {
         QFETCH(QString, type);
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& sidebar = account.conversations();
@@ -154,10 +152,8 @@ private slots:
 
     void membershipEventAboutCurrentUserIsStillVisible()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& sidebar = account.conversations();
@@ -171,10 +167,8 @@ private slots:
         ReadCheckpointHttpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel* channel = makeChannel(backend);
@@ -220,10 +214,8 @@ private slots:
 
     void postedMentionMetadataIsRecipientSpecific()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& following = account.following();
@@ -317,10 +309,8 @@ private slots:
 
     void unknownMentionCountDoesNotInventAttentionNavigation()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& sidebar = account.conversations();
@@ -386,10 +376,8 @@ private slots:
 
     void mentionedChannelRemainsInUnreadProjectionWhileUnread()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("fixture"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
@@ -467,10 +455,8 @@ private slots:
 
     void meaningfulSystemChangeIsNotSuppressed()
     {
-        AccountManager manager;
-        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-membership"));
-        auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
         auto& sidebar = account.conversations();
