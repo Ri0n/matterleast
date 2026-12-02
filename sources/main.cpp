@@ -231,7 +231,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     // The domain owns all network lifetimes; one permanent Widgets surface
     // admits and retires account presentations.
     connect(&runtime.accounts(), &AccountManager::accountConnected, this,
-            [this](Account* account, Backend* backend) {
+            [this](Account* account, Backend*) {
         trayBadges.watch(*account);
         accountNotifications.watch(*account);
         ensureMainWindow();

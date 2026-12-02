@@ -83,7 +83,7 @@ void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
                         return;
                     }
                     ChatArea* area = guard->ui->channelList->getCurrentPage();
-                    if (area && &area->getBackend() == sourceGuard.data()
+                    if (area && area->session() == sourceGuard.data()
                         && area->getChannel().id == channelId) {
                         area->restoreDraftAndFocus(draftKey);
                     }
@@ -92,7 +92,7 @@ void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
 
         ui->channelList->openStoredChannelForAccount(channelId, accountId);
         ChatArea* area = ui->channelList->getCurrentPage();
-        if (area && &area->getBackend() == &source && area->getChannel().id == channelId) {
+        if (area && area->session() == &source && area->getChannel().id == channelId) {
             QObject::disconnect(*completion);
             area->restoreDraftAndFocus(draftKey);
         }

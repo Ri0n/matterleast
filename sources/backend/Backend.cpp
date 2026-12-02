@@ -703,11 +703,12 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     retrieveUserPreferences();
 
-    if (_standaloneEmojiRegistry)
+    if (_standaloneEmojiRegistry) {
         CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
+    }
 
-	//retrieveAllPublicTeams ();
-	if (callback) callback(_networkSession.token());
+    if (callback)
+        callback(_networkSession.token());
 }
 
 void Backend::reset ()

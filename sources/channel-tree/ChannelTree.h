@@ -263,13 +263,15 @@ private:
 	                       const SidebarTeamState& state);
     void reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                               const SidebarTeamState& state);
+    void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
+                              TeamItem& teamItem, const SidebarTeamState& state);
     void destroySidebarRow(QTreeWidgetItem* item);
     void removeTeamSidebar(const ScopedId& teamKey);
 	QTreeWidgetItem* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
 	                                    const QString& displayName, bool collapsed);
 	ChannelItem* createChannelItem(const QString& accountId, TeamItem* teamItem,
 	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
-    ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
+    ChannelItem* createPersonalItem(TeamItem& teamItem,
                                     QTreeWidgetItem& parentItem);
     ChannelItem* createSavedItem(TeamItem& teamItem,
                                  QTreeWidgetItem& parentItem);
@@ -335,7 +337,14 @@ private:
 	void refreshSidebarTeam(const ScopedId& teamKey);
     void verifySidebarTeam(const ScopedId& teamKey, quint64 mutation);
     void flushDeferredSidebarReconciles();
-    Backend* backendForSidebarSignal() const;
+    struct SidebarContext {
+        QString accountId;
+        Storage* storage = nullptr;
+        ConversationsManager* model = nullptr;
+    };
+    SidebarContext sidebarContext(const QString& accountId) const;
+    SidebarContext sidebarContextForSignal() const;
+    QSet<QString> sidebarAccountIds() const;
     Backend* backendForStorage(const Storage& storage) const;
     Backend* backendForUser(const BackendUser& user) const;
     void onSidebarCategoriesChanged(const QString& teamId);
@@ -359,7 +368,6 @@ private:
     QHash<QString, QString>             _accountRootLabels;
     QHash<QString, QTreeWidgetItem*>    _accountRootItems;
 	bool							renderingSidebar;
-    bool                                personalUserConnected = false;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;

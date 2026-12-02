@@ -17,10 +17,12 @@ namespace Mattermost {
 
 void ChannelTree::admitStoredConversation(BackendChannel& channel)
 {
-    if (auto* owner = backendForStorage(channel.storage)) {
-        auto& sidebar = ConversationsManager::instance(*owner);
-        observeSidebarSignals(*owner, sidebar);
-        sidebar.admitStoredConversation(channel);
+    for (const QString& id : sidebarAccountIds()) {
+        const auto context = sidebarContext(id);
+        if (context.storage != &channel.storage || !context.model)
+            continue;
+        context.model->admitStoredConversation(channel);
+        return;
     }
 }
 

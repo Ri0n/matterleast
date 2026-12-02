@@ -865,7 +865,7 @@ void MainWindow::setupChannelTabs()
     connect(attentionList, &AttentionList::conversationAttentionReactivated,
             this, [this](const QString& channelId, Backend* owner) {
         ChatArea* active = ui->channelList->getCurrentPage();
-        if (active && !active->isThread && &active->getBackend() == owner
+        if (active && !active->isThread && active->session() == owner
             && active->getChannel().id == channelId)
             active->flashVisibleAttention();
     });
