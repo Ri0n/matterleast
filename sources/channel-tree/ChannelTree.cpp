@@ -59,6 +59,8 @@
 #include "chat-area/ChatArea.h"
 #include "navigation/ChannelPageHost.h"
 #include "channel-tree/ChannelIcons.h"
+#include "SidebarTeamReconcile.h"
+#include "RecentMentionsIcon.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
 #include "channel-tree/SidebarManualOrder.h"
@@ -1008,91 +1010,36 @@ void ChannelTree::removeTeamSidebar(const ScopedId& teamKey)
     delete teamItem;
 }
 
-SidebarTreeNode* ChannelTree::createCategoryItem(SidebarTreeNode& teamItem, const QString& categoryId,
-                                                 const QString& displayName, bool collapsed)
+void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
 {
-    auto* item = new SidebarTreeNode;
-    item->setText(displayName);
-    item->setData(ItemKindRole, CategoryItemKind);
-    item->setData(ItemIdRole, categoryId);
-    item->setData(ItemTeamIdRole, teamItem.data(ItemTeamIdRole).toString());
-    item->setFlags((item->flags() | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled)
-                   & ~Qt::ItemIsEditable);
-
-    QFont font = item->data(Qt::FontRole).value<QFont>();
-    font.setBold(true);
-    item->setData(Qt::FontRole, font);
-    teamItem.addChild(item);
-    setNodeExpanded(item, !collapsed);
-    return item;
-}
-
-SidebarTreeNode* ChannelTree::createPersonalItem(SidebarTreeNode& teamItem,
-                                             SidebarTreeNode& parentItem)
-{
-    auto* account = accountForId(teamItem.data(ItemAccountIdRole).toString());
-    if (!account)
-        return nullptr;
-    auto& storage = *account->storage();
-    auto* item = new SidebarTreeNode;
-    parentItem.addChild(item);
-    item->setData(ItemKindRole, VirtualDestinationItemKind);
-    item->setData(ItemIdRole, QStringLiteral("virtual:personal"));
-    item->setData(ItemTeamIdRole, teamItem.data(ItemTeamIdRole).toString());
-    item->setData(ItemDestinationRole, SidebarItem::PersonalDestination);
-    item->setData(ItemChannelTypeRole, BackendChannel::directChannel);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setText(tr("Personal"));
-
-    const auto* self = storage.loginUser;
-    if (!self)
-        return item;
-    if (auto* channel = storage.getDirectChannelByUserId(self->id))
-        item->setData(ItemChannelIdRole, channel->id);
-    item->setData(ItemStatusRole, self->status);
-    if (!self->avatar.isNull())
-        item->setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
-
-    connect(self, &BackendUser::onAvatarChanged, this,
-            &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
-    connect(self, &BackendUser::onStatusChanged, this,
-            &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
-    if (account->avatars())
-        account->avatars()->ensureAvatar(*self);
-    return item;
-}
-
-SidebarTreeNode* ChannelTree::createSavedItem(SidebarTreeNode& teamItem,
-                                          SidebarTreeNode& parentItem)
-{
-    auto* item = new SidebarTreeNode;
-    parentItem.addChild(item);
-    item->setData(ItemKindRole, VirtualDestinationItemKind);
-    item->setData(ItemIdRole, QStringLiteral("virtual:saved"));
-    item->setData(ItemTeamIdRole, teamItem.data(ItemTeamIdRole).toString());
-    item->setData(ItemDestinationRole, SidebarItem::SavedDestination);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setText(tr("Saved"));
-    item->setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/bookmark")));
-    return item;
-}
-
-SidebarTreeNode* ChannelTree::createDraftsItem(SidebarTreeNode& teamItem,
-                                           SidebarTreeNode& parentItem)
-{
-    auto* item = new SidebarTreeNode;
-    parentItem.addChild(item);
-    item->setData(ItemKindRole, VirtualDestinationItemKind);
-    item->setData(ItemIdRole, QStringLiteral("virtual:drafts"));
-    item->setData(ItemTeamIdRole, teamItem.data(ItemTeamIdRole).toString());
-    item->setData(ItemDestinationRole, SidebarItem::DraftsDestination);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setText(tr("Drafts"));
-    item->setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/edit")));
-    return item;
+    switch (row.data(ItemDestinationRole).toInt()) {
+    case SidebarItem::PersonalDestination: {
+        auto* account = accountForId(row.data(ItemAccountIdRole).toString());
+        const auto* self = account ? account->storage()->loginUser : nullptr;
+        if (!self)
+            return;
+        if (!self->avatar.isNull())
+            row.setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
+        connect(self, &BackendUser::onAvatarChanged, this,
+                &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
+        connect(self, &BackendUser::onStatusChanged, this,
+                &ChannelTree::refreshPersonalItems, Qt::UniqueConnection);
+        if (account->avatars())
+            account->avatars()->ensureAvatar(*self);
+        break;
+    }
+    case SidebarItem::SavedDestination:
+        row.setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/bookmark")));
+        break;
+    case SidebarItem::DraftsDestination:
+        row.setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/edit")));
+        break;
+    case SidebarItem::RecentMentionsDestination:
+        row.setData(Qt::DecorationRole, recentMentionsIcon(palette()));
+        break;
+    default:
+        break;
+    }
 }
 
 SidebarTreeNode* ChannelTree::personalItemForTeam(const QString& teamId,
@@ -1136,55 +1083,60 @@ void ChannelTree::refreshPersonalItems()
     }
 }
 
+SidebarChannelData ChannelTree::channelRowData(const BackendChannel& channel,
+                                               ConversationsManager& sidebar)
+{
+    SidebarChannelData data;
+    data.label = channel.display_name;
+    data.type = channel.type;
+    data.muted = sidebar.isChannelMuted(channel);
+    data.unread = sidebar.isChannelUnread(channel);
+    data.mentioned = sidebar.hasUnreadMention(channel.id);
+    if (channel.type == BackendChannel::directChannel)
+        if (const auto* user = channel.storage.getUserById(channel.name))
+            data.presence = user->status;
+    return data;
+}
+
 SidebarTreeNode* ChannelTree::createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
                                             SidebarTreeNode& categoryItem, BackendChannel& channel)
 {
-    auto* backend = backendForAccount(accountId);
     auto* account = accountForId(accountId);
     if (!account || &channel.storage != account->storage())
         return nullptr;
-    auto* storage = account->storage();
-    auto& sidebar = account->conversations();
-    auto& registry = account->emojiRegistry();
     if (!teamItem && channel.type != BackendChannel::directChannel
         && channel.type != BackendChannel::groupChannel)
         return nullptr;
-    auto* item = new SidebarTreeNode;
-
-    categoryItem.addChild(item);
-    item->setData(ItemKindRole, ChannelItemKind);
-    item->setData(ItemIdRole, channel.id);
-    // The shared root has no account ID: stamp the row before indexing it.
-    item->setData(ItemAccountIdRole, accountId);
-    item->setData(ItemTeamIdRole, teamItem ? teamItem->data(ItemTeamIdRole).toString() : QString());
-    item->setFlags((item->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
-    updateChannelLabel(*item, channel, channel.display_name);
-
-    // A channel may appear in multiple sidebar categories and category refreshes
-    // routinely destroy/recreate the SidebarTreeNode objects. Never capture a
-    // row pointer in the long-lived BackendChannel::onLeave connection. The
-    // member slot resolves the currently alive rows from channelToItemMap.
-    QObject::connect(&channel, &BackendChannel::onLeave,
-                     this, &ChannelTree::handleChannelLeave,
-                     Qt::UniqueConnection);
-    QObject::connect(&channel, &BackendChannel::onUpdated,
-                     this, &ChannelTree::handleChannelUpdated,
-                     Qt::UniqueConnection);
-
-    addChannelToItem(channel.id, item);
-    if (channel.type == BackendChannel::directChannel) {
-        if (auto* user = storage->getUserById(channel.name)) {
-            if (backend) bindDirectUser(*backend, *user);
-            item->setData(ItemStatusRole, user->status);
-            item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
-            item->setData(SidebarItem::CustomStatusEmojiRole,
-                          UserStatusEmoji::pixmap(registry, *user, 18, font()));
-        }
-    }
-    item->setData(ItemMutedRole, sidebar.isChannelMuted(channel));
-    item->setData(ItemUnreadRole, sidebar.isChannelUnread(channel));
-    item->setData(ItemMentionedRole, sidebar.hasUnreadMention(channel.id));
+    auto* item = insertSidebarChannel(categoryItem, accountId,
+        teamItem ? teamItem->data(ItemTeamIdRole).toString() : QString(),
+        channel.id, channelRowData(channel, account->conversations()));
+    decorateChannelItem(*item, channel);
     return item;
+}
+
+void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel)
+{
+    auto* account = accountForId(row.data(ItemAccountIdRole).toString());
+    if (!account || account->storage() != &channel.storage)
+        return;
+    auto* backend = backendForAccount(account->id());
+    // Connections belong to the desktop controller, not to an individual row.
+    QObject::connect(&channel, &BackendChannel::onLeave,
+                     this, &ChannelTree::handleChannelLeave, Qt::UniqueConnection);
+    QObject::connect(&channel, &BackendChannel::onUpdated,
+                     this, &ChannelTree::handleChannelUpdated, Qt::UniqueConnection);
+    addChannelToItem(channel.id, &row);
+    if (channel.type == BackendChannel::directChannel) {
+        if (auto* user = account->storage()->getUserById(channel.name)) {
+            if (backend)
+                bindDirectUser(*backend, *user);
+            row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+            row.setData(SidebarItem::CustomStatusEmojiRole,
+                        UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
+        }
+    } else {
+        row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
+    }
 }
 
 void ChannelTree::updateChannelLabel(SidebarTreeNode& row, const BackendChannel& channel,

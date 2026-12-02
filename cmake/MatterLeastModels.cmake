@@ -8,6 +8,7 @@ set(MATTERLEAST_MODEL_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/backend/AccountIdentity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/backend/SidebarTeamState.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/channel-tree/SidebarTeamProjection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sources/channel-tree/SidebarTeamReconcile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/channel-tree/SidebarTreeModel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/migrations/NavigationSnapshotMigration.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sources/navigation/ViewNavigationSession.cpp"

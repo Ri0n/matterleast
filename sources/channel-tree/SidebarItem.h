@@ -89,6 +89,7 @@ enum Role {
     // IDs may exist on different Mattermost servers. Append rather than
     // renumber existing delegate/drag roles.
     AccountIdRole,
+    CategoryCollapsedRole,
 };
 
 } // namespace SidebarItem

@@ -61,6 +61,7 @@ class ChannelPageHost;
 class Storage;
 class ConversationsManager;
 struct SidebarTeamState;
+struct SidebarChannelData;
 
 class ChannelTree: public SidebarTreeView {
 	Q_OBJECT
@@ -262,18 +263,12 @@ private:
                               SidebarTreeNode& teamItem, const SidebarTeamState& state);
     void destroySidebarRow(SidebarTreeNode* item);
     void removeTeamSidebar(const ScopedId& teamKey);
-	SidebarTreeNode* createCategoryItem(SidebarTreeNode& teamItem, const QString& categoryId,
-	                                    const QString& displayName, bool collapsed);
-	SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
-	                               SidebarTreeNode& categoryItem, BackendChannel& channel);
-    SidebarTreeNode* createPersonalItem(SidebarTreeNode& teamItem,
-                                    SidebarTreeNode& parentItem);
-    SidebarTreeNode* createSavedItem(SidebarTreeNode& teamItem,
-                                 SidebarTreeNode& parentItem);
-    SidebarTreeNode* createDraftsItem(SidebarTreeNode& teamItem,
-                                  SidebarTreeNode& parentItem);
-    SidebarTreeNode* createRecentMentionsItem(SidebarTreeNode& teamItem,
-                                          SidebarTreeNode& parentItem);
+    static SidebarChannelData channelRowData(const BackendChannel& channel,
+                                             ConversationsManager& sidebar);
+    SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
+                                       SidebarTreeNode& categoryItem, BackendChannel& channel);
+    void decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel);
+    void decorateVirtualDestination(SidebarTreeNode& row);
     SidebarTreeNode* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
     void refreshPersonalItems();

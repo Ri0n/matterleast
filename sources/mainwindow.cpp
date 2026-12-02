@@ -177,17 +177,17 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 	connect(ui->channelList, &ChannelTree::currentItemChanged, this,
 	        [this](SidebarTreeNode* current, SidebarTreeNode*) {
         if (current
-            && current->data(0, SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
-            emit serverOpenRequested(current->data(0, SidebarItem::AccountIdRole).toString());
+            && current->data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
+            emit serverOpenRequested(current->data(SidebarItem::AccountIdRole).toString());
             return;
         }
 		if (!current
-			|| current->data(0, ChannelTree::ItemKindRole).toInt()
+			|| current->data(ChannelTree::ItemKindRole).toInt()
 				!= ChannelTree::ChannelItemKind) {
 			return;
 		}
 
-		const QString channelId = current->data(0, ChannelTree::ItemIdRole).toString();
+		const QString channelId = current->data(ChannelTree::ItemIdRole).toString();
 		if (channelId.isEmpty()) {
 			return;
 		}
@@ -196,7 +196,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 			&& channelTabs->currentWidget() == channelsPage;
 		if (channelsTabVisible && unreadFilterButton && unreadFilterButton->isChecked()) {
 			retainedUnreadFilterChannelId = channelId;
-            retainedUnreadFilterAccountId = current->data(0, SidebarItem::AccountIdRole).toString();
+            retainedUnreadFilterAccountId = current->data(SidebarItem::AccountIdRole).toString();
 			QTimer::singleShot(0, this, &MainWindow::refreshChannelUnreadFilter);
 		} else if (channelsTabVisible) {
 			retainedUnreadFilterChannelId.clear();
