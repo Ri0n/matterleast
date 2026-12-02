@@ -15,6 +15,7 @@
 #include <QVector>
 
 #include "types/BackendPost.h"
+#include "AttachmentUploadService.h"
 
 namespace Mattermost {
 
@@ -30,13 +31,6 @@ enum class PendingPostState {
     RetryWait,
     Failed,
     Blocked,
-};
-
-struct PendingAttachment
-{
-    QString uploadId;
-    QString path;
-    QString fileId;
 };
 
 struct PendingPost
@@ -130,6 +124,9 @@ public:
                              const QString& failureText,
                              int uploadPercent = -1);
 
+    // Generate the existing Mattermost user:milliseconds token centrally.
+    QString newPendingPostId();
+
     static constexpr int MaxAttempts = 6;
     static constexpr int MaxInterveningPosts = 3;
     static constexpr qint64 RetryWindowMs = 10 * 60 * 1000;
@@ -174,7 +171,7 @@ private:
     void ensureStorePath();
     void loadStore();
     bool persist() const;
-    void persistBestEffort();
+    bool persistBestEffort();
     bool isVisibleAuthoritativePost(const QString& channelId,
                                     const QString& rootId,
                                     const BackendPost& post) const;
@@ -184,6 +181,7 @@ private:
     QPointer<Backend> backend;
     QPointer<QObject> sessionConnections;
     bool storeLoaded = false;
+    qint64 lastPendingPostTime_ = 0;
     std::vector<std::unique_ptr<PendingPost>> posts;
     QHash<QString, PendingPost*> postsById;
     QVector<QString> order;

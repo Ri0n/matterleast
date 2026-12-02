@@ -1,6 +1,9 @@
 #pragma once
 
+#include <functional>
+#include <QDateTime>
 #include <QHash>
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -8,6 +11,14 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+
+// Immutable input identity shared by the editor and the durable outbox.
+struct PendingAttachment
+{
+    QString uploadId;
+    QString path;
+    QString fileId;
+};
 
 enum class AttachmentUploadState {
     Uploading,
@@ -43,12 +54,29 @@ class AttachmentUploadService final : public QObject
 public:
     static AttachmentUploadService& instance(Backend& backend);
 
+    // App-generated local files have a durable location, independent of
+    // the lifetime of a particular editor or transport.
+    static QString newClipboardFilePath();
+    static bool isManagedLocalFile(const QString& path);
+    static void removeManagedLocalFile(const QString& path);
+    // Call once under the single-instance lock, before opening accounts.
+    // Abort cleanup if any durable draft/outbox store cannot be inspected.
+    static int pruneOrphanedLocalFiles(const QString& dataRoot, const QString& localRoot,
+                                       const QDateTime& olderThan);
+
     QString stage(BackendChannel& channel,
                   const QString& path,
                   const QString& uploadId = QString());
     const AttachmentUpload* upload(const QString& uploadId) const;
     bool retry(const QString& uploadId);
     void release(const QString& uploadId);
+
+    // Resolve an edit's staged files in their original order, reusing ready
+    // IDs and retrying failed uploads through the same service. The observer
+    // is independent of the upload lifetime and cancelled with receiver/session.
+    using BatchCallback = std::function<void(QList<PendingAttachment>, QString)>;
+    void resolveBatch(BackendChannel& channel, QList<PendingAttachment> attachments,
+                      QObject& receiver, BatchCallback callback);
 
 signals:
     void changed(const QString& uploadId);

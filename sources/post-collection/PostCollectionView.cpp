@@ -1070,9 +1070,7 @@ void PostCollectionView::removeSavedPost(const QString& postId)
         return;
     }
 
-    BackendUserPreferences preference {
-        QStringLiteral("flagged_post"), postId, QStringLiteral("true")};
-    session_->deleteUserPreferences(preference);
+    session_->setPostSaved(postId, false);
     removeSavedPostLocally(postId);
 }
 
@@ -1119,7 +1117,7 @@ void PostCollectionView::unpinPost(const QString& postId, QAbstractButton* butto
         button->setEnabled(false);
     }
 
-    session_->unpinPost(postId, pinnedChannel->id);
+    session_->setPostPinned(postId, pinnedChannel->id, false);
 }
 
 void PostCollectionView::updateStatus()

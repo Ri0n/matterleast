@@ -2,7 +2,12 @@
 #include <vector>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtTest>
@@ -178,6 +183,91 @@ private slots:
         QVERIFY(!pending->metadata.isEmpty());
         QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
         QVERIFY(outbox.cancel(id));
+    }
+
+    void generatedFilesSurviveHandoffAndAreRemovedOnDurableCancellation()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {"id", "managed-file-user"}, {"username", "managed-file-user"}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        outbox.setBackend(&backend);
+
+        const QString managed = AttachmentUploadService::newClipboardFilePath();
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(managed));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString external = directory.filePath(QFileInfo(managed).fileName());
+        QVERIFY(!AttachmentUploadService::isManagedLocalFile(external));
+        for (const auto& path : {managed, external}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("image"), qint64(5));
+        }
+
+        const QString id = outbox.newPendingPostId();
+        QVERIFY(!id.isEmpty());
+        QVERIFY(id != outbox.newPendingPostId());
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
+            {{QString(), managed, QStringLiteral("file-1")},
+             {QString(), external, QStringLiteral("file-2")}}, {}, {}, id), id);
+        QVERIFY(QFile::exists(managed));
+        QVERIFY(outbox.cancel(id));
+        QVERIFY(!QFile::exists(managed));
+        QVERIFY(QFile::exists(external));
+    }
+
+    void startupPruningPreservesEveryDurableReferenceAndUnknownFiles()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QDir root(temporary.path());
+        QVERIFY(root.mkpath(QStringLiteral("drafts")));
+        QVERIFY(root.mkpath(QStringLiteral("outbox")));
+        QVERIFY(root.mkpath(QStringLiteral("clipboard-attachments")));
+        QVERIFY(root.mkpath(QStringLiteral("voice-recordings")));
+        const QString draftFile = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-11111111-1111-1111-1111-111111111111.png"));
+        const QString pendingFile = root.filePath(QStringLiteral("voice-recordings/voice-22222222-2222-2222-2222-222222222222.ogg"));
+        const QString orphan = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-33333333-3333-3333-3333-333333333333.png"));
+        const QString recent = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-44444444-4444-4444-4444-444444444444.png"));
+        const QString external = root.filePath(QStringLiteral("clipboard-attachments/user-document.png"));
+        const auto cutoff = QDateTime::currentDateTimeUtc().addDays(-7);
+        for (const auto& path : {draftFile, pendingFile, orphan, recent, external}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("x"), qint64(1));
+            QVERIFY(file.flush());
+            if (path != recent)
+                QVERIFY(file.setFileTime(cutoff.addDays(-1), QFileDevice::FileModificationTime));
+        }
+
+        auto writeStore = [&](const QString& path, const QString& collection, const QString& reference) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const QJsonObject record{{"attachment_paths", QJsonArray{reference}}};
+            QVERIFY(file.write(QJsonDocument(QJsonObject{{"version", 2},
+                {collection, QJsonArray{record}}}).toJson()) > 0);
+        };
+        writeStore(root.filePath(QStringLiteral("drafts/account-one.json")), QStringLiteral("drafts"), draftFile);
+        writeStore(root.filePath(QStringLiteral("outbox/account-two.json")), QStringLiteral("posts"), pendingFile);
+        const QString broken = root.filePath(QStringLiteral("drafts/other-account.json"));
+        {
+            QFile file(broken);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("{broken") > 0);
+        }
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 0);
+        QVERIFY(QFile::exists(orphan));
+        QVERIFY(QFile::remove(broken));
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 1);
+        QVERIFY(!QFile::exists(orphan));
+        QVERIFY(QFile::exists(draftFile));
+        QVERIFY(QFile::exists(pendingFile));
+        QVERIFY(QFile::exists(recent));
+        QVERIFY(QFile::exists(external));
     }
 
     void authoritativeRowsInsertBeforePendingTail()

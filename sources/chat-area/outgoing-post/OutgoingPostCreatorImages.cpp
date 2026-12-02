@@ -15,13 +15,6 @@
 #include "OutgoingAttachmentList.h"
 
 namespace Mattermost {
-namespace {
-
-constexpr char InlineImageTrackingProperty[] =
-    "_matterleast_inline_image_attachment_tracking";
-
-} // namespace
-
 void OutgoingPostCreator::insertImages()
 {
     const QStringList files = QFileDialog::getOpenFileNames(
@@ -39,22 +32,6 @@ void OutgoingPostCreator::insertImages()
     createAttachmentList(attachmentFiles);
     if (!attachmentList) {
         return;
-    }
-
-    if (!attachmentList->property(InlineImageTrackingProperty).toBool()) {
-        attachmentList->setProperty(InlineImageTrackingProperty, true);
-        connect(attachmentList,
-                &OutgoingAttachmentList::fileRemoved,
-                this,
-                [this](const QString& itemId, const QString&) {
-                    syncInlineImageAttachmentReferences(itemId);
-                });
-        connect(attachmentList,
-                &OutgoingAttachmentList::fileAdded,
-                this,
-                [this](const QString&, const QString&) {
-                    syncInlineImageAttachmentReferences();
-                });
     }
 
     const QList<OutgoingAttachmentItem> items = attachmentList->attachments();

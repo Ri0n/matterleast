@@ -880,6 +880,21 @@ void Backend::retrieveUserPreferences ()
 	}));
 }
 
+void Backend::setPostSaved(const QString& postId, bool saved)
+{
+    if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+        || postId.isEmpty() || (saved && isPostFlagged(postId))) {
+        return;
+    }
+    const BackendUserPreferences preference{
+        QStringLiteral("flagged_post"), postId, QStringLiteral("true")};
+    if (saved) {
+        updateUserPreferences(preference);
+    } else {
+        deleteUserPreferences(preference);
+    }
+}
+
 void Backend::updateUserPreferences (const BackendUserPreferences& preferences)
 {
 	NetworkRequest request (_networkSession, "users/" + getLoginUser().id + "/preferences");
@@ -1632,71 +1647,23 @@ void Backend::editChannelProperties (BackendChannel& channel, const BackendChann
 	}));
 }
 
-void Backend::addPost (BackendChannel& channel, const QString& message, const QList<QString>& attachments, const QString& rootID)
+void Backend::addPost(BackendChannel& channel, const QString& message,
+                      const QList<QString>& attachments, const QString& rootId)
 {
-	QJsonArray files;
-
-	for (auto& id: attachments) {
-		files.push_back (id);
-	}
-
-	QJsonObject  json;
-
-	json.insert ("channel_id", channel.id);
-	json.insert ("message", message);
-
-	if (!files.isEmpty()) {
-		json.insert ("file_ids", files);
-	}
-
-	if (!rootID.isEmpty()) {
-		json.insert ("root_id", rootID);
-	}
-
-
-	NetworkRequest request (_networkSession, "posts");
-
-	httpConnector.post (request, json, HttpResponseCallback ([this](QVariant, QByteArray) {
-#if 0
-		QJsonDocument doc = QJsonDocument::fromJson(data);
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
-	}));
+    postCreator().createPost(channel, message, attachments, rootId);
 }
 
-void Backend::editPost (const QString& postID, const QString& message, const QList<QString>& attachments)
+void Backend::addPost(BackendChannel& channel, const QString& message,
+                      const QList<QString>& attachments, const QString& rootId,
+                      const QJsonObject& props)
 {
-	QJsonArray files;
+    postCreator().createPost(channel, message, attachments, rootId, props);
+}
 
-	for (auto& id: attachments) {
-		files.push_back (id);
-	}
-
-	QJsonObject  json;
-
-	json.insert ("message", message);
-
-	if (!files.isEmpty()) {
-		json.insert ("file_ids", files);
-	}
-
-	QString jsonString = QJsonDocument(json).toJson(QJsonDocument::Indented);
-	std::cout << jsonString.toStdString() << std::endl;
-
-    QByteArray data (QJsonDocument (json).toJson(QJsonDocument::Compact));
-
-	NetworkRequest request (_networkSession, "posts/" + postID + "/patch");
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-
-	httpConnector.put (request, data, HttpResponseCallback ([this](const QJsonDocument& doc) {
-
-#if 1
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
-
-	}));
+void Backend::editPost(const QString& postId, const QString& message,
+                       const QList<QString>& attachments)
+{
+    postCreator().editPost(postId, message, attachments);
 }
 
 void Backend::deletePost (const QString postID)
@@ -1706,80 +1673,57 @@ void Backend::deletePost (const QString postID)
 	httpConnector.del (request);
 }
 
-void Backend::pinPost(const QString& postID, const QString& channelID)
+void Backend::pinPost(const QString& postId, const QString& channelId)
 {
-	NetworkRequest request(_networkSession, 
-	    QStringLiteral("posts/") + postID + QStringLiteral("/pin"));
-	httpConnector.post(
-	    request, QByteArray(),
-	    HttpResponseCallback([this, postID, channelID](const QJsonDocument&) {
-		    BackendChannel* channel = storage.getChannelById(channelID);
-		    if (!channel) {
-			    return;
-		    }
-		    channel->setPostPinned(postID, true);
-		    retrieveChannelPinnedPosts(*channel);
-	    }));
+    setPostPinned(postId, channelId, true);
 }
 
-void Backend::unpinPost(const QString& postID, const QString& channelID)
+void Backend::unpinPost(const QString& postId, const QString& channelId)
 {
-	NetworkRequest request(_networkSession, 
-	    QStringLiteral("posts/") + postID + QStringLiteral("/unpin"));
-	httpConnector.post(
-	    request, QByteArray(),
-	    HttpResponseCallback([this, postID, channelID](const QJsonDocument&) {
-		    BackendChannel* channel = storage.getChannelById(channelID);
-		    if (!channel) {
-			    return;
-		    }
-		    channel->setPostPinned(postID, false);
-		    retrieveChannelPinnedPosts(*channel);
-	    }));
+    setPostPinned(postId, channelId, false);
 }
 
-void Backend::addPoll (BackendChannel& channel, const BackendNewPollData& pollData)
+void Backend::setPostPinned(const QString& postId, const QString& channelId, bool pinned)
 {
-	NetworkRequest request (_networkSession, "actions/dialogs/submit");
+    if (_sessionEndingNotified || _networkSession.retired() || postId.isEmpty()
+        || !storage.getChannelById(channelId)) {
+        return;
+    }
+    NetworkRequest request(_networkSession, QStringLiteral("posts/") + postId
+        + (pinned ? QStringLiteral("/pin") : QStringLiteral("/unpin")));
+    httpConnector.post(request, QByteArray(), HttpResponseCallback(
+        [this, postId, channelId, pinned](const QJsonDocument&, const QNetworkReply& reply) {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (_sessionEndingNotified || _networkSession.retired()
+                || reply.error() != QNetworkReply::NoError || status < 200 || status >= 300) {
+                return;
+            }
+            if (auto* channel = storage.getChannelById(channelId)) {
+                channel->setPostPinned(postId, pinned);
+                retrieveChannelPinnedPosts(*channel);
+            }
+        }));
+}
 
-	QJsonObject json {
-		{"callback_id", ""},
-		{"channel_id", channel.id},
-		{"state", ""},
-		{"url", "/plugins/com.github.matterpoll.matterpoll/api/v1/polls/create"},
-		{"team_id", channel.team->id}
-	};
+void Backend::addPoll(BackendChannel& channel, const BackendNewPollData& pollData)
+{
+    postCreator().submitPoll(channel, pollData);
+}
 
-	auto submission = QJsonObject {
-		{"question", pollData.question}
-	};
-
-	for (int i = 0; i < pollData.options.size(); ++i) {
-		submission.insert ("option" + QString::number(i + 1), pollData.options[i]);
-	}
-
-	if (pollData.isAnonymous) {
-		submission.insert ("setting-anonymous", true);
-	}
-
-	if (pollData.showProgress) {
-		submission.insert ("setting-progress", true);
-	}
-
-	if (pollData.allowAddOptions) {
-		submission.insert ("setting-public-add-option", true);
-	}
-
-	json.insert ("submission", submission);
-
-	httpConnector.post (request, json, HttpResponseCallback ([this](QVariant, QByteArray) {
-#if 0
-		QJsonDocument doc = QJsonDocument::fromJson(data);
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
-	}));
-	return;
+void Backend::reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action)
+{
+    if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+        || post.id.isEmpty() || post.isDeleted || emojiName.isEmpty()) {
+        return;
+    }
+    const bool present = post.hasReaction(storage.loginUser->id, emojiName);
+    if (present) {
+        if (action == ReactionAction::Toggle) {
+            removePostReaction(post.id, emojiName);
+        }
+    } else {
+        addPostReaction(post.id, emojiName);
+    }
 }
 
 void Backend::addPostReaction(const QString& postID, const QString& emojiName)

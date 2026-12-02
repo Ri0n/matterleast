@@ -7,6 +7,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVector>
+#include "backend/PostCreateService.h"
 
 class QEvent;
 class QLabel;
@@ -49,25 +50,13 @@ private:
     void showRemoteUsers(const QVector<const BackendUser*>& users);
     void removeRemoteResults();
     void submit();
-    void deliverToDestination(const QString& channelId, const QString& userId,
-                              bool newDirect);
-    void sendToChannel(const QString& channelId);
     void showFailure(const QString& message);
 
     Backend& backend_;
     bool sessionActive_ = true;
     QPointer<Account> account_;
-    QString sourceChannelId_;
-    QString sourcePostId_;
-    QString sourceTeamSlug_;
-    QString sourceTeamId_;
-    QString executionTeamId_;
-    QString sourceMessage_;
-    QString sourceAuthorId_;
-    QString permalink_;
-    bool sourceHasFileAttachments_ = false;
+    PostCreateService::ForwardSource source_;
     bool usePermalink_ = true;
-    int sourceType_ = 0;
     bool submitting_ = false;
 
     // Stable pointers to locally materialized DM rows. Only their text changes

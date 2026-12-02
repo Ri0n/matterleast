@@ -18,8 +18,8 @@ struct DraftEntry {
     QString rootId;
     QString message;
     QString replyToPostId;
-    // Local file paths are used only by recovered outbox drafts. Mattermost's
-    // remote draft API has no attachment-intent representation.
+    // Ordered local paths for both ordinary and recovered drafts. Mattermost
+    // cannot synchronize local attachment intent; such drafts stay local.
     QStringList attachmentPaths;
     // Local-only identity for recovered unsent messages. Ordinary Mattermost
     // drafts keep this empty and retain the server-compatible (channel, root)

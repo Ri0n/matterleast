@@ -27,7 +27,6 @@
 #include <memory>
 #include <QBoxLayout>
 #include <QPointer>
-#include <QTemporaryDir>
 #include <QTextCursor>
 
 #include "MessageTextEditWidget.h"
@@ -81,7 +80,6 @@ public:
     void restorePersistentDraft(const QString& draftKey = QString());
     void flushPersistentDraft();
 	QString pollCommandTeamId() const;
-	void armPollRealtimeAcknowledgement(const BackendNewPollData& pollData);
 	void onDragEnterEvent (QDragEnterEvent* event);
 	void onDragMoveEvent (QDragMoveEvent* event);
 	void onDropEvent (QDropEvent* event);
@@ -94,8 +92,6 @@ public slots:
     void insertImages();
 	void createPoll ();
     void showMessagePriorityMenu();
-	void onPollPostReceived(BackendPost& post);
-	void onPostReceived (BackendPost& post);
 	void sendPostButtonAction ();
 	void postEditInitiated (BackendPost& post);
 	void cancelPostEdit ();
@@ -212,7 +208,6 @@ private:
 	PostResidencyLease					editResidencyLease;
 	OutgoingAttachmentList*				attachmentList;
 	std::unique_ptr<OutgoingPostData> 	outgoingPostData;
-	std::unique_ptr<QTemporaryDir>		clipboardAttachmentDir;
 	bool								sendFailed = false;
 	QBoxLayout* 						attachmentParent = nullptr;
 	QString						root_id;

@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QEvent>
+#include <QDateTime>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -1031,9 +1032,18 @@ private slots:
         QCOMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
         QCOMPARE(outbox->pendingPost(pendingId)->metadata, priorityMetadata);
         DraftEntry offlineDraft;
-        drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {});
+        const QStringList offlineAttachments{QStringLiteral("/tmp/offline-attachment.png")};
+        drafts->updateDraft(channelId, {}, QStringLiteral("Edited while offline"), {}, offlineAttachments);
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
         QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        QCOMPARE(offlineDraft.attachmentPaths, offlineAttachments);
+        const QJsonObject remoteDraft{{"channel_id", channelId},
+            {"message", "Remote text"}, {"update_at", QDateTime::currentMSecsSinceEpoch() + 10000}};
+        drafts->applyRemoteDraftEvent(QJsonObject{{"draft", remoteDraft}}, false);
+        drafts->applyRemoteDraftEvent(QJsonObject{{"draft", remoteDraft}}, true);
+        QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
+        QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        QCOMPARE(offlineDraft.attachmentPaths, offlineAttachments);
         QVERIFY(sidebar->teamState(teamId));
         QCOMPARE(sidebar->teamState(teamId)->order, localSidebar.order);
         QVERIFY(!account->backend());
@@ -1088,6 +1098,7 @@ private slots:
         QCOMPARE(&account->drafts(), drafts.data());
         QVERIFY(drafts->findDraft(channelId, {}, offlineDraft));
         QCOMPARE(offlineDraft.message, QStringLiteral("Edited while offline"));
+        QCOMPARE(offlineDraft.attachmentPaths, offlineAttachments);
         drafts->removeDraft(channelId, {});
         QCOMPARE(outbox->snapshot(pendingId), pendingSnapshot);
         QCOMPARE(outbox->pendingPost(pendingId)->attemptCount, 0);

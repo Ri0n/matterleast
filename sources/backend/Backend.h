@@ -106,6 +106,7 @@ public:
 	//get user's preferences (/users/{user_id}/preferences)
 	void retrieveUserPreferences ();
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
+    void setPostSaved(const QString& postId, bool saved);
 
 	void updateUserPreferences (const BackendUserPreferences& preferences);
 	void deleteUserPreferences (const BackendUserPreferences& preferences);
@@ -224,6 +225,7 @@ public:
 	// pin/unpin a post (/posts/{post_id}/pin, /posts/{post_id}/unpin)
 	void pinPost(const QString& postID, const QString& channelID);
 	void unpinPost(const QString& postID, const QString& channelID);
+    void setPostPinned(const QString& postId, const QString& channelId, bool pinned);
 
 	//add a poll (/actions/dialogs/submit /plugins/com.github.matterpoll.matterpoll/api/v1/polls/create)
 	void addPoll (BackendChannel& channel, const BackendNewPollData& pollData);
@@ -231,6 +233,9 @@ public:
 	//add/remove the logged-in user's reaction
 	void addPostReaction(const QString& postID, const QString& emojiName);
 	void removePostReaction(const QString& postID, const QString& emojiName);
+    // Pickers ensure a reaction exists; clicking a reaction chip toggles it.
+    enum class ReactionAction { EnsureAdded, Toggle };
+    void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
 
 	//send a post action (/posts/{post_id}/actions/{action})
 	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});

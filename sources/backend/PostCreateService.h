@@ -7,6 +7,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QSet>
 
 #include "HTTPConnector.h"
 
@@ -80,6 +81,32 @@ public:
     void editPost(const BackendPost& post, const QString& message,
                   const QList<QString>& attachments, PostCallback callback = {});
 
+    struct ForwardSource {
+        QString channelId;
+        QString postId;
+        QString teamSlug;
+        QString teamId;
+        QString executionTeamId;
+        QString message;
+        QString authorId;
+        bool hasAttachments = false;
+        int channelType = 0;
+    };
+    using ForwardCallback = std::function<void(const QString& destinationId, const QString& error)>;
+
+    // Capture immutable source and command context when opening a frontend.
+    ForwardSource forwardSource(const BackendPost& post, const QString& teamContextId);
+    // A nonempty newDirectUserId requests an existing/new DM instead of
+    // targetChannelId. Privacy and source/target validity are checked here,
+    // not only by the destination picker. Completion means REST acknowledged.
+    void forwardPost(const ForwardSource& source, const QString& targetChannelId,
+                     const QString& newDirectUserId, const QString& comment,
+                     bool usePermalink, ForwardCallback callback);
+
+    static BackendNewPollData parsePollCommand(const QString& command,
+                                              const QString& rootId,
+                                              const QString& teamId);
+    // Completion is the correlated realtime bot post, or failure/timeout.
     void submitPoll(BackendChannel& channel,
                     const BackendNewPollData& pollData,
                     ResultCallback callback = {});
@@ -88,11 +115,19 @@ private:
     friend class Backend;
     explicit PostCreateService(Backend& backend);
 
+    void deliverForward(const ForwardSource& source, const QString& targetChannelId,
+                        const QString& newDirectUserId, const QString& comment,
+                        bool usePermalink, const QString& permalink, ForwardCallback callback);
+    void sendForward(const ForwardSource& source, const QString& targetChannelId,
+                     const QString& comment, bool usePermalink, const QString& permalink,
+                     ForwardCallback callback);
+
     BackendPost* ingestCreatedPost(const QJsonObject& postObject);
     BackendPost* ingestEditedPost(const QJsonObject& postObject);
 
     Backend& backend;
     HTTPConnector& httpConnector;
+    QSet<QString> activePolls_;
 };
 
 } // namespace Mattermost
