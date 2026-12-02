@@ -2,7 +2,7 @@
 
 #include <QStackedWidget>
 
-#include "backend/Backend.h"
+#include "backend/Storage.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
@@ -36,9 +36,8 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
                                    const QString& teamId)
 {
     // Never accept a channel belonging to another account.
-    Backend* backend = account.backend();
-    if (!backend || &channel.storage != account.storage()
-        || backend->getStorage().getChannelById(channel.id) != &channel)
+    if (&channel.storage != account.storage()
+        || account.storage()->getChannelById(channel.id) != &channel)
         return nullptr;
 
     ChatArea* previous = currentPage();

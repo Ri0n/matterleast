@@ -2933,7 +2933,8 @@ private slots:
         QVERIFY(retainedDrafts);
         QCOMPARE(retainedDrafts->account(), &accountB);
         QCOMPARE(teamRow(), retainedTeam);
-        QVERIFY(secondPage.isNull());
+        QVERIFY(secondPage);
+        QCOMPARE(secondPage->account(), &accountB);
         QVERIFY(firstPage);
         QVERIFY(!window.admitsNavigationBackend(second));
         QCOMPARE(combined.tabs().count(), 2);
@@ -2952,6 +2953,8 @@ private slots:
         const auto generation = retainedNavigation->beginNavigation();
         secondSession.reset();
         QVERIFY(!accountB.backend());
+        QVERIFY(secondPage);
+        QVERIFY(!secondPage->session());
         QVERIFY(retainedDrafts);
         QCOMPARE(retainedDrafts->account(), &accountB);
         retainedDrafts->activateDrafts();
@@ -3003,6 +3006,8 @@ private slots:
         QTRY_VERIFY(tree->getCurrentPage()
             && tree->getCurrentPage()->account() == &accountB
             && &tree->getCurrentPage()->getBackend() == &replacement);
+        QCOMPARE(tree->getCurrentPage(), secondPage.data());
+        QCOMPARE(secondPage->session(), &replacement);
         QVERIFY(firstPage);
         QCOMPARE(combined.tabs().count(), 2);
     }

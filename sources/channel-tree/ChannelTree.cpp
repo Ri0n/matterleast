@@ -1321,11 +1321,11 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
 void ChannelTree::activateConversation(const QString& channelId, const QString& teamId,
                                        const QString& accountId)
 {
-    Backend* owner = backendForAccount(accountId);
-    if (!owner)
-        return;
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    auto* account = accountForId(key.first);
+    if (!account)
+        return;
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
         return;
     }
@@ -1336,9 +1336,7 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
         return;
     }
 
-    auto* account = accountForId(key.first);
-    if (account && account->backend() == owner
-        && _channelPages->activate(*account, *channel, teamContextFor(*channel, teamId)))
+    if (_channelPages->activate(*account, *channel, teamContextFor(*channel, teamId)))
         emit channelActivated();
 }
 
@@ -1572,8 +1570,8 @@ bool ChannelTree::hasChannelPage(const QString& accountId, const QString& channe
 {
     if (!_channelPages)
         return false;
-    Backend* owner = backendForAccount(accountId);
-    auto* channel = owner ? owner->getStorage().getChannelById(channelId) : nullptr;
+    auto* account = accountForId(accountId);
+    auto* channel = account ? account->storage()->getChannelById(channelId) : nullptr;
     return channel && _channelPages->pageFor(*channel);
 }
 

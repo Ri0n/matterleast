@@ -505,6 +505,13 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
     if (pendingContextualThread && pendingContextualThread->accountId == accountId)
         pendingContextualThread.reset();
 
+    // Suspension only changes the session. ChatArea and collections already
+    // observe Account::sessionChanged and retain their cached sources.
+    if (retainAccountData) {
+        syncSplitterEdgeGutters();
+        return;
+    }
+
     // Threads may already be hidden, removed from a stack and awaiting
     // DeferredDelete, or detached top-level windows. Release those before
     // their parent channel; all of them still reference the old Storage.
@@ -514,11 +521,7 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
         if (area && area->isThread && area->account() == &account)
             threads.append(area);
     }
-    const auto* currentCollection = mainStack
-        ? qobject_cast<PostCollectionView*>(mainStack->currentWidget()) : nullptr;
-    const bool keepCurrentCollection = retainAccountData && currentCollection
-        && currentCollection->account() == &account;
-    if (currentLocation.accountId == accountId && mainStack && !keepCurrentCollection) {
+    if (currentLocation.accountId == accountId && mainStack) {
         if (auto* previous = currentChannelPage(); previous && previous->account() == &account)
             previous->onDeactivate();
         if (!emptyConversation) {
@@ -547,7 +550,7 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
             auto* area = qobject_cast<ChatArea*>(page);
             auto* collection = qobject_cast<PostCollectionView*>(page);
             if ((!area || area->account() != &account)
-                && (!collection || collection->account() != &account || retainAccountData))
+                && (!collection || collection->account() != &account))
                 continue;
             if (area) {
                 area->onDeactivate();
@@ -557,8 +560,6 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
             delete page;
         }
     }
-    // The View retains semantic destinations and account-owned collections on
-    // suspension. Transport-dependent chat areas are still retired.
     syncSplitterEdgeGutters();
 }
 
@@ -1039,7 +1040,7 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
     const bool previousSwitching = switchingTabs;
     switchingTabs = true;
 
-    if (!backendForAccount(location.accountId)) {
+    if (!location.rootId.isEmpty() && !backendForAccount(location.accountId)) {
         showEmptyConversation();
         recordLocation(location, nullptr);
     } else if (!location.rootId.isEmpty()) {
@@ -1293,8 +1294,8 @@ void NavigationUiController::openInTab(
 
 void NavigationUiController::recordArea(ChatArea* area)
 {
-    auto* session = area ? area->session() : nullptr;
-    if (!session || !canPresentBackend(*session)) {
+    if (!area || window.navigationAccount(area->account()->id()) != area->account()
+        || (hasBoundView() && !viewNavigationSession->allowsAccount(area->account()->id()))) {
         return;
     }
     trackSessionArea(area);
@@ -1314,7 +1315,7 @@ void NavigationUiController::recordArea(ChatArea* area)
     scheduleSessionSave();
 
     const Location next = captureLocation(area);
-    if (!next.valid() || backendForAccount(next.accountId) != session) {
+    if (!next.valid()) {
         return;
     }
 
@@ -1573,7 +1574,8 @@ void NavigationUiController::navigateTo(const Location& location)
     }
 
     Backend* sourceBackend = backendForAccount(location.accountId);
-    if (!sourceBackend || !channelTree) {
+    auto* account = window.navigationAccount(location.accountId);
+    if (!account || !channelTree || (!sourceBackend && !location.rootId.isEmpty())) {
         if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
             showEmptyConversation();
             recordLocation(location, nullptr);
@@ -1581,7 +1583,7 @@ void NavigationUiController::navigateTo(const Location& location)
         return;
     }
 
-    BackendChannel* channel = sourceBackend->getStorage().getChannelById(location.channelId);
+    BackendChannel* channel = account->storage()->getChannelById(location.channelId);
     if (!channel) {
         if (hasBoundView()) {
             showEmptyConversation();
@@ -1593,7 +1595,7 @@ void NavigationUiController::navigateTo(const Location& location)
     ChatArea* area = nullptr;
     if (location.rootId.isEmpty()) {
         channelTree->openStoredChannelForAccount(
-            location.channelId, channelTree->accountIdForBackend(sourceBackend));
+            location.channelId, location.accountId);
         area = currentChannelPage();
         if (!area || &area->getChannel() != channel) {
             return;
@@ -1655,8 +1657,7 @@ void NavigationUiController::navigateTo(const Location& location)
             if (!parent || &parent->getChannel() != channel) {
                 parent = nullptr;
             }
-            auto* account = window.navigationAccount(location.accountId);
-            if (account && account->backend() == sourceBackend) {
+            if (account->backend() == sourceBackend) {
                 area = new ChatArea(account, *channel, location.rootId, parent,
                     channelTree ? channelTree->teamContextFor(*channel) : QString());
                 if (parent)

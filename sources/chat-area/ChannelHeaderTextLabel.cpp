@@ -808,7 +808,7 @@ void ChannelHeaderTextLabel::openLink(const QUrl& url)
                             [guard, sessionGuard](const BackendUser* user) {
                         if (guard && sessionGuard && guard->session() == sessionGuard.data() && user) {
                             UserProfileDialog::showTransient(
-                                *sessionGuard, *user, guard, guard->account());
+                                *guard->account(), *user, guard);
                         }
                     });
                 }
