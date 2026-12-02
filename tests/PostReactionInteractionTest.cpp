@@ -324,7 +324,7 @@ private slots:
         // reaction identity being replaced by EmojiInfo's canonical name.
         const QString wireName = QStringLiteral("thumbsup");
         const auto presentation =
-            backend.emojiRegistry().resolveByName(wireName);
+            account.emojiRegistry().resolveByName(wireName);
         QVERIFY(presentation);
         QCOMPARE(presentation->name, QStringLiteral("+1"));
         QVERIFY(presentation->name != wireName);
@@ -387,7 +387,7 @@ private slots:
 
         const QString customName =
             QStringLiteral("matterleast_pending_reaction_regression");
-        QVERIFY(!backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(!account.emojiRegistry().resolveByName(customName));
 
         QJsonArray reactionArray {
             QJsonObject {
@@ -451,9 +451,9 @@ private slots:
 
         // Registration can happen later through either the eager /emoji load or
         // CustomEmojiService. The existing post/widget must adopt it in place.
-        backend.emojiRegistry().addCustomEmoji(customName, imagePath);
+        account.emojiRegistry().addCustomEmoji(customName, imagePath);
 
-        QVERIFY(backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(account.emojiRegistry().resolveByName(customName));
         customReaction = post.reactions.find(customName);
         QVERIFY(customReaction != post.reactions.end());
         QCOMPARE(customReaction->second, BackendPostReaction {userId});

@@ -21,6 +21,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "AvatarTestData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/CustomStatusValidation.h"
@@ -129,7 +130,10 @@ private slots:
 
     void profileDisplaysCustomStatusAndTracksEdits()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("profile"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         const QJsonObject customStatus {
             {QStringLiteral("emoji"), QStringLiteral("coffee")},
             {QStringLiteral("text"), QStringLiteral("<focus & work>")},
@@ -150,7 +154,7 @@ private slots:
         user->avatar_picture_update = user->last_picture_update;
         user->status = QStringLiteral("away");
 
-        UserProfileDialog dialog(backend, *user);
+        UserProfileDialog dialog(account, *user);
         auto* customRow = dialog.findChild<QWidget*>(QStringLiteral("customStatusRow"));
         auto* customText = dialog.findChild<QLabel*>(QStringLiteral("customStatusText"));
         auto* customEmoji = dialog.findChild<QLabel*>(QStringLiteral("customStatusEmoji"));
@@ -182,7 +186,7 @@ private slots:
 
         // Opening a fresh profile while the saved status has only an emoji
         // must work too, not just updates to a dialog that showed text first.
-        UserProfileDialog emojiOnlyDialog(backend, *user);
+        UserProfileDialog emojiOnlyDialog(account, *user);
         emojiOnlyDialog.setModal(true);
         emojiOnlyDialog.show();
         QCoreApplication::processEvents();

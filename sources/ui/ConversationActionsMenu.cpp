@@ -530,8 +530,8 @@ void ConversationActionsMenu::populate(
             const BackendChannel* channel = activeChannel();
             BackendUser* peer = channel
                 ? backendPtr->getStorage().getUserById(channel->name) : nullptr;
-            if (peer) {
-                auto* dialog = new UserProfileDialog(*backendPtr, *peer, parentGuard, owner.data());
+            if (peer && owner) {
+                auto* dialog = new UserProfileDialog(*owner, *peer, parentGuard);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             }

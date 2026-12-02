@@ -43,7 +43,6 @@
 #include "backend/types/BackendLoginData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
-#include "backend/emoji/EmojiRegistry.h"
 #include "backend/WebSocketConnector.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/Storage.h"
@@ -66,8 +65,7 @@ public:
 	explicit Backend (QObject *parent = nullptr);
     // The composing owner supplies retained data and services; Backend has
     // no dependency on the type or lifetime policy of that owner.
-    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity,
-            std::shared_ptr<EmojiRegistry> emojiRegistry = {});
+    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity);
     // End the session while preserving the externally supplied data store.
     void suspendSession();
     // Terminal shutdown: the object may await deleteLater but cannot start work.
@@ -336,8 +334,6 @@ public:
     PostCreateService& postCreator();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
-    EmojiRegistry& emojiRegistry() { return *_emojiRegistry; }
-    const EmojiRegistry& emojiRegistry() const { return *_emojiRegistry; }
     const QString& serverDomain() const { return loginData.domain; }
     QString callsConnectionId() const { return webSocketConnector.connectionId(); }
     QString serverVersion() const { return webSocketConnector.serverVersion(); }
@@ -475,9 +471,6 @@ private:
     Storage&                         storage;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
-    // Lease the account registry until deferred session destruction completes.
-    const std::shared_ptr<EmojiRegistry> _emojiRegistry;
-    const bool _standaloneEmojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;

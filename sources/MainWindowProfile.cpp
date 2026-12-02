@@ -249,9 +249,10 @@ void MainWindow::on_usericon_label_clicked()
     menu.addSeparator();
     QAction* profile = menu.addAction(tr("View profile…"));
     connect(profile, &QAction::triggered, this, [this, source] {
-        if (source && source->getStorage().loginUser)
-            UserProfileDialog::showTransient(*source, source->getLoginUser(), this,
-                navigationAccount(ui->channelList->accountIdForBackend(source.data())));
+        if (source && source->getStorage().loginUser) {
+            if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source.data())))
+                UserProfileDialog::showTransient(*account, source->getLoginUser(), this);
+        }
     });
 
     menu.exec(ui->usericon_label->mapToGlobal(QPoint(0, ui->usericon_label->height())));

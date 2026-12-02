@@ -32,14 +32,13 @@ emoji catalog.
 
 ## Ownership and synchronization
 
-Each managed `Account` owns one `EmojiRegistry`. Backend keeps a lease until
-deferred session destruction finishes; standalone Backend fixtures keep a private
-registry. `CustomEmojiService` remains a direct child of Backend, but binds an
-explicit registry rather than looking it up through Backend. Account activates
-this binding only after accepting the authenticated identity. Retirement
-disconnects that resolver and cancels its requests before a replacement can
-subscribe. Completion emits `customEmojiAdded` only to UI bound to the same
-registry. Backend's remaining compatibility registry getter is transitional; picker and status editor APIs no longer use it.
+Each `Account` directly owns one `EmojiRegistry`. Backend neither owns nor
+exposes a registry. `CustomEmojiService` remains a direct child of Backend,
+but binds a guarded explicit registry only after the Account accepts the
+authenticated identity. Retirement disconnects that resolver and cancels its
+requests before a replacement can subscribe. Completion emits
+`customEmojiAdded` only to UI bound to the same registry. Picker, status
+editor, profile and reaction presentation consume the account catalog.
 
 Consumers that retain presentation/search state refresh on
 `EmojiRegistry::customEmojiAdded`. The picker updates its searchable/custom

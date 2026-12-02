@@ -38,7 +38,6 @@ Account::Account(const QString& id, AccountManager& manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
-    , _emojiRegistry(std::make_shared<EmojiRegistry>())
 #ifdef MATTERLEAST_HAVE_GRAPHICS
     , _avatars(std::make_unique<AvatarService>(*_storage))
 #endif
@@ -207,8 +206,7 @@ Backend* Account::createPendingBackend()
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
         ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
         : QString();
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity,
-        _emojiRegistry));
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -426,7 +424,7 @@ void Account::bindSessionServices(Backend* session)
 {
     // The owner binds retained application services to the verified session.
     // Backend only publishes protocol events; it never attaches these services.
-    CustomEmojiService::instance(*session).setRegistry(_emojiRegistry.get());
+    CustomEmojiService::instance(*session).setRegistry(&_emojiRegistry);
     posts().setBackend(session);
     navigation().setBackend(session);
     attachments().setBackend(session);
@@ -545,7 +543,7 @@ void Account::clearSessionServices()
     clearRetainedPostSources();
     if (_attachments)
         _attachments->clearSessionState();
-    _emojiRegistry->clearCustomEmojis();
+    _emojiRegistry.clearCustomEmojis();
     if (_navigation)
         _navigation->cancelPendingNavigation();
     if (_outbox)

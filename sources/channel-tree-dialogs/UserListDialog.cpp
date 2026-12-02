@@ -342,8 +342,8 @@ void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selecte
 	}
 
 	menu.addAction ("View Profile", [this, user] {
-        if (profileBackend) {
-            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget, profileAccount.data());
+        if (profileAccount) {
+            UserProfileDialog::showTransient(*profileAccount, *user, ui->tableWidget);
         } else {
             UserProfileDialog::showTransient(*user, ui->tableWidget);
         }

@@ -227,14 +227,11 @@ Backend::Backend(QObject *parent)
 {
 }
 
-Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity,
-                 std::shared_ptr<EmojiRegistry> emojiRegistry)
+Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QString expectedIdentity)
 :QObject (parent)
 ,_storage(accountStorage ? accountStorage : std::make_shared<Storage>(&_networkSession))
 ,_expectedIdentity(std::move(expectedIdentity))
 ,storage(*_storage)
-,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
-,_standaloneEmojiRegistry(!emojiRegistry)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -352,10 +349,6 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             }));
     });
 
-    // Standalone sessions retain the original local resolver behavior. An
-    // account's shared registry is bound only after identity verification.
-    if (_standaloneEmojiRegistry)
-        CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
 }
 
 Backend::~Backend()
@@ -690,10 +683,6 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     retrieveUserPreferences();
 
-    if (_standaloneEmojiRegistry) {
-        CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
-    }
-
     if (callback)
         callback(_networkSession.token());
 }
@@ -746,8 +735,6 @@ void Backend::resetSession(bool clearStorage)
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
     CustomEmojiService::instance(*this).setRegistry(nullptr);
-    if (clearStorage && _standaloneEmojiRegistry)
-        _emojiRegistry->clearCustomEmojis();
 
     // Permanent protocol connections survive reset. Session consumers use
     // sessionEnding and their own receiver contexts for cancellation.

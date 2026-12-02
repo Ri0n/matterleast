@@ -42,7 +42,7 @@ class UserProfileDialog: public QDialog
 
 public:
     explicit UserProfileDialog(const BackendUser& user, QWidget* parent = nullptr);
-    UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent = nullptr, Account* account = nullptr);
+    UserProfileDialog(Account& account, const BackendUser& user, QWidget* parent = nullptr);
     ~UserProfileDialog();
 
     /**
@@ -50,9 +50,9 @@ public:
      * deletes itself when closed and closes automatically when its window loses
      * activation, keeping avatar/profile inspection lightweight.
      */
-    static UserProfileDialog* showTransient(Backend& backend,
+    static UserProfileDialog* showTransient(Account& account,
                                             const BackendUser& user,
-                                            QWidget* parent = nullptr, Account* account = nullptr);
+                                            QWidget* parent = nullptr);
     static UserProfileDialog* showTransient(const BackendUser& user,
                                             QWidget* parent = nullptr);
 
@@ -60,7 +60,7 @@ protected:
     bool event(QEvent* event) override;
 
 private:
-    UserProfileDialog(Backend* backend, const BackendUser& user, QWidget* parent, Account* account);
+    UserProfileDialog(Account* account, const BackendUser& user, QWidget* parent);
     static UserProfileDialog* showTransient(UserProfileDialog* dialog);
     void refreshSharedAvatar();
     void refreshStoredCustomStatus();
