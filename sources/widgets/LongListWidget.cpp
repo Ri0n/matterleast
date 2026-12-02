@@ -783,23 +783,6 @@ QColor LongListWidget::hoverHighlightOverlayColor() const
     return highlight;
 }
 
-QColor LongListWidget::hoverHighlightSurfaceColor() const
-{
-    const QColor base =
-        viewport()->palette().color(viewport()->backgroundRole());
-    const QColor highlight = hoverHighlightOverlayColor();
-    const qreal alpha = highlight.alphaF();
-
-    // paintEvent() applies the same overlay over the viewport.
-    // Return that final opaque color so an overlay widget does not apply the
-    // alpha a second time over an already-highlighted row.
-    return QColor::fromRgbF(
-        highlight.redF() * alpha + base.redF() * (1.0 - alpha),
-        highlight.greenF() * alpha + base.greenF() * (1.0 - alpha),
-        highlight.blueF() * alpha + base.blueF() * (1.0 - alpha),
-        1.0);
-}
-
 void LongListWidget::setHoverHighlightEnabled(bool enabled)
 {
     if (hoverHighlightEnabled == enabled) {

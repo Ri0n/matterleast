@@ -108,13 +108,11 @@ PostListWidget::PostListWidget(QWidget* parent)
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
-    const QColor base = viewport()->palette().color(viewport()->backgroundRole());
-    if (base.lightness() >= 128) {
-        // Darken the light content surface by approximately ten percent.
-        // The shared hover toolbar uses the same composited surface color.
-        return QColor(0, 0, 0, 26);
-    }
-    return LongListWidget::hoverHighlightOverlayColor();
+    QColor highlight = LongListWidget::hoverHighlightOverlayColor();
+    // Keep the theme's selection hue, but use a slightly stronger overlay
+    // than ordinary LongList rows without changing message text colors.
+    highlight.setAlpha(40);
+    return highlight;
 }
 
 PostListWidget::~PostListWidget()
@@ -445,7 +443,7 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
     if (!toolbar_ || toolbarPost_ != &post) {
         return;
     }
-    const QColor background = hoverHighlightSurfaceColor();
+    const QColor background = viewport()->palette().color(viewport()->backgroundRole());
     const QColor outline = post.palette().color(QPalette::Mid);
 
     QPalette barPalette = toolbar_->palette();
