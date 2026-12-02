@@ -38,7 +38,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
                 || treeGuard->backendForAccount(key.first) != ownerGuard.data())
                 return;
 
-            const auto rows = treeGuard->channelToItemMap.value(key);
+            const auto rows = treeGuard->sidebarModel()->channelRows().value(key);
             for (SidebarTreeNode* row : rows) {
                 if (!row || treeGuard->backendForRow(row) != ownerGuard.data()
                     || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel)

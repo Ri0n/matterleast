@@ -41,7 +41,7 @@ void ChannelTree::flushDeferredSidebarReconciles()
 
     for (const ScopedId& teamKey : pendingReconciles) {
         const auto context = sidebarContext(teamKey.first);
-        SidebarTreeNode* teamItem = teamToItemMap.value(teamKey, nullptr);
+        SidebarTreeNode* teamItem = sidebarModel()->teamRows().value(teamKey, nullptr);
         if (!context.model || !teamItem || !context.storage)
             continue;
         if (const auto* state = context.model->teamState(teamKey.second))
@@ -63,11 +63,6 @@ void ChannelTree::destroySidebarRow(SidebarTreeNode* item)
 {
     if (!item) {
         return;
-    }
-
-    const int kind = item->data(ItemKindRole).toInt();
-    if (kind == ChannelItemKind) {
-        removeChannelToItem(item->data(ItemIdRole).toString(), item);
     }
 
     delete item;
@@ -156,11 +151,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         return std::nullopt;
     };
 
-    const auto changes = reconcileSidebarTeam(teamItem, state, projection, input,
-        [this](SidebarTreeNode& row) {
-            if (row.data(ItemKindRole).toInt() == ChannelItemKind)
-                removeChannelToItem(row.data(ItemIdRole).toString(), &row);
-        });
+    const auto changes = reconcileSidebarTeam(teamItem, state, projection, input);
     for (auto* row : changes.created) {
         switch (row->data(ItemKindRole).toInt()) {
         case ChannelItemKind:
@@ -247,7 +238,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             const QString channelId = page->getChannel().id;
             const QString pageTeamId = page->teamContextId();
             const ScopedId pageKey {page->account()->id(), channelId};
-            for (SidebarTreeNode* row : channelToItemMap.value(pageKey)) {
+            for (SidebarTreeNode* row : sidebarModel()->channelRows().value(pageKey)) {
                 if (row->data(ItemTeamIdRole).toString() == pageTeamId
                     && row->data(ItemAccountIdRole).toString() == pageKey.first) {
                     restored = row;

@@ -12,6 +12,54 @@ class SidebarTreeModelTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void occurrenceIndexesFollowIdentityAndLifetime()
+    {
+        SidebarTreeModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const SidebarTreeModel::ScopedId a{QStringLiteral("a"), QStringLiteral("same")};
+        const SidebarTreeModel::ScopedId b{QStringLiteral("b"), QStringLiteral("same")};
+        auto* team = model.rootNode()->appendChild();
+        team->setData(SidebarItem::KindRole, SidebarItem::Team);
+        team->setData(SidebarItem::IdRole, QStringLiteral("team"));
+        team->setData(SidebarItem::AccountIdRole, a.first);
+        QCOMPARE(model.teamRows().value({a.first, QStringLiteral("team")}), team);
+        const auto makeChannel = [&](const QString& account) {
+            auto* row = team->appendChild();
+            row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            row->setData(SidebarItem::IdRole, a.second);
+            row->setData(SidebarItem::AccountIdRole, account);
+            return row;
+        };
+        auto* first = makeChannel(a.first);
+        auto* duplicate = makeChannel(a.first);
+        auto* foreign = makeChannel(b.first);
+        QCOMPARE(model.channelRows().value(a), (QList<SidebarTreeNode*>{first, duplicate}));
+        QCOMPARE(model.channelRows().value(b), QList<SidebarTreeNode*>{foreign});
+        model.setChannelRole(a, SidebarItem::UnreadRole, true);
+        QVERIFY(first->data(SidebarItem::UnreadRole).toBool());
+        QVERIFY(duplicate->data(SidebarItem::UnreadRole).toBool());
+        QVERIFY(!foreign->data(SidebarItem::UnreadRole).toBool());
+
+        foreign->setData(SidebarItem::AccountIdRole, a.first);
+        QVERIFY(!model.channelRows().contains(b));
+        QCOMPARE(model.channelRows().value(a).size(), 3);
+        foreign->setData(SidebarItem::KindRole, SidebarItem::Category);
+        QCOMPARE(model.channelRows().value(a).size(), 2);
+        auto* branch = model.rootNode()->appendChild();
+        QVERIFY(branch->addChild(duplicate));
+        QCOMPARE(model.channelRows().value(a), (QList<SidebarTreeNode*>{first, duplicate}));
+        const auto detached = model.rootNode()->takeChild(0);
+        QCOMPARE(detached, team);
+        QVERIFY(model.teamRows().isEmpty());
+        QCOMPARE(model.channelRows().value(a), QList<SidebarTreeNode*>{duplicate});
+        QVERIFY(model.rootNode()->addChild(detached));
+        QCOMPARE(model.channelRows().value(a), (QList<SidebarTreeNode*>{duplicate, first}));
+        delete detached;
+        delete branch;
+        QVERIFY(model.channelRows().isEmpty());
+        QVERIFY(model.teamRows().isEmpty());
+    }
+
     void accountGroupingAndMergedConversationsKeepStableOccurrences()
     {
         SidebarTreeModel model;

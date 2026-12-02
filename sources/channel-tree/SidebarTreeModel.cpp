@@ -41,10 +41,16 @@ void SidebarTreeNode::setData(int role, const QVariant& value)
         role = Qt::DisplayRole;
     if (_roles.value(role) == value)
         return;
+    const bool identity = role == SidebarItem::KindRole || role == SidebarItem::IdRole
+        || role == SidebarItem::AccountIdRole;
+    if (_model && identity)
+        _model->unindexNode(this);
     if (value.isValid())
         _roles.insert(role, value);
     else
         _roles.remove(role);
+    if (_model && identity)
+        _model->indexNode(this);
     notifyChanged(role);
 }
 
@@ -71,7 +77,13 @@ void SidebarTreeNode::notifyChanged(int role)
 
 void SidebarTreeNode::setModelRecursively(SidebarTreeModel* model)
 {
+    if (_model == model)
+        return;
+    if (_model)
+        _model->unindexNode(this);
     _model = model;
+    if (_model)
+        _model->indexNode(this);
     for (auto* child : _children)
         child->setModelRecursively(model);
 }
@@ -140,6 +152,59 @@ SidebarTreeModel::SidebarTreeModel(QObject* parent)
 SidebarTreeModel::~SidebarTreeModel()
 {
     _root.setModelRecursively(nullptr);
+}
+
+void SidebarTreeModel::indexNode(SidebarTreeNode* node)
+{
+    if (node == &_root)
+        return;
+    const ScopedId key{node->data(SidebarItem::AccountIdRole).toString(),
+                       node->data(SidebarItem::IdRole).toString()};
+    if (key.second.isEmpty())
+        return;
+    switch (node->data(SidebarItem::KindRole).toInt()) {
+    case SidebarItem::Channel:
+        _channelRows[key].append(node);
+        break;
+    case SidebarItem::Team:
+        _teamRows.insert(key, node);
+        break;
+    default:
+        break;
+    }
+}
+
+void SidebarTreeModel::unindexNode(SidebarTreeNode* node)
+{
+    const ScopedId key{node->data(SidebarItem::AccountIdRole).toString(),
+                       node->data(SidebarItem::IdRole).toString()};
+    switch (node->data(SidebarItem::KindRole).toInt()) {
+    case SidebarItem::Channel: {
+        auto it = _channelRows.find(key);
+        if (it != _channelRows.end()) {
+            it->removeAll(node);
+            if (it->isEmpty())
+                _channelRows.erase(it);
+        }
+        break;
+    }
+    case SidebarItem::Team:
+        if (_teamRows.value(key) == node)
+            _teamRows.remove(key);
+        break;
+    default:
+        break;
+    }
+}
+
+void SidebarTreeModel::setChannelRole(const ScopedId& id, int role, const QVariant& value)
+{
+    // Identity mutations are intentionally not broadcast across occurrences.
+    if (role == SidebarItem::KindRole || role == SidebarItem::IdRole
+        || role == SidebarItem::AccountIdRole)
+        return;
+    for (auto* row : _channelRows.value(id))
+        row->setData(role, value);
 }
 
 SidebarTreeNode* SidebarTreeModel::node(const QModelIndex& index) const

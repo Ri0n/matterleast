@@ -44,7 +44,7 @@ void ChannelTree::changeEvent(QEvent* event)
 
 void ChannelTree::refreshPaletteDependentIcons()
 {
-    for (auto mapIt = channelToItemMap.cbegin(); mapIt != channelToItemMap.cend(); ++mapIt) {
+    for (auto mapIt = sidebarModel()->channelRows().cbegin(); mapIt != sidebarModel()->channelRows().cend(); ++mapIt) {
         for (SidebarTreeNode* row : mapIt.value()) {
             if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
                 continue;
@@ -60,9 +60,9 @@ void ChannelTree::refreshPaletteDependentIcons()
     }
 
     // Local virtual destinations are direct SidebarTreeNode children and are not
-    // present in channelToItemMap. Refresh palette-derived icons explicitly so
+    // present in sidebarModel()->channelRows(). Refresh palette-derived icons explicitly so
     // theme changes do not leave the Recent Mentions @ glyph in the old colour.
-    for (SidebarTreeNode* teamItem : teamToItemMap) {
+    for (SidebarTreeNode* teamItem : sidebarModel()->teamRows()) {
         if (!teamItem) {
             continue;
         }

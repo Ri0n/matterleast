@@ -2,6 +2,9 @@
 
 #include <QAbstractItemModel>
 #include <QHash>
+#include <QMap>
+#include <QPair>
+#include <QList>
 #include <QVector>
 
 namespace Mattermost {
@@ -60,6 +63,9 @@ private:
 class SidebarTreeModel final : public QAbstractItemModel
 {
 public:
+    using ScopedId = QPair<QString, QString>;
+    using ChannelRows = QMap<ScopedId, QList<SidebarTreeNode*>>;
+    using TeamRows = QMap<ScopedId, SidebarTreeNode*>;
     explicit SidebarTreeModel(QObject* parent = nullptr);
     ~SidebarTreeModel() override;
 
@@ -81,8 +87,18 @@ public:
     SidebarTreeNode* node(const QModelIndex& index) const;
     QModelIndex indexForNode(const SidebarTreeNode* node) const;
 
+    // Derived indexes of live occurrences, maintained by topology and identity
+    // changes. Frontends must never register or unregister rows manually.
+    const ChannelRows& channelRows() const { return _channelRows; }
+    const TeamRows& teamRows() const { return _teamRows; }
+    void setChannelRole(const ScopedId& id, int role, const QVariant& value);
+
 private:
     friend class SidebarTreeNode;
+    void indexNode(SidebarTreeNode* node);
+    void unindexNode(SidebarTreeNode* node);
+    ChannelRows _channelRows;
+    TeamRows _teamRows;
     SidebarTreeNode _root;
 };
 

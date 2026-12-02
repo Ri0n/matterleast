@@ -24,7 +24,7 @@ void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& 
     auto* channel = context.storage ? context.storage->getChannelById(channelId) : nullptr;
     if (!channel)
         return;
-    const auto items = channelToItemMap.value({accountId, channelId});
+    const auto items = sidebarModel()->channelRows().value({accountId, channelId});
     for (SidebarTreeNode* row : items) {
         if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
             continue;

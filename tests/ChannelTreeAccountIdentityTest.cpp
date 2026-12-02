@@ -369,7 +369,6 @@ private slots:
         row->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
         row->setData(SidebarItem::IdRole, QStringLiteral("sample"));
         row->setData(SidebarItem::AccountIdRole, QStringLiteral("a"));
-        tree.addChannelToItem(QStringLiteral("sample"), row);
         tree.openChannelForAccount(QStringLiteral("sample"), {});
         QVERIFY(tree.currentItem() == nullptr);
         tree.openStoredChannelForAccount(QStringLiteral("sample"), {});
@@ -540,7 +539,6 @@ private slots:
             row->setData(SidebarItem::IdRole, channelId);
             row->setData(SidebarItem::AccountIdRole, accountId);
             tree.addTopLevelItem(row);
-            tree.addChannelToItem(channelId, row);
         }
 
         // Exercise the real menu instead of overriding a legacy item method.
@@ -636,7 +634,6 @@ private slots:
             entry.first->setData(SidebarItem::IdRole, QStringLiteral("shared-remote-id"));
             entry.first->setData(SidebarItem::AccountIdRole, entry.second);
             tree.addTopLevelItem(entry.first);
-            tree.addChannelToItem(QStringLiteral("shared-remote-id"), entry.first);
         }
 
         tree.populateSidebars(first);
@@ -696,41 +693,6 @@ private slots:
         verifyBranch(foreign, QStringLiteral("account-b"));
         QCOMPARE(resets.count(), 0);
     }
-
-    void liveRowIndexesScopeCollidingChannelIds()
-    {
-        ChannelTree tree;
-        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
-        auto* rowA = tree.appendNode();
-        rowA->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
-        rowA->setData(SidebarItem::IdRole, QStringLiteral("same-channel"));
-        tree.addChannelToItem(QStringLiteral("same-channel"), rowA);
-        QVERIFY(!tree.channelToItemMap.contains({QString(), QStringLiteral("same-channel")}));
-        QVERIFY(tree.channelToItemMap.contains(
-            {QStringLiteral("account-a"), QStringLiteral("same-channel")}));
-
-        // Before the shared tree is enabled, verify that the same remote ID
-        // cannot alias another account's local index. This is the keying
-        // contract needed by subsequent multi-backend reconciliation.
-        auto* rowB = tree.appendNode();
-        rowB->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
-        rowB->setData(SidebarItem::IdRole, QStringLiteral("same-channel"));
-        rowB->setData(SidebarItem::AccountIdRole, QStringLiteral("account-b"));
-        tree.addChannelToItem(QStringLiteral("same-channel"), rowB);
-        QCOMPARE(tree.channelToItemMap.size(), 2);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-a"), QStringLiteral("same-channel")}).first(), rowA);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-b"), QStringLiteral("same-channel")}).first(), rowB);
-
-        tree.removeChannelToItem(QStringLiteral("same-channel"), rowA);
-        QCOMPARE(tree.channelToItemMap.size(), 1);
-        QCOMPARE(tree.channelToItemMap.value(
-            {QStringLiteral("account-b"), QStringLiteral("same-channel")}).first(), rowB);
-        tree.removeChannelToItem(QStringLiteral("same-channel"), rowB);
-        QVERIFY(tree.channelToItemMap.isEmpty());
-    }
-
 
     void accountRootsSynchronizeLoadedTeamsWithoutExtraModel()
     {
@@ -894,7 +856,6 @@ private slots:
             auto* row = addRow(parent, SidebarItem::Channel,
                                QStringLiteral("same-channel"));
             row->setData(SidebarItem::AccountIdRole, account);
-            tree.addChannelToItem(QStringLiteral("same-channel"), row);
             return row;
         };
         auto* a = addChannelRow(firstRow, QStringLiteral("a"));

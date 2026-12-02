@@ -157,8 +157,6 @@ public:
     // category without opening the conversation or issuing a category reload.
     void admitStoredConversation(BackendChannel& channel);
     void updateDirectCustomStatus(const BackendUser& user);
-	void addChannelToItem (QString channelID, SidebarTreeNode* item);
-	void removeChannelToItem (QString channelID, SidebarTreeNode* item = nullptr);
 
 	// Recent and Attention are alternate views over the same channel objects.
 	// Route their context-menu requests through the same controller so all
@@ -184,8 +182,8 @@ public:
         Backend* owner = backendForAccount(key.first);
         if (!owner)
             return;
-        const auto it = channelToItemMap.constFind(key);
-        if (it == channelToItemMap.cend())
+        const auto it = sidebarModel()->channelRows().constFind(key);
+        if (it == sidebarModel()->channelRows().cend())
             return;
         for (SidebarTreeNode* item : it.value()) {
             if (!item || item->data(ItemKindRole).toInt() != ChannelItemKind
@@ -338,8 +336,6 @@ private:
     void refreshPaletteDependentIcons();
 
     QPointer<ChannelPageHost>          _channelPages;
-    QMap<ScopedId, QList<SidebarTreeNode*>> channelToItemMap;
-    QMap<ScopedId, SidebarTreeNode*>            teamToItemMap;
     QSet<ScopedId>                        pendingChannelAdmissions;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;

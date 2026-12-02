@@ -50,8 +50,8 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    auto existing = channelToItemMap.constFind(key);
-    if ((existing != channelToItemMap.cend() && !existing.value().isEmpty())
+    auto existing = sidebarModel()->channelRows().constFind(key);
+    if ((existing != sidebarModel()->channelRows().cend() && !existing.value().isEmpty())
         || hasChannelPage(key.first, channelID)) {
         openChannelForAccount(std::move(channelID), key.first);
         return;
@@ -83,8 +83,8 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     if (channel->type == BackendChannel::directChannel
         || channel->type == BackendChannel::groupChannel) {
         admitStoredConversation(*channel);
-        existing = channelToItemMap.constFind(key);
-        if (existing != channelToItemMap.cend() && !existing.value().isEmpty()) {
+        existing = sidebarModel()->channelRows().constFind(key);
+        if (existing != sidebarModel()->channelRows().cend() && !existing.value().isEmpty()) {
             openChannelForAccount(std::move(channelID), key.first);
             return;
         }
@@ -107,7 +107,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     };
     Candidate fallback;
 
-    for (auto teamIt = teamToItemMap.cbegin(); teamIt != teamToItemMap.cend(); ++teamIt) {
+    for (auto teamIt = sidebarModel()->teamRows().cbegin(); teamIt != sidebarModel()->teamRows().cend(); ++teamIt) {
         if (teamIt.key().first != key.first)
             continue;
         SidebarTreeNode* teamItem = teamIt.value();
