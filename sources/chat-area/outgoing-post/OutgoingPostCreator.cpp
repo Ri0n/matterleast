@@ -510,9 +510,9 @@ void OutgoingPostCreator::bindSession(Backend* session)
     uploadConnection_ = {};
     sessionEndingConnection_ = {};
     sessionDestroyedConnection_ = {};
-    // The full picker still uses the session's custom emoji discovery.
-    destroyRankedEmojiPopup();
     backend = session;
+    if (embeddedEmojiPicker)
+        embeddedEmojiPicker->setContext(_emojiRegistry.data(), session);
     if (!session) {
         // The outbox owns ordinary sends. Only edits/polls can be waiting in
         // this editor; preserve their exact retry snapshot on interruption.
@@ -1819,12 +1819,12 @@ void OutgoingPostCreator::toggleEmbeddedEmojiPicker()
 
 void OutgoingPostCreator::ensureEmbeddedEmojiPicker()
 {
-    if (embeddedEmojiPicker || !backend || !rankedEmojiPickerReveal) {
+    if (embeddedEmojiPicker || !_emojiRegistry || !rankedEmojiPickerReveal) {
         return;
     }
 
-    auto* picker =
-        new EmojiPickerWidget(*backend, rankedEmojiPickerReveal);
+    auto* picker = new EmojiPickerWidget(rankedEmojiPickerReveal);
+    picker->setContext(_emojiRegistry.data(), backend);
     embeddedEmojiPicker = picker;
     picker->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 

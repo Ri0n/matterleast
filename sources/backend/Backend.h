@@ -485,6 +485,7 @@ private:
     QPointer<PostCreateService>       _postCreator;
     // Lease the account registry until deferred session destruction completes.
     const std::shared_ptr<EmojiRegistry> _emojiRegistry;
+    const bool _standaloneEmojiRegistry;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;

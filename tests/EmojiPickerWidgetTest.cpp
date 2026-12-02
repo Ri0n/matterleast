@@ -1,4 +1,5 @@
 #include <optional>
+#include <memory>
 
 #include <QApplication>
 #include <QPointer>
@@ -11,6 +12,7 @@
 #include "Settings.h"
 #include "backend/Backend.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "choose-emoji-dialog/EmojiPickerWidget.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "options/MLOptions.h"
@@ -88,6 +90,35 @@ private slots:
         QVERIFY(!dialog->isVisible());
         emit picker->emojiChosen({QStringLiteral("eyes"), QStringLiteral("eyes")});
         QCOMPARE(secondCalls, 1);
+    }
+
+    void retainedCatalogSurvivesTransportReplacement()
+    {
+        EmojiRegistry registry;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        registry.addCustomEmoji("retained_emoji", dir.filePath("retained.png"));
+        EmojiPickerWidget picker;
+        auto first = std::make_unique<Backend>();
+        picker.setContext(&registry, first.get());
+        picker.prepare();
+        const auto pageName = QStringLiteral("tab") + QString::number(EmojiCategory::custom);
+        auto* page = picker.findChild<QWidget*>(pageName);
+        QVERIFY(page);
+        const auto hasRetained = [page] {
+            for (auto* button : page->findChildren<QPushButton*>())
+                if (button->property("mattermostEmojiName").toString() == QStringLiteral("retained_emoji"))
+                    return true;
+            return false;
+        };
+        QVERIFY(hasRetained());
+        first.reset();
+        QCOMPARE(picker.findChild<QWidget*>(pageName), page);
+        QVERIFY(hasRetained());
+        Backend replacement;
+        picker.setContext(&registry, &replacement);
+        QCOMPARE(picker.findChild<QWidget*>(pageName), page);
+        QVERIFY(hasRetained());
     }
 
     void reactionRankingIsIndependentPerServer()

@@ -30,6 +30,7 @@
 #include <QVector>
 
 #include "Backend.h"
+#include "emoji/EmojiRegistry.h"
 #include "NetworkRequest.h"
 #include "QByteArrayCreator.h"
 
@@ -189,22 +190,22 @@ CustomEmojiService::CustomEmojiService(Backend& backend)
     pruneCustomEmojiDiskCache();
 }
 
-void CustomEmojiService::setRegistryActive(bool active)
+void CustomEmojiService::setRegistry(EmojiRegistry* registry)
 {
-    if (_registryActive == active)
+    if (_registry == registry)
         return;
-    _registryActive = active;
-    auto& registry = _backend.emojiRegistry();
-    if (!active) {
-        disconnect(&registry, nullptr, this, nullptr);
-        resetSession();
+    if (_registry)
+        disconnect(_registry.data(), nullptr, this, nullptr);
+    _registry.clear();
+    resetSession();
+    _registry = registry;
+    if (!registry)
         return;
-    }
-    registry.dropMissingCustomEmojiFiles();
-    connect(&registry,
+    registry->dropMissingCustomEmojiFiles();
+    connect(registry,
             &EmojiRegistry::customEmojiRequested,
             this, &CustomEmojiService::ensureEmoji);
-    connect(&registry,
+    connect(registry,
             &EmojiRegistry::customEmojiAdded,
             this, [this](const QString& name) {
         // Search, on-demand browsing and lazy per-name resolution can race.
@@ -246,7 +247,7 @@ void CustomEmojiService::ensureEmoji(const QString& name)
 {
     // EmojiRegistry emits customEmojiRequested only after its local lookup misses,
     // so looking it up again here would recurse back into this slot.
-    if (!_registryActive || !isValidCustomEmojiName(name)
+    if (!_registry || !isValidCustomEmojiName(name)
         || _pendingNames.contains(name)
         || _inFlightNames.contains(name)
         || _missingNames.contains(name)) {
@@ -267,7 +268,7 @@ void CustomEmojiService::ensureEmoji(const QString& name)
 void CustomEmojiService::searchEmojis(const QString& term)
 {
     const QString search = term.trimmed();
-    if (!_registryActive || search.isEmpty() || _searchesInFlight.contains(search)) {
+    if (!_registry || search.isEmpty() || _searchesInFlight.contains(search)) {
         return;
     }
 
@@ -308,7 +309,7 @@ void CustomEmojiService::searchEmojis(const QString& term)
 
 void CustomEmojiService::ensureBrowsePageLoaded()
 {
-    if (!_registryActive || _browsePageRequested) {
+    if (!_registry || _browsePageRequested) {
         return;
     }
     _browsePageRequested = true;
@@ -345,7 +346,7 @@ void CustomEmojiService::ensureBrowsePageLoaded()
 void CustomEmojiService::flushPendingNames()
 {
     _flushScheduled = false;
-    if (!_registryActive || _pendingNames.isEmpty()) {
+    if (!_registry || _pendingNames.isEmpty()) {
         return;
     }
 
@@ -452,6 +453,8 @@ void CustomEmojiService::lookupNamesIndividually(const QSet<QString>& names)
 
 void CustomEmojiService::ensureImage(const QString& id, const QString& name)
 {
+    if (!_registry)
+        return;
     const QString serverCachePath = customEmojiServerCachePath(_backend);
     if (serverCachePath.isEmpty()) {
         _inFlightNames.remove(name);
@@ -471,7 +474,7 @@ void CustomEmojiService::ensureImage(const QString& id, const QString& name)
     const QFileInfo cached(filePath);
     if (cached.exists() && cached.isFile() && cached.size() > 0) {
         touchCustomEmojiCacheFile(filePath);
-        _backend.emojiRegistry().addCustomEmoji(name, filePath);
+        _registry->addCustomEmoji(name, filePath);
         _inFlightNames.remove(name);
         return;
     }
@@ -482,6 +485,8 @@ void CustomEmojiService::ensureImage(const QString& id, const QString& name)
 
     _httpConnector.get(request, HttpResponseCallback(
         [this, name, filePath](QVariant status, QByteArray data) {
+            if (!_registry)
+                return;
             if (status.toInt() != QNetworkReply::NoError || data.isEmpty()
                 || data.size() > MaxCustomEmojiDiskCacheBytes) {
                 _inFlightNames.remove(name);
@@ -505,11 +510,11 @@ void CustomEmojiService::ensureImage(const QString& id, const QString& name)
             if (_bytesSinceDiskPrune >= DiskPruneGranularityBytes) {
                 _bytesSinceDiskPrune = 0;
                 if (pruneCustomEmojiDiskCache()) {
-                    _backend.emojiRegistry().dropMissingCustomEmojiFiles();
+                    _registry->dropMissingCustomEmojiFiles();
                 }
             }
             if (QFileInfo::exists(filePath)) {
-                _backend.emojiRegistry().addCustomEmoji(name, filePath);
+                _registry->addCustomEmoji(name, filePath);
             }
             _inFlightNames.remove(name);
         }));

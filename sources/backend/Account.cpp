@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/CustomEmojiService.h"
 #include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
 #include "backend/FollowingModel.h"
@@ -489,6 +490,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
     // The owner binds retained application services to the verified session.
     // Backend only publishes protocol events; it never attaches these services.
+    CustomEmojiService::instance(*session).setRegistry(_emojiRegistry.get());
     posts().setBackend(session);
     navigation().setBackend(session);
     attachments().setBackend(session);

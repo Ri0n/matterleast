@@ -31,6 +31,7 @@
 #include "backend/Backend.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "options/MLOptions.h"
 #include "ui/EmojiRaster.h"
 #include "ui/FlowLayout.h"
@@ -383,22 +384,40 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
 
 void EmojiPickerWidget::setBackend(Backend* backend)
 {
-    if (backend_ == backend && backend) return;
-    QObject::disconnect(customEmojiConnection_);
+    setContext(backend ? &backend->emojiRegistry() : nullptr, backend);
+}
+
+void EmojiPickerWidget::setContext(EmojiRegistry* registry, Backend* session)
+{
     QObject::disconnect(backendDestroyedConnection_);
-    backend_ = backend;
-    customEmojiRefreshTimer_->stop();
-    resetSearch();
-    if (backend) {
-        customEmojiConnection_ = connect(&backend->emojiRegistry(),
-            &EmojiRegistry::customEmojiAdded, this, [this](const QString&) {
-                customEmojiRefreshTimer_->start();
-            });
-        backendDestroyedConnection_ = connect(backend, &QObject::destroyed,
-            this, [this] { setBackend(nullptr); });
+    QObject::disconnect(sessionEndingConnection_);
+    backend_ = session;
+    if (session) {
+        backendDestroyedConnection_ = connect(session, &QObject::destroyed,
+            this, [this] { setContext(registry_.data(), nullptr); });
+        sessionEndingConnection_ = connect(session, &Backend::sessionEnding,
+            this, [this] { setContext(registry_.data(), nullptr); });
     }
-    if (stackWidget_->count() > 0)
-        refreshCustomEmojiCatalog();
+
+    if (registry_ != registry || !registry) {
+        QObject::disconnect(customEmojiConnection_);
+        QObject::disconnect(registryDestroyedConnection_);
+        registry_ = registry;
+        customEmojiRefreshTimer_->stop();
+        resetSearch();
+        if (registry) {
+            customEmojiConnection_ = connect(registry, &EmojiRegistry::customEmojiAdded,
+                this, [this](const QString&) { customEmojiRefreshTimer_->start(); });
+            registryDestroyedConnection_ = connect(registry, &QObject::destroyed,
+                this, [this] { setContext(nullptr, nullptr); });
+        }
+        if (stackWidget_->count() > 0)
+            refreshCustomEmojiCatalog();
+    }
+
+    if (backend_ && registry_ && stackWidget_->currentIndex()
+        == tabIndexForCategory(EmojiCategory::custom))
+        CustomEmojiService::instance(*backend_).ensureBrowsePageLoaded();
 }
 
 void EmojiPickerWidget::prepare()
@@ -484,8 +503,8 @@ void EmojiPickerWidget::createEmojiTabs()
         }
 
         const QVector<Emoji> emojis =
-            categoryIdx == EmojiCategory::custom && backend_
-                ? backend_->emojiRegistry().getAllEmojis(categoryIdx, 0)
+            categoryIdx == EmojiCategory::custom && registry_
+                ? registry_->getAllEmojis(categoryIdx, 0)
                 : EmojiInfo::getAllBuiltInEmojis(categoryIdx, 0);
         createTabForCategory(
             categoryIdx,
@@ -496,8 +515,8 @@ void EmojiPickerWidget::createEmojiTabs()
     }
 
     rebuildSearchableEmojis();
-    renderedCustomEmojis_ = backend_
-        ? backend_->emojiRegistry().getAllEmojis(EmojiCategory::custom, 0)
+    renderedCustomEmojis_ = registry_
+        ? registry_->getAllEmojis(EmojiCategory::custom, 0)
         : EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
 
     if (stackWidget_->count() > 0
@@ -516,8 +535,8 @@ void EmojiPickerWidget::rebuildSearchableEmojis()
         if (categoryIdx == EmojiCategory::component) {
             continue;
         }
-        searchableEmojis_ += categoryIdx == EmojiCategory::custom && backend_
-            ? backend_->emojiRegistry().getAllEmojis(categoryIdx, 0)
+        searchableEmojis_ += categoryIdx == EmojiCategory::custom && registry_
+            ? registry_->getAllEmojis(categoryIdx, 0)
             : EmojiInfo::getAllBuiltInEmojis(categoryIdx, 0);
     }
 }
@@ -526,8 +545,8 @@ void EmojiPickerWidget::refreshCustomEmojiCatalog()
 {
     rebuildSearchableEmojis();
 
-    const QVector<Emoji> customEmojis = backend_
-        ? backend_->emojiRegistry().getAllEmojis(EmojiCategory::custom, 0)
+    const QVector<Emoji> customEmojis = registry_
+        ? registry_->getAllEmojis(EmojiCategory::custom, 0)
         : EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
     if (stackWidget_->count() < 1
         || (customEmojis.size() == renderedCustomEmojis_.size()

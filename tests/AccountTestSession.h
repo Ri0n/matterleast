@@ -6,6 +6,7 @@
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
+#include "backend/CustomEmojiService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
 #include "backend/ConversationsManager.h"
@@ -46,6 +47,7 @@ public:
             qFatal("AccountTestSession requires an empty account session");
         account.setState(AccountConnectionState::Connected);
         account.storage()->attachSession(&session->networkSession());
+        CustomEmojiService::instance(*session).setRegistry(&account.emojiRegistry());
         account.posts().setBackend(session.get());
         account.conversations().setBackend(session.get());
         account.following().setBackend(session.get());

@@ -239,6 +239,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 ,_posts(repository)
 ,_conversations(conversations)
 ,_emojiRegistry(emojiRegistry ? emojiRegistry : std::make_shared<EmojiRegistry>())
+,_standaloneEmojiRegistry(!emojiRegistry)
 ,serverDialogsMap (*this)
 ,httpConnector(&_networkSession, &storage.localPostDeleteTracker)
 ,webSocketEventHandler (*this)
@@ -358,7 +359,8 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
 
     // Standalone sessions retain the original local resolver behavior. An
     // account's shared registry is bound only after identity verification.
-    CustomEmojiService::instance(*this).setRegistryActive(!emojiRegistry);
+    if (_standaloneEmojiRegistry)
+        CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
     // Standalone protocol fixtures retain a local repository. Managed accounts
     // attach their retained repository only after identity verification.
     if (!repository)
@@ -583,7 +585,7 @@ void Backend::cancelPendingLogin()
     HTTPConnector::resetSessionTransports(&_networkSession);
     _networkSession.clearToken();
     _lastLoginFailureTransient = false;
-    CustomEmojiService::instance(*this).setRegistryActive(false);
+    CustomEmojiService::instance(*this).setRegistry(nullptr);
 }
 
 WebSocketConnector::ConnectionState Backend::webSocketConnectionState() const
@@ -701,7 +703,8 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 	webSocketConnector.open (_networkSession.host() + "api/v4/", _networkSession.token());
     retrieveUserPreferences();
 
-    CustomEmojiService::instance(*this).setRegistryActive(true);
+    if (_standaloneEmojiRegistry)
+        CustomEmojiService::instance(*this).setRegistry(_emojiRegistry.get());
 
 	//retrieveAllPublicTeams ();
 	if (callback) callback(_networkSession.token());
@@ -754,10 +757,9 @@ void Backend::resetSession(bool clearStorage)
     _accountCatalogReady = false;
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
-    CustomEmojiService::instance(*this).setRegistryActive(false);
-    if (clearStorage) {
+    CustomEmojiService::instance(*this).setRegistry(nullptr);
+    if (clearStorage && _standaloneEmojiRegistry)
         _emojiRegistry->clearCustomEmojis();
-    }
 
     // Permanent protocol connections survive reset. Session consumers use
     // sessionEnding and their own receiver contexts for cancellation.
@@ -786,7 +788,7 @@ void Backend::prepareForLogout()
     if (_networkSession.retired())
         return;
     stopWebSocketRetry();
-    CustomEmojiService::instance(*this).setRegistryActive(false);
+    CustomEmojiService::instance(*this).setRegistry(nullptr);
     serverDialogsMap.clear();
     notifySessionEnding();
     isLoggedIn = false;
