@@ -59,7 +59,6 @@ protected:
 private:
     void activateItem(SidebarTreeNode* item);
     void openThread(Account& owner, const FollowingModel::Entry& entry);
-    QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;

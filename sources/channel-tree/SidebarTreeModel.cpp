@@ -280,6 +280,7 @@ QHash<int, QByteArray> SidebarTreeModel::roleNames() const
     names.insert(SidebarItem::ChannelTypeRole, "channelType");
     names.insert(SidebarItem::ConversationSearchExcludedRole, "searchExcluded");
     names.insert(SidebarItem::CategoryCollapsedRole, "categoryCollapsed");
+    names.insert(SidebarItem::UrgentRole, "urgent");
     return names;
 }
 

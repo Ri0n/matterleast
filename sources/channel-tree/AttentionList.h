@@ -71,7 +71,6 @@ private:
     void activateItem(SidebarTreeNode* item);
     void retainSelection(SidebarTreeNode* item);
     void openThread(Account& owner, const FollowingModel::Entry& entry);
-    QString threadLabel(Account& owner, const FollowingModel::Entry& entry) const;
 
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;

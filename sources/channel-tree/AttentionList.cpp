@@ -14,7 +14,6 @@
 #include "backend/AccountManager.h"
 #include "SidebarQueueRows.h"
 
-#include <algorithm>
 #include <utility>
 
 #include <QFont>
@@ -31,7 +30,6 @@
 #include "backend/ChannelUnreadPostSelection.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "channel-tree/ChannelIcons.h"
@@ -39,7 +37,6 @@
 #include "ui/UserStatusEmoji.h"
 #include "channel-tree/FollowingActivationPolicy.h"
 #include "channel-tree/FollowingNavigation.h"
-#include "channel-tree/FollowingPresentation.h"
 #include "navigation/AppNavigationService.h"
 #include "navigation/ChannelPageHost.h"
 #include "chat-area/ChatArea.h"
@@ -49,18 +46,11 @@ namespace {
 
 constexpr int SelectionSettleDelayMs = 180;
 
-QString entryKey(const FollowingModel::Entry& entry)
-{
-    return entry.isThread()
-        ? QStringLiteral("t:") + entry.threadId
-        : QStringLiteral("c:") + entry.channelId;
-}
-
 } // namespace
 
 AttentionList::AttentionList(QWidget* parent)
     : SidebarTreeView(parent)
-    , sources_(this, [this] { refresh(); },
+    , sources_(this, *sidebarModel(), [this] { refresh(); },
                [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); })
 {
     setHeaderHidden(true);
@@ -241,7 +231,7 @@ void AttentionList::activateItem(SidebarTreeNode* item)
     }
 
     const FollowingModel::Entry* entry = model->findEntry(channelId, threadId);
-    const QString key = entry ? SidebarQueueSources::key(accountId, entryKey(*entry)) : QString();
+    const QString key = entry ? SidebarQueueSources::key(accountId, SidebarQueueSources::entryKey(*entry)) : QString();
     const bool repeatedActivation =
         !key.isEmpty() && lastActivatedKey_ == key;
     if (!entry) {
@@ -402,13 +392,6 @@ void AttentionList::activateItem(SidebarTreeNode* item)
         }, rootsOnly);
 }
 
-QString AttentionList::threadLabel(Account& owner, const FollowingModel::Entry& entry) const
-{
-    const BackendChannel* channel = owner.storage()->getChannelById(entry.channelId);
-    const QString channelName = channel ? channel->display_name : entry.channelId;
-    return followingThreadLabel(channelName, entry.message);
-}
-
 void AttentionList::openThread(Account& owner, const FollowingModel::Entry& entry)
 {
     if (entry.threadId.isEmpty()) {
@@ -465,9 +448,6 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
             || item->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel
             || item->data(SidebarItem::IdRole).toString() != channel->id)
             continue;
-        if (auto* current = owner->storage()->getUserById(user.id))
-            sources_.observeUser(accountId, *current);
-        item->setData(SidebarItem::PresenceRole, user.status);
         item->setData(SidebarItem::CustomStatusEmojiRole,
                       UserStatusEmoji::pixmap(owner->emojiRegistry(), user, 18, font()));
         item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user.avatar)));
@@ -478,33 +458,14 @@ void AttentionList::refresh()
 {
     if (refreshing_) return;
     QScopedValueRollback<bool> updating(refreshing_, true);
-    struct DisplayEntry {
-        QString accountId;
-        FollowingModel::Entry entry;
-        bool attention = true;
-        QString key() const { return SidebarQueueSources::key(accountId, entryKey(entry)); }
-    };
-
-    QVector<DisplayEntry> displayEntries;
-    const auto accounts = sources_.accounts();
-    for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
-        for (const auto& entry : it.value()->following().entries()) {
-            const bool explicitlyFollowedThread = entry.isThread() && !entry.synthetic;
-            if (!entry.requiresAttention()
-                || !attentionMuteAllowsEntry(entry.muted, explicitlyFollowedThread))
-                continue;
-            displayEntries.push_back(DisplayEntry {it.key(), entry, true});
-        }
+    const auto projection = sources_.projectAttention(retainedAccountId_,
+        retainedEntry_ ? &*retainedEntry_ : nullptr);
+    if (lastAttentionCount_ != static_cast<int>(projection.count)) {
+        lastAttentionCount_ = static_cast<int>(projection.count);
+        emit attentionCountChanged(projection.count);
     }
 
-    const uint32_t attentionCount = static_cast<uint32_t>(displayEntries.size());
-    if (lastAttentionCount_ != static_cast<int>(attentionCount)) {
-        lastAttentionCount_ = static_cast<int>(attentionCount);
-        emit attentionCountChanged(attentionCount);
-    }
-
-    // The existing settle period protects only the selected row's geometry;
-    // it must not delay the semantic count or retain rows of a removed account.
+    // The settle period protects geometry, not the semantic attention count.
     if (selectionRefreshTimer_->isActive()) {
         bool obsoleteRows = false;
         for (int i = 0; i < topLevelItemCount(); ++i)
@@ -515,152 +476,43 @@ void AttentionList::refresh()
         if (!obsoleteRows) return;
         selectionRefreshTimer_->stop();
     }
-    QSignalBlocker blockSelection(this);
-    auto* retainedAccount = sources_.account(retainedAccountId_);
-    if (retainedAccount && retainedEntry_) {
-        const QString retainedKey = SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_));
-        bool alreadyPresent = false;
-        for (const DisplayEntry& display : std::as_const(displayEntries)) {
-            if (display.key() == retainedKey) {
-                alreadyPresent = true;
-                break;
-            }
-        }
-
-        if (!alreadyPresent) {
-            const FollowingModel::Entry* current = retainedAccount->following().findEntry(
-                retainedEntry_->channelId, retainedEntry_->threadId);
-            if (current
-                && attentionMuteAllowsEntry(
-                    current->muted, current->isThread() && !current->synthetic)) {
-                displayEntries.push_back(DisplayEntry { retainedAccountId_, *current, false });
-            } else if (!retainedEntry_->isThread()) {
-                BackendChannel* channel = retainedAccount->storage()->getChannelById(
-                    retainedEntry_->channelId);
-                const bool muted = channel
-                    ? retainedAccount->conversations().isChannelMuted(*channel)
-                    : true;
-                if (channel && !muted) {
-                    FollowingModel::Entry retained = *retainedEntry_;
-                    retained.unread = false;
-                    retained.mentioned = false;
-                    retained.unreadReplies = 0;
-                    retained.unreadMentions = 0;
-                    retained.attentionSince = 0;
-                    displayEntries.push_back(DisplayEntry { retainedAccountId_, std::move(retained), false });
-                }
-            } else if (retainedEntry_->synthetic) {
-                displayEntries.push_back(DisplayEntry { retainedAccountId_, *retainedEntry_, false });
-            }
-        }
-    }
-
-    std::sort(displayEntries.begin(), displayEntries.end(),
-              [](const DisplayEntry& lhs, const DisplayEntry& rhs) {
-        const uint64_t lhsTime = lhs.entry.attentionSince != 0
-            ? lhs.entry.attentionSince : lhs.entry.lastReplyAt;
-        const uint64_t rhsTime = rhs.entry.attentionSince != 0
-            ? rhs.entry.attentionSince : rhs.entry.lastReplyAt;
-        if (lhsTime != rhsTime) {
-            return lhsTime > rhsTime;
-        }
-        if (lhs.entry.isThread() != rhs.entry.isThread()) {
-            return lhs.entry.isThread();
-        }
-        return lhs.key() < rhs.key();
-    });
-
     const QString selectedKey = retainedEntry_
-        ? SidebarQueueSources::key(retainedAccountId_, entryKey(*retainedEntry_)) : QString();
-    QSet<QString> desired;
-    for (const auto& display : std::as_const(displayEntries)) {
-        auto* owner = sources_.account(display.accountId);
-        if (owner && (display.entry.isThread()
-            || owner->storage()->getChannelById(display.entry.channelId)))
-            desired.insert(display.key());
-    }
-    SidebarQueueRows rows(*sidebarModel(), desired);
-    SidebarTreeNode* restoreItem = nullptr;
-    int row = 0;
-
-    for (const DisplayEntry& display : std::as_const(displayEntries)) {
-        Backend* owner = sources_.backend(display.accountId);
-        auto* account = sources_.account(display.accountId);
-        if (!account || !desired.contains(display.key())) continue;
-        const FollowingModel::Entry& entry = display.entry;
-        auto* item = rows.place(display.key(), row++);
-        item->setData(SidebarItem::AccountIdRole, display.accountId);
-        QFont font = this->font();
-        font.setBold(display.attention);
-        font.setUnderline(entry.urgent);
-        item->setData(Qt::FontRole, font);
-        item->setData(SidebarItem::ChannelIdRole, entry.channelId);
-        item->setData(SidebarItem::ThreadIdRole, entry.threadId);
-        item->setData(SidebarItem::TeamIdRole, entry.teamId);
-        item->setData(SidebarItem::UnreadRole, display.attention);
-        item->setData(SidebarItem::MentionedRole,
-                      entry.mentioned || entry.unreadMentions > 0);
-        item->setData(SidebarItem::MutedRole, entry.muted);
-
-        if (!entry.isThread()) {
-            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
-            if (!channel) {
-                delete item;
-                continue;
-            }
-
-            item->setText(channel->display_name);
-            item->setData(SidebarItem::KindRole, SidebarItem::Channel);
-            item->setData(SidebarItem::IdRole, channel->id);
-            item->setData(SidebarItem::ChannelTypeRole, channel->type);
-            item->setData(Qt::ToolTipRole, channel->getTeamAndChannelName());
-
-            if (channel->type == BackendChannel::directChannel) {
-                BackendUser* user = account->storage()->getUserById(channel->name);
-                if (user) {
-                    item->setData(SidebarItem::CustomStatusEmojiRole,
-                                  UserStatusEmoji::pixmap(
-                                      account->emojiRegistry(), *user, 18, this->font()));
-                    item->setData(SidebarItem::PresenceRole, user->status);
-                    sources_.observeUser(display.accountId, *user);
-                }
-                if (!user) {
-                    item->setData(Qt::DecorationRole, QIcon());
-                    item->setData(SidebarItem::PresenceRole, QVariant());
-                    item->setData(SidebarItem::CustomStatusEmojiRole, QVariant());
-                    QPointer<AttentionList> guard(this);
-                    if (owner) UserProfileService::instance(*owner).ensureUser(
-                        channel->name, [guard](const BackendUser*) {
-                            if (guard) {
-                                guard->refresh();
-                            }
-                        });
-                } else {
-                    item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
-                    if (account->avatars())
-                        account->avatars()->ensureAvatar(*user);
-                }
-            } else {
-                item->setData(Qt::DecorationRole, ChannelIcons::conversation(channel->type));
-            }
-        } else {
-            BackendChannel* channel = account->storage()->getChannelById(entry.channelId);
-            item->setText(threadLabel(*account, entry));
-            item->setData(SidebarItem::KindRole, SidebarItem::Thread);
-            item->setData(SidebarItem::IdRole, entry.threadId);
-            item->setData(SidebarItem::ChannelTypeRole,
-                          channel ? channel->type : BackendChannel::publicChannel);
-            item->setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));
+        ? SidebarQueueSources::key(retainedAccountId_, SidebarQueueSources::entryKey(*retainedEntry_)) : QString();
+    QSignalBlocker blockSelection(this);
+    sources_.reconcile(projection);
+    SidebarTreeNode* restore = nullptr;
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        auto* item = topLevelItem(i);
+        auto* account = sources_.account(item->data(SidebarItem::AccountIdRole).toString());
+        if (!account)
+            continue;
+        const int type = item->data(SidebarItem::ChannelTypeRole).toInt();
+        const bool thread = item->data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
+        QFont rowFont = font();
+        rowFont.setBold(item->data(SidebarItem::UnreadRole).toBool());
+        rowFont.setUnderline(item->data(SidebarItem::UrgentRole).toBool());
+        item->setData(Qt::FontRole, rowFont);
+        const auto* channel = account->storage()->getChannelById(
+            item->data(SidebarItem::ChannelIdRole).toString());
+        auto* user = !thread && type == BackendChannel::directChannel && channel
+            ? account->storage()->getUserById(channel->name) : nullptr;
+        item->setData(SidebarItem::CustomStatusEmojiRole,
+            user ? QVariant::fromValue(UserStatusEmoji::pixmap(
+                account->emojiRegistry(), *user, 18, font())) : QVariant());
+        if (user) {
+            item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+            if (account->avatars())
+                account->avatars()->ensureAvatar(*user);
+        } else if (thread) {
             item->setData(Qt::DecorationRole, ChannelIcons::thread());
+        } else {
+            item->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
         }
-
-        if (!selectedKey.isEmpty() && display.key() == selectedKey) {
-            restoreItem = item;
-        }
+        if (!selectedKey.isEmpty() && item->data(SidebarQueueRows::KeyRole).toString() == selectedKey)
+            restore = item;
     }
-
-    if (restoreItem) {
-        setCurrentItem(restoreItem);
+    if (restore) {
+        setCurrentItem(restore);
     } else {
         setCurrentItem(nullptr);
         clearSelection();

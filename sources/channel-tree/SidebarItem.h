@@ -90,6 +90,7 @@ enum Role {
     // renumber existing delegate/drag roles.
     AccountIdRole,
     CategoryCollapsedRole,
+    UrgentRole,
 };
 
 } // namespace SidebarItem

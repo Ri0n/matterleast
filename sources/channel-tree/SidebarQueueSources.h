@@ -3,6 +3,8 @@
 #include <functional>
 
 #include "SidebarChannelSources.h"
+#include "UnreadProjectionPolicy.h"
+#include "backend/FollowingModel.h"
 
 namespace Mattermost {
 
@@ -17,19 +19,38 @@ public:
     using Accounts = QMap<QString, Account*>;
     using UserChanged = std::function<void(const QString&, const BackendUser&)>;
 
-    SidebarQueueSources(QObject* parent, std::function<void()> changed,
-                        UserChanged userChanged);
+    struct Row {
+        QString accountId;
+        FollowingModel::Entry entry;
+        bool attention = true;
+        QString key() const { return SidebarQueueSources::key(accountId, entryKey(entry)); }
+    };
+    struct Projection {
+        QVector<Row> rows;
+        uint32_t count = 0;
+        bool attentionMode = false;
+    };
+
+    SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
+                        std::function<void()> changed, UserChanged userChanged);
 
     static QString key(const QString& accountId, const QString& destination);
+    static QString entryKey(const FollowingModel::Entry& entry);
+    Projection projectAttention(const QString& retainedAccountId,
+                                const FollowingModel::Entry* retainedEntry) const;
+    Projection projectUnread(const UnreadViewFilters& filters, const QString& retainedAccountId,
+                              const FollowingModel::Entry* retainedEntry) const;
+    void reconcile(const Projection& projection);
     Account* account(const QString& id) const { return sources_.account(id); }
     Backend* backend(const QString& id) const { return sources_.backend(id); }
     Accounts accounts() const;
     void setAccounts(const Accounts& accounts);
-    void observeUser(const QString& id, BackendUser& user) { sources_.observeUser(id, user); }
     void refreshThreads();
 
 private:
     SidebarChannelSources sources_;
+    SidebarTreeModel& model_;
+    std::function<void()> changed_;
 };
 
 } // namespace Mattermost
