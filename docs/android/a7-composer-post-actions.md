@@ -34,3 +34,7 @@ DraftService and the existing DraftStore format now preserve ordered local paths
 ### Shared forwarding operation
 
 PostCreateService captures the immutable source/context snapshot and owns the complete forward transaction (privacy checks, canonical permalink resolution, optional DM creation, final target revalidation and REST acknowledgement). ForwardPostDialog retains destination/search presentation and navigation after success only. Both forwarding variants and private-channel rejection use the same production operation. Existing wire-payload dialog tests exercise the shared path; a service-only negative test rejects private cross-conversation or new-DM forwarding before any request. CI pending.
+
+### Shared post actions
+
+Backend's existing protocol facade now exposes setPostSaved, setPostPinned and reactToPost; the hover toolbar, reaction chips, picker and collection rows no longer construct flagged_post preferences or duplicate reaction/pin dispatch. Picker selection is idempotent while chip clicks toggle; server-backed pin state changes only on successful HTTP acknowledgement. Existing create/edit/poll Backend entry points delegate to PostCreateService rather than keeping separate REST implementations (including the obsolete Matterpoll dialog endpoint). No new service or controller. Existing loopback integration test covers wire identity, save state, duplicate reaction suppression and rejected pin. CI pending. Delete selection and read/follow already use shared transport/FollowingModel; no change to selection semantics.

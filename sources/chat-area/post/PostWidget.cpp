@@ -319,7 +319,7 @@ PostWidget::PostWidget(Account& account,
             QPointer<PostWidget> guard(this);
             ChooseEmojiDialog::showFor(emojiRegistry(), session(), *this, [guard](Emoji emoji) {
                 if (guard && guard->session())
-                    guard->session()->addPostReaction(guard->post.id, emoji.name);
+                    guard->session()->reactToPost(guard->post, emoji.name, Backend::ReactionAction::EnsureAdded);
             });
         });
 
@@ -338,13 +338,8 @@ PostWidget::PostWidget(Account& account,
             QString(), session() && session()->isPostFlagged(post.id)
                 ? tr("Remove from saved") : tr("Save message"));
         connect(saveAffordance_, &QPushButton::clicked, this, [this] {
-            const BackendUserPreferences pref {
-                QStringLiteral("flagged_post"), this->post.id, QStringLiteral("true")};
-            if (!session()) return;
-            if (session()->isPostFlagged(this->post.id)) {
-                session()->deleteUserPreferences(pref);
-            } else {
-                session()->updateUserPreferences(pref);
+            if (session() && !this->post.isDeleted) {
+                session()->setPostSaved(this->post.id, !session()->isPostFlagged(this->post.id));
             }
         });
 
@@ -1502,11 +1497,9 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         icon(QStringLiteral(":/icons/bookmark")),
         saved ? tr("Remove from saved") : tr("Save message"));
     connect(saveAction, &QAction::triggered, this, [this, saved] {
-        const BackendUserPreferences pref {
-            QStringLiteral("flagged_post"), post.id, QStringLiteral("true")};
-        if (!session()) return;
-        if (saved) session()->deleteUserPreferences(pref);
-        else session()->updateUserPreferences(pref);
+        if (session() && !post.isDeleted) {
+            session()->setPostSaved(post.id, !saved);
+        }
     });
 
     const bool pinned = post.is_pinned;
@@ -1514,11 +1507,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         icon(QStringLiteral(":/icons/pin")),
         pinned ? tr("Unpin message") : tr("Pin message"));
     connect(pinAction, &QAction::triggered, this, [this, pinned] {
-        if (!session()) return;
-        if (pinned) {
-            session()->unpinPost(post.id, post.channel_id);
-        } else {
-            session()->pinPost(post.id, post.channel_id);
+        if (session() && !post.isDeleted) {
+            session()->setPostPinned(post.id, post.channel_id, !pinned);
         }
     });
 
@@ -2322,12 +2312,8 @@ void PostWidget::connectReactionActions()
 
 	connect(reactions.get(), &PostReactionList::reactionClicked,
 	        this, [this](const QString& emojiName) {
-            if (!session()) return;
-            const QString loginUserId = session()->getLoginUser().id;
-            if (post.hasReaction(loginUserId, emojiName)) {
-                session()->removePostReaction(post.id, emojiName);
-            } else {
-                session()->addPostReaction(post.id, emojiName);
+            if (session()) {
+                session()->reactToPost(post, emojiName, Backend::ReactionAction::Toggle);
             }
 	});
     connect(reactions.get(), &PostReactionList::dimensionsChanged,

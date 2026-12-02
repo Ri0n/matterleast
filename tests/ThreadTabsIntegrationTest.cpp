@@ -145,6 +145,8 @@ public:
     int delayMs = 0;
     int pollCommands = 0;
     int attachmentUploads = 0;
+    QStringList postActionRequests;
+    bool rejectPin = false;
     int replyCount = 3;
     int returnedReplies = 0;
     bool failPost = false;
@@ -202,6 +204,17 @@ public:
                     } else if (url.path() == "/api/v4/files") {
                         ++attachmentUploads;
                         body = R"({"file_infos":[{"id":"file-1"}]})";
+                    } else if (url.path() == "/api/v4/reactions"
+                               || url.path().contains("/reactions/")
+                               || url.path().endsWith("/pin") || url.path().endsWith("/unpin")
+                               || (url.path().contains("/preferences")
+                                   && !input.startsWith("GET "))) {
+                        postActionRequests.push_back(QString::fromUtf8(input.split(' ').value(0))
+                                                     + QLatin1Char(' ') + url.path());
+                        failed = rejectPin && url.path().endsWith("/pin");
+                        body = "{}";
+                    } else if (url.path().endsWith("/pinned")) {
+                        body = R"({"order":[],"posts":{}})";
                     } else if (sidebarPut) {
                         sidebarMutations.append(sidebarPayload);
                         failed = rejectSidebarMutation;
@@ -410,6 +423,45 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void sharedPostActionsUseAccountStateAndWireIdentity()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("post-actions"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto* item = channel->addPost(post(1));
+        QVERIFY(item);
+        const QString emoji = QStringLiteral("custom-reaction");
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::EnsureAdded);
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/reactions")));
+        item->addReaction(QStringLiteral("user"), emoji);
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::EnsureAdded);
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::Toggle);
+        const QString removal = QStringLiteral("DELETE /api/v4/users/user/posts/")
+            + item->id + QStringLiteral("/reactions/") + emoji;
+        QTRY_VERIFY(server.postActionRequests.contains(removal));
+        QCOMPARE(server.postActionRequests.count(QStringLiteral("POST /api/v4/reactions")), 1);
+
+        backend.setPostSaved(item->id, true);
+        QVERIFY(backend.isPostFlagged(item->id));
+        backend.setPostSaved(item->id, true);
+        backend.setPostSaved(item->id, false);
+        QVERIFY(!backend.isPostFlagged(item->id));
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/users/user/preferences/delete")));
+        QCOMPARE(server.postActionRequests.count(QStringLiteral("PUT /api/v4/users/user/preferences")), 1);
+
+        server.rejectPin = true;
+        backend.setPostPinned(item->id, channel->id, true);
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/posts/") + item->id + "/pin"));
+        QTest::qWait(100);
+        QVERIFY(!item->is_pinned);
+    }
+
     void pollSubmissionIsConfirmedByServiceWithoutComposer()
     {
         Server server;
