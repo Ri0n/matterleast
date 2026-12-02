@@ -13,6 +13,7 @@
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -307,7 +308,10 @@ private slots:
         server.hiddenCount = 487;
         server.interleaved = true;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -324,7 +328,7 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(ids, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy completed(&raw, &AbstractPostSource::rangeRequestFinished);
         raw.requestRange(108, 112, AbstractPostSource::RequestReason::Initial, 0);
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 5000);
@@ -371,7 +375,10 @@ private slots:
         server.ordinaryCount = 124;
         server.hiddenCount = 0;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -379,7 +386,7 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(124, 0));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         OutboxPostSource presentation(visible, PendingPostService::instance(backend),
                                      channel.id, QString());
@@ -418,7 +425,10 @@ private slots:
         // the accumulated navigation context larger than the entire estimate.
         server.postOverrides.insert(44, rootPost(44, 80));
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -435,7 +445,7 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(order, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         // Unread can point to a filtered membership post, just as in the
         // uploaded trace. Page-zero validation has no shared identity with
         // this context and therefore cannot publish its independent tail yet.
@@ -486,7 +496,10 @@ private slots:
         server.ordinaryCount = 100;
         server.hiddenCount = 100;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         auto metadata = channelJson(100, 100);
@@ -501,7 +514,7 @@ private slots:
             context.push_back(postId(index));
         }
         channel.mergePostContext(order, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy finished(&raw, &AbstractPostSource::rangeRequestFinished);
         raw.requestRange(95, 99, AbstractPostSource::RequestReason::Initial, 0);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
@@ -588,7 +601,10 @@ private slots:
         // Force the background ten-row cache validation to arrive first.
         server.viewportResponseDelayMs = 50;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -596,7 +612,7 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(ordinaryCount, hiddenCount));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
 
@@ -640,11 +656,14 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
         bool requestedPredecessor = false;
@@ -668,11 +687,14 @@ private slots:
         HiddenHistoryServer server;
         server.hiddenCount = 40;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         BackendChannel channel(backend.getStorage(), channelJson(19, 40));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
         visible.requestRange(0, 18, AbstractPostSource::RequestReason::Initial, 0);
@@ -703,7 +725,10 @@ private slots:
         server.hiddenCount = 58;
         QVERIFY(server.start());
 
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -724,7 +749,7 @@ private slots:
             context.push_back(postId(i));
         }
         channel.mergePostContext(ids, posts);
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         QSignalSpy requestsFinished(
             &raw, &AbstractPostSource::rangeRequestFinished);
 
@@ -812,7 +837,10 @@ private slots:
         server.ordinaryCount = ordinaryCount;
         server.hiddenCount = hiddenCount;
         QVERIFY(server.start());
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-hidden-history"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         backend.getStorage().addUser(QJsonObject {
@@ -820,7 +848,7 @@ private slots:
             {QStringLiteral("username"), QStringLiteral("self")}
         }, true);
         BackendChannel channel(backend.getStorage(), channelJson(ordinaryCount, hiddenCount));
-        ChannelPostSource raw(backend, channel);
+        ChannelPostSource raw(account.posts(), channel);
         FilteredPostSource visible(raw, mainTimelinePost);
         OutboxPostSource presentation(visible, PendingPostService::instance(backend),
                                      channel.id, QString());

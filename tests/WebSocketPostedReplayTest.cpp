@@ -5,6 +5,7 @@
 
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
+#include "backend/ConversationsManager.h"
 #include "backend/events/PostEditedEvent.h"
 #include "backend/types/BackendPost.h"
 #include "backend/Storage.h"
@@ -28,6 +29,9 @@ private slots:
     void rawEventsRespectResidencyAndSessionLifetime()
     {
         Backend backend;
+        ConversationsManager conversations(backend.getStorage());
+        PostRepository repository(backend.getStorage(), nullptr, &conversations);
+        repository.setBackend(&backend);
         auto& storage = backend.getStorage();
         backend.networkSession().setHost(QStringLiteral("http://127.0.0.1:12345/"));
         storage.addUser({{"id", "user"}, {"username", "tester"}}, true);
@@ -59,7 +63,6 @@ private slots:
         QVERIFY(!channel->postIdToPost.contains(QStringLiteral("cold")));
         QCOMPARE(channel->last_root_post_at, uint64_t(1700000000000LL));
 
-        auto& repository = backend.postRepository();
         repository.recordChannelOpened(channel->id);
         QVERIFY(repository.shouldRetainChannelInMemory(channel->id));
         post.insert(QStringLiteral("id"), QStringLiteral("resident"));
@@ -88,6 +91,9 @@ private slots:
     void materializedHistoryDoesNotBecomeNewPostOnReplay()
     {
         Backend backend;
+        ConversationsManager conversations(backend.getStorage());
+        PostRepository repository(backend.getStorage(), nullptr, &conversations);
+        repository.setBackend(&backend);
         Storage& storage = backend.getStorage();
         BackendTeam* team = storage.addTeam(QJsonObject{
             {QStringLiteral("id"), QStringLiteral("team")},

@@ -11,6 +11,7 @@
 
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -137,14 +138,17 @@ private slots:
     {
         ChannelServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         // Use only the origin of this test's HTTP fixture.
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         QVERIFY(channel.addPost(rootPost(1)));
-        ChannelPostSource source(backend.postRepository(), channel);
+        ChannelPostSource source(account.posts(), channel);
         QCOMPARE(source.itemCount(), 1);
         // Let initial cache-tail validation finish against the old server
         // snapshot before simulating messages that arrived during sleep.
@@ -178,13 +182,16 @@ private slots:
 
     void transientBackendEventExtendsSemanticTail()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         BackendPost* first = channel.addPost(rootPost(1));
         QVERIFY(first);
 
-        ChannelPostSource source(backend, channel);
+        ChannelPostSource source(account.posts(), channel);
         QCOMPARE(source.itemCount(), 1);
         QCOMPARE(source.postIdAt(0), postId(1));
         QVERIFY(source.isAvailable(0));
@@ -220,12 +227,15 @@ private slots:
 
     void residentBackendEventIsNotAppendedTwice()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("channel-live-sync"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         BackendChannel channel(
             backend.getStorage(), channelJson(1, timestamp(1)));
         QVERIFY(channel.addPost(rootPost(1)));
 
-        ChannelPostSource source(backend, channel);
+        ChannelPostSource source(account.posts(), channel);
         QCOMPARE(source.itemCount(), 1);
 
         BackendPost* second = channel.addPost(rootPost(2));

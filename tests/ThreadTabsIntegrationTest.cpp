@@ -340,7 +340,9 @@ private slots:
     {
         Backend backend;
         backend.networkSession().setHost(QStringLiteral("https://example.test/"));
-        AppNavigationService service(backend.getStorage(), backend.postRepository());
+        PostRepository repository(backend.getStorage());
+        repository.setBackend(&backend);
+        AppNavigationService service(backend.getStorage(), repository);
         service.setBackend(&backend);
         QSignalSpy external(&service, &AppNavigationService::externalUrlRequested);
         const QUrl url(QStringLiteral("https://external.example.test/page"));
@@ -399,7 +401,9 @@ private slots:
         other.navigation().openChannel(channel->id);
         QVERIFY(unrelated.isEmpty());
         Backend standalone;
-        AppNavigationService local(standalone.getStorage(), standalone.postRepository());
+        PostRepository repository(standalone.getStorage());
+        repository.setBackend(&standalone);
+        AppNavigationService local(standalone.getStorage(), repository);
         local.setBackend(&standalone);
         QObject owner;
         int activated = 0;
@@ -572,7 +576,9 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = storage.addGroupChannel(QJsonObject {{"id", "channel"}, {"type", "G"}});
         auto* root = channel->addPost(post(300));
-        auto& repository = PostRepository::instance(backend);
+        auto repositoryOwner = std::make_unique<PostRepository>(storage);
+        auto& repository = *repositoryOwner;
+        repository.setBackend(&backend);
         auto lease = std::make_shared<PostResidencyLease>(repository.leasePost(*root));
         std::weak_ptr<PostResidencyLease> callbackLease(lease);
         int delivered = 0;
@@ -581,7 +587,7 @@ private slots:
         lease.reset();
         QVERIFY(!callbackLease.expired());
         QVERIFY(repository.isPostLeased(channel->id, root->id));
-        delete &repository;
+        repositoryOwner.reset();
         QVERIFY(callbackLease.expired());
         QCOMPARE(delivered, 0);
         QCOMPARE(channel->postIdToPost.value(root->id), root);
@@ -2306,12 +2312,15 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("missingRootFailureCanBeRetried"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
-        ThreadPostSource source(backend, *channel, rootId(90));
+        ThreadPostSource source(account.posts(), *channel, rootId(90));
         QCOMPARE(source.itemCount(), 1);
         QCOMPARE(source.indexOfPost(rootId(90)), 0);
         QVERIFY(!source.isAvailable(0));
@@ -2335,20 +2344,23 @@ private slots:
 
     void rootDeliveredByAnotherRequestResolvesSummary()
     {
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("rootDeliveredByAnotherRequestResolvesSummary"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const QString root = rootId(94);
         {
-            ThreadPostSource source(backend, *channel, root);
+            ThreadPostSource source(account.posts(), *channel, root);
             QCOMPARE(source.itemCount(), 1);
             channel->addPost(post(94));
             QCOMPARE(source.itemCount(), 4);
             QVERIFY(source.isAvailable(0));
-            QVERIFY(PostRepository::instance(backend).isPostLeased(channel->id, root));
+            QVERIFY(account.posts().isPostLeased(channel->id, root));
         }
-        QVERIFY(!PostRepository::instance(backend).isPostLeased(channel->id, root));
+        QVERIFY(!account.posts().isPostLeased(channel->id, root));
     }
 
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
@@ -2540,12 +2552,15 @@ private slots:
         Server server;
         server.delayMs = 50;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("closingSourceDuringRootRetrievalIsSafe"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
-        auto source = std::make_unique<ThreadPostSource>(backend, *channel, rootId(91));
+        auto source = std::make_unique<ThreadPostSource>(account.posts(), *channel, rootId(91));
         source->requestRange(0, 0, AbstractPostSource::RequestReason::EnsureVisible, 0);
         QTRY_COMPARE(server.postLookups.size(), 1);
         source.reset();

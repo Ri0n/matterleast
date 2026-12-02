@@ -970,7 +970,6 @@ private slots:
         QCOMPARE(&ConversationsManager::instance(*oldBackend), sidebar.data());
         QPointer<FollowingModel> following(&account->following());
         QPointer<PostRepository> repository(&account->posts());
-        QCOMPARE(&PostRepository::instance(*oldBackend), repository.data());
         QTRY_VERIFY(oldBackend->accountCatalogReady());
         QPointer<BackendTeam> cachedTeam(storage->getTeamById(teamId));
         QPointer<BackendChannel> cachedChannel(storage->getChannelById(channelId));
@@ -1121,7 +1120,7 @@ private slots:
         QTRY_COMPARE(outbox->pendingPost(pendingId)->state, PendingPostState::Failed);
         QCOMPARE(server.postCreates.last(), firstCreate);
         QVERIFY(outbox->cancel(pendingId));
-        QCOMPARE(&PostRepository::instance(*account->backend()), repository.data());
+        QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(persistentSource->postAt(0), post);
         page = std::make_unique<ChatArea>(account, *cachedChannel, teamId, true);
         QCOMPARE(page->findChild<ChannelPostSource*>(), persistentSource.data());
@@ -1157,7 +1156,7 @@ private slots:
         server.cachedPost.insert(QStringLiteral("update_at"), 3000);
         server.cachedPost.insert(QStringLiteral("edit_at"), 3000);
         QSignalSpy newPosts(cachedChannel.data(), &BackendChannel::onNewPosts);
-        PostRepository::instance(*account->backend()).loadPost(post->id, {});
+        account->posts().loadPost(post->id, {});
         QTRY_COMPARE(post->message, QStringLiteral("Edited again"));
         QCOMPARE(edited.size(), 2);
         QCOMPARE(newPosts.size(), 0);
