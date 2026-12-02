@@ -20,7 +20,6 @@
 #include "backend/types/BackendTeam.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
-#include "chat-area/PostListWidget.h"
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/attachments/AttachedImageFile.h"
 #include "info-dialogs/UserProfileDialog.h"
@@ -246,35 +245,6 @@ private slots:
             if (qobject_cast<FilePreview*>(topLevel)) {
                 topLevel->close();
             }
-        }
-    }
-
-    void postHoverUsesSystemHighlightInBothThemes()
-    {
-        class TestPostListWidget final : public PostListWidget
-        {
-            QWidget* createItemWidget(int) override { return new QWidget; }
-        } list;
-        list.viewport()->setBackgroundRole(QPalette::Base);
-        const QColor backgrounds[] = {QColor(250, 250, 250), QColor(30, 30, 30)};
-        const QColor highlights[] = {QColor(30, 110, 210), QColor(210, 90, 60)};
-        for (int i = 0; i < 2; ++i) {
-            QPalette listPalette = list.palette();
-            listPalette.setColor(QPalette::Highlight, highlights[i]);
-            list.setPalette(listPalette);
-            QPalette viewportPalette = list.viewport()->palette();
-            viewportPalette.setColor(QPalette::Base, backgrounds[i]);
-            list.viewport()->setPalette(viewportPalette);
-
-            QColor overlay = highlights[i];
-            overlay.setAlpha(40);
-            const qreal alpha = overlay.alphaF();
-            const QColor base = backgrounds[i];
-            const QColor expected = QColor::fromRgbF(
-                overlay.redF() * alpha + base.redF() * (1.0 - alpha),
-                overlay.greenF() * alpha + base.greenF() * (1.0 - alpha),
-                overlay.blueF() * alpha + base.blueF() * (1.0 - alpha), 1.0);
-            QCOMPARE(list.hoverHighlightSurfaceColor(), expected);
         }
     }
 

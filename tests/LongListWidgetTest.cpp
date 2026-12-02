@@ -64,6 +64,7 @@ class TestLongListWidget : public Mattermost::LongListWidget
 {
 public:
     using Mattermost::LongListWidget::LongListWidget;
+    using Mattermost::LongListWidget::hoverHighlightOverlayColor;
 
     void setSyntheticHeight(int index, int height)
     {
@@ -459,26 +460,13 @@ private slots:
         QCOMPARE(requests.count(), 0);
     }
 
-    void hoverSurfaceColorMatchesPaintComposition()
+    void hoverOverlayUsesPaletteHighlight()
     {
         TestLongListWidget list;
-        QPalette listPalette = list.palette();
-        listPalette.setColor(QPalette::Highlight, QColor(200, 100, 50));
-        list.setPalette(listPalette);
-
-        list.viewport()->setBackgroundRole(QPalette::Base);
-        QPalette viewportPalette = list.viewport()->palette();
-        viewportPalette.setColor(QPalette::Base, QColor(20, 40, 60));
-        list.viewport()->setPalette(viewportPalette);
-
-        const float alpha = 24.0f / 255.0f;
-        const QColor expected = QColor::fromRgbF(
-            (200.0f / 255.0f) * alpha + (20.0f / 255.0f) * (1.0f - alpha),
-            (100.0f / 255.0f) * alpha + (40.0f / 255.0f) * (1.0f - alpha),
-            (50.0f / 255.0f) * alpha + (60.0f / 255.0f) * (1.0f - alpha),
-            1.0f);
-
-        QCOMPARE(list.hoverHighlightSurfaceColor(), expected);
+        QPalette colors = list.palette();
+        colors.setColor(QPalette::Highlight, QColor(200, 100, 50));
+        list.setPalette(colors);
+        QCOMPARE(list.hoverHighlightOverlayColor(), QColor(200, 100, 50, 24));
     }
 
     void hoverHighlightOverrideDoesNotChangePhysicalHoverState()

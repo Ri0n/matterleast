@@ -157,13 +157,6 @@ public:
     bool isHoverHighlightEnabled() const { return hoverHighlightEnabled; }
     void setHoverHighlightEnabled(bool enabled);
 
-    /**
-     * Opaque surface color visually equivalent to the row hover overlay painted
-     * by this list over its viewport background. Floating row UI should use this
-     * instead of duplicating hover alpha/palette rules.
-     */
-    QColor hoverHighlightSurfaceColor() const;
-
     void setRangeAvailable(int first, int last, bool available = true);
     bool isItemAvailable(int index) const;
 

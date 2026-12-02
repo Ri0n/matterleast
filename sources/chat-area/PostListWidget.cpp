@@ -443,7 +443,7 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
     if (!toolbar_ || toolbarPost_ != &post) {
         return;
     }
-    const QColor background = hoverHighlightSurfaceColor();
+    const QColor background = viewport()->palette().color(viewport()->backgroundRole());
     const QColor outline = post.palette().color(QPalette::Mid);
 
     QPalette barPalette = toolbar_->palette();

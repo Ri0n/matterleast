@@ -475,6 +475,8 @@ private slots:
         auto* hoverActions =
             widget.findChild<QFrame*>(QStringLiteral("postHoverActions"));
         QVERIFY(hoverActions);
+        QCOMPARE(hoverActions->palette().color(QPalette::Window),
+                 widget.palette().color(QPalette::Base));
         auto* hoverOpacity =
             qobject_cast<QGraphicsOpacityEffect*>(hoverActions->graphicsEffect());
         QVERIFY(hoverOpacity);
