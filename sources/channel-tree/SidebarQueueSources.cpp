@@ -8,6 +8,7 @@
 #include "FollowingPresentation.h"
 
 #include "backend/Account.h"
+#include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -26,6 +27,8 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
     connect(&sources_, &SidebarChannelSources::accountRemoved, this, refresh);
     connect(&sources_, &SidebarChannelSources::sessionChanged, this, refresh);
     connect(&sources_, &SidebarChannelSources::followingChanged, this, refresh);
+    connect(&sources_, &SidebarChannelSources::channelChanged, this,
+        [this](const QString&, const QString&) { changed_(); });
 
     const auto notify = [this, userChanged](const QString& id, const QString& userId) {
         auto* owner = account(id);
@@ -334,6 +337,8 @@ void SidebarQueueSources::reconcile(const Projection& projection)
         auto* channel = owner->storage()->getChannelById(entry.channelId);
         if (!entry.isThread() && !channel)
             continue;
+        if (channel)
+            sources_.observeChannel(row.accountId, *channel);
 
         auto* item = rows.place(row.key(), position++);
         item->setData(SidebarItem::AccountIdRole, row.accountId);

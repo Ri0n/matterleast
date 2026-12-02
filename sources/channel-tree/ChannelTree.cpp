@@ -176,9 +176,11 @@ ChannelTree::ChannelTree (QWidget* parent)
                 auto* node = sidebarModel()->node(sidebarModel()->index(row, 0, first.parent()));
                 if (!node || node->data(ItemKindRole).toInt() != ChannelItemKind)
                     continue;
-                const int type = node->data(ItemChannelTypeRole).toInt();
-                if (type != BackendChannel::directChannel)
-                    node->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
+                auto* account = accountForId(node->data(ItemAccountIdRole).toString());
+                auto* channel = account ? account->storage()->getChannelById(
+                    node->data(ItemIdRole).toString()) : nullptr;
+                if (channel)
+                    decorateChannelItem(*node, *channel);
             }
         });
     connect(&_sources, &SidebarChannelSources::teamMembershipChanged,
@@ -835,9 +837,13 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
             row.setData(SidebarItem::CustomStatusEmojiRole,
                         UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
+        } else {
+            row.setData(Qt::DecorationRole, QVariant());
+            row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
         }
     } else {
         row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
+        row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
     }
 }
 

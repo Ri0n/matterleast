@@ -40,7 +40,7 @@ void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& 
         refreshMergedConversations();
     if (channel->type == BackendChannel::directChannel) {
         if (const BackendUser* user = context.storage->getUserById(channel->name)) {
-            updateDirectCustomStatus(*user);
+            updateDirectCustomStatusForAccount(accountId, *user);
         }
     }
 }

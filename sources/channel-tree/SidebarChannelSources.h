@@ -92,7 +92,6 @@ private:
     bool admitAccount(Account& account);
     void observeDirectUser(const QString& id, const BackendChannel& channel);
     void updatePresence(SidebarTreeModel& model, const QString& id, const QString& userId);
-    void observeCreatedRows(const SidebarTeamReconcileResult& changes);
     QMap<QString, Source> _sources;
 };
 

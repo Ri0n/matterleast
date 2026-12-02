@@ -1,9 +1,7 @@
 #pragma once
 
-#include <QSet>
 #include <QHash>
 #include <QPersistentModelIndex>
-#include <QPair>
 #include <QStyledItemDelegate>
 
 namespace Mattermost {
@@ -52,7 +50,6 @@ private:
     QPersistentModelIndex hoverIndex_;
     bool addHovered_ = false;
     bool menuHovered_ = false;
-    mutable QSet<QPair<QString, QString>> requestedGroupChannels;
 };
 
 } // namespace Mattermost

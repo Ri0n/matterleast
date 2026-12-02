@@ -101,6 +101,7 @@ void UserProfileService::invalidatePendingWork()
     ++_profileGeneration;
     queuedUserIds.clear();
     inFlightUserIds.clear();
+    sidebarGroupTitles.clear();
     waiters.clear();
     disconnectedAt = 0;
     flushScheduled = false;

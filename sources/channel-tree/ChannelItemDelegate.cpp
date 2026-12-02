@@ -3,7 +3,6 @@
 #include <QApplication>
 #include <QFontMetrics>
 #include <QHash>
-#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -268,33 +267,6 @@ void ChannelItemDelegate::paint(QPainter* painter,
             ? QStringLiteral(":/icons/bookmark")
             : QStringLiteral(":/icons/edit");
         icon = symbolicDestinationIcon(iconPath, iconColor);
-    }
-
-    if (type == BackendChannel::groupChannel) {
-        const QString channelId = index.data(SidebarItem::IdRole).toString();
-        const QString accountId = index.data(SidebarItem::AccountIdRole).toString();
-        const auto key = qMakePair(accountId, channelId);
-        if (!channelId.isEmpty() && !requestedGroupChannels.contains(key)) {
-            requestedGroupChannels.insert(key);
-            if (QObject* owner = parent()) {
-                // A shared sidebar must not resolve a group's title from a
-                // different server with an identical remote channel ID.
-                if (owner->metaObject()->indexOfMethod(
-                        "ensureGroupChannelDisplayName(QString,QString)") >= 0) {
-                    QMetaObject::invokeMethod(owner,
-                                              "ensureGroupChannelDisplayName",
-                                              Qt::QueuedConnection,
-                                              Q_ARG(QString, accountId),
-                                              Q_ARG(QString, channelId));
-                } else if (owner->metaObject()->indexOfMethod(
-                               "ensureGroupChannelDisplayName(QString)") >= 0) {
-                    QMetaObject::invokeMethod(owner,
-                                              "ensureGroupChannelDisplayName",
-                                              Qt::QueuedConnection,
-                                              Q_ARG(QString, channelId));
-                }
-            }
-        }
     }
 
     if (icon.isNull()) {

@@ -259,8 +259,14 @@ void SidebarChannelSources::observeChannel(const QString& id, BackendChannel& ch
 {
     auto it = _sources.find(id);
     if (it == _sources.end() || !it->account
-        || it->account->storage() != &channel.storage || it->channels.contains(&channel))
+        || it->account->storage() != &channel.storage)
         return;
+    if (channel.type == BackendChannel::groupChannel)
+        ensureGroupChannelDisplayName(id, channel.id);
+    if (it->channels.contains(&channel)) {
+        observeDirectUser(id, channel);
+        return;
+    }
     it->channels.insert(&channel);
     auto* context = it->context;
     const QString channelId = channel.id;
@@ -460,22 +466,8 @@ void SidebarChannelSources::ensureGroupChannelDisplayName(const QString& id, con
     if (!channel || channel->type != BackendChannel::groupChannel)
         return;
 
-    const QPointer<SidebarChannelSources> self(this);
-    const QPointer<Backend> sessionGuard(session);
-    const QPointer<BackendChannel> channelGuard(channel);
-    UserProfileService::instance(*session).ensureGroupChannelMembers(
-        *channel, [self, sessionGuard, channelGuard, id, channelId] {
-            if (!self || !sessionGuard || !channelGuard
-                || self->backend(id) != sessionGuard.data())
-                return;
-            const auto active = self->_sources.constFind(id);
-            if (active == self->_sources.cend() || !active->sessionContext)
-                return;
-            auto* owner = self->account(id);
-            if (owner && owner->backend() == sessionGuard.data()
-                && owner->storage()->getChannelById(channelId) == channelGuard.data())
-                emit self->channelChanged(id, channelId);
-        });
+    if (auto* owner = account(id); owner && owner->backend() == session && session->loggedIn())
+        UserProfileService::instance(*session).ensureSidebarGroupDisplayName(*channel);
 }
 
 SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& channel,
@@ -493,19 +485,6 @@ SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& chan
     return data;
 }
 
-
-void SidebarChannelSources::observeCreatedRows(const SidebarTeamReconcileResult& changes)
-{
-    for (auto* row : changes.created) {
-        if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel)
-            continue;
-        const QString id = row->data(SidebarItem::AccountIdRole).toString();
-        if (auto* owner = account(id))
-            if (auto* channel = owner->storage()->getChannelById(
-                    row->data(SidebarItem::IdRole).toString()))
-                observeChannel(id, *channel);
-    }
-}
 
 SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
@@ -539,13 +518,14 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
         observeUser(accountId, *storage.loginUser);
         input.personalPresence = storage.loginUser->status;
     }
-    input.channel = [&storage, &sidebar](const QString& channelId) -> std::optional<SidebarChannelData> {
-        if (const auto* channel = storage.getChannelById(channelId))
+    input.channel = [this, &storage, &sidebar, &accountId](const QString& channelId) -> std::optional<SidebarChannelData> {
+        if (auto* channel = storage.getChannelById(channelId)) {
+            observeChannel(accountId, *channel);
             return channelData(*channel, sidebar);
+        }
         return std::nullopt;
     };
     auto changes = reconcileSidebarTeam(team, state, projection, input);
-    observeCreatedRows(changes);
     return changes;
 }
 
@@ -562,9 +542,10 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileMerged(
         auto& sidebar = owner->conversations();
         const auto* retained = current && &current->storage == &storage ? current : nullptr;
         for (const QString& channelId : sidebar.visibleDirectConversationIds(retained)) {
-            const auto* channel = storage.getChannelById(channelId);
+            auto* channel = storage.getChannelById(channelId);
             if (!channel)
                 continue;
+            observeChannel(id, *channel);
             const quint64 recentAt = std::max<quint64>(
                 std::max<quint64>(channel->last_post_at, channel->create_at),
                 sidebar.channelRecentTime(*channel));
@@ -572,7 +553,6 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileMerged(
         }
     }
     auto changes = reconcileSidebarMergedConversations(root, std::move(desired), alphabetical);
-    observeCreatedRows(changes);
     return changes;
 }
 
