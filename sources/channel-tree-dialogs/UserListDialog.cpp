@@ -198,6 +198,7 @@ void UserListDialog::create (const FilterListDialogConfig& cfg, const std::set<U
 {
 	FilterListDialog::create (cfg);
     clearVisualConnections();
+    dataToItemMap.clear();
 
     // A QTableWidget keeps per-row hidden state even after clearContents().
     // Server-backed user search rebuilds this table asynchronously, so carrying
