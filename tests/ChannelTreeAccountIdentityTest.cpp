@@ -2,29 +2,22 @@
 
 
 #include "channel-tree/ChannelTree.h"
-#include "channel-tree/ChannelTreeItem.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
-#include "channel-tree/team-item/GroupTeamItem.h"
 #include <QJsonObject>
-#include "channel-tree/channel-item/DirectChannelItem.h"
+#include <QMenu>
+#include <QTimer>
+#include <QAction>
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/types/BackendTeam.h"
 #include "channel-tree/SidebarItem.h"
 
 using namespace Mattermost;
 
 namespace {
-
-class RecordingMenuItem final : public ChannelTreeItem
-{
-public:
-    explicit RecordingMenuItem(int& calls) : calls_(calls) {}
-    void showContextMenu(const QPoint&) override { ++calls_; }
-
-private:
-    int& calls_;
-};
 
 SidebarTreeRow* addRow(SidebarTreeRow* parent, SidebarItem::Kind kind,
                          const QString& remoteId)
@@ -531,32 +524,51 @@ private slots:
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QVERIFY(tree.registerAccount(secondAccount));
 
-        int firstCalls = 0;
-        int secondCalls = 0;
-        auto* a = new RecordingMenuItem(firstCalls);
-        auto* b = new RecordingMenuItem(secondCalls);
-        a->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        b->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
-        a->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
-        b->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
-        tree.addTopLevelItem(a);
-        tree.addTopLevelItem(b);
-        tree.addChannelToItem(QStringLiteral("shared-channel"), a);
-        tree.addChannelToItem(QStringLiteral("shared-channel"), b);
+        const QString channelId = QStringLiteral("shared-channel");
+        auto& firstStorage = firstSession->getStorage();
+        auto& secondStorage = second.getStorage();
+        firstStorage.addUser(QJsonObject{{"id", "self"}, {"username", "first"}}, true);
+        secondStorage.addUser(QJsonObject{{"id", "self"}, {"username", "second"}}, true);
+        secondStorage.addUser(QJsonObject{{"id", "peer"}, {"username", "peer"}});
+        QVERIFY(firstStorage.addGroupChannel(QJsonObject{{"id", channelId}, {"type", "G"}}));
+        QVERIFY(secondStorage.addDirectChannel(
+            QJsonObject{{"id", channelId}, {"type", "D"}, {"name", "self__peer"}}));
 
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("b"), {});
-        QCOMPARE(firstCalls, 0);
-        QCOMPARE(secondCalls, 1);
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("a"), {});
-        QCOMPARE(firstCalls, 1);
-        QCOMPARE(secondCalls, 1);
+        for (const QString& accountId : {QStringLiteral("a"), QStringLiteral("b")}) {
+            auto* row = new SidebarTreeRow;
+            row->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
+            row->setData(0, SidebarItem::IdRole, channelId);
+            row->setData(0, SidebarItem::AccountIdRole, accountId);
+            tree.addTopLevelItem(row);
+            tree.addChannelToItem(channelId, row);
+        }
+
+        // Exercise the real menu instead of overriding a legacy item method.
+        const auto actionsFor = [&](const QString& accountId) {
+            QStringList actions;
+            QTimer closeMenu;
+            closeMenu.setSingleShot(true);
+            QObject::connect(&closeMenu, &QTimer::timeout, &tree, [&] {
+                if (auto* menu = tree.findChild<QMenu*>(QStringLiteral("conversationActionsMenu"))) {
+                    for (auto* action : menu->actions())
+                        actions.append(action->objectName());
+                    menu->close();
+                }
+            });
+            closeMenu.start(0);
+            tree.showChannelContextMenuForAccount(channelId, accountId, {});
+            closeMenu.stop();
+            return actions;
+        };
+        const auto secondActions = actionsFor(QStringLiteral("b"));
+        QVERIFY(secondActions.contains(QStringLiteral("viewConversationProfileAction")));
+        QVERIFY(!secondActions.contains(QStringLiteral("convertGroupMessageAction")));
+        const auto firstActions = actionsFor(QStringLiteral("a"));
+        QVERIFY(firstActions.contains(QStringLiteral("convertGroupMessageAction")));
+        QVERIFY(!firstActions.contains(QStringLiteral("viewConversationProfileAction")));
 
         tree.unregisterAccountBackend(QStringLiteral("b"), &second);
-        tree.showChannelContextMenuForAccount(QStringLiteral("shared-channel"),
-                                              QStringLiteral("b"), {});
-        QCOMPARE(secondCalls, 1);
+        QVERIFY(actionsFor(QStringLiteral("b")).isEmpty());
     }
 
     void sidebarEventsAffectOnlyTheirOriginatingAccount()
@@ -571,8 +583,8 @@ private slots:
         ChannelTree tree;
         QVERIFY(tree.registerAccount(firstAccount));
         QVERIFY(tree.registerAccount(secondAccount));
-        auto* a = new DirectChannelItem(first.getStorage(), nullptr);
-        auto* b = new DirectChannelItem(second.getStorage(), nullptr);
+        auto* a = new SidebarTreeRow;
+        auto* b = new SidebarTreeRow;
         for (const auto& entry : {qMakePair(static_cast<SidebarTreeRow*>(a), QStringLiteral("a")),
                                   qMakePair(static_cast<SidebarTreeRow*>(b), QStringLiteral("b"))}) {
             entry.first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
@@ -745,15 +757,19 @@ private slots:
         QCOMPARE(rootB->childCount(), 1);
         auto* const oldA = rootA->child(0);
         auto* const oldB = rootB->child(0);
-        QPointer<QObject> lifetime(dynamic_cast<QObject*>(oldA));
-        QVERIFY(lifetime);
+        const QPersistentModelIndex oldIndex(tree.indexFromItem(oldA));
+        QVERIFY(oldIndex.isValid());
         bool removedWhileAlive = false;
         bool currentClearedBeforeRemoval = false;
         const auto removalConnection = connect(
             model, &QAbstractItemModel::rowsAboutToBeRemoved, &tree,
-            [&](const QModelIndex& parent, int, int) {
-                if (parent.data(SidebarItem::AccountIdRole).toString() == accountA) {
-                    removedWhileAlive = dynamic_cast<GroupTeamItem*>(oldA) != nullptr;
+            [&](const QModelIndex& parent, int first, int last) {
+                if (parent.data(SidebarItem::AccountIdRole).toString() == accountA
+                    && oldIndex.parent() == parent && oldIndex.row() >= first
+                    && oldIndex.row() <= last) {
+                    removedWhileAlive = oldIndex.isValid()
+                        && oldIndex.data(SidebarItem::KindRole).toInt() == SidebarItem::Team
+                        && tree.itemFromIndex(oldIndex) == oldA;
                     currentClearedBeforeRemoval = !tree.currentIndex().isValid();
                 }
             });
@@ -763,7 +779,7 @@ private slots:
         disconnect(removalConnection);
         QVERIFY(removedWhileAlive);
         QVERIFY(currentClearedBeforeRemoval);
-        QVERIFY(lifetime.isNull());
+        QVERIFY(!oldIndex.isValid());
         QCOMPARE(rootA->childCount(), 0);
         QCOMPARE(rootB->childCount(), 1);
         QCOMPARE(rootB->child(0), oldB);

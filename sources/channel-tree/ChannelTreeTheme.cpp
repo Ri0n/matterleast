@@ -22,10 +22,8 @@
 #include <QEvent>
 
 #include "ChannelIcons.h"
-#include "ChannelItem.h"
 #include "RecentMentionsIcon.h"
 #include "backend/types/BackendChannel.h"
-#include "channel-tree/team-item/TeamItem.h"
 
 namespace Mattermost {
 
@@ -52,20 +50,19 @@ void ChannelTree::refreshPaletteDependentIcons()
                 continue;
             }
 
-            auto* channelItem = static_cast<ChannelItem*>(row);
             const int type = row->data(0, ItemChannelTypeRole).toInt();
             if (type == BackendChannel::groupChannel
                 || type == BackendChannel::privateChannel
                 || type == BackendChannel::publicChannel) {
-                channelItem->setIcon(ChannelIcons::conversation(type));
+                row->setIcon(0, ChannelIcons::conversation(type));
             }
         }
     }
 
-    // Local virtual destinations are direct TeamItem children and are not
+    // Local virtual destinations are direct SidebarTreeRow children and are not
     // present in channelToItemMap. Refresh palette-derived icons explicitly so
     // theme changes do not leave the Recent Mentions @ glyph in the old colour.
-    for (TeamItem* teamItem : teamToItemMap) {
+    for (SidebarTreeRow* teamItem : teamToItemMap) {
         if (!teamItem) {
             continue;
         }

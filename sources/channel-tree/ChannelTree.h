@@ -33,7 +33,6 @@
 #include <QStringList>
 #include <QVector>
 
-#include "ChannelTreeItem.h"
 #include "SidebarTreeView.h"
 #include "SidebarItem.h"
 
@@ -59,8 +58,6 @@ class BackendTeam;
 class BackendUser;
 class ChatArea;
 class ChannelPageHost;
-class TeamItem;
-class ChannelItem;
 class Storage;
 class ConversationsManager;
 struct SidebarTeamState;
@@ -163,7 +160,7 @@ public:
 	void removeChannelToItem (QString channelID, SidebarTreeRow* item = nullptr);
 
 	// Recent and Attention are alternate views over the same channel objects.
-	// Route their context-menu requests back through the real ChannelItem so all
+	// Route their context-menu requests through the same controller so all
 	// actions and handlers stay identical to the Channels tab.
 	void showChannelContextMenu(const QString& channelID, const QPoint& globalPos)
     {
@@ -193,7 +190,7 @@ public:
             if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind
                 || backendForRow(item) != owner)
                 continue;
-            static_cast<ChannelTreeItem*>(item)->showContextMenu(globalPos);
+            showConversationContextMenu(*item, globalPos);
             return;
         }
     }
@@ -246,6 +243,10 @@ private:
     friend class ::ChannelTreeAccountIdentityTest;
 	void refreshCurrentChannelReadState(SidebarTreeRow* item);
 	void showContextMenu (const QPoint& pos);
+    void showConversationContextMenu(const SidebarTreeRow& row, const QPoint& globalPos);
+    void showTeamContextMenu(const SidebarTreeRow& row, const QPoint& globalPos);
+    static void updateChannelLabel(SidebarTreeRow& row, const BackendChannel& channel,
+                                   const QString& label);
 	void handleChannelLeave();
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
     void handleChannelUpdated();
@@ -253,25 +254,25 @@ private:
     void bindDirectUser(Backend& backend, BackendUser& user);
     void updateDirectUserVisuals(const BackendUser& user);
 	void refreshTeamSidebar(Backend& backend, BackendTeam& team);
-	void renderTeamSidebar(Backend& backend, TeamItem& teamItem,
+	void renderTeamSidebar(Backend& backend, SidebarTreeRow& teamItem,
 	                       const SidebarTeamState& state);
-    void reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
+    void reconcileTeamSidebar(Backend& backend, SidebarTreeRow& teamItem,
                               const SidebarTeamState& state);
     void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
-                              TeamItem& teamItem, const SidebarTeamState& state);
+                              SidebarTreeRow& teamItem, const SidebarTeamState& state);
     void destroySidebarRow(SidebarTreeRow* item);
     void removeTeamSidebar(const ScopedId& teamKey);
-	SidebarTreeRow* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
+	SidebarTreeRow* createCategoryItem(SidebarTreeRow& teamItem, const QString& categoryId,
 	                                    const QString& displayName, bool collapsed);
-	ChannelItem* createChannelItem(const QString& accountId, TeamItem* teamItem,
+	SidebarTreeRow* createChannelItem(const QString& accountId, SidebarTreeRow* teamItem,
 	                               SidebarTreeRow& categoryItem, BackendChannel& channel);
-    ChannelItem* createPersonalItem(TeamItem& teamItem,
+    SidebarTreeRow* createPersonalItem(SidebarTreeRow& teamItem,
                                     SidebarTreeRow& parentItem);
-    ChannelItem* createSavedItem(TeamItem& teamItem,
+    SidebarTreeRow* createSavedItem(SidebarTreeRow& teamItem,
                                  SidebarTreeRow& parentItem);
-    ChannelItem* createDraftsItem(TeamItem& teamItem,
+    SidebarTreeRow* createDraftsItem(SidebarTreeRow& teamItem,
                                   SidebarTreeRow& parentItem);
-    ChannelItem* createRecentMentionsItem(TeamItem& teamItem,
+    SidebarTreeRow* createRecentMentionsItem(SidebarTreeRow& teamItem,
                                           SidebarTreeRow& parentItem);
     SidebarTreeRow* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
@@ -323,7 +324,7 @@ private:
                                             bool afterTarget, bool& gapAfter) const;
     SidebarTreeRow* categoryDropGapAnchor(SidebarTreeRow* targetCategoryItem,
                                              bool afterTarget, bool& gapAfter) const;
-	void moveChannel(ChannelItem* item, const QString& targetCategoryId,
+	void moveChannel(SidebarTreeRow* item, const QString& targetCategoryId,
 	                 const QString& targetChannelId, bool afterTarget,
 	                 bool explicitPosition);
     void moveCategory(SidebarTreeRow* item, const QString& targetCategoryId,
@@ -345,7 +346,7 @@ private:
 
     QPointer<ChannelPageHost>          _channelPages;
     QMap<ScopedId, QList<SidebarTreeRow*>> channelToItemMap;
-    QMap<ScopedId, TeamItem*>            teamToItemMap;
+    QMap<ScopedId, SidebarTreeRow*>            teamToItemMap;
     QSet<ScopedId>                      connectedSidebarUsers;
     QSet<Backend*>                      profileSourcesConnected;
     QSet<ScopedId>                        pendingChannelAdmissions;

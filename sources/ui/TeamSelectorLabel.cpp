@@ -502,6 +502,8 @@ void TeamSelectorLabel::attachTree()
             this, [refreshLater] { refreshLater(); });
     connect(tree_->model(), &QAbstractItemModel::rowsRemoved,
             this, [refreshLater] { refreshLater(); });
+    connect(tree_->model(), &QAbstractItemModel::rowsMoved,
+            this, [refreshLater] { refreshLater(); });
     connect(tree_->model(), &QAbstractItemModel::modelReset,
             this, [refreshLater] { refreshLater(); });
     connect(tree_, &QObject::destroyed, this, [this] { tree_ = nullptr; });
@@ -636,9 +638,9 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
     preferredTeamId_.clear();
     tree_->setProperty("_mmqt_active_team_id", teamId);
 
-    // Make the TeamItem the QTreeView root instead of trying to paint it away.
+    // Make the team node the QTreeView root instead of trying to paint it away.
     // Its category children become the visual top level while all existing
-    // TeamItem parentage remains intact for sidebar state, DnD and factories.
+    // Team node parentage remains intact for sidebar state and DnD.
     tree_->setRootIndex(rootIndex);
 
     setText(teamLabel(*team));

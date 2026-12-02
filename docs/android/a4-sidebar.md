@@ -1,5 +1,5 @@
 # A4 — sidebar model and view (high regression risk)
-Status: A4.1–A4.4 implementation in progress; maintainer requires conservative migration and visual parity. [Roadmap](../android-architecture-plan.md).
+Status: A4.1–A4.4 landed in #461; follow-up presentation cleanup in progress; maintainer requires conservative migration and visual parity. [Roadmap](../android-architecture-plan.md).
 
 ## Existing architecture and findings
 Read [multi-server workspaces](../multi-server-workspaces.md), [unread mode](../unread-mode.md), [Following](../following.md), [read tracking](../following-attention-read-tracking.md), [virtual destinations](../sidebar-virtual-destinations.md), [team toolbar](../sidebar-team-toolbar.md), [navigation](../navigation-tabs.md).
@@ -19,6 +19,11 @@ Read [multi-server workspaces](../multi-server-workspaces.md), [unread mode](../
 - Channels now runs on one QtCore `SidebarTreeModel` with stable node addresses and real insert/remove/move notifications, rendered by `SidebarTreeView`/QTreeView. Reparenting and reordering use beginMoveRows/endMoveRows instead of detaching and reinserting.
 - Desktop row decoration, menus and gesture code still use a narrow `SidebarTreeRow` presentation adapter; it stores no separate tree. Selection, hidden and expanded state are handled by QTreeView. Move the remaining desktop icon/menu logic and transient paint roles to the view layer before closing A4.
 - The existing desktop tests target the actual new view; the model tester and persistent-index regression run in both headless Qt versions. Following/Attention/Unread still use the existing widgets pending A4.5. CI and desktop parity checks are required.
+
+## Remove widget-era row subclasses
+- Channels now creates the same generic row for teams, categories, conversations and virtual destinations. The ChannelItem/TeamItem inheritance tree, unused ChannelItemWidget and virtual factories are removed. Account identity and team/channel IDs are the only lookup keys; rows no longer store a Storage reference.
+- Desktop menu actions are handled by ChannelTree and the shared ConversationActionsMenu. Team actions re-resolve IDs against the captured current session and guard its lifetime; a removed row cannot invalidate a menu callback. The account-collision test opens the real menu and verifies account-specific actions.
+- Channel type/label updates are centralized, and the team toolbar observes actual row moves. The remaining SidebarTreeRow shim still delegates expanded/hidden/selected state to the desktop view; model construction and queue migration are not finished.
 
 ## Target ownership
 One incremental QAbstractItemModel per visible semantic view/projection as appropriate, shared with QTreeView desktop and later mobile/terminal. Canonical data remains ConversationsManager/Storage/FollowingModel. Model owns tree structure, stable occurrence identities (account + kind + team/category context + semantic destination; same channel may have several occurrences), semantic roles and incremental mutation. Model or shared controller owns validation and semantic reorder/move operations. QTreeView owns expansion/selection, scroll, hover, drag gesture/animation, drop target hit testing and menus. Adapter resolves drag gesture to a semantic command: source occurrence, destination category/neighbor + before/after, current account/team, validate at commit against latest state. Cross-account/team invalid moves rejected, stale target canceled/re-resolved according to existing rules. No QWidget pointers in model. UI-only drag geometry kept outside semantic rows. Backend network writes remain in existing service and are not initiated by painting/data().

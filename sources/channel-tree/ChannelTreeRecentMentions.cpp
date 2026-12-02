@@ -3,36 +3,22 @@
 #include <QVariant>
 
 #include "RecentMentionsIcon.h"
-#include "channel-tree/ChannelItem.h"
-#include "channel-tree/team-item/TeamItem.h"
 
 namespace Mattermost {
-namespace {
-
-class RecentMentionsItem final : public ChannelItem
+SidebarTreeRow* ChannelTree::createRecentMentionsItem(
+    SidebarTreeRow& teamItem, SidebarTreeRow& parentItem)
 {
-public:
-    using ChannelItem::ChannelItem;
-
-    void showContextMenu(const QPoint&) override {}
-};
-
-} // namespace
-
-ChannelItem* ChannelTree::createRecentMentionsItem(
-    TeamItem& teamItem, SidebarTreeRow& parentItem)
-{
-    auto* item = new RecentMentionsItem(teamItem.storage, nullptr);
+    auto* item = new SidebarTreeRow;
     parentItem.addChild(item);
     item->setData(0, ItemKindRole, VirtualDestinationItemKind);
     item->setData(0, ItemIdRole, QStringLiteral("virtual:recent-mentions"));
-    item->setData(0, ItemTeamIdRole, teamItem.teamId);
+    item->setData(0, ItemTeamIdRole, teamItem.data(0, ItemTeamIdRole).toString());
     item->setData(0, ItemDestinationRole, SidebarItem::RecentMentionsDestination);
     item->setFlags(item->flags()
                    & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled
                        | Qt::ItemIsEditable));
-    item->setLabel(tr("Recent Mentions"));
-    item->setIcon(recentMentionsIcon(palette()));
+    item->setText(0, tr("Recent Mentions"));
+    item->setIcon(0, recentMentionsIcon(palette()));
     return item;
 }
 

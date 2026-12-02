@@ -2,7 +2,6 @@
 
 #include <QPointer>
 
-#include "ChannelItem.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
@@ -44,7 +43,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
                 if (!row || treeGuard->backendForRow(row) != ownerGuard.data()
                     || row->data(0, SidebarItem::KindRole).toInt() != SidebarItem::Channel)
                     continue;
-                static_cast<ChannelItem*>(row)->setLabel(channelGuard->display_name);
+                treeGuard->updateChannelLabel(*row, *channelGuard, channelGuard->display_name);
             }
 
             if (treeGuard->viewport())

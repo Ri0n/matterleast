@@ -3,7 +3,6 @@
 #include <QMouseEvent>
 #include <QTimer>
 
-#include "ChannelItem.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"

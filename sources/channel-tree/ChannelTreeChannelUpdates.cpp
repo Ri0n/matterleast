@@ -15,7 +15,6 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendUser.h"
-#include "channel-tree/ChannelItem.h"
 
 namespace Mattermost {
 
@@ -34,7 +33,7 @@ void ChannelTree::handleChannelUpdated()
         if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
             continue;
         }
-        static_cast<ChannelItem*>(row)->setLabel(channel->display_name);
+        updateChannelLabel(*row, *channel, channel->display_name);
     }
     if (channel->type == BackendChannel::directChannel
         || channel->type == BackendChannel::groupChannel)

@@ -18,9 +18,7 @@
 #include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
-#include "channel-tree/ChannelItem.h"
 #include "channel-tree/ChannelIcons.h"
-#include "channel-tree/team-item/TeamItem.h"
 
 namespace Mattermost {
 namespace {
@@ -106,8 +104,8 @@ void ChannelTree::flushDeferredSidebarReconciles()
 
     for (const ScopedId& teamKey : pendingReconciles) {
         const auto context = sidebarContext(teamKey.first);
-        TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr);
-        if (!context.model || !teamItem || &teamItem->storage != context.storage)
+        SidebarTreeRow* teamItem = teamToItemMap.value(teamKey, nullptr);
+        if (!context.model || !teamItem || !context.storage)
             continue;
         if (const auto* state = context.model->teamState(teamKey.second))
             reconcileTeamSidebar(context.accountId, *context.model, *teamItem, *state);
@@ -138,26 +136,31 @@ void ChannelTree::destroySidebarRow(SidebarTreeRow* item)
     delete item;
 }
 
-void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
+void ChannelTree::reconcileTeamSidebar(Backend& backend, SidebarTreeRow& teamItem,
                                        const SidebarTeamState& state)
 {
     const QString accountId = accountIdForBackend(&backend);
     const auto context = sidebarContext(accountId);
-    if (context.model && &teamItem.storage == context.storage)
+    if (context.model && context.storage
+        && teamItem.data(0, ItemAccountIdRole).toString() == accountId)
         reconcileTeamSidebar(accountId, *context.model, teamItem, state);
 }
 
 void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
-                                       TeamItem& teamItem, const SidebarTeamState& state)
+                                       SidebarTreeRow& teamItem, const SidebarTeamState& state)
 {
-    auto& storage = teamItem.storage;
+    const auto context = sidebarContext(accountId);
+    if (!context.storage || context.model != &sidebar)
+        return;
+    auto& storage = *context.storage;
+    const QString teamId = teamItem.data(0, ItemTeamIdRole).toString();
     // A live QDrag owns the tree structure until it finishes. Reconciliation
     // during a drag would unhide/reparent the real source item underneath the
     // drag pixmap, producing a visible duplicate and invalidating gap anchors.
     // ConversationsManager still receives network state normally; coalesce structural
     // updates per team and apply only the newest state once the drag finishes.
     if (sidebarDragActive) {
-        pendingSidebarReconcileTeams.insert({accountId, teamItem.teamId});
+        pendingSidebarReconcileTeams.insert({accountId, teamId});
         return;
     }
 
@@ -264,7 +267,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     }
 
     // Rows which no longer belong to their current category are reusable. Keep
-    // them alive so a server-side move preserves the ChannelItem and ChatArea.
+    // them alive so a server-side move preserves the SidebarTreeRow and ChatArea.
     QMap<QString, QList<SidebarTreeRow*>> movableChannels;
     for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
         QSet<QString> desired;
@@ -310,7 +313,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             teamItem.insertChild(desiredIndex, categoryItem);
         }
         categoryItem->setText(0, categoryDisplayName(*category));
-        categoryItem->setData(0, ItemTeamIdRole, teamItem.teamId);
+        categoryItem->setData(0, ItemTeamIdRole, teamId);
         // Both controls are paint-only accessories in the existing row.
         // Keep the quick + for Channels/DMs; every server category also gets
         // a menu button in the adjacent slot, without changing row height.
@@ -360,15 +363,13 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             // Conversion preserves the channel ID, so a reused GM row must
             // adopt the private-channel presentation rather than its old icon.
             if (row->data(0, SidebarItem::ChannelTypeRole).toInt() != channel->type) {
-                auto* item = static_cast<ChannelItem*>(row);
-                item->setLabel(channel->display_name);
-                item->setIcon(ChannelIcons::conversation(channel->type));
+                updateChannelLabel(*row, *channel, channel->display_name);
             }
             // Only mutate the affected row role when category mute changed;
             // no model reset, no wholesale ChatArea rebuild.
             const bool muted = sidebar.isChannelMuted(channelId);
             if (row->data(0, SidebarItem::MutedRole).toBool() != muted) {
-                static_cast<ChannelItem*>(row)->setMuted(muted);
+                row->setData(0, ItemMutedRole, muted);
             }
             moveChild(*categoryItem, row, rowIndex++);
             const bool excluded = matches != projection.searchMatches.cend() && !matches->contains(channelId);

@@ -16,8 +16,6 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
-#include "channel-tree/ChannelItem.h"
-#include "channel-tree/team-item/TeamItem.h"
 #include "chat-area/ChatArea.h"
 
 namespace Mattermost {
@@ -103,7 +101,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     // one server category. A materialized current DM is retained by the sidebar
     // policy on subsequent refreshes even when it is outside the normal limit.
     struct Candidate {
-        TeamItem* teamItem = nullptr;
+        SidebarTreeRow* teamItem = nullptr;
         SidebarTreeRow* categoryItem = nullptr;
         bool directMessages = false;
     };
@@ -112,8 +110,8 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     for (auto teamIt = teamToItemMap.cbegin(); teamIt != teamToItemMap.cend(); ++teamIt) {
         if (teamIt.key().first != key.first)
             continue;
-        TeamItem* teamItem = teamIt.value();
-        if (!teamItem || &teamItem->storage != &owner->getStorage())
+        SidebarTreeRow* teamItem = teamIt.value();
+        if (!teamItem)
             continue;
         const SidebarTeamState* state = sidebar.teamState(teamIt.key().second);
         if (!teamItem || !state) {
@@ -270,7 +268,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
         return;
     }
 
-    ChannelItem* item = createChannelItem(key.first,
+    SidebarTreeRow* item = createChannelItem(key.first,
                                           fallback.teamItem,
                                           *fallback.categoryItem,
                                           *channel);
