@@ -48,7 +48,7 @@ void GroupTeamItem::showContextMenu(const QPoint& pos)
 {
     if (!session()) return;
     QMenu menu;
-    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* tree = qobject_cast<ChannelTree*>(treeView());
     if (!tree) return;
     const QPointer<Account> account(tree->accountForId(data(0, ChannelTree::ItemAccountIdRole).toString()));
     const QPointer<GroupTeamItem> row(this);
@@ -57,13 +57,13 @@ void GroupTeamItem::showContextMenu(const QPoint& pos)
         auto* backend = row ? row->session() : nullptr;
         if (!backend) return;
         if (auto* team = row->storage.getTeamById(row->teamId)) {
-            auto* dialog = new ViewTeamMembersListDialog(*backend, *team, row->treeWidget(), account.data());
+            auto* dialog = new ViewTeamMembersListDialog(*backend, *team, row->treeView(), account.data());
             dialog->show();
         }
     });
     menu.addAction("Start conversation", [row, account] {
         if (auto* backend = row ? row->session() : nullptr)
-            UserSearchDialog::showConversationPicker(*backend, row->treeWidget(), account.data());
+            UserSearchDialog::showConversationPicker(*backend, row->treeView(), account.data());
     });
     menu.addAction("Add user to the team", [row, account] {
         auto* backend = row ? row->session() : nullptr;
@@ -79,7 +79,7 @@ void GroupTeamItem::showContextMenu(const QPoint& pos)
         };
         UserSearchOptions options;
         options.notInTeamId = team->id;
-        auto* dialog = new UserSearchDialog(*backend, dialogCfg, options, {}, row->treeWidget(),
+        auto* dialog = new UserSearchDialog(*backend, dialogCfg, options, {}, row->treeView(),
                                              UserSearchDialog::Mode::UserSelection, account.data());
         const QPointer<Backend> sessionGuard(backend);
         const QPointer<BackendTeam> teamGuard(team);
@@ -95,7 +95,7 @@ void GroupTeamItem::showContextMenu(const QPoint& pos)
         auto* backend = row ? row->session() : nullptr;
         if (!backend) return;
         if (auto* team = row->storage.getTeamById(row->teamId))
-            TeamChannelsListDialog::showForTeam(*backend, *team, row->treeWidget());
+            TeamChannelsListDialog::showForTeam(*backend, *team, row->treeView());
     });
     menu.exec(pos);
 }

@@ -1,6 +1,5 @@
 #include <QtTest>
 
-#include <QTreeWidgetItem>
 
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/ChannelTreeItem.h"
@@ -27,16 +26,16 @@ private:
     int& calls_;
 };
 
-QTreeWidgetItem* addRow(QTreeWidgetItem* parent, SidebarItem::Kind kind,
+SidebarTreeRow* addRow(SidebarTreeRow* parent, SidebarItem::Kind kind,
                          const QString& remoteId)
 {
-    auto* row = new QTreeWidgetItem(parent);
+    auto* row = new SidebarTreeRow(parent);
     row->setData(0, SidebarItem::KindRole, int(kind));
     row->setData(0, SidebarItem::IdRole, remoteId);
     return row;
 }
 
-void verifyBranch(QTreeWidgetItem* row, const QString& accountId)
+void verifyBranch(SidebarTreeRow* row, const QString& accountId)
 {
     QVERIFY(row);
     QCOMPARE(row->data(0, SidebarItem::AccountIdRole).toString(), accountId);
@@ -54,7 +53,7 @@ private slots:
     {
         ChannelTree tree;
         tree.resize(420, 180);
-        auto* category = new QTreeWidgetItem(&tree);
+        auto* category = new SidebarTreeRow(&tree);
         category->setText(0, QStringLiteral("Category"));
         category->setData(0, SidebarItem::KindRole, int(SidebarItem::Category));
         category->setData(0, SidebarItem::AccountIdRole, QStringLiteral("server-b"));
@@ -149,7 +148,7 @@ private slots:
         auto* dmA = a.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
         auto* dmB = b.addOwnChannel({{"id", "same-dm"}, {"type", "G"}});
         QVERIFY(dmA && dmB);
-        auto* root = new QTreeWidgetItem(&tree);
+        auto* root = new SidebarTreeRow(&tree);
         root->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
         root->setData(0, SidebarItem::TeamIdRole, QStringLiteral("same-team"));
         tree.setRootIndex(tree.indexFromItem(root));
@@ -170,8 +169,8 @@ private slots:
         Backend& first = *firstSession;
         Backend& second = *secondSession;
         ChannelTree tree;
-        auto* firstRow = new QTreeWidgetItem(&tree);
-        auto* secondRow = new QTreeWidgetItem(&tree);
+        auto* firstRow = new SidebarTreeRow(&tree);
+        auto* secondRow = new SidebarTreeRow(&tree);
         firstRow->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
         secondRow->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
         firstRow->setData(0, SidebarItem::IdRole, QStringLiteral("same-id"));
@@ -373,7 +372,7 @@ private slots:
         QVERIFY(tree.backendInstance() == nullptr);
         // Even an explicit API cannot guess a missing account ID in a
         // merged View; only the old singleton slots allow omission.
-        auto* row = new QTreeWidgetItem(&tree);
+        auto* row = new SidebarTreeRow(&tree);
         row->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
         row->setData(0, SidebarItem::IdRole, QStringLiteral("sample"));
         row->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
@@ -411,16 +410,16 @@ private slots:
     {
         ChannelTree tree;
         auto addTeam = [&tree](const QString& account, const QString& id) {
-            auto* team = new QTreeWidgetItem(&tree);
+            auto* team = new SidebarTreeRow(&tree);
             team->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
             team->setData(0, SidebarItem::AccountIdRole, account);
             team->setData(0, SidebarItem::IdRole, id);
             return team;
         };
-        QTreeWidgetItem* a1 = addTeam(QStringLiteral("a"), QStringLiteral("a1"));
-        QTreeWidgetItem* b1 = addTeam(QStringLiteral("b"), QStringLiteral("b1"));
-        QTreeWidgetItem* a2 = addTeam(QStringLiteral("a"), QStringLiteral("a2"));
-        QTreeWidgetItem* b2 = addTeam(QStringLiteral("b"), QStringLiteral("b2"));
+        SidebarTreeRow* a1 = addTeam(QStringLiteral("a"), QStringLiteral("a1"));
+        SidebarTreeRow* b1 = addTeam(QStringLiteral("b"), QStringLiteral("b1"));
+        SidebarTreeRow* a2 = addTeam(QStringLiteral("a"), QStringLiteral("a2"));
+        SidebarTreeRow* b2 = addTeam(QStringLiteral("b"), QStringLiteral("b2"));
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
         for (int cycle = 0; cycle < 3; ++cycle) {
             QVERIFY(tree.setVisibleAccountRoots(
@@ -441,13 +440,13 @@ private slots:
     void accountRootsPreserveLiveRowsAndSelection()
     {
         ChannelTree tree;
-        auto* first = new QTreeWidgetItem(&tree);
+        auto* first = new SidebarTreeRow(&tree);
         first->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
         first->setData(0, SidebarItem::AccountIdRole, QStringLiteral("a"));
         first->setData(0, SidebarItem::IdRole, QStringLiteral("shared-team"));
         auto* category = addRow(first, SidebarItem::Category, QStringLiteral("category"));
         auto* channel = addRow(category, SidebarItem::Channel, QStringLiteral("shared-id"));
-        auto* second = new QTreeWidgetItem(&tree);
+        auto* second = new SidebarTreeRow(&tree);
         second->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
         second->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
         second->setData(0, SidebarItem::IdRole, QStringLiteral("shared-team"));
@@ -486,7 +485,7 @@ private slots:
         QCOMPARE(resets.count(), 0);
 
         // A team materialized after the first snapshot goes under its server.
-        auto* late = new QTreeWidgetItem(&tree);
+        auto* late = new SidebarTreeRow(&tree);
         late->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
         late->setData(0, SidebarItem::AccountIdRole, QStringLiteral("b"));
         tree.attachTeamToAccountRoot(late);
@@ -574,8 +573,8 @@ private slots:
         QVERIFY(tree.registerAccount(secondAccount));
         auto* a = new DirectChannelItem(first.getStorage(), nullptr);
         auto* b = new DirectChannelItem(second.getStorage(), nullptr);
-        for (const auto& entry : {qMakePair(static_cast<QTreeWidgetItem*>(a), QStringLiteral("a")),
-                                  qMakePair(static_cast<QTreeWidgetItem*>(b), QStringLiteral("b"))}) {
+        for (const auto& entry : {qMakePair(static_cast<SidebarTreeRow*>(a), QStringLiteral("a")),
+                                  qMakePair(static_cast<SidebarTreeRow*>(b), QStringLiteral("b"))}) {
             entry.first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
             entry.first->setData(0, SidebarItem::IdRole, QStringLiteral("shared-remote-id"));
             entry.first->setData(0, SidebarItem::AccountIdRole, entry.second);
@@ -607,7 +606,7 @@ private slots:
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
 
         // A server snapshot can insert a subtree that was built off-tree.
-        auto* team = new QTreeWidgetItem;
+        auto* team = new SidebarTreeRow;
         team->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
         auto* category = addRow(team, SidebarItem::Category,
                                 QStringLiteral("category"));
@@ -633,7 +632,7 @@ private slots:
 
         // A second account root, prepared off-tree, must never inherit the
         // primary account when it is inserted into the same widget.
-        auto* foreign = new QTreeWidgetItem;
+        auto* foreign = new SidebarTreeRow;
         foreign->setData(0, SidebarItem::AccountIdRole, QStringLiteral("account-b"));
         addRow(foreign, SidebarItem::Category, QStringLiteral("shared-category"));
         tree.addTopLevelItem(foreign);
@@ -645,7 +644,7 @@ private slots:
     {
         ChannelTree tree;
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
-        auto* rowA = new QTreeWidgetItem(&tree);
+        auto* rowA = new SidebarTreeRow(&tree);
         rowA->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
         rowA->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
         tree.addChannelToItem(QStringLiteral("same-channel"), rowA);
@@ -656,7 +655,7 @@ private slots:
         // Before the shared tree is enabled, verify that the same remote ID
         // cannot alias another account's local index. This is the keying
         // contract needed by subsequent multi-backend reconciliation.
-        auto* rowB = new QTreeWidgetItem(&tree);
+        auto* rowB = new SidebarTreeRow(&tree);
         rowB->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
         rowB->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
         rowB->setData(0, SidebarItem::AccountIdRole, QStringLiteral("account-b"));
@@ -704,8 +703,8 @@ private slots:
                  int(SidebarItem::SharedConversations));
         QCOMPARE(tree.topLevelItem(0)->childCount(), 1);
         QCOMPARE(tree.topLevelItem(1)->childCount(), 1);
-        QTreeWidgetItem* const oldA = tree.topLevelItem(0)->child(0);
-        QTreeWidgetItem* const oldB = tree.topLevelItem(1)->child(0);
+        SidebarTreeRow* const oldA = tree.topLevelItem(0)->child(0);
+        SidebarTreeRow* const oldB = tree.topLevelItem(1)->child(0);
         teamA->display_name = QStringLiteral("Renamed Alpha");
         emit a.onAllTeamChannelsPopulated();
         QCOMPARE(tree.topLevelItem(0)->child(0), oldA);
@@ -830,7 +829,7 @@ private slots:
 
         // The same remote channel ID must resolve through the account in
         // the original ChannelTree, without creating another chat widget.
-        auto addChannelRow = [&tree](QTreeWidgetItem* parent, const QString& account) {
+        auto addChannelRow = [&tree](SidebarTreeRow* parent, const QString& account) {
             auto* row = addRow(parent, SidebarItem::Channel,
                                QStringLiteral("same-channel"));
             row->setData(0, SidebarItem::AccountIdRole, account);
@@ -914,12 +913,12 @@ private slots:
         QVERIFY(tree.registerAccount(secondAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(tree.topLevelItemCount(), 3);
-        QTreeWidgetItem* root = tree.topLevelItem(2);
+        SidebarTreeRow* root = tree.topLevelItem(2);
         QCOMPARE(root->data(0, SidebarItem::KindRole).toInt(),
                  int(SidebarItem::SharedConversations));
         QCOMPARE(root->childCount(), 2);
-        QTreeWidgetItem* zebra = root->child(0);
-        QTreeWidgetItem* alpha = root->child(1);
+        SidebarTreeRow* zebra = root->child(0);
+        SidebarTreeRow* alpha = root->child(1);
         QCOMPARE(zebra->data(0, SidebarItem::AccountIdRole).toString(),
                  QStringLiteral("a"));
         QCOMPARE(alpha->data(0, SidebarItem::AccountIdRole).toString(),
@@ -959,8 +958,8 @@ private slots:
         QVERIFY(alpha.setVisibleAccountRoots({QStringLiteral("alpha")}));
         QVERIFY(beta.setVisibleAccountRoots({QStringLiteral("beta")}));
 
-        auto* first = new QTreeWidgetItem(&alpha);
-        auto* second = new QTreeWidgetItem(&beta);
+        auto* first = new SidebarTreeRow(&alpha);
+        auto* second = new SidebarTreeRow(&beta);
         first->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
         second->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
         first->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));

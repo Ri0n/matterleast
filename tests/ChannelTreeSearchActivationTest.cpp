@@ -86,13 +86,13 @@ private slots:
         tree.addTeam(backend, *team);
         tree.setConversationSearchTerm(QStringLiteral("searchable"));
 
-        const auto findRow = [&tree](const QString& id) -> QTreeWidgetItem* {
+        const auto findRow = [&tree](const QString& id) -> SidebarTreeRow* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                QTreeWidgetItem* teamRow = tree.topLevelItem(i);
+                SidebarTreeRow* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    QTreeWidgetItem* categoryRow = teamRow->child(j);
+                    SidebarTreeRow* categoryRow = teamRow->child(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        QTreeWidgetItem* row = categoryRow->child(k);
+                        SidebarTreeRow* row = categoryRow->child(k);
                         if (row->data(0, ChannelTree::ItemIdRole).toString() == id) {
                             return row;
                         }
@@ -101,18 +101,18 @@ private slots:
             }
             return nullptr;
         };
-        QTreeWidgetItem* dmRow = findRow(channelId);
-        QTreeWidgetItem* gmRow = findRow(groupId);
+        SidebarTreeRow* dmRow = findRow(channelId);
+        SidebarTreeRow* gmRow = findRow(groupId);
         QVERIFY(dmRow);
         QVERIFY(gmRow);
         const auto visibleSearchIds = [&tree] {
             QStringList ids;
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                QTreeWidgetItem* teamRow = tree.topLevelItem(i);
+                SidebarTreeRow* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    QTreeWidgetItem* categoryRow = teamRow->child(j);
+                    SidebarTreeRow* categoryRow = teamRow->child(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        QTreeWidgetItem* row = categoryRow->child(k);
+                        SidebarTreeRow* row = categoryRow->child(k);
                         if (row->data(0, ChannelTree::ItemKindRole).toInt()
                                 == ChannelTree::ChannelItemKind && !row->isHidden()) {
                             ids.push_back(row->data(0, ChannelTree::ItemIdRole)
@@ -217,7 +217,7 @@ private slots:
         tree.populateSidebars(backend);
         sidebar.applyLocalTeamState(team->id, state);
 
-        const auto rowFor = [&tree](const QString& id) -> QTreeWidgetItem* {
+        const auto rowFor = [&tree](const QString& id) -> SidebarTreeRow* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
                 auto* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
@@ -232,7 +232,7 @@ private slots:
             return nullptr;
         };
 
-        QTreeWidgetItem* selected = rowFor(first->id);
+        SidebarTreeRow* selected = rowFor(first->id);
         QVERIFY(selected);
         QVERIFY(rowFor(second->id));
         QVERIFY(rowFor(third->id));
@@ -246,8 +246,8 @@ private slots:
 
         QSignalSpy activations(&tree, &ChannelTree::channelActivated);
         int selectionNotifications = 0;
-        connect(&tree, &QTreeWidget::currentItemChanged, &tree,
-                [&](QTreeWidgetItem*, QTreeWidgetItem*) { ++selectionNotifications; });
+        connect(&tree, &ChannelTree::currentItemChanged, &tree,
+                [&](SidebarTreeRow*, SidebarTreeRow*) { ++selectionNotifications; });
 
         // Own outgoing WebSocket activity promotes the selected conversation
         // from the bottom of Recent to the top. Intermediate Qt indices are
@@ -294,7 +294,7 @@ private slots:
                  favorites.id);
 
         // Explicit user navigation must still work after all reconciliations.
-        QTreeWidgetItem* other = rowFor(second->id);
+        SidebarTreeRow* other = rowFor(second->id);
         QVERIFY(other);
         tree.setCurrentItem(other, 0, QItemSelectionModel::ClearAndSelect);
         QCOMPARE(selectionNotifications, 1);

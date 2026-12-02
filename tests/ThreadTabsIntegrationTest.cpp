@@ -20,7 +20,6 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QStackedWidget>
-#include <QTreeWidgetItemIterator>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -2922,9 +2921,8 @@ private slots:
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
         QTRY_VERIFY(account.conversations().teamState("team"));
-        auto findRow = [tree](const QString& channelId) -> QTreeWidgetItem* {
-            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
-                auto* row = *it;
+        auto findRow = [tree](const QString& channelId) -> SidebarTreeRow* {
+            for (auto* row : tree->allItems()) {
                 if (row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel
                     && row->data(0, SidebarItem::IdRole).toString() == channelId)
                     return row;
@@ -3084,13 +3082,12 @@ private slots:
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
         const auto teamRow = [tree] {
-            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
-                auto* row = *it;
+            for (auto* row : tree->allItems()) {
                 if (row->data(0, ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
                     && row->data(0, ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
                     return row;
             }
-            return static_cast<QTreeWidgetItem*>(nullptr);
+            return static_cast<SidebarTreeRow*>(nullptr);
         };
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
@@ -3155,7 +3152,7 @@ private slots:
         cached.categories.insert(local.id, local);
         cached.order.append(local.id);
         offlineSidebar.applyLocalTeamState("team", cached);
-        auto* offlineCategory = static_cast<QTreeWidgetItem*>(nullptr);
+        auto* offlineCategory = static_cast<SidebarTreeRow*>(nullptr);
         for (int i = 0; i < retainedTeam->childCount(); ++i) {
             auto* row = retainedTeam->child(i);
             if (row->data(0, SidebarItem::IdRole).toString() == local.id)

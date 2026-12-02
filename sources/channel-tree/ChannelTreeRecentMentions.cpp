@@ -1,6 +1,5 @@
 #include "ChannelTree.h"
 
-#include <QTreeWidgetItem>
 #include <QVariant>
 
 #include "RecentMentionsIcon.h"
@@ -21,7 +20,7 @@ public:
 } // namespace
 
 ChannelItem* ChannelTree::createRecentMentionsItem(
-    TeamItem& teamItem, QTreeWidgetItem& parentItem)
+    TeamItem& teamItem, SidebarTreeRow& parentItem)
 {
     auto* item = new RecentMentionsItem(teamItem.storage, nullptr);
     parentItem.addChild(item);

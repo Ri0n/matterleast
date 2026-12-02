@@ -5,7 +5,6 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QPointer>
-#include <QTreeWidgetItem>
 
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -105,7 +104,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     // policy on subsequent refreshes even when it is outside the normal limit.
     struct Candidate {
         TeamItem* teamItem = nullptr;
-        QTreeWidgetItem* categoryItem = nullptr;
+        SidebarTreeRow* categoryItem = nullptr;
         bool directMessages = false;
     };
     Candidate fallback;
@@ -127,9 +126,9 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                 continue;
             }
 
-            QTreeWidgetItem* categoryItem = nullptr;
+            SidebarTreeRow* categoryItem = nullptr;
             for (int i = 0; i < teamItem->childCount(); ++i) {
-                QTreeWidgetItem* child = teamItem->child(i);
+                SidebarTreeRow* child = teamItem->child(i);
                 if (child && child->data(0, ItemKindRole).toInt() == CategoryItemKind
                     && child->data(0, ItemIdRole).toString() == categoryId) {
                     categoryItem = child;
@@ -184,7 +183,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                 if (containsChannel(refreshedState, channelID)) {
                     guard->pendingChannelAdmissions.remove(key);
                     guard->openStoredChannelForAccount(channelID, key.first);
-                    QTreeWidgetItem* current = guard->currentItem();
+                    SidebarTreeRow* current = guard->currentItem();
                     const bool opened = current
                         && current->data(0, ItemKindRole).toInt() == ChannelItemKind
                         && current->data(0, ItemIdRole).toString() == channelID
@@ -259,7 +258,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
                                 }
 
                                 guard->openStoredChannelForAccount(channelID, key.first);
-                                QTreeWidgetItem* current = guard->currentItem();
+                                SidebarTreeRow* current = guard->currentItem();
                                 const bool opened = current
                                     && current->data(0, ItemKindRole).toInt() == ChannelItemKind
                                     && current->data(0, ItemIdRole).toString() == channelID

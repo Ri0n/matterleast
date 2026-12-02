@@ -21,7 +21,7 @@ private slots:
         tree.resize(280, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         for (int i = 0; i < 90; ++i) {
-            auto* item = new QTreeWidgetItem(&tree);
+            auto* item = new SidebarTreeRow(&tree);
             item->setText(0, QString::number(i));
         }
         tree.show();
@@ -49,15 +49,15 @@ private slots:
         tree.resize(300, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 
-        auto* team = new QTreeWidgetItem(&tree);
+        auto* team = new SidebarTreeRow(&tree);
         team->setData(0, ChannelTree::ItemKindRole,
                       int(ChannelTree::TeamItemKind));
         team->setText(0, QStringLiteral("Team"));
         team->setExpanded(true);
 
-        QTreeWidgetItem* source = nullptr;
+        SidebarTreeRow* source = nullptr;
         for (int i = 0; i < 45; ++i) {
-            auto* category = new QTreeWidgetItem(team);
+            auto* category = new SidebarTreeRow(team);
             category->setText(0, QStringLiteral("Group %1").arg(i));
             category->setData(0, ChannelTree::ItemKindRole,
                               int(ChannelTree::CategoryItemKind));
@@ -65,7 +65,7 @@ private slots:
                               QStringLiteral("cat%1").arg(i));
             category->setExpanded(true);
 
-            auto* channel = new QTreeWidgetItem(category);
+            auto* channel = new SidebarTreeRow(category);
             channel->setText(0, QStringLiteral("Contact %1").arg(i));
             channel->setData(0, ChannelTree::ItemKindRole,
                              int(ChannelTree::ChannelItemKind));
@@ -103,7 +103,7 @@ private slots:
         tree.resize(280, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         for (int i = 0; i < 70; ++i) {
-            auto* item = new QTreeWidgetItem(&tree);
+            auto* item = new SidebarTreeRow(&tree);
             item->setText(0, QString::number(i));
         }
         tree.show();
@@ -111,7 +111,7 @@ private slots:
 
         // Use the actual internal drag lifecycle rather than artificially
         // setting the active flag: QDrag::exec would swallow this wheel input.
-        QTreeWidgetItem* source = tree.topLevelItem(2);
+        SidebarTreeRow* source = tree.topLevelItem(2);
         QVERIFY(source);
         source->setData(0, ChannelTree::ItemKindRole,
                         int(ChannelTree::ChannelItemKind));

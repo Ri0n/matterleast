@@ -14,7 +14,7 @@
 
 namespace Mattermost {
 
-void ChannelTree::refreshCurrentChannelReadState(QTreeWidgetItem* item)
+void ChannelTree::refreshCurrentChannelReadState(SidebarTreeRow* item)
 {
     if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind) {
         return;
@@ -36,14 +36,14 @@ void ChannelTree::refreshCurrentChannelReadState(QTreeWidgetItem* item)
 
 void ChannelTree::currentChanged(const QModelIndex& current, const QModelIndex& previous)
 {
-    QTreeWidget::currentChanged(current, previous);
+    SidebarTreeView::currentChanged(current, previous);
 
     // Sidebar rebuilds are programmatic and must never affect read progress.
     if (renderingSidebar || !current.isValid()) {
         return;
     }
 
-    QTreeWidgetItem* item = itemFromIndex(current);
+    SidebarTreeRow* item = itemFromIndex(current);
     if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind) {
         return;
     }
@@ -64,7 +64,7 @@ void ChannelTree::currentChanged(const QModelIndex& current, const QModelIndex& 
     // re-check until that synchronous navigation path has completed, and resolve
     // the item again so category/sidebar rebuilds cannot leave a stale pointer.
     QTimer::singleShot(0, this, [this, accountId, channelId] {
-        QTreeWidgetItem* currentItemPtr = currentItem();
+        SidebarTreeRow* currentItemPtr = currentItem();
         if (!currentItemPtr
             || currentItemPtr->data(0, ItemKindRole).toInt() != ChannelItemKind
             || currentItemPtr->data(0, ItemIdRole).toString() != channelId
@@ -81,7 +81,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         return;
     }
     // A secondary click requests the context menu for the pointed row.
-    // QTreeWidget's default press handling would select/activate it first,
+    // SidebarTreeView's default press handling would select/activate it first,
     // making "Open in new tab" operate on an already-open conversation.
     // Qt still delivers the independent context-menu event.
     if (event->button() == Qt::RightButton) {
@@ -96,7 +96,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
 #endif
 
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
-        QTreeWidgetItem* clickedItem = itemAt(eventPos);
+        SidebarTreeRow* clickedItem = itemAt(eventPos);
         auto* account = clickedItem
             ? accountForId(clickedItem->data(0, ItemAccountIdRole).toString()) : nullptr;
         if (account) {
@@ -123,15 +123,15 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         }
     }
 
-    QTreeWidgetItem* previousItem = currentItem();
-    QTreeWidget::mousePressEvent(event);
+    SidebarTreeRow* previousItem = currentItem();
+    SidebarTreeView::mousePressEvent(event);
 
     // currentChanged() handles normal navigation. A click on the already-current
     // row has no current-index transition, but can still repair a stale stacked-
     // page mismatch. Re-present it and then re-evaluate the resulting viewport;
     // neither action acknowledges read state by itself.
     if (!renderingSidebar && previousItem && previousItem == currentItem()) {
-        QTreeWidgetItem* clickedItem = itemAt(eventPos);
+        SidebarTreeRow* clickedItem = itemAt(eventPos);
         if (clickedItem == previousItem
             && clickedItem->data(0, ItemKindRole).toInt() == ChannelItemKind) {
             activateChannelItem(clickedItem);
@@ -181,7 +181,7 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
         }
     }
 
-    QTreeWidget::mouseMoveEvent(event);
+    SidebarTreeView::mouseMoveEvent(event);
 }
 
 
@@ -196,7 +196,7 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    QTreeWidget::mouseReleaseEvent(event);
+    SidebarTreeView::mouseReleaseEvent(event);
 }
 
 void ChannelTree::leaveEvent(QEvent* event)
@@ -210,7 +210,7 @@ void ChannelTree::leaveEvent(QEvent* event)
     categoryActionHoverIndex = QPersistentModelIndex();
     categoryActionHovered = false;
     categoryMenuHovered = false;
-    QTreeWidget::leaveEvent(event);
+    SidebarTreeView::leaveEvent(event);
 }
 
 } // namespace Mattermost

@@ -59,7 +59,7 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     }
 
     const auto selected = selectedItems();
-    QTreeWidgetItem* source = selected.size() == 1 ? selected.front() : currentItem();
+    SidebarTreeRow* source = selected.size() == 1 ? selected.front() : currentItem();
     if (!source) {
         return;
     }
@@ -79,7 +79,7 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     QRect blockRect = visualItemRect(source);
     if (kind == CategoryItemKind && source->isExpanded()) {
         for (int i = 0; i < source->childCount(); ++i) {
-            QTreeWidgetItem* child = source->child(i);
+            SidebarTreeRow* child = source->child(i);
             if (!child || child->isHidden()) {
                 continue;
             }
@@ -154,7 +154,7 @@ void ChannelTree::finishInternalDrag(const QPoint& viewportPos, bool commit)
     }
 
     // Clearing the animated insertion gap, unhiding the source, and applying
-    // the deferred category/channel reorder all relayout QTreeWidget. Qt may
+    // the deferred category/channel reorder all relayout SidebarTreeView. Qt may
     // scroll back to the still-current source row during those updates. The
     // viewport reached by dragging/wheeling is the user's intended position.
     const int viewportScroll = verticalScrollBar()->value();
@@ -293,16 +293,16 @@ bool ChannelTree::eventFilter(QObject* watched, QEvent* event)
             }
         }
     }
-    return QTreeWidget::eventFilter(watched, event);
+    return SidebarTreeView::eventFilter(watched, event);
 }
 
 void ChannelTree::dragLeaveEvent(QDragLeaveEvent* event)
 {
-    QTreeWidget::dragLeaveEvent(event);
+    SidebarTreeView::dragLeaveEvent(event);
     restoreSourceDropGap(true);
 }
 
-void ChannelTree::ensureDragSourceVisuals(QTreeWidgetItem* source)
+void ChannelTree::ensureDragSourceVisuals(SidebarTreeRow* source)
 {
     if (!source) {
         return;
@@ -324,7 +324,7 @@ void ChannelTree::ensureDragSourceVisuals(QTreeWidgetItem* source)
     resetDragVisuals(false);
     draggedRowExtent = 0;
 
-    auto append = [this](QTreeWidgetItem* row) {
+    auto append = [this](SidebarTreeRow* row) {
         if (!row || row->isHidden()) {
             return;
         }
@@ -348,13 +348,13 @@ void ChannelTree::ensureDragSourceVisuals(QTreeWidgetItem* source)
         draggedRowExtent = visualItemRect(source).height();
     }
 
-    QTreeWidgetItem* originalAnchor = nullptr;
+    SidebarTreeRow* originalAnchor = nullptr;
     bool originalGapAfter = false;
     if (source->data(0, ItemKindRole).toInt() == CategoryItemKind) {
         prepareCategoryDragBoundaries(source);
         if (const CategoryDragBoundary* boundary =
                 nearestCategoryDragBoundary(draggedBlockStartLogicalY)) {
-            QTreeWidgetItem* category = boundary->targetCategory.isValid()
+            SidebarTreeRow* category = boundary->targetCategory.isValid()
                 ? itemFromIndex(boundary->targetCategory) : nullptr;
             if (category) {
                 originalGapAfter = boundary->afterTarget;
@@ -402,7 +402,7 @@ void ChannelTree::ensureDragSourceVisuals(QTreeWidgetItem* source)
     viewport()->update();
 }
 
-QTreeWidgetItem* ChannelTree::sourceDropGapAnchor(QTreeWidgetItem* source,
+SidebarTreeRow* ChannelTree::sourceDropGapAnchor(SidebarTreeRow* source,
                                                    bool& gapAfter) const
 {
     gapAfter = false;
@@ -410,7 +410,7 @@ QTreeWidgetItem* ChannelTree::sourceDropGapAnchor(QTreeWidgetItem* source,
         return nullptr;
     }
 
-    QTreeWidgetItem* parent = source->parent();
+    SidebarTreeRow* parent = source->parent();
     const int row = parent->indexOfChild(source);
     if (row < 0) {
         return nullptr;
@@ -420,14 +420,14 @@ QTreeWidgetItem* ChannelTree::sourceDropGapAnchor(QTreeWidgetItem* source,
     // next row exists, otherwise "after previous".  This is the same boundary
     // representation used by AnyKeep's LinearReorderLayout.
     for (int i = row + 1; i < parent->childCount(); ++i) {
-        QTreeWidgetItem* sibling = parent->child(i);
+        SidebarTreeRow* sibling = parent->child(i);
         if (sibling && !sibling->isHidden()) {
             gapAfter = false;
             return sibling;
         }
     }
     for (int i = row - 1; i >= 0; --i) {
-        QTreeWidgetItem* sibling = parent->child(i);
+        SidebarTreeRow* sibling = parent->child(i);
         if (sibling && !sibling->isHidden()) {
             gapAfter = true;
             return sibling;
@@ -440,7 +440,7 @@ QTreeWidgetItem* ChannelTree::sourceDropGapAnchor(QTreeWidgetItem* source,
     return parent;
 }
 
-void ChannelTree::prepareCategoryDragBoundaries(QTreeWidgetItem* source)
+void ChannelTree::prepareCategoryDragBoundaries(SidebarTreeRow* source)
 {
     categoryDragBoundaries.clear();
     draggedBlockStartLogicalY = 0;
@@ -448,11 +448,11 @@ void ChannelTree::prepareCategoryDragBoundaries(QTreeWidgetItem* source)
         return;
     }
 
-    QTreeWidgetItem* team = source->parent();
+    SidebarTreeRow* team = source->parent();
     int logicalY = 0;
     QPersistentModelIndex lastCategory;
 
-    auto blockExtent = [this](QTreeWidgetItem* category) {
+    auto blockExtent = [this](SidebarTreeRow* category) {
         if (!category) {
             return 0;
         }
@@ -463,7 +463,7 @@ void ChannelTree::prepareCategoryDragBoundaries(QTreeWidgetItem* source)
         }
         if (category->isExpanded()) {
             for (int i = 0; i < category->childCount(); ++i) {
-                QTreeWidgetItem* child = category->child(i);
+                SidebarTreeRow* child = category->child(i);
                 if (!child || child->isHidden()) {
                     continue;
                 }
@@ -479,7 +479,7 @@ void ChannelTree::prepareCategoryDragBoundaries(QTreeWidgetItem* source)
     // "before every remaining item, after the final item", exactly matching
     // LinearReorderLayout.boundaries().  The source contributes no extent.
     for (int i = 0; i < team->childCount(); ++i) {
-        QTreeWidgetItem* category = team->child(i);
+        SidebarTreeRow* category = team->child(i);
         if (!category || category->isHidden()
             || category->data(0, ItemKindRole).toInt() != CategoryItemKind) {
             continue;
@@ -679,8 +679,8 @@ void ChannelTree::animateDropGap(const QPersistentModelIndex& target,
     animation->start();
 }
 
-void ChannelTree::updateDragVisuals(QTreeWidgetItem* source,
-                                    QTreeWidgetItem* gapAnchor,
+void ChannelTree::updateDragVisuals(SidebarTreeRow* source,
+                                    SidebarTreeRow* gapAnchor,
                                     bool gapAfter)
 {
     ensureDragSourceVisuals(source);
@@ -787,7 +787,7 @@ void ChannelTree::resetDragVisuals(bool animate)
         }
     }
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front().isValid()) {
-        if (QTreeWidgetItem* source = itemFromIndex(dragSourceIndexes.front())) {
+        if (SidebarTreeRow* source = itemFromIndex(dragSourceIndexes.front())) {
             source->setHidden(false);
         }
     }
@@ -807,8 +807,8 @@ void ChannelTree::resetDragVisuals(bool animate)
     viewport()->update();
 }
 
-QTreeWidgetItem* ChannelTree::channelDropGapAnchor(QTreeWidgetItem* source,
-                                                   QTreeWidgetItem* targetCategoryItem,
+SidebarTreeRow* ChannelTree::channelDropGapAnchor(SidebarTreeRow* source,
+                                                   SidebarTreeRow* targetCategoryItem,
                                                    const QString& targetChannelId,
                                                    bool afterTarget,
                                                    bool& gapAfter) const
@@ -819,7 +819,7 @@ QTreeWidgetItem* ChannelTree::channelDropGapAnchor(QTreeWidgetItem* source,
 
     if (!targetChannelId.isEmpty()) {
         for (int i = 0; i < targetCategoryItem->childCount(); ++i) {
-            QTreeWidgetItem* row = targetCategoryItem->child(i);
+            SidebarTreeRow* row = targetCategoryItem->child(i);
             if (row && row->data(0, ItemKindRole).toInt() == ChannelItemKind
                 && row->data(0, ItemIdRole).toString() == targetChannelId) {
                 gapAfter = afterTarget;
@@ -833,7 +833,7 @@ QTreeWidgetItem* ChannelTree::channelDropGapAnchor(QTreeWidgetItem* source,
     // and its children.
     if (targetCategoryItem->isExpanded()) {
         for (int i = targetCategoryItem->childCount() - 1; i >= 0; --i) {
-            QTreeWidgetItem* row = targetCategoryItem->child(i);
+            SidebarTreeRow* row = targetCategoryItem->child(i);
             if (row && row != source && !row->isHidden()) {
                 gapAfter = true;
                 return row;
@@ -844,7 +844,7 @@ QTreeWidgetItem* ChannelTree::channelDropGapAnchor(QTreeWidgetItem* source,
     return targetCategoryItem;
 }
 
-QTreeWidgetItem* ChannelTree::categoryDropGapAnchor(QTreeWidgetItem* targetCategoryItem,
+SidebarTreeRow* ChannelTree::categoryDropGapAnchor(SidebarTreeRow* targetCategoryItem,
                                                     bool afterTarget,
                                                     bool& gapAfter) const
 {
@@ -853,7 +853,7 @@ QTreeWidgetItem* ChannelTree::categoryDropGapAnchor(QTreeWidgetItem* targetCateg
     }
     if (afterTarget && targetCategoryItem->isExpanded()) {
         for (int i = targetCategoryItem->childCount() - 1; i >= 0; --i) {
-            QTreeWidgetItem* row = targetCategoryItem->child(i);
+            SidebarTreeRow* row = targetCategoryItem->child(i);
             if (row && !row->isHidden()) {
                 gapAfter = true;
                 return row;

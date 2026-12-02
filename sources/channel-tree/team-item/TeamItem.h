@@ -28,8 +28,6 @@
 #include <QObject>
 
 class QListWidget;
-class QTreeWidgetItem;
-class QTreeWidget;
 class QStackedWidget;
 class ChannelItemWidget;
 
@@ -48,7 +46,7 @@ class ChannelItem;
 class TeamItem: public QObject, public ChannelTreeItem {
 	Q_OBJECT
 public:
-	TeamItem (QTreeWidget& parent, Storage& storage, const QString& name, const QString& teamId);
+	TeamItem (SidebarTreeView& parent, Storage& storage, const QString& name, const QString& teamId);
 	virtual ~TeamItem ();
 public:
 	virtual ChannelItem* createChannelItem (ChannelItemWidget* itemWidget) = 0;

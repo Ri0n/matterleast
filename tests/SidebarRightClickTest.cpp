@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <type_traits>
 
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -26,28 +27,27 @@ private slots:
         ChannelTree channels;
         ChannelQuickList unread;
         AttentionList attention;
-        QTreeWidget* views[] = {&channels, &unread, &attention};
-
-        for (QTreeWidget* view : views) {
+        const auto check = [](auto* view) {
+            using Row = std::remove_pointer_t<decltype(view->currentItem())>;
             // Exercise mouse routing without opening a modal context menu.
             view->setContextMenuPolicy(Qt::NoContextMenu);
             view->setHeaderHidden(true);
             view->setRootIsDecorated(false);
             view->resize(360, 180);
 
-            auto* active = new QTreeWidgetItem(view);
+            auto* active = new Row(view);
             active->setText(0, QStringLiteral("Current conversation"));
             active->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
             active->setData(0, SidebarItem::IdRole, QStringLiteral("current"));
 
-            auto* other = new QTreeWidgetItem(view);
+            auto* other = new Row(view);
             other->setText(0, QStringLiteral("Other conversation"));
             other->setData(0, SidebarItem::KindRole, SidebarItem::Channel);
             other->setData(0, SidebarItem::IdRole, QStringLiteral("other"));
 
             view->show();
             view->setCurrentItem(active);
-            QSignalSpy selectionChanges(view, &QTreeWidget::currentItemChanged);
+            QSignalSpy selectionChanges(view->selectionModel(), &QItemSelectionModel::currentChanged);
             const QRect otherRect = view->visualItemRect(other);
             QVERIFY(otherRect.isValid());
             QVERIFY(view->viewport()->rect().contains(otherRect.center()));
@@ -68,7 +68,10 @@ private slots:
             QCOMPARE(view->currentItem(), other);
             QCOMPARE(selectionChanges.size(), 1);
             view->hide();
-        }
+        };
+        check(&channels);
+        check(&unread);
+        check(&attention);
     }
 
     void contextMenuStillTargetsPointedFollowingRow()

@@ -25,7 +25,6 @@
 #include "ChannelItem.h"
 
 #include <QMenu>
-#include <QTreeWidget>
 
 #include "ChannelIcons.h"
 #include "ChannelItemWidget.h"
@@ -44,9 +43,6 @@ ChannelItem::ChannelItem (Storage& storage, ChannelItemWidget* itemWidget)
 ,storage (storage)
 ,widget (itemWidget)
 {
-	QFont font1;
-	font1.setBold (true);
-	setFont (1, font1);
 }
 
 ChannelItem::~ChannelItem () = default;
@@ -63,7 +59,7 @@ void ChannelItem::setIcon (const QIcon& icon)
         effectiveIcon = ChannelIcons::conversation(channel->type);
     }
 
-    QTreeWidgetItem::setIcon(0, effectiveIcon);
+    SidebarTreeRow::setIcon(0, effectiveIcon);
 	if (widget) {
 		widget->setIcon (effectiveIcon);
 	}
@@ -90,7 +86,7 @@ void ChannelItem::setLabel (const QString& label)
     // Direct conversations get a real user avatar as soon as the profile is
     // resolved. Give every other row a stable semantic icon immediately so
     // public/private channels and group DMs do not look visually unfinished.
-    if ((typeChanged || QTreeWidgetItem::icon(0).isNull()) && channel
+    if ((typeChanged || SidebarTreeRow::icon(0).isNull()) && channel
         && channel->type != BackendChannel::directChannel) {
         setIcon(ChannelIcons::conversation(channel->type));
     }
@@ -136,17 +132,17 @@ BackendChannel* ChannelItem::backendChannel() const
 void ChannelItem::showContextMenu(const QPoint& globalPos)
 {
     const BackendChannel* channel = backendChannel();
-    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* tree = qobject_cast<ChannelTree*>(treeView());
     auto* session = tree ? tree->backendForRow(this) : nullptr;
     if (!channel || !session || &session->getStorage() != &storage)
         return;
     auto* account = tree->accountForId(tree->accountIdForBackend(session));
     if (!account) return;
-    QMenu menu(treeWidget());
+    QMenu menu(treeView());
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
     ConversationActionsMenu::populate(
         menu, *account, channel->id,
-        tree->teamContextFor(*channel, data(0, SidebarItem::TeamIdRole).toString()), treeWidget());
+        tree->teamContextFor(*channel, data(0, SidebarItem::TeamIdRole).toString()), treeView());
     menu.exec(globalPos);
 }
 

@@ -28,7 +28,7 @@
 
 namespace Mattermost {
 
-TeamItem::TeamItem (QTreeWidget& parent, Storage& storage, const QString& name, const QString& teamId)
+TeamItem::TeamItem (SidebarTreeView& parent, Storage& storage, const QString& name, const QString& teamId)
 :ChannelTreeItem (&parent, QStringList() << name)
 ,storage (storage)
 ,teamId (teamId)
@@ -44,7 +44,7 @@ TeamItem::~TeamItem () = default;
 
 Backend* TeamItem::session() const
 {
-    auto* tree = qobject_cast<ChannelTree*>(treeWidget());
+    auto* tree = qobject_cast<ChannelTree*>(treeView());
     auto* backend = tree ? tree->backendForRow(this) : nullptr;
     return backend && &backend->getStorage() == &storage ? backend : nullptr;
 }

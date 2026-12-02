@@ -23,7 +23,6 @@
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QTimer>
-#include <QTreeWidgetItem>
 
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -516,7 +515,7 @@ bool TeamSelectorLabel::hasTeamRoot(const QString& teamId) const
         return false;
     }
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeRow* item = tree_->topLevelItem(i);
         if (item
             && item->data(0, ChannelTree::ItemKindRole).toInt()
                 == ChannelTree::TeamItemKind
@@ -549,7 +548,7 @@ void TeamSelectorLabel::refreshTeams()
 
     QString firstRootId;
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeRow* item = tree_->topLevelItem(i);
         if (!item
             || item->data(0, ChannelTree::ItemKindRole).toInt()
                 != ChannelTree::TeamItemKind) {
@@ -610,7 +609,7 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
 
     QModelIndex rootIndex;
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeRow* item = tree_->topLevelItem(i);
         if (!item
             || item->data(0, ChannelTree::ItemKindRole).toInt()
                 != ChannelTree::TeamItemKind) {
@@ -627,7 +626,7 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
         return false;
     }
 
-    QTreeWidgetItem* current = tree_->currentItem();
+    SidebarTreeRow* current = tree_->currentItem();
     if (current
         && current->data(0, ChannelTree::ItemTeamIdRole).toString() != teamId) {
         tree_->setCurrentItem(nullptr);
