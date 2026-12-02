@@ -359,6 +359,10 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     // Standalone sessions retain the original local resolver behavior. An
     // account's shared registry is bound only after identity verification.
     CustomEmojiService::instance(*this).setRegistryActive(!emojiRegistry);
+    // Standalone protocol fixtures retain a local repository. Managed accounts
+    // attach their retained repository only after identity verification.
+    if (!repository)
+        postRepository();
 }
 
 Backend::~Backend()

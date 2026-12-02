@@ -385,6 +385,11 @@ signals:
     void serverChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
     void serverChannelActivitySnapshot(const QJsonArray& memberships);
     void serverPostUnread(const QString& channelId, const QJsonObject& data);
+    // Raw post observations are delivered synchronously and before model updates.
+    void serverPostBodyObserved(const QJsonObject& post);
+    void serverPostBodyInvalidated(const QString& postId);
+    void serverPostReady(const QString& channelId, const QJsonObject& post);
+    void serverPostEdited(const QString& channelId, const QJsonObject& post);
     void serverDraftChanged(const QJsonObject& data, bool deleted);
     void serverThreadStateChanged();
     void serverPostDeleted(const QString& channelId, uint64_t createdAt,

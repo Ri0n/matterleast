@@ -260,6 +260,8 @@ private:
                                             const QJsonDocument&,
                                             const RequestContext&)>;
 
+    void deliverServerPost(const QString& channelId, const QJsonObject& post);
+    void applyServerPostEdit(const QString& channelId, const QJsonObject& post);
     void coalescedGet(const QString& path, JsonCallback callback);
 
     void loadChannelCursor(BackendChannel& channel,

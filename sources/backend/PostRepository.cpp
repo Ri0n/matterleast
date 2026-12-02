@@ -217,6 +217,12 @@ void PostRepository::setBackend(Backend* session)
         realtimeFallback.reset(new RealtimeFallbackService(*session, *this));
         connect(session, &Backend::sessionEnding, this,
                 [this, session] { detachBackend(*session); });
+        connect(session, &Backend::serverPostBodyObserved, this,
+                [this](const QJsonObject& post) { cachePostObject(post); });
+        connect(session, &Backend::serverPostBodyInvalidated, this,
+                [this](const QString& postId) { invalidateCachedPost(postId); });
+        connect(session, &Backend::serverPostReady, this, &PostRepository::deliverServerPost);
+        connect(session, &Backend::serverPostEdited, this, &PostRepository::applyServerPostEdit);
         connect(session, &Backend::onNewPost, this,
                 &PostRepository::channelPostObserved);
         connect(session, &Backend::onRealtimeRecovered, this,
@@ -232,6 +238,52 @@ void PostRepository::setBackend(Backend* session)
                         emit timelineRecoveryRequested();
                     });
     }
+}
+
+void PostRepository::deliverServerPost(const QString& channelId, const QJsonObject& postObject)
+{
+    BackendChannel* channel = storage.getChannelById(channelId);
+    if (!channel || !backend)
+        return;
+
+    // Advance timeline edge metadata independently of body admission.
+    const uint64_t createAt = postObject.value(QStringLiteral("create_at")).toVariant().toULongLong();
+    channel->last_post_at = std::max(channel->last_post_at, createAt);
+    const QString rootId = postObject.value(QStringLiteral("root_id")).toString();
+    if (rootId.isEmpty())
+        channel->last_root_post_at = std::max(channel->last_root_post_at, createAt);
+
+    const QString postId = postObject.value(QStringLiteral("id")).toString();
+    if (!postId.isEmpty() && channel->postIdToPost.contains(postId))
+        return;
+
+    // A leased thread may remain open even while the parent channel is cold.
+    const bool openThreadReply = !rootId.isEmpty() && isPostLeased(channelId, rootId);
+    if (!shouldRetainChannelInMemory(channelId) && !openThreadReply) {
+        // The existing same-thread notification contract does not require
+        // a resident body for cold conversations.
+        BackendPost transientPost(postObject, storage);
+        emit backend->onNewPost(*channel, transientPost);
+        return;
+    }
+
+    if (auto* post = channel->addPost(postObject)) {
+        emit channel->onNewPost(*post);
+        if (backend)
+            emit backend->onNewPost(*channel, *post);
+    }
+}
+
+void PostRepository::applyServerPostEdit(const QString& channelId, const QJsonObject& postObject)
+{
+    auto* channel = storage.getChannelById(channelId);
+    if (!channel)
+        return;
+    const QString postId = postObject.value(QStringLiteral("id")).toString();
+    if (!shouldRetainChannelInMemory(channelId) && !channel->postIdToPost.contains(postId))
+        return;
+    BackendPost post(postObject, storage);
+    channel->editPost(post);
 }
 
 void PostRepository::setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested)

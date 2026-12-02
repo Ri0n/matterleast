@@ -45,6 +45,7 @@
 
 #include "ChatArea.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/emoji/EmojiRegistry.h"
 #include "navigation/AppNavigationService.h"
@@ -753,7 +754,10 @@ void ChannelHeaderTextLabel::ensureEmojiRegistry()
             continue;
         }
 
-        _emojiRegistry = &area->getBackend().emojiRegistry();
+        auto* account = area->account();
+        if (!account)
+            return;
+        _emojiRegistry = &account->emojiRegistry();
         _emojiAddedConnection = connect(
             _emojiRegistry, &EmojiRegistry::customEmojiAdded,
             this, [this](const QString& name) {
@@ -774,7 +778,7 @@ Backend* ChannelHeaderTextLabel::linkBackend() const
 {
     for (QWidget* host = parentWidget(); host; host = host->parentWidget()) {
         if (auto* area = qobject_cast<ChatArea*>(host)) {
-            return &area->getBackend();
+            return area->session();
         }
     }
     return nullptr;
@@ -796,20 +800,22 @@ void ChannelHeaderTextLabel::openLink(const QUrl& url)
         if (auto* area = qobject_cast<ChatArea*>(host)) {
             if (url.scheme() == QStringLiteral("mattermost-user")) {
                 const QString username = url.path().mid(1);
-                if (!username.isEmpty()) {
+                if (auto* session = area->session(); session && !username.isEmpty()) {
                     QPointer<ChatArea> guard(area);
-                    UserProfileService::instance(area->getBackend())
+                    QPointer<Backend> sessionGuard(session);
+                    UserProfileService::instance(*session)
                         .ensureUserByUsername(username,
-                            [guard](const BackendUser* user) {
-                        if (guard && user) {
+                            [guard, sessionGuard](const BackendUser* user) {
+                        if (guard && sessionGuard && guard->session() == sessionGuard.data() && user) {
                             UserProfileDialog::showTransient(
-                                guard->getBackend(), *user, guard);
+                                *sessionGuard, *user, guard, guard->account());
                         }
                     });
                 }
                 return;
             }
-            AppNavigationService::instance(area->getBackend()).openUrl(url);
+            if (auto* account = area->account())
+                account->navigation().openUrl(url);
             return;
         }
     }
