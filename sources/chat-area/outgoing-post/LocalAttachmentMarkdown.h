@@ -3,6 +3,7 @@
 #include <QList>
 #include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 
 namespace Mattermost::LocalAttachmentMarkdown {
 
@@ -72,6 +73,22 @@ inline QList<ImageReference> imageReferences(const QString& markdown)
         });
     }
     return references;
+}
+
+// Rebind persisted ordinal references to the newly created editor upload IDs.
+// Invalid ordinals remain unresolved and fail delivery rather than silently
+// referring to a different attachment.
+inline QString rebindForEditor(QString markdown, const QStringList& attachmentIds)
+{
+    const auto references = imageReferences(markdown);
+    for (auto it = references.crbegin(); it != references.crend(); ++it) {
+        if (it->attachmentIndex < 0 || it->attachmentIndex >= attachmentIds.size()) {
+            continue;
+        }
+        markdown.replace(it->uriStart, it->uriLength,
+                         uri(attachmentIds.at(it->attachmentIndex), it->attachmentIndex));
+    }
+    return markdown;
 }
 
 inline bool resolveForDelivery(const QString& markdown,

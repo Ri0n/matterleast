@@ -1247,7 +1247,8 @@ void PendingPostService::loadStore()
         DraftEntry ordinaryDraft;
         if (drafts.findDraft(channelId, rootId, ordinaryDraft)
             && ordinaryDraft.message == message
-            && ordinaryDraft.replyToPostId == replyToPostId) {
+            && ordinaryDraft.replyToPostId == replyToPostId
+            && ordinaryDraft.attachmentPaths == attachmentPaths) {
             drafts.removeDraft(channelId, rootId);
         }
     }

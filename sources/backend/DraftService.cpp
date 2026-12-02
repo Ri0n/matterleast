@@ -299,7 +299,8 @@ bool DraftService::persist()
 
 void DraftService::updateDraft(const QString& channelId, const QString& rootId,
                                const QString& message,
-                               const QString& replyToPostId)
+                               const QString& replyToPostId,
+                               const QStringList& attachmentPaths)
 {
     ensureIdentity();
     if (channelId.isEmpty()) {
@@ -309,7 +310,7 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
     const QString key = entryKey(channelId, rootId);
     const auto existing = entries.constFind(key);
 
-    if (message.isEmpty()) {
+    if (message.isEmpty() && attachmentPaths.isEmpty()) {
         if (existing == entries.cend()) {
             return;
         }
@@ -324,11 +325,13 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
         DraftEntry tombstone = existing.value();
         if (tombstone.deleted && tombstone.message.isEmpty()
             && tombstone.replyToPostId.isEmpty()
+            && tombstone.attachmentPaths.isEmpty()
             && !tombstone.syncRequested) {
             return;
         }
         tombstone.message.clear();
         tombstone.replyToPostId.clear();
+        tombstone.attachmentPaths.clear();
         tombstone.updateAt = nextUpdateTime(&existing.value());
         tombstone.dirty = true;
         tombstone.deleted = true;
@@ -342,7 +345,8 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
 
     if (existing != entries.cend() && !existing->deleted
         && existing->message == message
-        && existing->replyToPostId == replyToPostId) {
+        && existing->replyToPostId == replyToPostId
+        && existing->attachmentPaths == attachmentPaths) {
         return;
     }
 
@@ -351,6 +355,7 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
     entry.rootId = rootId;
     entry.message = message;
     entry.replyToPostId = replyToPostId;
+    entry.attachmentPaths = attachmentPaths;
     entry.updateAt = nextUpdateTime(
         existing == entries.cend() ? nullptr : &existing.value());
     entry.dirty = true;
@@ -393,7 +398,10 @@ void DraftService::flushDraft(const QString& channelId, const QString& rootId)
         return;
     }
 
-    if (!current->dirty || remoteSyncDisabled) {
+    // Neither local paths nor text containing unresolved inline attachment
+    // markers can be synchronized safely. Retain the last remote-copy flag
+    // for eventual removal or resumption of text-only synchronization.
+    if (!current->attachmentPaths.isEmpty() || !current->dirty || remoteSyncDisabled) {
         return;
     }
 
@@ -440,6 +448,7 @@ void DraftService::removeDraft(const QString& channelId, const QString& rootId)
     DraftEntry tombstone = existing.value();
     tombstone.message.clear();
     tombstone.replyToPostId.clear();
+    tombstone.attachmentPaths.clear();
     tombstone.updateAt = nextUpdateTime(&existing.value());
     tombstone.dirty = true;
     tombstone.deleted = true;
@@ -581,7 +590,7 @@ void DraftService::syncEntry(const DraftEntry& draft)
 {
     ensureIdentity();
     if (!backend || !connector || draft.isRecovered() || remoteSyncDisabled || draft.channelId.isEmpty()
-        || !draft.syncRequested) {
+        || !draft.attachmentPaths.isEmpty() || !draft.syncRequested) {
         return;
     }
 
@@ -636,7 +645,13 @@ void DraftService::syncEntry(const DraftEntry& draft)
         if (current->updateAt != draft.updateAt
             || current->message != draft.message
             || current->replyToPostId != draft.replyToPostId
+            || current->attachmentPaths != draft.attachmentPaths
             || current->deleted != draft.deleted) {
+            if (!draft.deleted && !current->attachmentPaths.isEmpty()) {
+                // A text-only request completed after adding a local file.
+                current->remotePresent = true;
+                persist();
+            }
             if (!draft.deleted && current->deleted
                 && current->syncRequested) {
                 current->remotePresent = true;
@@ -712,7 +727,7 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
             return;
         }
 
-        if (local->dirty && !local->deleted) {
+        if ((local->dirty || !local->attachmentPaths.isEmpty()) && !local->deleted) {
             local->remotePresent = false;
             persist();
             return;
@@ -742,6 +757,11 @@ void DraftService::applyRemoteDraftEvent(const QJsonObject& data, bool deleted)
             return;
         }
 
+        if (!local->attachmentPaths.isEmpty()) {
+            local->remotePresent = true;
+            persist();
+            return;
+        }
         if (local->dirty) {
             local->remotePresent = true;
             if (local->syncRequested && !local->deleted
@@ -837,7 +857,7 @@ void DraftService::syncAllTeams()
                     remote.syncRequested = false;
 
                     auto local = entries.find(key);
-                    if (local != entries.end() && local->dirty) {
+                    if (local != entries.end() && (local->dirty || !local->attachmentPaths.isEmpty())) {
                         if (!local->remotePresent) {
                             local->remotePresent = true;
                             changed = true;
@@ -899,6 +919,9 @@ void DraftService::finishTeamSync(quint64 generation)
             stateChanged = true;
         }
 
+        if (!it->attachmentPaths.isEmpty()) {
+            continue;
+        }
         if (it->dirty) {
             if (it->deleted) {
                 toRemove.push_back(it.key());

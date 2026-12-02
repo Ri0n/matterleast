@@ -41,7 +41,8 @@ public:
 
     // Debounced composer autosave is local-only.
     void updateDraft(const QString& channelId, const QString& rootId,
-                     const QString& message, const QString& replyToPostId);
+                     const QString& message, const QString& replyToPostId,
+                     const QStringList& attachmentPaths = {});
     // Explicitly publish the latest ordinary draft state.
     void flushDraft(const QString& channelId, const QString& rootId);
     // Explicit discard/send: delete remotely only when a server copy exists or

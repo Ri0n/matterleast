@@ -54,6 +54,7 @@
 #include <QVBoxLayout>
 
 #include "NewPollDialog.h"
+#include "LocalAttachmentMarkdown.h"
 #include "OutgoingAttachmentList.h"
 #ifdef MATTERLEAST_VOICE_RECORDING
 #include "VoiceMessageRecorder.h"
@@ -465,7 +466,11 @@ void OutgoingPostCreator::init(Account& account,
 		editResidencyLease.reset();
 		setEditingVisual(false);
         suppressDraftPersistence = false;
-        discardPersistentDraft();
+        if (attachmentList) {
+            savePersistentDraftNow();
+        } else {
+            discardPersistentDraft();
+        }
 		emit postEditFinished();
 	});
 
@@ -802,9 +807,11 @@ void OutgoingPostCreator::setSendActivityText()
 
 	QString activityText;
     qsizetype remainingUploads = 0;
-    for (const auto& attachment : outgoingPostData->attachments)
-        if (attachment.fileId.isEmpty())
+    for (const auto& attachment : outgoingPostData->attachments) {
+        if (attachment.fileId.isEmpty()) {
             ++remainingUploads;
+        }
+    }
 
 	if (remainingUploads > 0) {
 		activityText = remainingUploads == 1
@@ -1046,6 +1053,9 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
                         << "COMPOSER_ATTACHMENT_ADDED itemId=" << itemId
                         << " file=" << path;
                     startAttachmentUpload(itemId, path);
+                    if (!suppressDraftPersistence) {
+                        syncInlineImageAttachmentReferences();
+                    }
                     schedulePersistentDraftSave();
                     emit previewAttachmentsChanged();
                 });
@@ -1059,7 +1069,9 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
                     if (backend) {
                         AttachmentUploadService::instance(*backend).release(itemId);
                     }
-                    AttachmentUploadService::removeManagedLocalFile(path);
+                    syncInlineImageAttachmentReferences(itemId);
+                    // The persisted draft may still reference this path until
+                    // autosave succeeds. Never unlink it before that boundary.
                     schedulePersistentDraftSave();
                     updateSendButtonState();
                     emit previewAttachmentsChanged();
@@ -1969,19 +1981,16 @@ void OutgoingPostCreator::savePersistentDraftNow()
     const QString message = toPlainText();
     const QString replyToPostId =
         property(PostProps::ReplyToPostId).toString();
+    QStringList attachmentPaths;
+    for (const auto& item : previewAttachments()) {
+        attachmentPaths.push_back(item.path);
+    }
     if (!activeRecoveredDraftKey.isEmpty()) {
-        QStringList attachmentPaths;
-        if (attachmentList) {
-            for (const OutgoingAttachmentItem& item : attachmentList->attachments()) {
-                attachmentPaths.push_back(item.path);
-            }
-        }
         drafts.updateRecoveredDraft(
-            activeRecoveredDraftKey, message, replyToPostId,
-            attachmentPaths);
+            activeRecoveredDraftKey, message, replyToPostId, attachmentPaths);
     } else {
         drafts.updateDraft(
-            channel->id, root_id, message, replyToPostId);
+            channel->id, root_id, message, replyToPostId, attachmentPaths);
     }
 }
 
@@ -2047,13 +2056,19 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
     activeRecoveredDraftKey =
         found && draft.isRecovered() ? draft.key() : QString();
     if (found) {
-        setPlainText(draft.message);
-        setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
-        moveCursor(QTextCursor::End);
-        if (draft.isRecovered() && !draft.attachmentPaths.isEmpty()) {
+        QStringList attachmentIds;
+        if (!draft.attachmentPaths.isEmpty()) {
             QStringList paths = draft.attachmentPaths;
             createAttachmentList(paths);
+            for (const auto& item : previewAttachments()) {
+                attachmentIds.push_back(item.id);
+            }
         }
+        // Upload IDs are session/editor-scoped. Rebind restored inline markup
+        // to newly staged IDs using its persisted attachment ordering.
+        setPlainText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
+        setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
+        moveCursor(QTextCursor::End);
     } else {
         clear();
         setProperty(PostProps::ReplyToPostId, QString());
