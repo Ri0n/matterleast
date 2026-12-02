@@ -156,7 +156,7 @@ private slots:
         QCOMPARE(visibleSearchIds(), initialRows);
 
         // This test deliberately has no ChatArea stack: it checks the real
-        // QTreeWidget selection model without initializing chat/network UI.
+        // QTreeView selection model without initializing chat/network UI.
         // Clearing search must admit the selected GM in this standalone sidebar.
         tree.setConversationSearchTerm(QString());
         QVERIFY(category->channelIds.contains(groupId));

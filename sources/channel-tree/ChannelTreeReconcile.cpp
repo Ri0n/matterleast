@@ -70,15 +70,6 @@ void ChannelTree::flushDeferredSidebarReconciles()
         openStoredChannelForAccount(channelKey.second, channelKey.first);
 }
 
-void ChannelTree::destroySidebarRow(SidebarTreeNode* item)
-{
-    if (!item) {
-        return;
-    }
-
-    delete item;
-}
-
 void ChannelTree::reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
                                        const SidebarTeamState& state)
 {

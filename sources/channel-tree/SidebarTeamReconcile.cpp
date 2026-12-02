@@ -400,6 +400,28 @@ void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& te
             root->addChild(&team);
 }
 
+QPair<SidebarTreeNode*, bool> ensureSidebarTeam(SidebarTreeModel& model, const QString& accountId,
+                                               const QString& teamId, const QString& label)
+{
+    if (accountId.isEmpty() || teamId.isEmpty())
+        return {nullptr, false};
+    if (auto* row = model.teamRows().value({accountId, teamId})) {
+        row->setText(label);
+        attachSidebarTeamToAccountRoot(model, *row);
+        return {row, false};
+    }
+    auto* row = new SidebarTreeNode;
+    row->setData(SidebarItem::KindRole, SidebarItem::Team);
+    row->setData(SidebarItem::AccountIdRole, accountId);
+    row->setData(SidebarItem::IdRole, teamId);
+    row->setData(SidebarItem::TeamIdRole, teamId);
+    row->setText(label);
+    row->setFlags(row->flags() & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled));
+    auto* parent = sidebarAccountRoot(model, accountId);
+    (parent ? parent : model.rootNode())->addChild(row);
+    return {row, true};
+}
+
 SidebarAccountRoots reconcileSidebarAccountRoots(
     SidebarTreeModel& model, const QStringList& accountIds,
     const QHash<QString, QString>& labels, const QString& sharedLabel)

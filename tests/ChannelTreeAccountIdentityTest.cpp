@@ -23,18 +23,12 @@ namespace {
 SidebarTreeNode* addRow(SidebarTreeNode* parent, SidebarItem::Kind kind,
                          const QString& remoteId)
 {
-    auto* row = parent->appendChild();
+    auto* row = new SidebarTreeNode;
     row->setData(SidebarItem::KindRole, int(kind));
     row->setData(SidebarItem::IdRole, remoteId);
+    row->setData(SidebarItem::AccountIdRole, parent->data(SidebarItem::AccountIdRole));
+    parent->addChild(row);
     return row;
-}
-
-void verifyBranch(SidebarTreeNode* row, const QString& accountId)
-{
-    QVERIFY(row);
-    QCOMPARE(row->data(SidebarItem::AccountIdRole).toString(), accountId);
-    for (int i = 0; i < row->childCount(); ++i)
-        verifyBranch(row->childNode(i), accountId);
 }
 
 } // namespace
@@ -791,47 +785,6 @@ private slots:
         QVERIFY(!b->data(SidebarItem::MutedRole).toBool());
     }
 
-    void incomingRowsAndMovedBranchesKeepAccountIdentity()
-    {
-        ChannelTree tree;
-        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
-        QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
-
-        // A server snapshot can insert a subtree that was built off-tree.
-        auto* team = new SidebarTreeNode;
-        team->setData(SidebarItem::KindRole, int(SidebarItem::Team));
-        auto* category = addRow(team, SidebarItem::Category,
-                                QStringLiteral("category"));
-        addRow(category, SidebarItem::Channel, QStringLiteral("channel"));
-        tree.addTopLevelItem(team);
-        verifyBranch(team, QStringLiteral("account-a"));
-
-        // New DMs and categories are materialized after the first login.
-        auto* added = addRow(category, SidebarItem::Channel,
-                             QStringLiteral("new-dm"));
-        verifyBranch(added, QStringLiteral("account-a"));
-
-        // Existing reconciliation moves real rows, preserving their metadata
-        // and identity instead of reconstructing ChannelItems/ChatAreas.
-        auto* another = addRow(team, SidebarItem::Category,
-                               QStringLiteral("other"));
-        auto* moved = category->takeChild(0);
-        another->addChild(moved);
-        QCOMPARE(moved->data(SidebarItem::IdRole).toString(),
-                 QStringLiteral("channel"));
-        verifyBranch(moved, QStringLiteral("account-a"));
-        verifyBranch(team, QStringLiteral("account-a"));
-
-        // A second account root, prepared off-tree, must never inherit the
-        // primary account when it is inserted into the same widget.
-        auto* foreign = new SidebarTreeNode;
-        foreign->setData(SidebarItem::AccountIdRole, QStringLiteral("account-b"));
-        addRow(foreign, SidebarItem::Category, QStringLiteral("shared-category"));
-        tree.addTopLevelItem(foreign);
-        verifyBranch(foreign, QStringLiteral("account-b"));
-        QCOMPARE(resets.count(), 0);
-    }
-
     void accountRootsSynchronizeLoadedTeamsWithoutExtraModel()
     {
         AccountManager manager;
@@ -1148,31 +1101,6 @@ private slots:
         QCOMPARE(resets.count(), 0);
     }
 
-    void identicalRemoteIdsRemainDistinguishableAcrossExistingTrees()
-    {
-        ChannelTree alpha;
-        ChannelTree beta;
-        QVERIFY(alpha.setVisibleAccountRoots({QStringLiteral("alpha")}));
-        QVERIFY(beta.setVisibleAccountRoots({QStringLiteral("beta")}));
-
-        auto* first = alpha.appendNode();
-        auto* second = beta.appendNode();
-        first->setData(SidebarItem::IdRole, QStringLiteral("same-channel"));
-        second->setData(SidebarItem::IdRole, QStringLiteral("same-channel"));
-        first->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
-        second->setData(SidebarItem::KindRole, int(SidebarItem::Channel));
-
-        QCOMPARE(first->data(SidebarItem::IdRole),
-                 second->data(SidebarItem::IdRole));
-        QCOMPARE(first->data(SidebarItem::AccountIdRole).toString(),
-                 QStringLiteral("alpha"));
-        QCOMPARE(second->data(SidebarItem::AccountIdRole).toString(),
-                 QStringLiteral("beta"));
-        QCOMPARE(alpha.model()->index(0, 0).data(SidebarItem::AccountIdRole),
-                 first->data(SidebarItem::AccountIdRole));
-        QCOMPARE(beta.model()->index(0, 0).data(SidebarItem::AccountIdRole),
-                 second->data(SidebarItem::AccountIdRole));
-    }
 };
 
 QTEST_MAIN(ChannelTreeAccountIdentityTest)

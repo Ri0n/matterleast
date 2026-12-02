@@ -76,6 +76,9 @@ struct SidebarAccountRoots {
 SidebarTreeNode* sidebarAccountRoot(SidebarTreeModel& model, const QString& accountId);
 void updateSidebarAccountLabels(SidebarTreeModel& model, const QHash<QString, QString>& labels);
 void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& team);
+// Return the canonical team occurrence and whether it was newly inserted.
+QPair<SidebarTreeNode*, bool> ensureSidebarTeam(SidebarTreeModel& model, const QString& accountId,
+                                               const QString& teamId, const QString& label);
 
 // Reparent existing team occurrences without a model reset. Only the
 // presentation grouping nodes are created/retired on a View change.

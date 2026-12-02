@@ -125,13 +125,6 @@ public:
 	bool isChannelActive (const BackendChannel& channel);
 	Backend* backendInstance() const;
 
-    // ChannelItemDelegate requests this lazily when a group-DM row becomes
-    // visible. Keeping the request on the tree side avoids backend/network work
-    // inside paint() and keeps the delegate independently testable.
-    Q_INVOKABLE void ensureGroupChannelDisplayName(const QString& channelId);
-    Q_INVOKABLE void ensureGroupChannelDisplayName(const QString& accountId,
-                                                 const QString& channelId);
-
 	void addTeam (Backend& backend, BackendTeam& team);
 	void populateSidebars(Backend& backend);
     /** Re-fetch read state, preferences and server categories after reconnect. */
@@ -157,7 +150,6 @@ public:
     // sidebar category is refreshed. Admit it into every loaded Direct Messages
     // category without opening the conversation or issuing a category reload.
     void admitStoredConversation(BackendChannel& channel);
-    void updateDirectCustomStatus(const BackendUser& user);
 
 	// Recent and Attention are alternate views over the same channel objects.
 	// Route their context-menu requests through the same controller so all
@@ -223,7 +215,6 @@ protected:
                       const QModelIndex& index) const override;
 
 private:
-    static void tagAccount(SidebarTreeNode* item, const QString& accountId);
     void attachTeamToAccountRoot(SidebarTreeNode* team);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
@@ -252,7 +243,6 @@ private:
                               const SidebarTeamState& state);
     void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
                               SidebarTreeNode& teamItem, const SidebarTeamState& state);
-    void destroySidebarRow(SidebarTreeNode* item);
     void removeTeamSidebar(const ScopedId& teamKey);
     SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
                                        SidebarTreeNode& categoryItem, BackendChannel& channel);
@@ -317,7 +307,6 @@ private:
     };
     SidebarContext sidebarContext(const QString& accountId) const;
     QSet<QString> sidebarAccountIds() const;
-    Backend* backendForUser(const BackendUser& user) const;
     void onSidebarCategoriesChanged(const QString& accountId, const QString& teamId);
     void onTeamMembershipChanged(const QString& accountId, const QString& teamId);
     void onTeamLeft(const QString& accountId, const QString& teamId);

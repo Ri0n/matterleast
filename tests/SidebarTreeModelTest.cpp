@@ -14,6 +14,28 @@ class SidebarTreeModelTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void teamRowsAreBornScopedAndKeepIdentityOnRename()
+    {
+        SidebarTreeModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const QString a = QStringLiteral("a"), b = QStringLiteral("b"), id = QStringLiteral("same");
+        reconcileSidebarAccountRoots(model, {a, b}, {}, QStringLiteral("Shared"));
+        const auto first = ensureSidebarTeam(model, a, id, QStringLiteral("Team A"));
+        const auto second = ensureSidebarTeam(model, b, id, QStringLiteral("Team B"));
+        QVERIFY(first.second && second.second);
+        QVERIFY(first.first && second.first && first.first != second.first);
+        QCOMPARE(first.first->parentNode(), sidebarAccountRoot(model, a));
+        QCOMPARE(second.first->parentNode(), sidebarAccountRoot(model, b));
+        QCOMPARE(model.teamRows().value({a, id}), first.first);
+        QCOMPARE(model.teamRows().value({b, id}), second.first);
+        const QPersistentModelIndex retained(model.indexForNode(first.first));
+        const auto renamed = ensureSidebarTeam(model, a, id, QStringLiteral("Renamed"));
+        QVERIFY(!renamed.second);
+        QCOMPARE(renamed.first, first.first);
+        QCOMPARE(retained.data(Qt::DisplayRole).toString(), QStringLiteral("Renamed"));
+        QVERIFY(!ensureSidebarTeam(model, {}, id, QString()).first);
+    }
+
     void deferredSidebarChangesCoalesceByAccountAndKeepNavigationOrder()
     {
         SidebarDeferredChanges changes;
