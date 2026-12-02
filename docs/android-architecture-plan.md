@@ -221,3 +221,5 @@ MainWindow account observation and navigation service bindings now persist acros
 - Fixed the profile-dialog drag-selection fixture to use Account; profile refresh subscriptions now follow replacement sessions and disable network actions on retirement. Added a profile-dialog replacement test to the existing recovery executable.
 
 - Server-backed team directory, user picker and forwarding dialogs explicitly retire on session ending or loss of their target channel/team. Pending callbacks and timers become inert before closing. The team directory context menu no longer runs a nested event loop. These dialogs are intentionally session-scoped rather than rebound to a different transport.
+
+- Membership, preference and category retrieval reject observations from obsolete catalog/session generations, including asynchronous profile hydration of a category snapshot. Invalid category arrays do not overwrite cached sidebar state. CRT results are not published if invalidated by a newer realtime mutation during retrieval. Added a session-retirement test for the forwarding dialog in its existing test executable.

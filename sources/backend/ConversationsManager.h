@@ -224,6 +224,8 @@ private:
     QVector<std::function<void()>> membershipWaiters;
     QVector<std::function<void()>> preferenceWaiters;
     quint64 membershipRequestGeneration = 0;
+    quint64 preferenceRequestGeneration = 0;
+    quint64 catalogSnapshotGeneration = 0;
     bool membershipsLoading = false;
     bool membershipsLoaded = false;
     bool preferencesLoading = false;

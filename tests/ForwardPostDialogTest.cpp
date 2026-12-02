@@ -105,6 +105,29 @@ private slots:
                  QStringLiteral("https://server-two.example.test/_redirect/pl/") + postId);
     }
 
+    void sessionRetirementDisablesForwardingBeforeDestruction()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("forward-fixture"));
+        auto session = AccountTestSession::create(account);
+        QVERIFY(addChannel(*session, QStringLiteral("source"), QStringLiteral("O"),
+                           QStringLiteral("source")));
+        ForwardPostDialog dialog(*session, sourcePost(*session, QStringLiteral("source")),
+                                 nullptr, QStringLiteral("team"), &account);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        auto* submit = dialog.findChild<QPushButton*>(QStringLiteral("forwardSubmit"));
+        QVERIFY(submit);
+        QVERIFY(submit->isEnabled());
+        dialog.show();
+        emit session->sessionEnding();
+        QVERIFY(!dialog.isVisible());
+        QVERIFY(!submit->isEnabled());
+        session.reset();
+        QVERIFY(!submit->isEnabled());
+        // Even direct slot delivery after retirement must not touch the old Backend.
+        submit->click();
+    }
+
     void publicOriginListsKnownDestinationsAndFilters()
     {
         Backend backend;

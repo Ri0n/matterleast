@@ -535,12 +535,13 @@ void FollowingModel::refreshThreads()
                 return;
             }
             guard->threadRefreshInFlight_ = false;
-            if (success) {
+            if (success && !guard->threadSnapshotDirty_) {
                 guard->applyThreadSnapshot(std::move(threads));
                 emit guard->changed();
             } else {
-                // Keep the previous authoritative snapshot. A later refresh
-                // or realtime event can retry; do not loop on persistent 500s.
+                // Keep the previous authoritative snapshot if a realtime
+                // mutation occurred during the request or the request failed.
+                // A later refresh can retry failure without looping on 500s.
                 guard->threadSnapshotDirty_ = true;
             }
 
