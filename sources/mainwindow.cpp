@@ -284,14 +284,24 @@ void MainWindow::observeAccount(Account& account)
     const QPointer<Account> owner(&account);
     service.bindPresentation(*context,
         [this, owner](const QString& channelId, const QString& rootId, bool restoreBookmark) {
-            auto* session = owner ? owner->backend() : nullptr;
-            return session && NavigationUiController::instance(*this).activateExistingTab(
-                *session, channelId, rootId, restoreBookmark);
+            return owner && NavigationUiController::instance(*this).activateExistingTab(
+                *owner, channelId, rootId, restoreBookmark);
         });
     connect(&service, &AppNavigationService::navigationStarted, context,
             [this, owner] {
-        if (owner && owner->backend())
+        if (!owner || !NavigationUiController::instance(*this).canPresentAccount(*owner))
+            return;
+        if (owner->backend())
             beginSemanticNavigationFrom(owner->backend());
+        else {
+            // Cancel other accounts' pending requests without invalidating
+            // the offline account's own semantic navigation generation.
+            for (auto* other : navigationAccounts())
+                if (other != owner.data())
+                    other->navigation().cancelPendingNavigation();
+            if (++semanticNavigationGeneration == 0)
+                ++semanticNavigationGeneration;
+        }
     });
     connect(&service, &AppNavigationService::channelRequested, context,
             [this, owner](const QString& channelId, const QString& postId,
@@ -301,15 +311,18 @@ void MainWindow::observeAccount(Account& account)
         if (session && admitsNavigationBackend(*session))
             openChannelPostForBackend(*session, channelId, postId, rootId,
                 contextPostIds, reachedOldest, reachedNewest, preserveIfOpen);
+        else if (owner && !session)
+            NavigationUiController::instance(*this).openCachedConversation(
+                *owner, channelId, rootId, postId);
     });
     connect(&service, &AppNavigationService::tabRequested, context,
             [this, owner](const QString& channelId, const QString& rootId,
                            const QString& postId, const QStringList& contextPostIds,
                            bool reachedOldest, bool reachedNewest) {
         auto* session = owner ? owner->backend() : nullptr;
-        if (session && admitsNavigationBackend(*session))
+        if (owner && (!session || admitsNavigationBackend(*session)))
             NavigationUiController::instance(*this).openInTab(
-                *session, channelId, rootId, postId, contextPostIds,
+                *owner, channelId, rootId, postId, contextPostIds,
                 reachedOldest, reachedNewest);
     });
     connect(&service, &AppNavigationService::externalUrlRequested, context,

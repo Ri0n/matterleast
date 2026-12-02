@@ -7,6 +7,7 @@
 #include <QPointer>
 #include <QTreeWidgetItem>
 
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/HTTPConnector.h"
 #include "backend/HttpResponseCallback.h"
@@ -61,7 +62,13 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
 
     Backend* owner = backendForAccount(key.first);
     if (!owner) {
-        emit storedChannelOpenFinished(key.first, channelID, false);
+        auto* account = accountForId(key.first);
+        auto* channel = account ? account->storage()->getChannelById(channelID) : nullptr;
+        if (channel)
+            activateConversation(channelID, {}, key.first);
+        auto* page = getCurrentPage();
+        emit storedChannelOpenFinished(key.first, channelID,
+                                      channel && page && &page->getChannel() == channel);
         return;
     }
 

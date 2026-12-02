@@ -48,6 +48,8 @@ public:
     ChatArea* findThread(const QString& channelId, const QString& rootId) const;
     ChatArea* findThreadForBackend(const Backend& owner, const QString& channelId,
                                    const QString& rootId) const;
+    ChatArea* findThreadForAccount(Account& account, const QString& channelId,
+                                   const QString& rootId) const;
     /** Whether the exact conversation is visible in a focused window. */
     bool isConversationVisible(const QString& channelId,
                                const QString& rootId) const;
@@ -72,6 +74,13 @@ public:
     bool activateExistingTab(Backend& source, const QString& channelId,
                              const QString& rootId = QString(),
                              bool restoreBookmark = true);
+    bool activateExistingTab(Account& account, const QString& channelId,
+                             const QString& rootId, bool restoreBookmark);
+    void openInTab(Account& account, const QString& channelId,
+                   const QString& rootId, const QString& postId,
+                   const QStringList& contextPostIds, bool reachedOldest, bool reachedNewest);
+    void openCachedConversation(Account& account, const QString& channelId,
+                                const QString& rootId, const QString& postId);
     void saveSession();
     void restoreSession();
     // Called from MainWindow's destructor while all Widget descendants are
@@ -82,6 +91,7 @@ public:
     void refreshAttachedDestination(Backend& source);
     void cancelOtherNavigationRequests(const Backend* source);
     bool canPresentBackend(const Backend& source) const;
+    bool canPresentAccount(Account& account) const;
     QVector<Backend*> visibleBackends() const;
     // Bind the View using its immutable account-qualified destinations.
     void bindViewSession(ViewNavigationSession* session);
@@ -126,6 +136,9 @@ private:
     void recordCollection(PostCollectionView* page);
     void recordLocation(const Location& location, ChatArea* area);
     void navigateTo(const Location& location);
+    void selectContextualThreadTab(Account& account, const QString& channelId, const QString& rootId);
+    bool hasIndependentThreadPresentation(Account& account, const QString& channelId, const QString& rootId) const;
+    bool shouldOpenParentChannelForThread(Account& account, const QString& channelId) const;
     PostCollectionView* findCollection(const Location& location) const;
 
     NavigationTabsModel::Entry tabEntry(const Location& location) const;

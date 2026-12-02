@@ -252,7 +252,10 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
             avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
         }
         connect(avatar, &ClickableLabel::clicked, this, [this, user] {
-            if (backend) UserProfileDialog::showTransient(*backend, *user, this, _account.data());
+            if (_account)
+                UserProfileDialog::showTransient(*_account, *user, this);
+            else
+                UserProfileDialog::showTransient(*user, this);
         });
         layout->addWidget(avatar, 0, Qt::AlignVCenter);
     }
