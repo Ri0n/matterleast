@@ -86,14 +86,14 @@ private slots:
         tree.addTeam(backend, *team);
         tree.setConversationSearchTerm(QStringLiteral("searchable"));
 
-        const auto findRow = [&tree](const QString& id) -> SidebarTreeRow* {
+        const auto findRow = [&tree](const QString& id) -> SidebarTreeNode* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                SidebarTreeRow* teamRow = tree.topLevelItem(i);
+                SidebarTreeNode* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    SidebarTreeRow* categoryRow = teamRow->child(j);
+                    SidebarTreeNode* categoryRow = teamRow->childNode(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        SidebarTreeRow* row = categoryRow->child(k);
-                        if (row->data(0, ChannelTree::ItemIdRole).toString() == id) {
+                        SidebarTreeNode* row = categoryRow->childNode(k);
+                        if (row->data(ChannelTree::ItemIdRole).toString() == id) {
                             return row;
                         }
                     }
@@ -101,21 +101,21 @@ private slots:
             }
             return nullptr;
         };
-        SidebarTreeRow* dmRow = findRow(channelId);
-        SidebarTreeRow* gmRow = findRow(groupId);
+        SidebarTreeNode* dmRow = findRow(channelId);
+        SidebarTreeNode* gmRow = findRow(groupId);
         QVERIFY(dmRow);
         QVERIFY(gmRow);
         const auto visibleSearchIds = [&tree] {
             QStringList ids;
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                SidebarTreeRow* teamRow = tree.topLevelItem(i);
+                SidebarTreeNode* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    SidebarTreeRow* categoryRow = teamRow->child(j);
+                    SidebarTreeNode* categoryRow = teamRow->childNode(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        SidebarTreeRow* row = categoryRow->child(k);
-                        if (row->data(0, ChannelTree::ItemKindRole).toInt()
-                                == ChannelTree::ChannelItemKind && !row->isHidden()) {
-                            ids.push_back(row->data(0, ChannelTree::ItemIdRole)
+                        SidebarTreeNode* row = categoryRow->childNode(k);
+                        if (row->data(ChannelTree::ItemKindRole).toInt()
+                                == ChannelTree::ChannelItemKind && !tree.isNodeHidden(row)) {
+                            ids.push_back(row->data(ChannelTree::ItemIdRole)
                                               .toString());
                         }
                     }
@@ -140,7 +140,7 @@ private slots:
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), dmRow);
         QVERIFY(!category->channelIds.contains(channelId));
-        QVERIFY(dmRow->treeView() == &tree);
+        QVERIFY(dmRow->ownerModel() == tree.sidebarModel());
         QCOMPARE(visibleSearchIds(), initialRows);
 
         tree.setCurrentItem(gmRow, 0, QItemSelectionModel::ClearAndSelect);
@@ -149,10 +149,10 @@ private slots:
         QCOMPARE(tree.currentItem(), gmRow);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), gmRow);
-        QCOMPARE(tree.currentItem()->data(0, ChannelTree::ItemIdRole).toString(),
+        QCOMPARE(tree.currentItem()->data(ChannelTree::ItemIdRole).toString(),
                  groupId);
         QVERIFY(!category->channelIds.contains(groupId));
-        QVERIFY(gmRow->treeView() == &tree);
+        QVERIFY(gmRow->ownerModel() == tree.sidebarModel());
         QCOMPARE(visibleSearchIds(), initialRows);
 
         // This test deliberately has no ChatArea stack: it checks the real
@@ -217,14 +217,14 @@ private slots:
         tree.populateSidebars(backend);
         sidebar.applyLocalTeamState(team->id, state);
 
-        const auto rowFor = [&tree](const QString& id) -> SidebarTreeRow* {
+        const auto rowFor = [&tree](const QString& id) -> SidebarTreeNode* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
                 auto* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    auto* category = teamRow->child(j);
+                    auto* category = teamRow->childNode(j);
                     for (int k = 0; k < category->childCount(); ++k) {
-                        auto* item = category->child(k);
-                        if (item->data(0, ChannelTree::ItemIdRole).toString() == id)
+                        auto* item = category->childNode(k);
+                        if (item->data(ChannelTree::ItemIdRole).toString() == id)
                             return item;
                     }
                 }
@@ -232,7 +232,7 @@ private slots:
             return nullptr;
         };
 
-        SidebarTreeRow* selected = rowFor(first->id);
+        SidebarTreeNode* selected = rowFor(first->id);
         QVERIFY(selected);
         QVERIFY(rowFor(second->id));
         QVERIFY(rowFor(third->id));
@@ -242,12 +242,12 @@ private slots:
         QVERIFY(tree.getCurrentPage());
         QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.currentItem(), selected);
-        QVERIFY(selected->isSelected());
+        QVERIFY(tree.isNodeSelected(selected));
 
         QSignalSpy activations(&tree, &ChannelTree::channelActivated);
         int selectionNotifications = 0;
         connect(&tree, &ChannelTree::currentItemChanged, &tree,
-                [&](SidebarTreeRow*, SidebarTreeRow*) { ++selectionNotifications; });
+                [&](SidebarTreeNode*, SidebarTreeNode*) { ++selectionNotifications; });
 
         // Own outgoing WebSocket activity promotes the selected conversation
         // from the bottom of Recent to the top. Intermediate Qt indices are
@@ -261,7 +261,7 @@ private slots:
         QVERIFY(tree.getCurrentPage());
         QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(selected->parent()->indexOfChild(selected), 0);
+        QCOMPARE(selected->parentNode()->indexOfChild(selected), 0);
 
         // Incoming activity promotes a different conversation above the
         // selected one. The active conversation and its selection stay put.
@@ -290,11 +290,11 @@ private slots:
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(selected->parent()->data(0, ChannelTree::ItemIdRole).toString(),
+        QCOMPARE(selected->parentNode()->data(ChannelTree::ItemIdRole).toString(),
                  favorites.id);
 
         // Explicit user navigation must still work after all reconciliations.
-        SidebarTreeRow* other = rowFor(second->id);
+        SidebarTreeNode* other = rowFor(second->id);
         QVERIFY(other);
         tree.setCurrentItem(other, 0, QItemSelectionModel::ClearAndSelect);
         QCOMPARE(selectionNotifications, 1);
@@ -314,19 +314,19 @@ private slots:
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         state.categories[directs.id].sorting = QStringLiteral("manual");
         sidebar.applyLocalTeamState(team->id, state);
-        QCOMPARE(selected->parent()->indexOfChild(selected), 0);
+        QCOMPARE(selected->parentNode()->indexOfChild(selected), 0);
 
         activations.clear();
         tree.setConversationSearchTerm(QStringLiteral("gm-second"));
         QCOMPARE(rowFor(first->id), selected);
         QCOMPARE(rowFor(second->id), other);
-        QVERIFY(selected->isHidden());
-        QVERIFY(!other->isHidden());
+        QVERIFY(tree.isNodeHidden(selected));
+        QVERIFY(!tree.isNodeHidden(other));
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         tree.setConversationSearchTerm(QString());
         QCOMPARE(rowFor(first->id), selected);
         QCOMPARE(rowFor(second->id), other);
-        QVERIFY(!selected->isHidden());
+        QVERIFY(!tree.isNodeHidden(selected));
 
         SidebarTeamState withoutFirst = state;
         withoutFirst.categories[directs.id].channelIds.removeAll(first->id);

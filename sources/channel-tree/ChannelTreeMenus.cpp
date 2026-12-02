@@ -15,28 +15,28 @@
 
 namespace Mattermost {
 
-void ChannelTree::showConversationContextMenu(const SidebarTreeRow& row, const QPoint& globalPos)
+void ChannelTree::showConversationContextMenu(const SidebarTreeNode& row, const QPoint& globalPos)
 {
     auto* session = backendForRow(&row);
     auto* account = session ? accountForId(accountIdForBackend(session)) : nullptr;
     if (!account || account->backend() != session)
         return;
-    const QString channelId = row.data(0, ItemIdRole).toString();
+    const QString channelId = row.data(ItemIdRole).toString();
     const auto* channel = account->storage()->getChannelById(channelId);
     if (!channel)
         return;
     QMenu menu(this);
     menu.setObjectName(QStringLiteral("conversationActionsMenu"));
     ConversationActionsMenu::populate(menu, *account, channelId,
-        teamContextFor(*channel, row.data(0, ItemTeamIdRole).toString()), this);
+        teamContextFor(*channel, row.data(ItemTeamIdRole).toString()), this);
     menu.exec(globalPos);
 }
 
-void ChannelTree::showTeamContextMenu(const SidebarTreeRow& row, const QPoint& globalPos)
+void ChannelTree::showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos)
 {
     auto* session = backendForRow(&row);
     const QPointer<Account> account(session ? accountForId(accountIdForBackend(session)) : nullptr);
-    const QString teamId = row.data(0, ItemTeamIdRole).toString();
+    const QString teamId = row.data(ItemTeamIdRole).toString();
     if (!account || account->backend() != session || !account->storage()->getTeamById(teamId))
         return;
     const QPointer<Backend> sessionGuard(session);

@@ -11,11 +11,11 @@ class SidebarTreeModel;
 // One owned occurrence in the sidebar hierarchy. The account's Storage and
 // ConversationsManager remain authoritative; this node only stores model
 // roles and tree topology. There are no Widget or QtGui dependencies here.
-class SidebarTreeNode
+class SidebarTreeNode final
 {
 public:
     SidebarTreeNode() = default;
-    virtual ~SidebarTreeNode();
+    ~SidebarTreeNode();
     Q_DISABLE_COPY(SidebarTreeNode)
 
     SidebarTreeModel* ownerModel() const { return _model; }
@@ -25,12 +25,21 @@ public:
     int indexOfChild(const SidebarTreeNode* node) const;
     QVariant data(int role) const;
     void setData(int role, const QVariant& value);
+    QString text() const { return data(Qt::DisplayRole).toString(); }
+    void setText(const QString& text) { setData(Qt::DisplayRole, text); }
     Qt::ItemFlags flags() const { return _flags; }
     void setFlags(Qt::ItemFlags flags);
 
     // Insert a detached occurrence, or move an existing occurrence in this
     // tree. 'row' is the FINAL position, not Qt's destinationChild.
     bool insertChild(int row, SidebarTreeNode* node);
+    bool addChild(SidebarTreeNode* node) { return insertChild(childCount(), node); }
+    SidebarTreeNode* appendChild()
+    {
+        auto* child = new SidebarTreeNode;
+        addChild(child);
+        return child;
+    }
     // Transfers ownership of the detached subtree to the caller.
     SidebarTreeNode* takeChild(int row);
 

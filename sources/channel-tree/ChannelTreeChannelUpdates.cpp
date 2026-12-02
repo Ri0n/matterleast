@@ -29,8 +29,8 @@ void ChannelTree::handleChannelUpdated()
     if (!owner)
         return;
     const auto items = channelToItemMap.value({accountIdForBackend(owner), channel->id});
-    for (SidebarTreeRow* row : items) {
-        if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    for (SidebarTreeNode* row : items) {
+        if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
             continue;
         }
         updateChannelLabel(*row, *channel, channel->display_name);

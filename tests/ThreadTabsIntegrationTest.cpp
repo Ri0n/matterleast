@@ -2922,10 +2922,10 @@ private slots:
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
         QTRY_VERIFY(account.conversations().teamState("team"));
-        auto findRow = [tree](const QString& channelId) -> SidebarTreeRow* {
+        auto findRow = [tree](const QString& channelId) -> SidebarTreeNode* {
             for (auto* row : tree->allItems()) {
-                if (row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel
-                    && row->data(0, SidebarItem::IdRole).toString() == channelId)
+                if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+                    && row->data(SidebarItem::IdRole).toString() == channelId)
                     return row;
             }
             return nullptr;
@@ -3084,11 +3084,11 @@ private slots:
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
         const auto teamRow = [tree] {
             for (auto* row : tree->allItems()) {
-                if (row->data(0, ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
-                    && row->data(0, ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
+                if (row->data(ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
+                    && row->data(ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
                     return row;
             }
-            return static_cast<SidebarTreeRow*>(nullptr);
+            return static_cast<SidebarTreeNode*>(nullptr);
         };
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
@@ -3153,14 +3153,14 @@ private slots:
         cached.categories.insert(local.id, local);
         cached.order.append(local.id);
         offlineSidebar.applyLocalTeamState("team", cached);
-        auto* offlineCategory = static_cast<SidebarTreeRow*>(nullptr);
+        auto* offlineCategory = static_cast<SidebarTreeNode*>(nullptr);
         for (int i = 0; i < retainedTeam->childCount(); ++i) {
-            auto* row = retainedTeam->child(i);
-            if (row->data(0, SidebarItem::IdRole).toString() == local.id)
+            auto* row = retainedTeam->childNode(i);
+            if (row->data(SidebarItem::IdRole).toString() == local.id)
                 offlineCategory = row;
         }
         QVERIFY(offlineCategory);
-        QCOMPARE(offlineCategory->data(0, SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QCOMPARE(offlineCategory->data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
         QVERIFY(!accountA.conversations().teamState("team")->category(local.id));
         tree->setConversationSearchTerm(QStringLiteral("offline query"));
         QVERIFY(offlineSidebar.conversationSearchActive());

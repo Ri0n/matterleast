@@ -40,39 +40,39 @@ QString categoryDisplayName(const SidebarCategory& category)
     return QStringLiteral("Category");
 }
 
-SidebarTreeRow* findChannelChild(SidebarTreeRow* category, const QString& channelId)
+SidebarTreeNode* findChannelChild(SidebarTreeNode* category, const QString& channelId)
 {
     if (!category) {
         return nullptr;
     }
     for (int i = 0; i < category->childCount(); ++i) {
-        SidebarTreeRow* row = category->child(i);
-        if (row && row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel
-            && row->data(0, SidebarItem::IdRole).toString() == channelId) {
+        SidebarTreeNode* row = category->childNode(i);
+        if (row && row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+            && row->data(SidebarItem::IdRole).toString() == channelId) {
             return row;
         }
     }
     return nullptr;
 }
 
-SidebarTreeRow* findVirtualChild(SidebarTreeRow* parent, int destination)
+SidebarTreeNode* findVirtualChild(SidebarTreeNode* parent, int destination)
 {
     if (!parent) {
         return nullptr;
     }
     for (int i = 0; i < parent->childCount(); ++i) {
-        SidebarTreeRow* row = parent->child(i);
-        if (row && row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination
-            && row->data(0, SidebarItem::DestinationRole).toInt() == destination) {
+        SidebarTreeNode* row = parent->childNode(i);
+        if (row && row->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination
+            && row->data(SidebarItem::DestinationRole).toInt() == destination) {
             return row;
         }
     }
     return nullptr;
 }
 
-void moveChild(SidebarTreeRow& parent, SidebarTreeRow* child, int index)
+void moveChild(SidebarTreeNode& parent, SidebarTreeNode* child, int index)
 {
-    if (!child || child->parent() != &parent) {
+    if (!child || child->parentNode() != &parent) {
         return;
     }
     const int current = parent.indexOfChild(child);
@@ -104,7 +104,7 @@ void ChannelTree::flushDeferredSidebarReconciles()
 
     for (const ScopedId& teamKey : pendingReconciles) {
         const auto context = sidebarContext(teamKey.first);
-        SidebarTreeRow* teamItem = teamToItemMap.value(teamKey, nullptr);
+        SidebarTreeNode* teamItem = teamToItemMap.value(teamKey, nullptr);
         if (!context.model || !teamItem || !context.storage)
             continue;
         if (const auto* state = context.model->teamState(teamKey.second))
@@ -122,38 +122,38 @@ void ChannelTree::flushDeferredSidebarReconciles()
         openStoredChannelForAccount(channelKey.second, channelKey.first);
 }
 
-void ChannelTree::destroySidebarRow(SidebarTreeRow* item)
+void ChannelTree::destroySidebarRow(SidebarTreeNode* item)
 {
     if (!item) {
         return;
     }
 
-    const int kind = item->data(0, ItemKindRole).toInt();
+    const int kind = item->data(ItemKindRole).toInt();
     if (kind == ChannelItemKind) {
-        removeChannelToItem(item->data(0, ItemIdRole).toString(), item);
+        removeChannelToItem(item->data(ItemIdRole).toString(), item);
     }
 
     delete item;
 }
 
-void ChannelTree::reconcileTeamSidebar(Backend& backend, SidebarTreeRow& teamItem,
+void ChannelTree::reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
                                        const SidebarTeamState& state)
 {
     const QString accountId = accountIdForBackend(&backend);
     const auto context = sidebarContext(accountId);
     if (context.model && context.storage
-        && teamItem.data(0, ItemAccountIdRole).toString() == accountId)
+        && teamItem.data(ItemAccountIdRole).toString() == accountId)
         reconcileTeamSidebar(accountId, *context.model, teamItem, state);
 }
 
 void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
-                                       SidebarTreeRow& teamItem, const SidebarTeamState& state)
+                                       SidebarTreeNode& teamItem, const SidebarTeamState& state)
 {
     const auto context = sidebarContext(accountId);
     if (!context.storage || context.model != &sidebar)
         return;
     auto& storage = *context.storage;
-    const QString teamId = teamItem.data(0, ItemTeamIdRole).toString();
+    const QString teamId = teamItem.data(ItemTeamIdRole).toString();
     // A live QDrag owns the tree structure until it finishes. Reconciliation
     // during a drag would unhide/reparent the real source item underneath the
     // drag pixmap, producing a visible duplicate and invalidating gap anchors.
@@ -170,18 +170,18 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     // row and emit currentItemChanged, which is *navigation* in ChannelTree.
     // Capture the semantic selection and suppress those intermediate signals.
     // Re-establish the same selection before exposing the updated tree.
-    const SidebarTreeRow* previouslyCurrent = currentItem();
+    const SidebarTreeNode* previouslyCurrent = currentItem();
     const int previousKind = previouslyCurrent
-        ? previouslyCurrent->data(0, ItemKindRole).toInt() : UnknownItem;
+        ? previouslyCurrent->data(ItemKindRole).toInt() : UnknownItem;
     const QString previousId = previouslyCurrent
-        ? previouslyCurrent->data(0, ItemIdRole).toString() : QString();
+        ? previouslyCurrent->data(ItemIdRole).toString() : QString();
     const QString previousAccountId = previouslyCurrent
-        ? previouslyCurrent->data(0, ItemAccountIdRole).toString() : QString();
+        ? previouslyCurrent->data(ItemAccountIdRole).toString() : QString();
     const QString previousTeamId = previouslyCurrent
-        ? previouslyCurrent->data(0, ItemTeamIdRole).toString() : QString();
-    const QString previousParentId = previouslyCurrent && previouslyCurrent->parent()
-        ? previouslyCurrent->parent()->data(0, ItemIdRole).toString() : QString();
-    const bool previouslySelected = previouslyCurrent && previouslyCurrent->isSelected();
+        ? previouslyCurrent->data(ItemTeamIdRole).toString() : QString();
+    const QString previousParentId = previouslyCurrent && previouslyCurrent->parentNode()
+        ? previouslyCurrent->parentNode()->data(ItemIdRole).toString() : QString();
+    const bool previouslySelected = previouslyCurrent && isNodeSelected(previouslyCurrent);
 
     const QSignalBlocker suppressTransientSelection(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
@@ -193,19 +193,19 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     // categories. Keep exactly one stable row for each destination directly
     // under the team and ahead of every server-owned category.
     for (int childIndex = teamItem.childCount() - 1; childIndex >= 0; --childIndex) {
-        SidebarTreeRow* row = teamItem.child(childIndex);
-        if (!row || row->data(0, ItemKindRole).toInt() != VirtualDestinationItemKind) {
+        SidebarTreeNode* row = teamItem.childNode(childIndex);
+        if (!row || row->data(ItemKindRole).toInt() != VirtualDestinationItemKind) {
             continue;
         }
         if (!VirtualDestinationBlock::contains(
-                row->data(0, ItemDestinationRole).toInt())) {
+                row->data(ItemDestinationRole).toInt())) {
             destroySidebarRow(teamItem.takeChild(childIndex));
         }
     }
 
     int destinationIndex = 0;
     for (const int destination : VirtualDestinationBlock::Destinations) {
-        SidebarTreeRow* row = findVirtualChild(&teamItem, destination);
+        SidebarTreeNode* row = findVirtualChild(&teamItem, destination);
         if (!row) {
             switch (destination) {
             case SidebarItem::PersonalDestination:
@@ -231,11 +231,11 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         // Defensive de-duplication keeps reconciliation idempotent even after a
         // partially applied older implementation or a malformed local tree.
         for (int i = teamItem.childCount() - 1; i >= 0; --i) {
-            SidebarTreeRow* candidate = teamItem.child(i);
+            SidebarTreeNode* candidate = teamItem.childNode(i);
             if (candidate == row || !candidate
-                || candidate->data(0, ItemKindRole).toInt()
+                || candidate->data(ItemKindRole).toInt()
                     != VirtualDestinationItemKind
-                || candidate->data(0, ItemDestinationRole).toInt()
+                || candidate->data(ItemDestinationRole).toInt()
                     != destination) {
                 continue;
             }
@@ -257,31 +257,31 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
                                || channel->type == BackendChannel::groupChannel);
         });
 
-    QMap<QString, SidebarTreeRow*> categories;
+    QMap<QString, SidebarTreeNode*> categories;
     for (int i = 0; i < teamItem.childCount(); ++i) {
-        SidebarTreeRow* category = teamItem.child(i);
-        if (!category || category->data(0, ItemKindRole).toInt() != CategoryItemKind) {
+        SidebarTreeNode* category = teamItem.childNode(i);
+        if (!category || category->data(ItemKindRole).toInt() != CategoryItemKind) {
             continue;
         }
-        categories.insert(category->data(0, ItemIdRole).toString(), category);
+        categories.insert(category->data(ItemIdRole).toString(), category);
     }
 
     // Rows which no longer belong to their current category are reusable. Keep
-    // them alive so a server-side move preserves the SidebarTreeRow and ChatArea.
-    QMap<QString, QList<SidebarTreeRow*>> movableChannels;
+    // them alive so a server-side move preserves the SidebarTreeNode and ChatArea.
+    QMap<QString, QList<SidebarTreeNode*>> movableChannels;
     for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
         QSet<QString> desired;
         const QStringList desiredIds = projection.channelIds.value(it.key());
         for (const QString& id : desiredIds) {
             desired.insert(id);
         }
-        SidebarTreeRow* category = it.value();
+        SidebarTreeNode* category = it.value();
         for (int row = 0; category && row < category->childCount(); ++row) {
-            SidebarTreeRow* child = category->child(row);
-            if (!child || child->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+            SidebarTreeNode* child = category->childNode(row);
+            if (!child || child->data(ItemKindRole).toInt() != ChannelItemKind) {
                 continue;
             }
-            const QString channelId = child->data(0, ItemIdRole).toString();
+            const QString channelId = child->data(ItemIdRole).toString();
             if (!desired.contains(channelId)) {
                 movableChannels[channelId].push_back(child);
             }
@@ -289,7 +289,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     }
 
     struct ActiveCategory {
-        SidebarTreeRow* item = nullptr;
+        SidebarTreeNode* item = nullptr;
         const SidebarCategory* category = nullptr;
         int desiredRows = 0;
     };
@@ -300,7 +300,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     for (const QString& categoryId : projection.categoryOrder) {
         const SidebarCategory* category = state.category(categoryId);
 
-        SidebarTreeRow* categoryItem = categories.value(categoryId, nullptr);
+        SidebarTreeNode* categoryItem = categories.value(categoryId, nullptr);
         if (!categoryItem) {
             categoryItem = createCategoryItem(
                 teamItem, category->id, categoryDisplayName(*category), category->collapsed);
@@ -312,17 +312,17 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         if (currentIndex >= 0 && currentIndex != desiredIndex) {
             teamItem.insertChild(desiredIndex, categoryItem);
         }
-        categoryItem->setText(0, categoryDisplayName(*category));
-        categoryItem->setData(0, ItemTeamIdRole, teamId);
+        categoryItem->setText(categoryDisplayName(*category));
+        categoryItem->setData(ItemTeamIdRole, teamId);
         // Both controls are paint-only accessories in the existing row.
         // Keep the quick + for Channels/DMs; every server category also gets
         // a menu button in the adjacent slot, without changing row height.
         const bool quickAdd = category->type == QLatin1String("channels")
             || category->type == QLatin1String("direct_messages");
-        categoryItem->setData(0, SidebarItem::CategoryActionRole, quickAdd);
-        categoryItem->setData(0, SidebarItem::CategoryMenuRole, true);
-        categoryItem->setData(0, SidebarItem::MutedRole, category->muted);
-        categoryItem->setExpanded(!category->collapsed);
+        categoryItem->setData(SidebarItem::CategoryActionRole, quickAdd);
+        categoryItem->setData(SidebarItem::CategoryMenuRole, true);
+        categoryItem->setData(SidebarItem::MutedRole, category->muted);
+        setNodeExpanded(categoryItem, !category->collapsed);
 
         active.push_back(ActiveCategory {categoryItem, category, 0});
         ++categoryIndex;
@@ -331,7 +331,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     // Place every desired channel row first. Surplus rows are only destroyed
     // after all categories had a chance to claim them.
     for (ActiveCategory& entry : active) {
-        SidebarTreeRow* categoryItem = entry.item;
+        SidebarTreeNode* categoryItem = entry.item;
         int rowIndex = 0;
         const auto matches = projection.searchMatches.constFind(entry.category->id);
         for (const QString& channelId : projection.channelIds.value(entry.category->id)) {
@@ -340,15 +340,15 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
                 continue;
             }
 
-            SidebarTreeRow* row = findChannelChild(categoryItem, channelId);
+            SidebarTreeNode* row = findChannelChild(categoryItem, channelId);
             if (!row) {
                 auto& candidates = movableChannels[channelId];
                 while (!candidates.isEmpty() && !row) {
-                    SidebarTreeRow* candidate = candidates.takeFirst();
-                    if (!candidate || !candidate->parent()) {
+                    SidebarTreeNode* candidate = candidates.takeFirst();
+                    if (!candidate || !candidate->parentNode()) {
                         continue;
                     }
-                    SidebarTreeRow* oldParent = candidate->parent();
+                    SidebarTreeNode* oldParent = candidate->parentNode();
                     const int oldIndex = oldParent->indexOfChild(candidate);
                     if (oldIndex >= 0) {
                         categoryItem->insertChild(rowIndex, candidate);
@@ -362,22 +362,22 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             }
             // Conversion preserves the channel ID, so a reused GM row must
             // adopt the private-channel presentation rather than its old icon.
-            if (row->data(0, SidebarItem::ChannelTypeRole).toInt() != channel->type) {
+            if (row->data(SidebarItem::ChannelTypeRole).toInt() != channel->type) {
                 updateChannelLabel(*row, *channel, channel->display_name);
             }
             // Only mutate the affected row role when category mute changed;
             // no model reset, no wholesale ChatArea rebuild.
             const bool muted = sidebar.isChannelMuted(channelId);
-            if (row->data(0, SidebarItem::MutedRole).toBool() != muted) {
-                row->setData(0, ItemMutedRole, muted);
+            if (row->data(SidebarItem::MutedRole).toBool() != muted) {
+                row->setData(ItemMutedRole, muted);
             }
             moveChild(*categoryItem, row, rowIndex++);
             const bool excluded = matches != projection.searchMatches.cend() && !matches->contains(channelId);
-            if (row->data(0, SidebarItem::ConversationSearchExcludedRole).toBool() != excluded) {
-                row->setData(0, SidebarItem::ConversationSearchExcludedRole, excluded);
-                row->setHidden(excluded);
+            if (row->data(SidebarItem::ConversationSearchExcludedRole).toBool() != excluded) {
+                row->setData(SidebarItem::ConversationSearchExcludedRole, excluded);
+                setNodeHidden(row, excluded);
             } else if (excluded) {
-                row->setHidden(true);
+                setNodeHidden(row, true);
             }
         }
         entry.desiredRows = rowIndex;
@@ -385,7 +385,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
 
     for (const ActiveCategory& entry : active) {
         while (entry.item->childCount() > entry.desiredRows) {
-            SidebarTreeRow* extra = entry.item->takeChild(entry.desiredRows);
+            SidebarTreeNode* extra = entry.item->takeChild(entry.desiredRows);
             destroySidebarRow(extra);
         }
     }
@@ -395,11 +395,11 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     // to consume or reorder the local destinations.
     const int firstStaleIndex = categoryStart + static_cast<int>(active.size());
     while (teamItem.childCount() > firstStaleIndex) {
-        SidebarTreeRow* stale = teamItem.takeChild(firstStaleIndex);
+        SidebarTreeNode* stale = teamItem.takeChild(firstStaleIndex);
         if (!stale) {
             continue;
         }
-        if (stale->data(0, ItemKindRole).toInt() == CategoryItemKind) {
+        if (stale->data(ItemKindRole).toInt() == CategoryItemKind) {
             while (stale->childCount() > 0) {
                 destroySidebarRow(stale->takeChild(0));
             }
@@ -409,28 +409,28 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         }
     }
 
-    teamItem.setExpanded(true);
+    setNodeExpanded(&teamItem, true);
 
     // Reconcile can move (or replace) the current row. Qt sometimes advances
     // the selection to an adjacent item while the old row is detached. Restore
     // by semantic identity, preferring the exact surviving item when a channel
     // is represented in more than one sidebar category. Never navigate here.
-    SidebarTreeRow* restored = currentItem();
+    SidebarTreeNode* restored = currentItem();
     if (restored != previouslyCurrent
-        || (restored && (restored->data(0, ItemKindRole).toInt() != previousKind
-                        || restored->data(0, ItemIdRole).toString() != previousId
-                        || restored->data(0, ItemAccountIdRole).toString()
+        || (restored && (restored->data(ItemKindRole).toInt() != previousKind
+                        || restored->data(ItemIdRole).toString() != previousId
+                        || restored->data(ItemAccountIdRole).toString()
                            != previousAccountId))) {
         restored = nullptr;
     }
-    SidebarTreeRow* matchingParent = nullptr;
-    SidebarTreeRow* matchingTeam = nullptr;
-    SidebarTreeRow* firstMatch = nullptr;
+    SidebarTreeNode* matchingParent = nullptr;
+    SidebarTreeNode* matchingTeam = nullptr;
+    SidebarTreeNode* firstMatch = nullptr;
     if (!restored && previouslyCurrent) {
-        for (SidebarTreeRow* candidate : allItems()) {
-            if (candidate->data(0, ItemKindRole).toInt() != previousKind
-                || candidate->data(0, ItemIdRole).toString() != previousId
-                || candidate->data(0, ItemAccountIdRole).toString()
+        for (SidebarTreeNode* candidate : allItems()) {
+            if (candidate->data(ItemKindRole).toInt() != previousKind
+                || candidate->data(ItemIdRole).toString() != previousId
+                || candidate->data(ItemAccountIdRole).toString()
                    != previousAccountId) {
                 continue;
             }
@@ -441,12 +441,12 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             if (!firstMatch) {
                 firstMatch = candidate;
             }
-            if (candidate->data(0, ItemTeamIdRole).toString() == previousTeamId) {
+            if (candidate->data(ItemTeamIdRole).toString() == previousTeamId) {
                 if (!matchingTeam) {
                     matchingTeam = candidate;
                 }
-                if (candidate->parent()
-                    && candidate->parent()->data(0, ItemIdRole).toString() == previousParentId) {
+                if (candidate->parentNode()
+                    && candidate->parentNode()->data(ItemIdRole).toString() == previousParentId) {
                     matchingParent = candidate;
                 }
             }
@@ -463,17 +463,17 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
             const QString channelId = page->getChannel().id;
             const QString teamId = page->teamContextId();
             const ScopedId pageKey {page->account()->id(), channelId};
-            for (SidebarTreeRow* row : channelToItemMap.value(pageKey)) {
-                if (row->data(0, ItemTeamIdRole).toString() == teamId
-                    && row->data(0, ItemAccountIdRole).toString() == pageKey.first) {
+            for (SidebarTreeNode* row : channelToItemMap.value(pageKey)) {
+                if (row->data(ItemTeamIdRole).toString() == teamId
+                    && row->data(ItemAccountIdRole).toString() == pageKey.first) {
                     restored = row;
                     break;
                 }
             }
             if (!restored) {
-                SidebarTreeRow* personal = personalItemForTeam(teamId, pageKey.first);
-                if (personal && personal->data(0, ItemChannelIdRole).toString() == channelId
-                    && personal->data(0, ItemAccountIdRole).toString() == pageKey.first) {
+                SidebarTreeNode* personal = personalItemForTeam(teamId, pageKey.first);
+                if (personal && personal->data(ItemChannelIdRole).toString() == channelId
+                    && personal->data(ItemAccountIdRole).toString() == pageKey.first) {
                     restored = personal;
                 }
             }
@@ -481,7 +481,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     }
 
     const bool select = restored && (previouslySelected || !previouslyCurrent);
-    if (restored != currentItem() || (restored && restored->isSelected() != select)) {
+    if (restored != currentItem() || (restored && isNodeSelected(restored) != select)) {
         const auto command = select ? QItemSelectionModel::ClearAndSelect
             : (restored ? QItemSelectionModel::Deselect : QItemSelectionModel::Clear);
         setCurrentItem(restored, 0, command);
