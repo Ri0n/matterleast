@@ -4,6 +4,7 @@
 #include <QTimer>
 
 #include "ChannelItem.h"
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
@@ -113,7 +114,9 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
             }
 
             if (!channelId.isEmpty()) {
-                AppNavigationService::instance(*owner).openChannelInTab(channelId);
+                if (auto* account = accountForId(accountIdForBackend(owner))) {
+                    account->navigation().openChannelInTab(channelId);
+                }
                 event->accept();
                 return;
             }
