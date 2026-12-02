@@ -177,6 +177,21 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(&_sources, &SidebarChannelSources::categoriesChanged,
             this, &ChannelTree::onSidebarCategoriesChanged);
     _sources.bindActivity(*sidebarModel());
+    // Type changes are semantic model events; repaint the desktop icon only
+    // when the role changes, not for every channel/profile update.
+    connect(sidebarModel(), &QAbstractItemModel::dataChanged, this,
+        [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>& roles) {
+            if (!roles.contains(ItemChannelTypeRole))
+                return;
+            for (int row = first.row(); row <= last.row(); ++row) {
+                auto* node = sidebarModel()->node(sidebarModel()->index(row, 0, first.parent()));
+                if (!node || node->data(ItemKindRole).toInt() != ChannelItemKind)
+                    continue;
+                const int type = node->data(ItemChannelTypeRole).toInt();
+                if (type != BackendChannel::directChannel)
+                    node->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
+            }
+        });
     connect(&_sources, &SidebarChannelSources::teamMembershipChanged,
             this, &ChannelTree::onTeamMembershipChanged);
     connect(&_sources, &SidebarChannelSources::teamLeft,
@@ -593,11 +608,6 @@ void ChannelTree::refreshMergedConversations()
         if (auto* channel = context.storage
                 ? context.storage->getChannelById(row->data(ItemIdRole).toString()) : nullptr)
             decorateChannelItem(*row, *channel);
-    }
-    for (auto* row : changes.typeChanged) {
-        const int type = row->data(ItemChannelTypeRole).toInt();
-        if (type != BackendChannel::directChannel)
-            row->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
     }
 }
 

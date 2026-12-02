@@ -325,8 +325,10 @@ void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
 
 void SidebarChannelSources::ensureGroupChannelDisplayName(const QString& id, const QString& channelId)
 {
-    auto* session = backend(id);
-    auto* channel = session ? session->getStorage().getChannelById(channelId) : nullptr;
+    const auto it = _sources.constFind(id);
+    auto* session = it != _sources.cend() && it->sessionContext ? it->backend.data() : nullptr;
+    auto* channel = session && !channelId.isEmpty()
+        ? session->getStorage().getChannelById(channelId) : nullptr;
     if (!channel || channel->type != BackendChannel::groupChannel)
         return;
 
@@ -338,8 +340,12 @@ void SidebarChannelSources::ensureGroupChannelDisplayName(const QString& id, con
             if (!self || !sessionGuard || !channelGuard
                 || self->backend(id) != sessionGuard.data())
                 return;
+            const auto active = self->_sources.constFind(id);
+            if (active == self->_sources.cend() || !active->sessionContext)
+                return;
             auto* owner = self->account(id);
-            if (owner && owner->storage()->getChannelById(channelId) == channelGuard.data())
+            if (owner && owner->backend() == sessionGuard.data()
+                && owner->storage()->getChannelById(channelId) == channelGuard.data())
                 emit self->channelChanged(id, channelId);
         });
 }

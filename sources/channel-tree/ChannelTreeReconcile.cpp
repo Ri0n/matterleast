@@ -17,7 +17,6 @@
 #include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
-#include "channel-tree/ChannelIcons.h"
 
 namespace Mattermost {
 
@@ -142,11 +141,6 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         default:
             break;
         }
-    }
-    for (auto* row : changes.typeChanged) {
-        const int type = row->data(ItemChannelTypeRole).toInt();
-        if (type != BackendChannel::directChannel)
-            row->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
     }
     for (auto* row : changes.searchVisibilityChanged)
         setNodeHidden(row, row->data(SidebarItem::ConversationSearchExcludedRole).toBool());

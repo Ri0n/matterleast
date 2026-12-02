@@ -1,6 +1,5 @@
 #include "ChannelTree.h"
 
-
 namespace Mattermost {
 
 void ChannelTree::ensureGroupChannelDisplayName(const QString& channelId)

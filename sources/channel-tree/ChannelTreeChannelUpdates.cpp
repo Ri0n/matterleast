@@ -31,7 +31,8 @@ void ChannelTree::handleChannelUpdated(const QString& accountId, const QString& 
             continue;
         }
         // The source has already updated semantic roles. Only desktop decoration remains.
-        if (channel->type != BackendChannel::directChannel)
+        if (channel->type != BackendChannel::directChannel
+            && row->data(Qt::DecorationRole).value<QIcon>().isNull())
             row->setData(Qt::DecorationRole, ChannelIcons::conversation(channel->type));
     }
     if (channel->type == BackendChannel::directChannel
