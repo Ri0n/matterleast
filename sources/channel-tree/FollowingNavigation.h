@@ -1,6 +1,9 @@
 #pragma once
 
 #include "backend/FollowingModel.h"
+#include "backend/Account.h"
+#include "backend/Storage.h"
+#include "navigation/AppNavigationService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 
@@ -68,6 +71,40 @@ inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
         }
     }
     return result ? result->id : QString();
+}
+
+// Opening a followed thread is navigation only. Read acknowledgement comes
+// from viewport visibility, including the lower-edge rule for tall messages.
+inline void openFollowingThread(Account& owner, const FollowingModel::Entry& entry)
+{
+    if (entry.threadId.isEmpty() || entry.channelId.isEmpty())
+        return;
+    if (entry.synthetic) {
+        owner.following().ensureThreadsFresh();
+        owner.navigation().openPost(entry.threadId);
+        return;
+    }
+
+    if (!owner.backend()) {
+        const auto* channel = owner.storage()->getChannelById(entry.channelId);
+        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
+            owner.navigation().openPost(entry.firstUnreadPostId);
+        else
+            owner.navigation().openThread(entry.channelId, entry.threadId);
+        return;
+    }
+
+    if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
+        owner.navigation().openThread(entry.channelId, entry.threadId);
+        return;
+    }
+
+    const uint64_t resumeAfter = entry.hasLocalProgress()
+        ? entry.readThroughCreateAt : entry.lastViewedAt;
+    const QString fallback = entry.resumeState == FollowingModel::ResumeState::FirstUnread
+        ? entry.firstUnreadPostId : QString();
+    owner.navigation().openThreadAtLastViewed(entry.channelId, entry.threadId,
+                                              resumeAfter, fallback, {}, false);
 }
 
 } // namespace Mattermost

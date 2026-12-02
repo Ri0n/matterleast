@@ -15,6 +15,7 @@
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/ConversationsManager.h"
+#include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
 
@@ -25,41 +26,48 @@ void ChannelTree::flushDeferredSidebarReconciles()
     if (sidebarDragActive) {
         return;
     }
-    if (pendingSidebarReconcileTeams.isEmpty()
-        && pendingSidebarRefreshTeams.isEmpty()
-        && pendingStoredChannelOpens.isEmpty() && !pendingMergedRefresh) {
-        return;
+    const auto pending = deferredChanges.take();
+
+    // A leave arrives before Storage erases the object. Resolve it against
+    // the latest canonical state, including when the transport is offline.
+    for (const auto& key : pending.channelLeaves) {
+        const auto context = sidebarContext(key.first);
+        if (!context.storage || !context.storage->getChannelById(key.second))
+            handleChannelLeaveForAccount(key.first, key.second);
     }
 
-    const QSet<ScopedId> pendingReconciles = pendingSidebarReconcileTeams;
-    const QSet<ScopedId> pendingRefreshes = pendingSidebarRefreshTeams;
-    const QSet<ScopedId> pendingOpens = pendingStoredChannelOpens;
-    pendingSidebarReconcileTeams.clear();
-    pendingSidebarRefreshTeams.clear();
-    pendingStoredChannelOpens.clear();
-    const bool refreshMerged = pendingMergedRefresh;
-    pendingMergedRefresh = false;
+    QSet<QString> synchronizedAccounts;
+    for (const auto& id : pending.accountSnapshots) {
+        if (backendForAccount(id)) {
+            synchronizeAccountSidebar(id);
+            synchronizedAccounts.insert(id);
+        }
+    }
 
-    for (const ScopedId& teamKey : pendingReconciles) {
-        const auto context = sidebarContext(teamKey.first);
-        SidebarTreeNode* teamItem = sidebarModel()->teamRows().value(teamKey, nullptr);
-        if (!context.model || !teamItem || !context.storage)
+    for (auto it = pending.teamReconciles.cbegin(); it != pending.teamReconciles.cend(); ++it) {
+        const auto& teamKey = it.key();
+        if (synchronizedAccounts.contains(teamKey.first))
             continue;
-        if (const auto* state = context.model->teamState(teamKey.second))
+        const auto context = sidebarContext(teamKey.first);
+        auto* teamItem = sidebarModel()->teamRows().value(teamKey, nullptr);
+        if (!context.model || !teamItem || !context.storage
+            || !context.storage->getTeamById(teamKey.second))
+            continue;
+        if (const auto* state = context.model->teamState(teamKey.second)) {
             reconcileTeamSidebar(context.accountId, *context.model, *teamItem, *state);
+            if (it.value())
+                emit teamSidebarPopulated(teamKey.second);
+        }
     }
 
-    // Membership changes during a drag are applied after the drag releases
-    // the affected rows.
-    for (const ScopedId& teamKey : pendingRefreshes)
+    for (const auto& teamKey : pending.teamRefreshes)
         refreshSidebarTeam(teamKey);
-
-    // Programmatic materialization can also create rows directly. Resume it
-    // only after the drag-owned tree structure has been released.
-    for (const ScopedId& channelKey : pendingOpens)
-        openStoredChannelForAccount(channelKey.second, channelKey.first);
-    if (refreshMerged)
+    if (pending.mergedRefresh)
         refreshMergedConversations();
+
+    // Programmatic navigation follows structural changes, in arrival order.
+    for (const auto& channelKey : pending.channelOpens)
+        openStoredChannelForAccount(channelKey.second, channelKey.first);
 }
 
 void ChannelTree::destroySidebarRow(SidebarTreeNode* item)
@@ -95,7 +103,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     // ConversationsManager still receives network state normally; coalesce structural
     // updates per team and apply only the newest state once the drag finishes.
     if (sidebarDragActive) {
-        pendingSidebarReconcileTeams.insert({accountId, teamId});
+        deferredChanges.reconcileTeam({accountId, teamId});
         return;
     }
 

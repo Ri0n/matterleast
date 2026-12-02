@@ -1094,12 +1094,43 @@ private slots:
         tree.sidebarDragActive = true;
         secondAccount.conversations().setConversationSearchTerm({});
         QCOMPARE(root->childCount(), 1);
-        QVERIFY(tree.pendingMergedRefresh);
+        QVERIFY(tree.deferredChanges.mergedRefresh);
         tree.sidebarDragActive = false;
         tree.flushDeferredSidebarReconciles();
-        QVERIFY(!tree.pendingMergedRefresh);
+        QVERIFY(!tree.deferredChanges.mergedRefresh);
         QCOMPARE(root->childCount(), 2);
         QCOMPARE(root->childNode(1), zebra);
+
+        // A catalog event during drag must not add/reparent team rows yet.
+        tree.sidebarDragActive = true;
+        auto* team = first.getStorage().addTeam({{"id", "new-team"}, {"display_name", "New team"}});
+        QVERIFY(team);
+        tree.synchronizeAccountSidebar(QStringLiteral("a"));
+        QVERIFY(!tree.sidebarModel()->teamRows().contains({QStringLiteral("a"), QStringLiteral("new-team")}));
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        const auto teamKey = SidebarTreeModel::ScopedId{QStringLiteral("a"), QStringLiteral("new-team")};
+        QVERIFY(tree.sidebarModel()->teamRows().contains(teamKey));
+
+        // Leave is emitted before storage erasure. It must remove the row even
+        // if the session has gone offline by the time the drag finishes.
+        tree.sidebarDragActive = true;
+        auto* channel = second.getStorage().getChannelById(QStringLiteral("same-dm"));
+        QVERIFY(channel);
+        const QPersistentModelIndex retired(tree.indexFromItem(root->childNode(0)));
+        emit channel->onLeave();
+        second.getStorage().eraseChannel(*channel);
+        tree.unregisterAccountBackend(QStringLiteral("b"), &second, true);
+        QCOMPARE(root->childCount(), 2);
+        tree.sidebarDragActive = false;
+        tree.flushDeferredSidebarReconciles();
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(!retired.isValid());
+        QCOMPARE(root->childNode(0), zebra);
+        // Remove the test-only team before restoring the original single view.
+        emit team->onLeave();
+        first.getStorage().eraseTeam(QStringLiteral("new-team"));
+        QVERIFY(!tree.sidebarModel()->teamRows().contains(teamKey));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.topLevelItemCount(), 0);
         QCOMPARE(tree.model(), model);

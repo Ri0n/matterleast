@@ -258,7 +258,7 @@ void AttentionList::activateItem(SidebarTreeNode* item)
     lastActivatedKey_ = key;
 
     if (entry->isThread()) {
-        openThread(*account, *entry);
+        openFollowingThread(*account, *entry);
         return;
     }
 
@@ -390,50 +390,6 @@ void AttentionList::activateItem(SidebarTreeNode* item)
                 }
             }
         }, rootsOnly);
-}
-
-void AttentionList::openThread(Account& owner, const FollowingModel::Entry& entry)
-{
-    if (entry.threadId.isEmpty()) {
-        return;
-    }
-
-    if (entry.synthetic) {
-        // A click is navigation only. Keep the temporary mention until the
-        // target is actually read; channel/thread viewport acknowledgement will
-        // reconcile the shared Following model afterwards.
-        owner.following().ensureThreadsFresh();
-        owner.navigation().openPost(entry.threadId);
-        return;
-    }
-
-    if (!owner.backend()) {
-        const auto* channel = owner.storage()->getChannelById(entry.channelId);
-        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
-            owner.navigation().openPost(entry.firstUnreadPostId);
-        else
-            owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
-        owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    uint64_t resumeAfter = entry.lastViewedAt;
-    if (entry.hasLocalProgress()) {
-        resumeAfter = entry.readThroughCreateAt;
-    }
-    const QString fallbackPostId =
-        entry.resumeState == FollowingModel::ResumeState::FirstUnread
-        ? entry.firstUnreadPostId : QString();
-
-    // Attention is a navigation request, not proof that the message was read.
-    // Read acknowledgement comes from the thread viewport when its real newest
-    // edge has been consumed, preserving the lower-edge rule for tall messages.
-    owner.navigation().openThreadAtLastViewed(
-        entry.channelId, entry.threadId, resumeAfter, fallbackPostId, {}, false);
 }
 
 void AttentionList::updateDirectUser(const QString& accountId, const BackendUser& user)

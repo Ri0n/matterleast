@@ -264,7 +264,7 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
     lastActivatedKey_ = key;
 
     if (entry->isThread()) {
-        openThread(*account, *entry);
+        openFollowingThread(*account, *entry);
         return;
     }
 
@@ -392,47 +392,6 @@ void ChannelQuickList::releaseSelectionRetention()
             refresh();
         }
     });
-}
-
-void ChannelQuickList::openThread(Account& owner, const FollowingModel::Entry& entry)
-{
-    if (entry.threadId.isEmpty() || entry.channelId.isEmpty()) {
-        return;
-    }
-
-    if (entry.synthetic) {
-        owner.following().ensureThreadsFresh();
-        owner.navigation().openPost(entry.threadId);
-        return;
-    }
-
-    if (!owner.backend()) {
-        const auto* channel = owner.storage()->getChannelById(entry.channelId);
-        if (channel && channel->postIdToPost.contains(entry.firstUnreadPostId))
-            owner.navigation().openPost(entry.firstUnreadPostId);
-        else
-            owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    if (entry.resumeState == FollowingModel::ResumeState::AtEnd) {
-        owner.navigation().openThread(entry.channelId, entry.threadId);
-        return;
-    }
-
-    uint64_t resumeAfter = entry.lastViewedAt;
-    if (entry.hasLocalProgress()) {
-        resumeAfter = entry.readThroughCreateAt;
-    }
-    const QString fallbackPostId =
-        entry.resumeState == FollowingModel::ResumeState::FirstUnread
-        ? entry.firstUnreadPostId : QString();
-
-    // Navigation itself is not a read acknowledgement. The thread ChatArea
-    // marks it read only when the user has actually reached the newest edge;
-    // oversized targets therefore remain unread until their lower edge is seen.
-    owner.navigation().openThreadAtLastViewed(
-        entry.channelId, entry.threadId, resumeAfter, fallbackPostId, {}, false);
 }
 
 void ChannelQuickList::refresh()

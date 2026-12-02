@@ -36,6 +36,7 @@
 #include "SidebarTreeView.h"
 #include "SidebarItem.h"
 #include "SidebarChannelSources.h"
+#include "SidebarDeferredChanges.h"
 
 class QDragLeaveEvent;
 class QDragMoveEvent;
@@ -355,10 +356,7 @@ private:
     int                                 dragViewportScrollPixels = 0;
     int                                 draggedBlockStartLogicalY = 0;
     QVector<CategoryDragBoundary>       categoryDragBoundaries;
-    QSet<ScopedId>                       pendingSidebarReconcileTeams;
-    QSet<ScopedId>                       pendingSidebarRefreshTeams;
-    bool                                pendingMergedRefresh = false;
-    QSet<ScopedId>                       pendingStoredChannelOpens;
+    SidebarDeferredChanges              deferredChanges;
 };
 
 } /* namespace Mattermost */

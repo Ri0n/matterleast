@@ -70,7 +70,6 @@ private:
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     void activateItem(SidebarTreeNode* item);
     void retainSelection(SidebarTreeNode* item);
-    void openThread(Account& owner, const FollowingModel::Entry& entry);
 
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;

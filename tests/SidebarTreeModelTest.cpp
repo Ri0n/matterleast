@@ -4,6 +4,7 @@
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/SidebarTreeModel.h"
 #include "channel-tree/SidebarQueueRows.h"
+#include "channel-tree/SidebarDeferredChanges.h"
 #include "channel-tree/SidebarTeamReconcile.h"
 #include "channel-tree/VirtualDestinationBlock.h"
 
@@ -13,6 +14,38 @@ class SidebarTreeModelTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void deferredSidebarChangesCoalesceByAccountAndKeepNavigationOrder()
+    {
+        SidebarDeferredChanges changes;
+        const SidebarDeferredChanges::ScopedId a{QStringLiteral("a"), QStringLiteral("same")};
+        const SidebarDeferredChanges::ScopedId b{QStringLiteral("b"), QStringLiteral("same")};
+        changes.reconcileTeam(a);
+        changes.reconcileTeam(a, true);
+        changes.reconcileTeam(a);
+        changes.reconcileTeam(b);
+        changes.openChannel(a);
+        changes.openChannel(b);
+        changes.openChannel(a);
+        changes.accountSnapshots.insert(a.first);
+        changes.channelLeaves.insert(a);
+        changes.teamRefreshes.insert(b);
+        changes.mergedRefresh = true;
+        auto pending = changes.take();
+        QVERIFY(changes.teamReconciles.isEmpty());
+        QVERIFY(changes.channelOpens.isEmpty());
+        QVERIFY(!changes.mergedRefresh);
+        QVERIFY(pending.teamReconciles.value(a));
+        QCOMPARE(pending.channelOpens, (QList<SidebarDeferredChanges::ScopedId>{b, a}));
+        pending.discardAccount(a.first);
+        QVERIFY(pending.accountSnapshots.isEmpty());
+        QVERIFY(pending.channelLeaves.isEmpty());
+        QVERIFY(!pending.teamReconciles.contains(a));
+        QVERIFY(pending.teamReconciles.contains(b));
+        QCOMPARE(pending.channelOpens, QList<SidebarDeferredChanges::ScopedId>{b});
+        QVERIFY(pending.teamRefreshes.contains(b));
+        QVERIFY(pending.mergedRefresh);
+    }
+
     void flatQueuePreservesIndexesOnReorderAndRetiresMissingRows()
     {
         SidebarTreeModel model;

@@ -373,8 +373,11 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
 {
     if (!_sources.contains(accountId) || (expected && _sources.backend(accountId) != expected))
         return;
-    const QSignalBlocker suppressNavigation(this);
-    const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
+    // In-flight admission callbacks are fenced by session identity. Do not
+    // leave an admission key behind when that session is replaced.
+    for (const auto& key : pendingChannelAdmissions.values())
+        if (key.first == accountId)
+            pendingChannelAdmissions.remove(key);
     // Suspension retires only the session. Keep the same row objects and the
     // account key; a null session cannot be used for network operations.
     if (retainAccountData && accountForId(accountId)) {
@@ -382,7 +385,14 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         refreshMergedConversations();
         return;
     }
-    // Logout or account removal invalidates Storage, not just the session.
+    // Logout invalidates Storage. Retire subscriptions and pending intents
+    // before cancelling an active drag; no callback may repopulate this branch.
+    _sources.detach(accountId, false);
+    deferredChanges.discardAccount(accountId);
+    if (sidebarDragActive)
+        finishInternalDrag(QPoint(), false);
+    const QSignalBlocker suppressNavigation(this);
+    const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
     const QList<ScopedId> keys = sidebarModel()->teamRows().keys();
     for (const ScopedId& key : keys)
         if (key.first == accountId)
@@ -394,7 +404,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
                 destroySidebarRow(_sharedConversationsRoot->takeChild(row));
         }
     }
-    _sources.detach(accountId, false);
     refreshMergedConversations();
 }
 
@@ -482,6 +491,11 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
     auto* account = accountForId(key.first);
     if (!account || account->backend() != &backend)
         return;
+    if (sidebarDragActive) {
+        deferredChanges.accountSnapshots.insert(key.first);
+        _sources.observeTeam(key.first, team);
+        return;
+    }
     SidebarTreeNode* teamList = sidebarModel()->teamRows().value(key, nullptr);
     if (!teamList) {
         teamList = new SidebarTreeNode;
@@ -534,7 +548,7 @@ void ChannelTree::onTeamLeft(const QString& accountId, const QString& teamId)
 {
     const ScopedId key{accountId, teamId};
     if (sidebarDragActive) {
-        pendingSidebarRefreshTeams.insert(key);
+        deferredChanges.teamRefreshes.insert(key);
         return;
     }
     removeTeamSidebar(key);
@@ -542,6 +556,10 @@ void ChannelTree::onTeamLeft(const QString& accountId, const QString& teamId)
 
 void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
 {
+    if (sidebarDragActive) {
+        deferredChanges.accountSnapshots.insert(accountId);
+        return;
+    }
     Backend* owner = backendForAccount(accountId);
     if (!owner)
         return;
@@ -587,7 +605,7 @@ void ChannelTree::refreshMergedConversations()
     if (!_sharedConversationsRoot || _visibleAccountRootIds.size() < 2)
         return;
     if (sidebarDragActive) {
-        pendingMergedRefresh = true;
+        deferredChanges.mergedRefresh = true;
         return;
     }
 
@@ -663,6 +681,10 @@ void ChannelTree::onSidebarCategoriesChanged(const QString& accountId, const QSt
     auto* team = sidebarModel()->teamRows().value({context.accountId, teamId}, nullptr);
     const auto* state = context.model->teamState(teamId);
     if (team && state && context.storage) {
+        if (sidebarDragActive) {
+            deferredChanges.reconcileTeam({accountId, teamId}, true);
+            return;
+        }
         reconcileTeamSidebar(context.accountId, *context.model, *team, *state);
         emit teamSidebarPopulated(teamId);
     }
@@ -697,13 +719,13 @@ void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
 
 void ChannelTree::refreshSidebarTeam(const ScopedId& teamKey)
 {
-    Backend* owner = backendForAccount(teamKey.first);
-    if (!owner)
-        return;
-    if (owner->getStorage().getTeamById(teamKey.second))
-        _sources.refreshTeam(teamKey.first, teamKey.second);
-    else
+    const auto context = sidebarContext(teamKey.first);
+    if (!context.storage || !context.storage->getTeamById(teamKey.second)) {
         removeTeamSidebar(teamKey);
+        return;
+    }
+    if (backendForAccount(teamKey.first))
+        onTeamMembershipChanged(teamKey.first, teamKey.second);
 }
 
 void ChannelTree::removeTeamSidebar(const ScopedId& teamKey)
@@ -867,8 +889,9 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
     // ChannelPageHost retires the chat independently of sidebar rows.
     const QList<SidebarTreeNode*> items = sidebarModel()->channelRows().value(key);
     if (sidebarDragActive) {
+        deferredChanges.channelLeaves.insert(key);
         if (_sharedConversationsRoot)
-            pendingMergedRefresh = true;
+            deferredChanges.mergedRefresh = true;
         for (SidebarTreeNode* item : items) {
             SidebarTreeNode* category = item ? item->parentNode() : nullptr;
             if (!category) {
@@ -876,7 +899,7 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
             }
             const QString teamId = category->data(ItemTeamIdRole).toString();
             if (!teamId.isEmpty()) {
-                pendingSidebarRefreshTeams.insert({accountId, teamId});
+                deferredChanges.teamRefreshes.insert({accountId, teamId});
             }
         }
         return;
