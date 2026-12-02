@@ -90,6 +90,7 @@ public:
     void showServersSidebar();
     void showChannelsSidebar();
     void openAccountDestination(int destination, const QString& teamId);
+    void openAccountDestination(Account& account, int destination, const QString& teamId);
     void beginSemanticNavigation();
 	void openChannelPost(const QString& channelId,
 	                     const QString& postId = QString(),
@@ -125,8 +126,6 @@ signals:
 
 private slots:
     void on_usericon_label_clicked();
-    void on_channelList_virtualDestinationRequested(int destination,
-                                                     const QString& teamId);
 
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
@@ -144,8 +143,6 @@ private:
 	void applySidebarTextFilter(QTreeWidget* tree) const;
 	void openDirectMessageSearch ();
     void openMessageSearch();
-    void openSavedMessages(const QString& teamId = QString());
-    void openDrafts(const QString& teamId = QString());
     void openDraft(const QString& channelId, const QString& rootId,
                    const QString& draftKey = QString());
     void showCollectionPage(PostCollectionView* page);
@@ -189,9 +186,6 @@ private:
 	QToolButton*						unreadFilterButton = nullptr;
 	ChannelQuickList*					recentChannels = nullptr;
 	AttentionList*						attentionList = nullptr;
-    QPointer<PostCollectionView>         savedMessagesPage;
-    QPointer<PostCollectionView>         draftsPage;
-    QPointer<PostCollectionView>         recentMentionsPage;
     QPointer<PostCollectionView>         searchMessagesPage;
 	QString								retainedUnreadFilterChannelId;
     quint64                             semanticNavigationGeneration = 0;

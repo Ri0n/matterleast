@@ -1382,10 +1382,10 @@ void ChannelTree::activateVirtualDestination(QTreeWidgetItem* item)
 {
     if (!item || item->data(0, ItemKindRole).toInt() != VirtualDestinationItemKind)
         return;
-    Backend* owner = backendForRow(item);
-    if (!owner)
-        return;
     const QString accountId = item->data(0, ItemAccountIdRole).toString();
+    auto* account = accountForId(accountId);
+    if (!account || !account->storage()->loginUser)
+        return;
     const int destination = item->data(0, ItemDestinationRole).toInt();
     if (destination == SidebarItem::SavedDestination
         || destination == SidebarItem::DraftsDestination
@@ -1399,9 +1399,11 @@ void ChannelTree::activateVirtualDestination(QTreeWidgetItem* item)
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(
-        owner->getLoginUser().id);
+    BackendChannel* channel = account->storage()->getDirectChannelByUserId(
+        account->storage()->loginUser->id);
     if (!channel) {
+        auto* owner = backendForRow(item);
+        if (!owner) return;
         const QString teamId = item->data(0, ItemTeamIdRole).toString();
         QPointer<ChannelTree> guard(this);
         QPointer<Backend> ownerGuard(owner);

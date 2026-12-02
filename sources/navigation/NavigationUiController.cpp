@@ -1329,6 +1329,9 @@ void NavigationUiController::openCachedConversation(
     navigateTo(location);
     auto* area = rootId.isEmpty() ? currentChannelPage()
         : findThreadForAccount(account, channelId, rootId);
+    if (rootId.isEmpty() && area && area->account() == &account
+        && area->getChannel().id == channelId)
+        presentChannel(area);
     if (!postId.isEmpty() && area && area->account() == &account
         && area->getChannel().id == channelId && area->lockNavigationToPost(postId, 0))
         area->highlightPostWhenReady(postId);

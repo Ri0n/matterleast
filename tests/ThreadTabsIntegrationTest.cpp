@@ -2939,10 +2939,11 @@ private slots:
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
         // A materialized collection belongs to Account, not its transport.
-        auto* drafts = new PostCollectionView(accountB, PostCollectionView::Mode::Drafts, stack);
-        stack->addWidget(drafts);
-        QPointer<PostCollectionView> retainedDrafts(drafts);
-        drafts->activateDrafts();
+        window.openAccountDestination(accountB, SidebarItem::DraftsDestination, {});
+        QPointer<PostCollectionView> retainedDrafts(
+            qobject_cast<PostCollectionView*>(stack->currentWidget()));
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->viewMode(), PostCollectionView::Mode::Drafts);
         window.releaseSessionViews(accountB, second, true);
         QVERIFY(retainedDrafts);
         QCOMPARE(retainedDrafts->account(), &accountB);
@@ -2971,7 +2972,16 @@ private slots:
         QVERIFY(!secondPage->session());
         QVERIFY(retainedDrafts);
         QCOMPARE(retainedDrafts->account(), &accountB);
-        retainedDrafts->activateDrafts();
+        window.openAccountDestination(accountB, SidebarItem::DraftsDestination, {});
+        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(retainedDrafts.data()));
+        window.openAccountDestination(accountB, SidebarItem::SavedDestination, {});
+        auto* saved = qobject_cast<PostCollectionView*>(stack->currentWidget());
+        QVERIFY(saved && saved->account() == &accountB);
+        QCOMPARE(saved->viewMode(), PostCollectionView::Mode::Saved);
+        window.openAccountDestination(accountB, SidebarItem::RecentMentionsDestination, {});
+        auto* mentions = qobject_cast<PostCollectionView*>(stack->currentWidget());
+        QVERIFY(mentions && mentions->account() == &accountB);
+        QCOMPARE(mentions->viewMode(), PostCollectionView::Mode::RecentMentions);
         QCOMPARE(teamRow(), retainedTeam);
 
         // Cached category reconciliation and filtering must not depend on a

@@ -139,10 +139,11 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
             this, &MainWindow::openMessageSearch);
     connect(ui->channelList, &ChannelTree::virtualDestinationRequestedForAccount,
             this, [this](const QString& accountId, int destination, const QString& teamId) {
-        auto* source = navigationBackend(accountId);
-        if (!source) return;
-        if (backendOrNull() != source) emit serverOpenRequested(accountId);
-        if (backendOrNull() == source) openAccountDestination(destination, teamId);
+        auto* account = navigationAccount(accountId);
+        if (!account) return;
+        if (auto* source = navigationBackend(accountId); source && backendOrNull() != source)
+            emit serverOpenRequested(accountId);
+        openAccountDestination(*account, destination, teamId);
     });
     if (auto* delegate = qobject_cast<ChannelItemDelegate*>(
             ui->channelList->itemDelegate())) {
@@ -575,12 +576,9 @@ void MainWindow::showChannelsSidebar()
 
 void MainWindow::openAccountDestination(int destination, const QString& teamId)
 {
-    if (destination == SidebarItem::SavedDestination)
-        openSavedMessages(teamId);
-    else if (destination == SidebarItem::DraftsDestination)
-        openDrafts(teamId);
-    else if (destination == SidebarItem::RecentMentionsDestination)
-        on_channelList_virtualDestinationRequested(destination, teamId);
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
+        backendOrNull() && account)
+        openAccountDestination(*account, destination, teamId);
 }
 
 static QString infoText()
@@ -1113,61 +1111,6 @@ void MainWindow::showCollectionPage(PostCollectionView* page)
         ui->chatAreaStackedWidget->addWidget(page);
     }
     ui->chatAreaStackedWidget->setCurrentWidget(page);
-}
-
-void MainWindow::openSavedMessages(const QString& teamId)
-{
-    auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
-    if (!backendOrNull() || !account) return;
-    Q_UNUSED(teamId)
-    if (!savedMessagesPage || savedMessagesPage->account() != account) {
-        savedMessagesPage = nullptr;
-        for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
-                QString(), Qt::FindDirectChildrenOnly)) {
-            if (page->account() == account
-                && page->viewMode() == PostCollectionView::Mode::Saved) {
-                savedMessagesPage = page;
-                break;
-            }
-        }
-    }
-    if (!savedMessagesPage) {
-        savedMessagesPage = new PostCollectionView(
-            *account, PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
-    }
-    showCollectionPage(savedMessagesPage);
-    savedMessagesPage->activateSaved();
-}
-
-void MainWindow::openDrafts(const QString& teamId)
-{
-    auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
-    if (!backendOrNull() || !account) return;
-    Q_UNUSED(teamId)
-    if (!draftsPage || draftsPage->account() != account) {
-        draftsPage = nullptr;
-        for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
-                QString(), Qt::FindDirectChildrenOnly)) {
-            if (page->account() == account
-                && page->viewMode() == PostCollectionView::Mode::Drafts) {
-                draftsPage = page;
-                break;
-            }
-        }
-    }
-    if (!draftsPage) {
-        draftsPage = new PostCollectionView(
-            *account, PostCollectionView::Mode::Drafts, ui->chatAreaStackedWidget);
-        auto* page = draftsPage.data();
-        connect(page, &PostCollectionView::draftActivated, this,
-                [this, page](const QString& channelId, const QString& rootId,
-                             const QString& draftKey) {
-            if (auto* owner = page->account(); owner && owner->backend())
-                openDraftForBackend(*owner->backend(), channelId, rootId, draftKey);
-        });
-    }
-    showCollectionPage(draftsPage);
-    draftsPage->activateDrafts();
 }
 
 void MainWindow::openMessageSearch()
