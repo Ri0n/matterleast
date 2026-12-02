@@ -1561,7 +1561,7 @@ void ConversationsManager::setChannelMuted(BackendChannel& channel, bool muted,
 
 void ConversationsManager::storeCategories(QString teamId, SidebarTeamState state,
                                      std::function<void(const SidebarTeamState&)> callback,
-                                     bool storeResponse)
+                                     std::function<void()> errorCallback, bool storeResponse)
 {
     QStringList directUserIds;
     for (auto it = state.categories.cbegin(); it != state.categories.cend(); ++it) {
@@ -1579,15 +1579,19 @@ void ConversationsManager::storeCategories(QString teamId, SidebarTeamState stat
     const QPointer<QObject> sessionGuard(sessionConnections);
     const auto generation = catalogSnapshotGeneration;
     UserProfileService::instance(*backend).ensureUsers(directUserIds,
-        [this, sessionGuard, generation, teamId = std::move(teamId), statePtr, directUserIds, callback, storeResponse] {
-            if (!sessionGuard || !backend || generation != catalogSnapshotGeneration
-                || !storage_.getTeamById(teamId))
+        [this, sessionGuard, generation, teamId = std::move(teamId), statePtr, directUserIds, callback, errorCallback, storeResponse] {
+            if (!sessionGuard) return;
+            if (!backend || generation != catalogSnapshotGeneration || !storage_.getTeamById(teamId)) {
+                if (errorCallback) errorCallback();
                 return;
+            }
             UserProfileService::instance(*backend).ensureStatuses(directUserIds,
-                [this, sessionGuard, generation, teamId, statePtr, callback, storeResponse] {
-                    if (!sessionGuard || generation != catalogSnapshotGeneration
-                        || !storage_.getTeamById(teamId))
+                [this, sessionGuard, generation, teamId, statePtr, callback, errorCallback, storeResponse] {
+                    if (!sessionGuard) return;
+                    if (generation != catalogSnapshotGeneration || !storage_.getTeamById(teamId)) {
+                        if (errorCallback) errorCallback();
                         return;
+                    }
                     if (storeResponse) {
                         categoriesByTeam.insert(teamId, *statePtr);
                         rebuildMutedCategoryIndex();
@@ -1659,7 +1663,7 @@ void ConversationsManager::retrieveCategories(BackendTeam& team,
                         }
                     }
 
-                    storeCategories(teamId, std::move(state), callback, storeResponse);
+                    storeCategories(teamId, std::move(state), callback, errorCallback, storeResponse);
                 }));
         });
     });

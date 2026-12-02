@@ -192,7 +192,7 @@ private:
     void finishPreferenceLoad();
     void storeCategories(QString teamId, SidebarTeamState state,
                          std::function<void(const SidebarTeamState&)> callback,
-                         bool storeResponse);
+                         std::function<void()> errorCallback, bool storeResponse);
     void rebuildMutedCategoryIndex();
 
     Storage& storage_;

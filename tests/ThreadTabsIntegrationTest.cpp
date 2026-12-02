@@ -149,6 +149,7 @@ public:
     bool threadSnapshotFixture = false;
     bool failUnreadThreadSnapshot = false;
     bool emptyThreadSnapshot = false;
+    bool malformedCategorySnapshot = false;
     Server()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -207,7 +208,7 @@ public:
                         body = QJsonDocument(channels).toJson(QJsonDocument::Compact);
                     } else if (startupChannels && url.path().endsWith("/channels/categories")) {
                         ++sidebarCategoryRequests;
-                        body = secondChannel
+                        body = malformedCategorySnapshot ? QByteArray(R"({"categories":[{"type":"custom"}],"order":[]})") : secondChannel
                             ? R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel","channel_other"]}],"order":["dm"]})"
                             : R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}],"order":["dm"]})";
                     }
@@ -1414,6 +1415,38 @@ private slots:
         emit backend.onNewPost(*channel, *rootPost);
         QVERIFY(sidebar.isChannelUnread(*channel));
         QVERIFY(sidebar.hasUnreadMention(channel->id));
+    }
+
+    void invalidCategorySnapshotKeepsCachedSidebar()
+    {
+        Server server;
+        server.startupChannels = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-fixture"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        auto& storage = session->getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+        auto& conversations = account.conversations();
+        bool loaded = false;
+        conversations.retrieveCategories(*team, [&](const SidebarTeamState&) { loaded = true; });
+        QTRY_VERIFY(loaded);
+        QVERIFY(conversations.teamState("team")->category("dm"));
+
+        server.malformedCategorySnapshot = true;
+        bool rejected = false;
+        bool accepted = false;
+        conversations.retrieveCategories(*team,
+            [&](const SidebarTeamState&) { accepted = true; },
+            [&] { rejected = true; });
+        QTRY_VERIFY(rejected || accepted);
+        QVERIFY(rejected);
+        QVERIFY(!accepted);
+        QVERIFY(conversations.teamState("team")->category("dm"));
     }
 
     void failedThreadSnapshotDoesNotDiscardUnreadState()

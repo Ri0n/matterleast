@@ -364,14 +364,9 @@ private slots:
 
         // No user status signal: the replacement service must drive this
         // already materialized dialog's refresh.
-        QJsonObject data = userJson();
-        data.insert(QStringLiteral("props"), QJsonObject{
-            {QStringLiteral("customStatus"), QString::fromUtf8(
-                QJsonDocument(QJsonObject{{"emoji", "coffee"}, {"text", "Reconnected"}})
-                    .toJson(QJsonDocument::Compact))}
-        });
-        auto* updated = account.storage()->addUser(data);
-        QCOMPARE(updated, user);
+        user->props.customStatus.emoji = QStringLiteral("coffee");
+        user->props.customStatus.text = QStringLiteral("Reconnected");
+        QVERIFY(status->text() != QStringLiteral("Reconnected"));
         emit UserProfileService::instance(*session).profileResolved(user->id);
         QCOMPARE(status->text(), QStringLiteral("Reconnected"));
     }
