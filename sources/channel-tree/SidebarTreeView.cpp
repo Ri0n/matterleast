@@ -20,7 +20,7 @@ SidebarTreeRow::SidebarTreeRow(SidebarTreeRow* parent, const QStringList& text)
 
 SidebarTreeView* SidebarTreeRow::treeView() const
 {
-    return ownerModel() ? qobject_cast<SidebarTreeView*>(ownerModel()->parent()) : nullptr;
+    return ownerModel() ? qobject_cast<SidebarTreeView*>(ownerModel()->QObject::parent()) : nullptr;
 }
 
 bool SidebarTreeRow::isExpanded() const
