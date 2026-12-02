@@ -242,8 +242,8 @@ private slots:
         QFETCH(QString, emoji);
         QFETCH(QString, text);
         QFETCH(QString, duration);
-        Backend backend;
-        CustomStatusEditorDialog editor(backend, {});
+        EmojiRegistry registry;
+        CustomStatusEditorDialog editor(registry, nullptr, {});
         editor.show();
         QCoreApplication::processEvents();
 
@@ -263,8 +263,8 @@ private slots:
 
     void recentStatusesAreSelectableAndRemovable()
     {
-        Backend backend;
-        CustomStatusEditorDialog editor(backend, {});
+        EmojiRegistry registry;
+        CustomStatusEditorDialog editor(registry, nullptr, {});
         BackendUserCustomStatus recent;
         recent.emoji = QStringLiteral("calendar");
         recent.text = QStringLiteral("In a meeting");
@@ -312,11 +312,11 @@ private slots:
 
     void inlineEmojiActionAndCompactScrollLayout()
     {
-        Backend backend;
+        EmojiRegistry registry;
         BackendUserCustomStatus initial;
         initial.emoji = QStringLiteral("calendar");
         initial.text = QStringLiteral("Working");
-        CustomStatusEditorDialog editor(backend, initial);
+        CustomStatusEditorDialog editor(registry, nullptr, initial);
         editor.show();
         QCoreApplication::processEvents();
 

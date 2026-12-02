@@ -37,8 +37,6 @@ class EmojiPickerWidget final : public QWidget
 
 public:
     explicit EmojiPickerWidget(QWidget* parent = nullptr);
-    explicit EmojiPickerWidget(Backend& backend, QWidget* parent = nullptr);
-    void setBackend(Backend* backend);
     void setContext(EmojiRegistry* registry, Backend* session);
 
     void prepare();

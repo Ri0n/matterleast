@@ -317,7 +317,7 @@ PostWidget::PostWidget(Account& account,
         connect(reactionAffordance_, &QPushButton::clicked, this, [this] {
             if (!session()) return;
             QPointer<PostWidget> guard(this);
-            ChooseEmojiDialog::showFor(*session(), *this, [guard](Emoji emoji) {
+            ChooseEmojiDialog::showFor(emojiRegistry(), session(), *this, [guard](Emoji emoji) {
                 if (guard && guard->session())
                     guard->session()->addPostReaction(guard->post.id, emoji.name);
             });

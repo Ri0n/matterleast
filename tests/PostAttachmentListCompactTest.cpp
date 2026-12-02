@@ -60,7 +60,6 @@ private slots:
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-widget-test"));
         auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         const QByteArray payload("batch saved attachment");
@@ -119,7 +118,6 @@ private slots:
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-test"));
         auto session = AccountTestSession::create(account);
-        Backend& backend = *session;
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         auto& service = account.attachments();

@@ -282,12 +282,6 @@ QString customEmojiImagePath(const QString& value)
 
 } // namespace
 
-EmojiPickerWidget::EmojiPickerWidget(Backend& backend, QWidget* parent)
-    : EmojiPickerWidget(parent)
-{
-    setBackend(&backend);
-}
-
 EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
     : QWidget(parent)
 {
@@ -380,11 +374,6 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
             updateSearchResults(searchEdit_->text());
         }
     });
-}
-
-void EmojiPickerWidget::setBackend(Backend* backend)
-{
-    setContext(backend ? &backend->emojiRegistry() : nullptr, backend);
 }
 
 void EmojiPickerWidget::setContext(EmojiRegistry* registry, Backend* session)

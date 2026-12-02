@@ -2,6 +2,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
+#include "backend/emoji/EmojiInfo.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -59,7 +60,8 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(user, &BackendUser::onStatusChanged, context, refresh);
     connect(user, &BackendUser::onAvatarChanged, context, refresh);
     connect(source, &Backend::onOwnCustomStatusChanged, context, refresh);
-    connect(&source->emojiRegistry(), &EmojiRegistry::customEmojiAdded, context, refresh);
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source)))
+        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, context, refresh);
     connect(source, &QObject::destroyed, context, [this] { setProfileBackend(nullptr); });
     const auto connectionChanged = [avatar](WebSocketConnector::ConnectionState state) {
         using Indicator = PresenceAvatarLabel::ConnectionIndicatorState;
@@ -106,15 +108,17 @@ void MainWindow::refreshProfileHeader()
         ui->statusLabel->setText(custom.text.isEmpty() ? user->status : custom.text);
         return;
     }
-    auto& registry = source->emojiRegistry();
-    const auto presentation = registry.resolveByName(custom.emoji);
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(source));
+    auto* registry = account ? &account->emojiRegistry() : nullptr;
+    const auto presentation = registry ? registry->resolveByName(custom.emoji)
+                                       : EmojiInfo::resolveBuiltInByName(custom.emoji);
     QString icon = presentation ? presentation->unicodeString
                                 : QStringLiteral(":%1:").arg(custom.emoji.toHtmlEscaped());
     if (icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
         icon = EmojiPresentation::normalizeHtml(
             icon, _defaultProfileStatusFont,
             emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::Reaction,
-            &registry);
+            registry);
     } else {
         icon = icon.toHtmlEscaped();
     }
@@ -191,9 +195,12 @@ void MainWindow::on_usericon_label_clicked()
     QAction* setCustom = menu.addAction(tr("Set a custom status…"));
     connect(setCustom, &QAction::triggered, this, [this, source] {
         if (!source || !source->getStorage().loginUser) return;
-        CustomStatusEditorDialog editor(*source,
+        auto* account = navigationAccount(ui->channelList->accountIdForBackend(source.data()));
+        if (!account) return;
+        CustomStatusEditorDialog editor(account->emojiRegistry(), source.data(),
                                         source->getLoginUser().props.customStatus, this);
         connect(source, &QObject::destroyed, &editor, &QDialog::reject);
+        connect(source, &Backend::sessionEnding, &editor, &QDialog::reject);
         QPointer<CustomStatusEditorDialog> editorGuard(&editor);
         QPointer<MainWindow> mainWindowGuard(this);
         editor.setRemoveRecentCallback(
