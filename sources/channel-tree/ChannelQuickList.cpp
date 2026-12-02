@@ -604,7 +604,8 @@ void ChannelQuickList::refresh()
 
     for (const Candidate& candidate : std::as_const(candidates)) {
         Backend* owner = sources_.backend(candidate.accountId);
-        if (!owner || !desired.contains(candidate.key)) continue;
+        auto* account = sources_.account(candidate.accountId);
+        if (!owner || !account || !desired.contains(candidate.key)) continue;
         const FollowingModel::Entry& entry = candidate.entry;
         auto* item = rows.place(candidate.key, row++);
         item->setData(0, SidebarItem::AccountIdRole, candidate.accountId);
@@ -637,7 +638,7 @@ void ChannelQuickList::refresh()
                     item->setData(0, SidebarItem::PresenceRole, user->status);
                     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                                   UserStatusEmoji::pixmap(
-                                      owner->emojiRegistry(), *user, 18, font()));
+                                      account->emojiRegistry(), *user, 18, font()));
                     sources_.observeUser(candidate.accountId, *user);
                 } else {
                     item->setIcon(0, QIcon());
@@ -679,7 +680,8 @@ void ChannelQuickList::refresh()
 void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendUser& user)
 {
     auto* owner = sources_.backend(accountId);
-    if (!owner || refreshing_) return;
+    auto* account = sources_.account(accountId);
+    if (!owner || !account || refreshing_) return;
 
     BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
     if (!channel) {
@@ -697,7 +699,7 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
     item->setData(0, SidebarItem::PresenceRole, user.status);
     item->setData(0, SidebarItem::CustomStatusEmojiRole,
                   UserStatusEmoji::pixmap(
-                      owner->emojiRegistry(), user, 18, font()));
+                      account->emojiRegistry(), user, 18, font()));
     item->setIcon(0, QIcon(avatarPixmap(user.avatar)));
     viewport()->update();
 }

@@ -622,8 +622,7 @@ void AttentionList::refresh()
                         });
                 } else {
                     item->setIcon(0, QIcon(avatarPixmap(user->avatar)));
-                    if (auto* account = _accountManager ? _accountManager->account(display.accountId) : nullptr;
-                         account && account->avatars())
+                    if (account->avatars())
                         account->avatars()->ensureAvatar(*user);
                 }
             } else {
