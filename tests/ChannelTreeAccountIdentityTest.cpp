@@ -6,6 +6,7 @@
 #include "channel-tree/ChannelTreeItem.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "channel-tree/team-item/GroupTeamItem.h"
 #include <QJsonObject>
@@ -87,29 +88,35 @@ private slots:
 
     void combinedSearchUpdatesEachBackendWithoutModelReset()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
 
         tree.setConversationSearchTerm(QStringLiteral("engineering"));
-        QVERIFY(ConversationsManager::instance(first).conversationSearchActive());
-        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
+        QVERIFY(firstAccount.conversations().conversationSearchActive());
+        QVERIFY(secondAccount.conversations().conversationSearchActive());
         tree.setConversationSearchTerm(QString());
-        QVERIFY(!ConversationsManager::instance(first).conversationSearchActive());
-        QVERIFY(!ConversationsManager::instance(second).conversationSearchActive());
+        QVERIFY(!firstAccount.conversations().conversationSearchActive());
+        QVERIFY(!secondAccount.conversations().conversationSearchActive());
         QCOMPARE(resets.count(), 0);
     }
 
     void failedAdmissionReportsExactAccount()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         QSignalSpy completed(&tree, &ChannelTree::storedChannelOpenFinished);
         tree.openStoredChannelForAccount(QStringLiteral("same-id"), QStringLiteral("b"));
         tree.openStoredChannelForAccount(QStringLiteral("same-id"), QStringLiteral("a"));
@@ -122,11 +129,16 @@ private slots:
 
     void teamExecutionContextDoesNotLeakAcrossAccounts()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         auto& a = first.getStorage();
         auto& b = second.getStorage();
         QVERIFY(a.addTeam({{"id", "same-team"}}));
@@ -148,8 +160,13 @@ private slots:
 
     void backendBindingsAreAccountQualified()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         ChannelTree tree;
         auto* firstRow = new QTreeWidgetItem(&tree);
         auto* secondRow = new QTreeWidgetItem(&tree);
@@ -158,9 +175,9 @@ private slots:
         firstRow->setData(0, SidebarItem::IdRole, QStringLiteral("same-id"));
         secondRow->setData(0, SidebarItem::IdRole, QStringLiteral("same-id"));
 
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
+        QVERIFY(tree.registerAccount(firstAccount));
         QVERIFY(!tree.registerAccountBackend(QStringLiteral("a"), second));
         QVERIFY(!tree.registerAccountBackend(QStringLiteral("c"), first));
         QVERIFY(tree.backendForAccount(QString()) == nullptr);
@@ -176,34 +193,38 @@ private slots:
         tree.unregisterAccountBackend(QStringLiteral("a"), &first);
         QVERIFY(tree.backendForRow(firstRow) == nullptr);
         QCOMPARE(tree.backendForRow(secondRow), &second);
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
+        QVERIFY(tree.registerAccount(firstAccount));
     }
 
-    void singleAccountFallbackBecomesAmbiguousWithSecondBackend()
+    void unqualifiedRoutingIsLimitedToSingleAccountViews()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         ChannelTree tree;
-        // The original widget still supports unqualified callers as long
-        // as exactly one Backend is represented.
-        tree.backendForSidebar = &first;
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("a")));
+        // A single-account view has one unambiguous route.
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.backendForAccount(QString()), &first);
         QCOMPARE(tree.backendForAccount(QStringLiteral("a")), &first);
         QCOMPARE(tree.backendInstance(), &first);
 
-        // Adding a server must not silently route an unqualified lookup to
-        // the previously bound primary account, even if its ID is unchanged.
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        // A merged view must not route unqualified actions to the primary.
+        QVERIFY(tree.registerAccount(secondAccount));
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QVERIFY(tree.backendForAccount(QString()) == nullptr);
         QVERIFY(tree.backendInstance() == nullptr);
         QCOMPARE(tree.backendForAccount(QStringLiteral("a")), &first);
         QCOMPARE(tree.backendForAccount(QStringLiteral("b")), &second);
 
-        // Removing the second Backend restores the legacy single-server
-        // behavior without reconstructing or resetting the tree.
+        // Returning to a single-account view restores the unique route.
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
         tree.unregisterAccountBackend(QStringLiteral("b"), &second);
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.backendForAccount(QString()), &first);
         QCOMPARE(tree.backendInstance(), &first);
         QCOMPARE(resets.count(), 0);
@@ -212,8 +233,7 @@ private slots:
 
     void accountCatalogKeepsCanonicalChannelsAcrossTeams()
     {
-        Backend backend;
-        auto& storage = backend.getStorage();
+        Storage storage;
         storage.addUser({{QStringLiteral("id"), QStringLiteral("self")},
                          {QStringLiteral("username"), QStringLiteral("self")}}, true);
         QVERIFY(storage.addTeam({{QStringLiteral("id"), QStringLiteral("team-1")}}));
@@ -258,13 +278,12 @@ private slots:
 
     void storedConversationAdmissionOnlyNotifiesActualCategoryChanges()
     {
-        Backend backend;
-        auto& storage = backend.getStorage();
+        Storage storage;
         storage.addUser({{"id", "self"}, {"username", "self"}}, true);
         auto* group = storage.addOwnChannel({
             {"id", "group"}, {"type", "G"}, {"display_name", "Group"}});
         QVERIFY(group);
-        auto& sidebar = ConversationsManager::instance(backend);
+        ConversationsManager sidebar(storage);
         for (const QString& teamId : {QStringLiteral("team-a"), QStringLiteral("team-b")}) {
             SidebarCategory direct;
             direct.id = QStringLiteral("direct");
@@ -300,8 +319,7 @@ private slots:
 
     void sharedVisibilityUsesAccountCatalogAndCapsReadHistory()
     {
-        Backend backend;
-        auto& storage = backend.getStorage();
+        Storage storage;
         storage.addUser({{QStringLiteral("id"), QStringLiteral("self")},
                          {QStringLiteral("username"), QStringLiteral("self")}}, true);
 
@@ -315,7 +333,7 @@ private slots:
                  QStringLiteral("self, user-%1").arg(i)},
                 {QStringLiteral("last_post_at"), 1000 + i}}));
         }
-        const auto& sidebar = ConversationsManager::instance(backend);
+        ConversationsManager sidebar(storage);
         const QStringList visible = sidebar.visibleDirectConversationIds();
         QCOMPARE(visible.size(), 40);
         QCOMPARE(visible.first(), QStringLiteral("group-44"));
@@ -331,7 +349,7 @@ private slots:
 
         // A matching directory search must not be constrained to the 40
         // most recent conversations or to any team's sidebar categories.
-        ConversationsManager::instance(backend).setConversationSearchTerm(
+        sidebar.setConversationSearchTerm(
             QStringLiteral("user-0"));
         const QStringList matches = sidebar.visibleDirectConversationIds();
         QCOMPARE(matches.size(), 1);
@@ -340,10 +358,13 @@ private slots:
 
     void mergedViewRejectsUnqualifiedActionsWithOnlyOneBackendOnline()
     {
-        Backend first;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        Backend& first = *firstSession;
         ChannelTree tree;
-        tree.backendForSidebar = &first;
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("a")));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         QCOMPARE(tree.backendInstance(), &first);
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QVERIFY(tree.backendForAccount(QString()) == nullptr);
@@ -366,19 +387,22 @@ private slots:
 
     void searchOnlyTouchesVisibleAccounts()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         tree.setConversationSearchTerm(QStringLiteral("foo"));
-        QVERIFY(ConversationsManager::instance(first).conversationSearchActive());
-        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
+        QVERIFY(firstAccount.conversations().conversationSearchActive());
+        QVERIFY(secondAccount.conversations().conversationSearchActive());
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
         tree.setConversationSearchTerm(QString());
-        QVERIFY(!ConversationsManager::instance(first).conversationSearchActive());
-        QVERIFY(ConversationsManager::instance(second).conversationSearchActive());
+        QVERIFY(!firstAccount.conversations().conversationSearchActive());
+        QVERIFY(secondAccount.conversations().conversationSearchActive());
     }
 
     void accountRootTransitionsPreserveTeamOrder()
@@ -495,12 +519,16 @@ private slots:
 
     void contextMenusUseOwningAccountWithCollidingIds()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& second = *secondSession;
         ChannelTree tree;
-        tree.backendForSidebar = &first;
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("a")));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
+        QVERIFY(tree.registerAccount(secondAccount));
 
         int firstCalls = 0;
         int secondCalls = 0;
@@ -532,11 +560,16 @@ private slots:
 
     void sidebarEventsAffectOnlyTheirOriginatingAccount()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         auto* a = new DirectChannelItem(first.getStorage(), nullptr);
         auto* b = new DirectChannelItem(second.getStorage(), nullptr);
         for (const auto& entry : {qMakePair(static_cast<QTreeWidgetItem*>(a), QStringLiteral("a")),
@@ -550,8 +583,8 @@ private slots:
 
         tree.populateSidebars(first);
         tree.populateSidebars(second);
-        auto& firstSidebar = ConversationsManager::instance(first);
-        auto& secondSidebar = ConversationsManager::instance(second);
+        auto& firstSidebar = firstAccount.conversations();
+        auto& secondSidebar = secondAccount.conversations();
         emit secondSidebar.channelMutedChanged(QStringLiteral("shared-remote-id"), true);
         QVERIFY(!a->data(0, SidebarItem::MutedRole).toBool());
         QVERIFY(b->data(0, SidebarItem::MutedRole).toBool());
@@ -565,43 +598,10 @@ private slots:
         QVERIFY(!b->data(0, SidebarItem::MutedRole).toBool());
     }
 
-    void bindsExistingRowsWithoutReplacingTheModel()
-    {
-        ChannelTree tree;
-        auto* team = new QTreeWidgetItem(&tree);
-        team->setData(0, SidebarItem::KindRole, int(SidebarItem::Team));
-        team->setData(0, SidebarItem::IdRole, QStringLiteral("team"));
-        auto* category = addRow(team, SidebarItem::Category,
-                                QStringLiteral("category"));
-        auto* channel = addRow(category, SidebarItem::Channel,
-                               QStringLiteral("channel"));
-
-        QAbstractItemModel* originalModel = tree.model();
-        QSignalSpy resets(originalModel, &QAbstractItemModel::modelReset);
-        QSignalSpy updates(originalModel, &QAbstractItemModel::dataChanged);
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("account-a")));
-        QCOMPARE(tree.model(), originalModel);
-        QCOMPARE(tree.boundAccountId(), QStringLiteral("account-a"));
-        verifyBranch(team, QStringLiteral("account-a"));
-        const int applied = updates.count();
-        QVERIFY(applied >= 3);
-        QCOMPARE(resets.count(), 0);
-
-        // A reentrant login/view activation must neither repaint unchanged
-        // account roles nor re-materialize the tested ChannelTree rows.
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("account-a")));
-        QCOMPARE(updates.count(), applied);
-        QCOMPARE(channel, category->child(0));
-        QVERIFY(!tree.bindSingleAccount(QStringLiteral("account-b")));
-        QCOMPARE(tree.boundAccountId(), QStringLiteral("account-a"));
-        verifyBranch(team, QStringLiteral("account-a"));
-        QCOMPARE(resets.count(), 0);
-    }
-
     void incomingRowsAndMovedBranchesKeepAccountIdentity()
     {
         ChannelTree tree;
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("account-a")));
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
         QSignalSpy resets(tree.model(), &QAbstractItemModel::modelReset);
 
         // A server snapshot can insert a subtree that was built off-tree.
@@ -639,17 +639,14 @@ private slots:
         QCOMPARE(resets.count(), 0);
     }
 
-    void liveRowIndexesSurviveBindingAndScopeCollidingChannelIds()
+    void liveRowIndexesScopeCollidingChannelIds()
     {
         ChannelTree tree;
+        QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("account-a")}));
         auto* rowA = new QTreeWidgetItem(&tree);
         rowA->setData(0, SidebarItem::KindRole, int(SidebarItem::Channel));
         rowA->setData(0, SidebarItem::IdRole, QStringLiteral("same-channel"));
         tree.addChannelToItem(QStringLiteral("same-channel"), rowA);
-        QVERIFY(tree.channelToItemMap.contains({QString(), QStringLiteral("same-channel")}));
-        auto* const original = rowA;
-        QVERIFY(tree.bindSingleAccount(QStringLiteral("account-a")));
-        QCOMPARE(rowA, original);
         QVERIFY(!tree.channelToItemMap.contains({QString(), QStringLiteral("same-channel")}));
         QVERIFY(tree.channelToItemMap.contains(
             {QStringLiteral("account-a"), QStringLiteral("same-channel")}));
@@ -679,8 +676,13 @@ private slots:
 
     void accountRootsSynchronizeLoadedTeamsWithoutExtraModel()
     {
-        Backend a;
-        Backend b;
+        AccountManager manager;
+        auto& aAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& bAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto aSession = AccountTestSession::create(aAccount);
+        auto bSession = AccountTestSession::create(bAccount);
+        Backend& a = *aSession;
+        Backend& b = *bSession;
         auto* teamA = a.getStorage().addTeam({
             {QStringLiteral("id"), QStringLiteral("same-team")},
             {QStringLiteral("display_name"), QStringLiteral("Alpha")}});
@@ -692,8 +694,8 @@ private slots:
         ChannelTree tree;
         QAbstractItemModel* const originalModel = tree.model();
         QSignalSpy resets(originalModel, &QAbstractItemModel::modelReset);
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), a));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), b));
+        QVERIFY(tree.registerAccount(aAccount));
+        QVERIFY(tree.registerAccount(bAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(tree.topLevelItemCount(), 3); // two accounts + shared DM/GM
         QCOMPARE(tree.topLevelItem(2)->data(0, SidebarItem::KindRole).toInt(),
@@ -714,8 +716,13 @@ private slots:
 
     void removedTeamIsDetachedBeforeItemDestruction()
     {
-        Backend a;
-        Backend b;
+        AccountManager manager;
+        auto& aAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& bAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto aSession = AccountTestSession::create(aAccount);
+        auto bSession = AccountTestSession::create(bAccount);
+        Backend& a = *aSession;
+        Backend& b = *bSession;
         const QString accountA = QStringLiteral("a");
         const QString accountB = QStringLiteral("b");
         const QString teamId = QStringLiteral("same-team");
@@ -728,8 +735,8 @@ private slots:
         ChannelTree tree;
         auto* const model = tree.model();
         QSignalSpy resets(model, &QAbstractItemModel::modelReset);
-        QVERIFY(tree.registerAccountBackend(accountA, a));
-        QVERIFY(tree.registerAccountBackend(accountB, b));
+        QVERIFY(tree.registerAccount(aAccount));
+        QVERIFY(tree.registerAccount(bAccount));
         QVERIFY(tree.setVisibleAccountRoots({accountA, accountB}));
         auto* const rootA = tree.topLevelItem(0);
         auto* const rootB = tree.topLevelItem(1);
@@ -765,8 +772,13 @@ private slots:
 
     void mergedViewReusesOriginalTreeAndRoutesByAccount()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         auto setup = [](Backend& backend, const QString& title) {
             auto& storage = backend.getStorage();
             storage.addUser({{QStringLiteral("id"), QStringLiteral("self")},
@@ -786,8 +798,8 @@ private slots:
         ChannelTree tree;
         QAbstractItemModel* const originalModel = tree.model();
         QSignalSpy resets(originalModel, &QAbstractItemModel::modelReset);
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         QVERIFY(tree.setVisibleAccountRoots(
             {QStringLiteral("a"), QStringLiteral("b")}));
 
@@ -843,11 +855,14 @@ private slots:
 
     void mergedVirtualDestinationsRetainTheirOwningAccount()
     {
-        Backend a;
-        Backend b;
+        AccountManager manager;
+        auto& aAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& bAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto aSession = AccountTestSession::create(aAccount);
+        auto bSession = AccountTestSession::create(bAccount);
         ChannelTree tree;
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), a));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), b));
+        QVERIFY(tree.registerAccount(aAccount));
+        QVERIFY(tree.registerAccount(bAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         auto* team = addRow(tree.topLevelItem(1), SidebarItem::Team,
                             QStringLiteral("team-b"));
@@ -859,10 +874,8 @@ private slots:
         saved->setData(0, SidebarItem::DestinationRole,
                        int(SidebarItem::SavedDestination));
         QSignalSpy shared(&tree, &ChannelTree::virtualDestinationRequestedForAccount);
-        QSignalSpy legacy(&tree, &ChannelTree::virtualDestinationRequested);
         tree.setCurrentItem(saved);
         QCOMPARE(shared.count(), 1);
-        QCOMPARE(legacy.count(), 0);
         QCOMPARE(shared.at(0).at(0).toString(), QStringLiteral("b"));
         QCOMPARE(shared.at(0).at(1).toInt(), int(SidebarItem::SavedDestination));
         QCOMPARE(shared.at(0).at(2).toString(), QStringLiteral("team-b"));
@@ -870,8 +883,13 @@ private slots:
 
     void mergedConversationsReuseChannelTreeRowsAndViewLocalSorting()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& firstAccount = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& secondAccount = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(firstAccount);
+        auto secondSession = AccountTestSession::create(secondAccount);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         auto prepare = [](Backend& backend, const QString& title, int at) {
             auto& storage = backend.getStorage();
             storage.addUser({{QStringLiteral("id"), QStringLiteral("self")},
@@ -881,15 +899,14 @@ private slots:
                 {QStringLiteral("type"), QStringLiteral("G")},
                 {QStringLiteral("display_name"), title},
                 {QStringLiteral("last_post_at"), at}}));
-            ConversationsManager::instance(backend);
         };
         prepare(first, QStringLiteral("Zebra"), 300);
         prepare(second, QStringLiteral("Alpha"), 100);
         ChannelTree tree;
         auto* const model = tree.model();
         QSignalSpy resets(model, &QAbstractItemModel::modelReset);
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("a"), first));
-        QVERIFY(tree.registerAccountBackend(QStringLiteral("b"), second));
+        QVERIFY(tree.registerAccount(firstAccount));
+        QVERIFY(tree.registerAccount(secondAccount));
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a"), QStringLiteral("b")}));
         QCOMPARE(tree.topLevelItemCount(), 3);
         QTreeWidgetItem* root = tree.topLevelItem(2);
@@ -915,13 +932,13 @@ private slots:
         QCOMPARE(opened.takeFirst().at(0).toString(), QStringLiteral("b"));
         // Cached account-wide search affects the same rows, without a second
         // QAbstractItemModel or a modelReset. Restore the other account later.
-        ConversationsManager::instance(first).setConversationSearchTerm(
+        firstAccount.conversations().setConversationSearchTerm(
             QStringLiteral("Zebra"));
-        ConversationsManager::instance(second).setConversationSearchTerm(
+        secondAccount.conversations().setConversationSearchTerm(
             QStringLiteral("Zebra"));
         QCOMPARE(root->childCount(), 1);
         QCOMPARE(root->child(0), zebra);
-        ConversationsManager::instance(second).setConversationSearchTerm({});
+        secondAccount.conversations().setConversationSearchTerm({});
         QCOMPARE(root->childCount(), 2);
         QCOMPARE(root->child(1), zebra);
         QVERIFY(tree.setVisibleAccountRoots({QStringLiteral("a")}));
@@ -934,8 +951,8 @@ private slots:
     {
         ChannelTree alpha;
         ChannelTree beta;
-        QVERIFY(alpha.bindSingleAccount(QStringLiteral("alpha")));
-        QVERIFY(beta.bindSingleAccount(QStringLiteral("beta")));
+        QVERIFY(alpha.setVisibleAccountRoots({QStringLiteral("alpha")}));
+        QVERIFY(beta.setVisibleAccountRoots({QStringLiteral("beta")}));
 
         auto* first = new QTreeWidgetItem(&alpha);
         auto* second = new QTreeWidgetItem(&beta);

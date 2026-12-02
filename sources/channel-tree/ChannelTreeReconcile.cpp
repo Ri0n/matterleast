@@ -172,10 +172,9 @@ void ChannelTree::reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
                                        const SidebarTeamState& state)
 {
     const QString accountId = accountIdForBackend(&backend);
-    auto* account = accountForId(accountId);
-    auto& sidebar = account ? account->conversations() : ConversationsManager::instance(backend);
-    if (&teamItem.storage == &backend.getStorage())
-        reconcileTeamSidebar(accountId, sidebar, teamItem, state);
+    const auto context = sidebarContext(accountId);
+    if (context.model && &teamItem.storage == context.storage)
+        reconcileTeamSidebar(accountId, *context.model, teamItem, state);
 }
 
 void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,

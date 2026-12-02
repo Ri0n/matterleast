@@ -14,7 +14,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& channelId)
 {
     if (_visibleAccountRootIds.size() > 1)
         return;
-    ensureGroupChannelDisplayName(_boundAccountId, channelId);
+    ensureGroupChannelDisplayName(boundAccountId(), channelId);
 }
 
 void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
@@ -22,7 +22,7 @@ void ChannelTree::ensureGroupChannelDisplayName(const QString& accountId,
 {
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelId};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
     Backend* owner = backendForAccount(key.first);
     if (!owner || channelId.isEmpty())
         return;

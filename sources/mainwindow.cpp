@@ -996,9 +996,6 @@ void MainWindow::refreshChannelUnreadFilter()
     const auto resolve = [tree](const QString& id) -> FilterContext {
         if (auto* account = tree->accountForId(id))
             return {account->storage(), &account->conversations()};
-        // Compatibility for standalone widget fixtures.
-        if (auto* owner = tree->backendForAccount(id))
-            return {&owner->getStorage(), &ConversationsManager::instance(*owner)};
         return {};
     };
     const auto filterChannel = [&](QTreeWidgetItem* row, const FilterContext& context,

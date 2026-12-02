@@ -25,8 +25,7 @@ void ChannelTree::refreshCurrentChannelReadState(QTreeWidgetItem* item)
     if (!page || page->getChannel().id != channelId)
         return;
     auto* account = accountForId(item->data(0, ItemAccountIdRole).toString());
-    if (account ? page->account() != account
-                : !page->session() || backendForRow(item) != page->session())
+    if (!account || page->account() != account)
         return;
 
     // Selection/presentation is only a trigger to inspect the concrete viewport.

@@ -98,12 +98,8 @@ public:
 	ChannelTree (QWidget* parent = nullptr);
 	virtual ~ChannelTree ();
 public:
-    // The existing QWidget tree belongs to one Backend. Stamp its existing
-    // model rows with that Backend's durable local account ID; never rebind
-    // it to a different account (that requires a separate presentation).
-    bool bindSingleAccount(const QString& accountId);
-    QString boundAccountId() const { return _visibleAccountRootIds.size() == 1
-        ? _visibleAccountRootIds.front() : _boundAccountId; }
+    // Unqualified operations are valid only in a single-account view.
+    QString boundAccountId() const;
     QStringList visibleAccountRoots() const { return _visibleAccountRootIds; }
     bool accountVisible(const QString& id) const { return _visibleAccountRootIds.isEmpty()
         || _visibleAccountRootIds.contains(id); }
@@ -175,7 +171,7 @@ public:
         if (_visibleAccountRootIds.size() > 1)
             return;
         // Old Recent/Attention widgets belong to a single-account window.
-        showChannelContextMenuForAccount(channelID, _boundAccountId, globalPos);
+        showChannelContextMenuForAccount(channelID, boundAccountId(), globalPos);
     }
 
     // Merged projections must supply the originating account: remote
@@ -186,7 +182,7 @@ public:
     {
         if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
             return;
-        const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId,
+        const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId,
                             channelID};
         Backend* owner = backendForAccount(key.first);
         if (!owner)
@@ -210,7 +206,6 @@ signals:
     // navigation to the owning account workspace instead of cloning chats.
     void conversationOpenRequested(const QString& accountId, const QString& channelId);
     void teamSidebarPopulated(const QString& teamId);
-    void virtualDestinationRequested(int destination, const QString& teamId);
     void virtualDestinationRequestedForAccount(const QString& accountId,
                                                int destination, const QString& teamId);
     /** Completion of a stored-channel open that required asynchronous admission/join. */
@@ -240,13 +235,13 @@ private:
     // takes priority for retained/moved items; before login it is unbound.
     ScopedId scopedId(const QString& remoteId) const
     {
-        return {_boundAccountId, remoteId};
+        return {boundAccountId(), remoteId};
     }
     ScopedId scopedId(const QString& remoteId, const QTreeWidgetItem* item) const
     {
         const QString account = item
             ? item->data(0, ItemAccountIdRole).toString() : QString();
-        return {account.isEmpty() ? _boundAccountId : account, remoteId};
+        return {account.isEmpty() ? boundAccountId() : account, remoteId};
     }
     friend class ChannelTreeDragScrollTest;
     friend class ::ChannelTreeAccountIdentityTest;
@@ -356,8 +351,6 @@ private:
     QSet<ScopedId>                      connectedSidebarUsers;
     QSet<Backend*>                      profileSourcesConnected;
     QSet<ScopedId>                        pendingChannelAdmissions;
-    QPointer<Backend>                   backendForSidebar;
-    QString                             _boundAccountId;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;
     QMap<QString, QPointer<Backend>>     _accountBackends;

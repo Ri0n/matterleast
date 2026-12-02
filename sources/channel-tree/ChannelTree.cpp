@@ -151,7 +151,6 @@ public:
 
 ChannelTree::ChannelTree (QWidget* parent)
 :QTreeWidget (parent)
-,backendForSidebar(nullptr)
 ,renderingSidebar(false)
 {
 	connect (this, &QTreeWidget::customContextMenuRequested, this, &ChannelTree::showContextMenu);
@@ -195,7 +194,7 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(model(), &QAbstractItemModel::rowsInserted, this,
             [this](const QModelIndex& parent, int first, int last) {
         const QString accountId = parent.isValid()
-            ? parent.data(ItemAccountIdRole).toString() : _boundAccountId;
+            ? parent.data(ItemAccountIdRole).toString() : boundAccountId();
         if (accountId.isEmpty())
             return;
         for (int row = first; row <= last; ++row) {
@@ -218,39 +217,6 @@ void ChannelTree::tagAccount(QTreeWidgetItem* item, const QString& accountId)
     }
     for (int i = 0; i < item->childCount(); ++i)
         tagAccount(item->child(i), actualId);
-}
-
-bool ChannelTree::bindSingleAccount(const QString& accountId)
-{
-    if (accountId.isEmpty()
-        || (!_boundAccountId.isEmpty() && _boundAccountId != accountId))
-        return false;
-    if (_boundAccountId == accountId)
-        return true;
-    // Preflight the binding before touching any live indices or model roles.
-    if (backendForSidebar && !registerAccountBackend(accountId, *backendForSidebar))
-        return false;
-
-    // Login can bind an already populated sidebar. Re-key live objects in
-    // place; do not reconstruct rows, chat widgets or selection.
-    auto rekey = [&accountId](auto& map) {
-        auto old = std::move(map);
-        map.clear();
-        for (auto it = old.cbegin(); it != old.cend(); ++it)
-            map.insert({accountId, it.key().second}, it.value());
-    };
-    rekey(teamToItemMap);
-    rekey(channelToItemMap);
-    QSet<ScopedId> reboundUsers;
-    for (const ScopedId& entry : connectedSidebarUsers)
-        reboundUsers.insert({accountId, entry.second});
-    connectedSidebarUsers = std::move(reboundUsers);
-    _boundAccountId = accountId;
-    // A login can finish after initial channel rows were materialized.
-    // Reuse them and their ChatArea/selection state; do not rebuild the tree.
-    for (int i = 0; i < topLevelItemCount(); ++i)
-        tagAccount(topLevelItem(i), _boundAccountId);
-    return true;
 }
 
 bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
@@ -419,7 +385,8 @@ bool ChannelTree::registerAccount(Account& account)
 
 bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& backend)
 {
-    if (accountId.isEmpty())
+    auto* account = accountForId(accountId);
+    if (accountId.isEmpty() || !account || account->backend() != &backend)
         return false;
     const auto existing = _accountBackends.constFind(accountId);
     if (existing != _accountBackends.cend()
@@ -429,9 +396,6 @@ bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& back
         if (it.key() != accountId && it.value() == &backend)
             return false;
     }
-    if (accountId == _boundAccountId && backendForSidebar
-        && backendForSidebar != &backend)
-        return false;
     const bool newSource = existing == _accountBackends.cend()
         || existing.value() != &backend;
     _accountBackends.insert(accountId, &backend);
@@ -466,8 +430,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
     // Suspension retires only the session. Keep the same row objects and the
     // account key; a null session cannot be used for network operations.
     if (retainAccountData && accountForId(accountId)) {
-        if (backendForSidebar == it.value())
-            backendForSidebar.clear();
         _accountBackends[accountId].clear();
         refreshMergedConversations();
         return;
@@ -492,9 +454,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
         else
             ++userIt;
     }
-    if (backendForSidebar && (!expected || expected == backendForSidebar)
-        && (accountId == _boundAccountId || expected == backendForSidebar))
-        backendForSidebar = nullptr;
     refreshMergedConversations();
 }
 
@@ -505,8 +464,7 @@ void ChannelTree::setAccountManager(AccountManager& manager)
 
 Account* ChannelTree::accountForId(const QString& accountId) const
 {
-    const QString id = accountId.isEmpty()
-        ? accountIdForBackend(backendForAccount({})) : accountId;
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
     if (_accountManager) {
         if (auto* account = _accountManager->account(id))
             return account;
@@ -514,29 +472,19 @@ Account* ChannelTree::accountForId(const QString& accountId) const
     return _attachedAccounts.value(id).data();
 }
 
+QString ChannelTree::boundAccountId() const
+{
+    if (_visibleAccountRootIds.size() == 1)
+        return _visibleAccountRootIds.front();
+    if (_visibleAccountRootIds.isEmpty() && _accountBackends.size() == 1)
+        return _accountBackends.constBegin().key();
+    return {};
+}
+
 Backend* ChannelTree::backendForAccount(const QString& accountId) const
 {
-    if (accountId.isEmpty()) {
-        if (_visibleAccountRootIds.size() == 1)
-            return backendForAccount(_visibleAccountRootIds.front());
-        if (_visibleAccountRootIds.size() > 1)
-            return nullptr;
-        // Legacy callers can omit the account only while exactly one Backend
-        // owns this presentation. A bound primary account does not make an
-        // unqualified lookup safe once another Backend is registered.
-        Backend* legacy = backendForSidebar.data();
-        if (!legacy)
-            return nullptr;
-        for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-            if (it.value() && it.value() != legacy)
-                return nullptr;
-        }
-        return legacy;
-    }
-    const auto it = _accountBackends.constFind(accountId);
-    if (it != _accountBackends.cend())
-        return it.value();
-    return accountId == _boundAccountId ? backendForSidebar.data() : nullptr;
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
+    return id.isEmpty() ? nullptr : _accountBackends.value(id).data();
 }
 
 Backend* ChannelTree::backendForStorage(const Storage& storage) const
@@ -546,8 +494,7 @@ Backend* ChannelTree::backendForStorage(const Storage& storage) const
         if (owner && &owner->getStorage() == &storage)
             return owner;
     }
-    return backendForSidebar && &backendForSidebar->getStorage() == &storage
-        ? backendForSidebar.data() : nullptr;
+    return nullptr;
 }
 
 Backend* ChannelTree::backendForUser(const BackendUser& user) const
@@ -557,9 +504,7 @@ Backend* ChannelTree::backendForUser(const BackendUser& user) const
         if (owner && owner->getStorage().getUserById(user.id) == &user)
             return owner;
     }
-    return backendForSidebar
-        && backendForSidebar->getStorage().getUserById(user.id) == &user
-        ? backendForSidebar.data() : nullptr;
+    return nullptr;
 }
 
 Backend* ChannelTree::backendForRow(const QTreeWidgetItem* row) const
@@ -581,7 +526,7 @@ QString ChannelTree::accountIdForBackend(const Backend* backend) const
         if (it.value() == backend)
             return it.key();
     }
-    return backend == backendForSidebar ? _boundAccountId : QString();
+    return {};
 }
 
 ChannelTree::~ChannelTree()
@@ -605,9 +550,10 @@ bool ChannelTree::isChannelActive (const BackendChannel& channel)
 
 void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
 {
-    if (!backendForSidebar)
-        backendForSidebar = &backend;
     const ScopedId key {accountIdForBackend(&backend), team.id};
+    auto* account = accountForId(key.first);
+    if (!account || account->backend() != &backend)
+        return;
     TeamItem* teamList = teamToItemMap.value(key, nullptr);
     if (teamList && &teamList->storage != &backend.getStorage())
         return;
@@ -634,7 +580,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
             updateDirectCustomStatus(*user);
         });
         const QPointer<ChannelTree> treeGuard(this);
-        connect(&backend.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
+        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                 &backend, [treeGuard, ownerGuard](const QString& name) {
             if (!treeGuard || !ownerGuard)
                 return;
@@ -687,8 +633,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
                     // The account's own ChannelTree retrieves fresh category
                     // snapshots. A combined View only consumes its cache:
                     // two presenters must not double the server request.
-                    if (ConversationsManager* sidebar =
-                            ConversationsManager::existing(*backendGuard)) {
+                    if (auto* sidebar = sidebarContext(key.first).model) {
                         if (const SidebarTeamState* state =
                                 sidebar->teamState(teamGuard->id)) {
                             if (TeamItem* row = teamToItemMap.value(
@@ -737,8 +682,7 @@ void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
     }
 
     // Account startup owns retrieval; the View only consumes cached data.
-    auto* account = accountForId(accountId);
-    auto* sidebar = account ? &account->conversations() : ConversationsManager::existing(*owner);
+    auto* sidebar = sidebarContext(accountId).model;
     if (!sidebar)
         return;
     observeSidebarSignals(*sidebar);
@@ -778,13 +722,11 @@ void ChannelTree::refreshMergedConversations()
     };
     QVector<Entry> desired;
     for (const QString& accountId : _visibleAccountRootIds) {
-        auto* owner = backendForAccount(accountId);
-        auto* account = accountForId(accountId);
-        if (!owner && !_accountBackends.contains(accountId))
+        if (!_accountBackends.contains(accountId))
             continue;
-        auto* storage = account ? account->storage() : owner ? &owner->getStorage() : nullptr;
-        auto* sidebar = account ? &account->conversations()
-            : owner ? ConversationsManager::existing(*owner) : nullptr;
+        const auto context = sidebarContext(accountId);
+        auto* storage = context.storage;
+        auto* sidebar = context.model;
         if (!storage || !sidebar)
             continue;
         for (const QString& id : sidebar->visibleDirectConversationIds(currentChannelFor(*storage))) {
@@ -863,8 +805,6 @@ QSet<QString> ChannelTree::sidebarAccountIds() const
     QSet<QString> ids;
     for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it)
         ids.insert(it.key());
-    if (backendForSidebar)
-        ids.insert(accountIdForBackend(backendForSidebar.data()));
     return ids;
 }
 
@@ -872,11 +812,6 @@ ChannelTree::SidebarContext ChannelTree::sidebarContext(const QString& accountId
 {
     if (auto* account = accountForId(accountId))
         return {account->id(), account->storage(), &account->conversations()};
-    // Standalone sidebar fixtures still supply a bare Backend.
-    auto* session = backendForAccount(accountId);
-    if (session)
-        return {accountIdForBackend(session), &session->getStorage(),
-                &ConversationsManager::instance(*session)};
     return {};
 }
 
@@ -884,7 +819,7 @@ ChannelTree::SidebarContext ChannelTree::sidebarContextForSignal() const
 {
     const auto* source = sender();
     if (!source)
-        return _visibleAccountRootIds.size() > 1 ? SidebarContext{} : sidebarContext(_boundAccountId);
+        return _visibleAccountRootIds.size() > 1 ? SidebarContext{} : sidebarContext(boundAccountId());
     for (const QString& id : sidebarAccountIds()) {
         const auto context = sidebarContext(id);
         if (context.model == source)
@@ -972,10 +907,10 @@ void ChannelTree::observeSidebarSignals(ConversationsManager& sidebar)
 
 void ChannelTree::populateSidebars(Backend& backend)
 {
-    if (!backendForSidebar)
-        backendForSidebar = &backend;
-    auto& sidebar = ConversationsManager::instance(backend);
-    observeSidebarSignals(sidebar);
+    auto* sidebar = sidebarContext(accountIdForBackend(&backend)).model;
+    if (!sidebar)
+        return;
+    observeSidebarSignals(*sidebar);
 
     for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
         // Multiple servers can legitimately use the same remote team ID.
@@ -990,7 +925,7 @@ void ChannelTree::refreshServerSnapshot()
 {
     if (_visibleAccountRootIds.size() > 1)
         return;
-    refreshServerSnapshotForAccount(_boundAccountId);
+    refreshServerSnapshotForAccount(boundAccountId());
 }
 
 void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
@@ -1001,8 +936,6 @@ void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
 
 void ChannelTree::observeAccountSidebar(Backend& owner)
 {
-    if (!backendForSidebar)
-        backendForSidebar = &owner;
     if (auto* sidebar = sidebarContext(accountIdForBackend(&owner)).model)
         observeSidebarSignals(*sidebar);
 }
@@ -1179,7 +1112,7 @@ ChannelItem* ChannelTree::createDraftsItem(TeamItem& teamItem,
 QTreeWidgetItem* ChannelTree::personalItemForTeam(const QString& teamId,
                                                   const QString& accountId) const
 {
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, teamId};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, teamId};
     TeamItem* teamItem = teamToItemMap.value(key, nullptr);
     if (!teamItem) {
         return nullptr;
@@ -1220,11 +1153,11 @@ ChannelItem* ChannelTree::createChannelItem(const QString& accountId, TeamItem* 
 {
     auto* backend = backendForAccount(accountId);
     auto* account = accountForId(accountId);
-    auto* storage = account ? account->storage() : backend ? &backend->getStorage() : nullptr;
-    if (!storage || &channel.storage != storage)
+    if (!account || &channel.storage != account->storage())
         return nullptr;
-    auto& sidebar = account ? account->conversations() : ConversationsManager::instance(*backend);
-    auto& registry = account ? account->emojiRegistry() : backend->emojiRegistry();
+    auto* storage = account->storage();
+    auto& sidebar = account->conversations();
+    auto& registry = account->emojiRegistry();
     ChannelItem* item = nullptr;
     if (channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel) {
         item = new DirectChannelItem(*storage, nullptr);
@@ -1385,7 +1318,7 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
     Backend* owner = backendForAccount(accountId);
     if (!owner)
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelId};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
     BackendChannel* channel = owner->getStorage().getChannelById(channelId);
     if (!channel) {
         return;
@@ -1454,10 +1387,8 @@ void ChannelTree::activateVirtualDestination(QTreeWidgetItem* item)
         || destination == SidebarItem::DraftsDestination
         || destination == SidebarItem::RecentMentionsDestination) {
         const QString teamId = item->data(0, ItemTeamIdRole).toString();
-        if (!accountId.isEmpty() && (_visibleAccountRootIds.size() > 1 || _boundAccountId.isEmpty()))
-            emit virtualDestinationRequestedForAccount(accountId, destination, teamId);
-        else
-            emit virtualDestinationRequested(destination, teamId);
+        emit virtualDestinationRequestedForAccount(
+            accountId.isEmpty() ? boundAccountId() : accountId, destination, teamId);
         return;
     }
     if (destination != SidebarItem::PersonalDestination) {
@@ -1509,7 +1440,7 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
 {
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelID};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
     Backend* owner = backendForAccount(key.first);
     auto it = channelToItemMap.find(key);
     QTreeWidgetItem* item = nullptr;
@@ -1794,7 +1725,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     } else if (chosen == collapse) {
         QTreeWidgetItem* row = nullptr;
         TeamItem* team = teamToItemMap.value(
-            {accountId.isEmpty() ? _boundAccountId : accountId, teamId}, nullptr);
+            {accountId.isEmpty() ? boundAccountId() : accountId, teamId}, nullptr);
         for (int i = 0; team && i < team->childCount(); ++i) {
             QTreeWidgetItem* candidate = team->child(i);
             if (candidate->data(0, ItemIdRole).toString() == categoryId) {

@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/Storage.h"
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/team-item/GroupTeamItem.h"
@@ -71,9 +72,10 @@ private slots:
         settings->setValue(key, QStringLiteral("team-alpha"));
         QCOMPARE(settings->value<QString>(key), QStringLiteral("team-alpha"));
 
-        Backend backend;
-        // ConversationsManager asynchronously reads current-user preferences.
-        // A bare Backend has no login user, unlike a real MainWindow session.
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("toolbar"));
+        auto session = AccountTestSession::create(account);
+        Backend& backend = *session;
         backend.getStorage().addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("test-user")},
             {QStringLiteral("username"), QStringLiteral("test-user")}
@@ -95,6 +97,8 @@ private slots:
         QVERIFY(toolbarLayout);
         QCOMPARE(toolbarLayout->itemAt(0)->widget(), static_cast<QWidget*>(unreadOnly));
         layout->addWidget(tree);
+        QVERIFY(tree->setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree->registerAccount(account));
         tree->populateSidebars(backend);
 
         auto addRoot = [&](const QString& id, const QString& display) {

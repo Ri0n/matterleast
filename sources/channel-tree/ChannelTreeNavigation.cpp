@@ -46,7 +46,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
 {
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelID};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
     if (sidebarDragActive) {
         pendingStoredChannelOpens.insert(key);
         return;
