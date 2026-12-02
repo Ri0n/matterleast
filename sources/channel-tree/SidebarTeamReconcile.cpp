@@ -109,19 +109,11 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
 
 SidebarTeamReconcileResult reconcileSidebarTeam(
     SidebarTreeNode& teamItem, const SidebarTeamState& state,
-    const SidebarTeamProjection& projection, const SidebarTeamReconcileInput& input,
-    const std::function<void(SidebarTreeNode&)>& retiring)
+    const SidebarTeamProjection& projection, const SidebarTeamReconcileInput& input)
 {
     SidebarTeamReconcileResult result;
     const QString accountId = teamItem.data(SidebarItem::AccountIdRole).toString();
     const QString teamId = teamItem.data(SidebarItem::TeamIdRole).toString();
-    const auto removeNode = [&retiring](SidebarTreeNode* row) {
-        if (!row)
-            return;
-        if (retiring)
-            retiring(*row);
-        delete row;
-    };
     // Virtual destinations are a local presentation block, not Mattermost
     // categories. Keep exactly one stable row for each destination directly
     // under the team and ahead of every server-owned category.
@@ -132,7 +124,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         }
         if (!VirtualDestinationBlock::contains(
                 row->data(SidebarItem::DestinationRole).toInt())) {
-            removeNode(teamItem.takeChild(childIndex));
+            delete teamItem.takeChild(childIndex);
         }
     }
 
@@ -172,7 +164,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
                     != destination) {
                 continue;
             }
-            removeNode(teamItem.takeChild(i));
+            delete teamItem.takeChild(i);
         }
         moveChild(teamItem, row, destinationIndex++);
     }
@@ -304,8 +296,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
 
     for (const ActiveCategory& entry : active) {
         while (entry.item->childCount() > entry.desiredRows) {
-            SidebarTreeNode* extra = entry.item->takeChild(entry.desiredRows);
-            removeNode(extra);
+            delete entry.item->takeChild(entry.desiredRows);
         }
     }
 
@@ -314,26 +305,14 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
     // to consume or reorder the local destinations.
     const int firstStaleIndex = categoryStart + static_cast<int>(active.size());
     while (teamItem.childCount() > firstStaleIndex) {
-        SidebarTreeNode* stale = teamItem.takeChild(firstStaleIndex);
-        if (!stale) {
-            continue;
-        }
-        if (stale->data(SidebarItem::KindRole).toInt() == SidebarItem::Category) {
-            while (stale->childCount() > 0) {
-                removeNode(stale->takeChild(0));
-            }
-            removeNode(stale);
-        } else {
-            removeNode(stale);
-        }
+        delete teamItem.takeChild(firstStaleIndex);
     }
 
     return result;
 }
 
 SidebarTeamReconcileResult reconcileSidebarMergedConversations(
-    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical,
-    const std::function<void(SidebarTreeNode&)>& retiring)
+    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical)
 {
     using Key = QPair<QString, QString>;
     std::sort(desired.begin(), desired.end(),
@@ -373,10 +352,7 @@ SidebarTeamReconcileResult reconcileSidebarMergedConversations(
         root.insertChild(position++, row);
     }
     while (root.childCount() > position) {
-        auto* row = root.takeChild(position);
-        if (retiring)
-            retiring(*row);
-        delete row;
+        delete root.takeChild(position);
     }
     return result;
 }
@@ -416,8 +392,7 @@ void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& te
 
 SidebarAccountRoots reconcileSidebarAccountRoots(
     SidebarTreeModel& model, const QStringList& accountIds,
-    const QHash<QString, QString>& labels, const QString& sharedLabel,
-    const std::function<void(SidebarTreeNode&)>& retiring)
+    const QHash<QString, QString>& labels, const QString& sharedLabel)
 {
     SidebarAccountRoots result;
     auto* root = model.rootNode();
@@ -439,12 +414,6 @@ SidebarAccountRoots reconcileSidebarAccountRoots(
     }
     if (result.sharedConversations && accountIds.size() < 2) {
         auto* shared = result.sharedConversations;
-        while (shared->childCount()) {
-            auto* row = shared->takeChild(0);
-            if (retiring)
-                retiring(*row);
-            delete row;
-        }
         delete root->takeChild(root->indexOfChild(shared));
         result.sharedConversations = nullptr;
     }

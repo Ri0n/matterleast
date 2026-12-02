@@ -125,32 +125,27 @@ private slots:
         QCOMPARE(shared->childNode(1), zebraNode);
         QCOMPARE(model.node(zebraIndex), zebraNode);
         QCOMPARE(model.node(alphaIndex), alphaNode);
-        QStringList retired;
-        const auto retiring = [&](SidebarTreeNode& row) {
-            QVERIFY(!row.ownerModel());
-            retired.append(row.data(SidebarItem::AccountIdRole).toString());
-        };
         desired.removeLast();
-        reconcileSidebarMergedConversations(*shared, desired, true, retiring);
-        QCOMPARE(retired, QStringList{b});
+        reconcileSidebarMergedConversations(*shared, desired, true);
+        QVERIFY(!model.channelRows().contains({b, channelId}));
         QVERIFY(!alphaIndex.isValid());
         QVERIFY(zebraIndex.isValid());
 
         // Switching merged account order keeps the shared occurrence and
         // each team's persistent index; returning to singleton retires it.
         auto reordered = reconcileSidebarAccountRoots(model, {b, a}, {},
-            QStringLiteral("Direct Messages"), retiring);
+            QStringLiteral("Direct Messages"));
         QCOMPARE(reordered.sharedConversations, shared);
         QVERIFY(sharedIndex.isValid());
         QVERIFY(zebraIndex.isValid());
         QCOMPARE(model.node(a1Index), a1);
         QCOMPARE(model.node(b1Index), b1);
         const auto singleton = reconcileSidebarAccountRoots(model, {a}, {},
-            QStringLiteral("Direct Messages"), retiring);
+            QStringLiteral("Direct Messages"));
         QVERIFY(!singleton.sharedConversations);
         QVERIFY(!sharedIndex.isValid());
         QVERIFY(!zebraIndex.isValid());
-        QCOMPARE(retired, (QStringList{b, a}));
+        QVERIFY(model.channelRows().isEmpty());
         QVERIFY(a1Index.isValid() && b1Index.isValid());
         QVERIFY(!a1->parentNode() && !b1->parentNode() && !a2->parentNode());
         QVERIFY(model.rootNode()->indexOfChild(a1) < model.rootNode()->indexOfChild(a2));
@@ -195,13 +190,8 @@ private slots:
         input.channel = [&](const QString& id) -> std::optional<SidebarChannelData> {
             return id == channelId ? std::optional<SidebarChannelData>(data) : std::nullopt;
         };
-        QStringList retired;
         const auto reconcile = [&] {
-            return reconcileSidebarTeam(*team, state, projection, input,
-                [&](SidebarTreeNode& row) {
-                    QVERIFY(!row.ownerModel());
-                    retired.append(row.data(SidebarItem::IdRole).toString());
-                });
+            return reconcileSidebarTeam(*team, state, projection, input);
         };
 
         const auto initial = reconcile();
@@ -253,17 +243,18 @@ private slots:
         QCOMPARE(moves.count(), 1);
         QCOMPARE(inserts.count(), 0);
         QCOMPARE(removes.count(), 0);
-        QVERIFY(retired.isEmpty());
+        QCOMPARE(model.channelRows().value({QStringLiteral("a"), channelId}).size(), 1);
 
         // Remove the old category, then retire the final channel occurrence.
         projection.categoryOrder.removeAll(direct.id);
         reconcile();
         QVERIFY(index.isValid());
-        QVERIFY(retired.contains(direct.id));
+        QCOMPARE(removes.count(), 1);
         projection.channelIds[favorite.id].clear();
         reconcile();
         QVERIFY(!index.isValid());
-        QVERIFY(retired.contains(channelId));
+        QCOMPARE(removes.count(), 2);
+        QVERIFY(model.channelRows().isEmpty());
         QCOMPARE(team->childNode(0), personal);
         QCOMPARE(resets.count(), 0);
     }

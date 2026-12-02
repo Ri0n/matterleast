@@ -13,6 +13,7 @@ class Backend;
 class BackendChannel;
 class BackendTeam;
 class BackendUser;
+class SidebarTreeModel;
 
 // Subscriptions for one Channels projection, independent of QWidget and
 // model nodes. Account-owned state survives transport replacement; session
@@ -35,6 +36,8 @@ public:
     void observeChannel(const QString& id, BackendChannel& channel);
     bool observeUser(const QString& id, BackendUser& user);
     QStringList observedUserIds(const QString& id) const;
+    // Connect semantic activity updates directly to the projection model.
+    void bindActivity(SidebarTreeModel& model);
 
 signals:
     void catalogReady(const QString& accountId);

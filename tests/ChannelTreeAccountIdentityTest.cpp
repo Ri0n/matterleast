@@ -577,17 +577,34 @@ private slots:
         auto firstSession = AccountTestSession::create(first);
         auto secondSession = AccountTestSession::create(second);
         SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        const QString channelId = QStringLiteral("same-id");
+        const auto addRow = [&](const QString& accountId) {
+            auto* row = new SidebarTreeNode;
+            row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            row->setData(SidebarItem::AccountIdRole, accountId);
+            row->setData(SidebarItem::IdRole, channelId);
+            model.rootNode()->addChild(row);
+            return row;
+        };
+        auto* rowA = addRow(first.id());
+        auto* rowB = addRow(second.id());
         QVERIFY(sources.attach(first, *firstSession));
         QVERIFY(sources.attach(second, *secondSession));
         QVERIFY(sources.attach(first, *firstSession));
         QSignalSpy muted(&sources, &SidebarChannelSources::channelMutedChanged);
         QSignalSpy ready(&sources, &SidebarChannelSources::catalogReady);
-        const QString channelId = QStringLiteral("same-id");
         emit first.conversations().channelMutedChanged(channelId, true);
         emit second.conversations().channelMutedChanged(channelId, false);
         QCOMPARE(muted.count(), 2);
         QCOMPARE(muted.at(0).at(0).toString(), first.id());
         QCOMPARE(muted.at(1).at(0).toString(), second.id());
+        QVERIFY(rowA->data(SidebarItem::MutedRole).toBool());
+        QVERIFY(!rowB->data(SidebarItem::MutedRole).toBool());
+        emit second.conversations().channelMentionedChanged(channelId, true);
+        QVERIFY(!rowA->data(SidebarItem::MentionedRole).toBool());
+        QVERIFY(rowB->data(SidebarItem::MentionedRole).toBool());
         emit firstSession->onAllTeamChannelsPopulated();
         QCOMPARE(ready.count(), 1);
 
@@ -598,6 +615,7 @@ private slots:
         QCOMPARE(ready.count(), 1);
         emit first.conversations().channelMutedChanged(channelId, false);
         QCOMPARE(muted.count(), 3);
+        QVERIFY(!rowA->data(SidebarItem::MutedRole).toBool());
         QVERIFY(sources.attach(first, *firstSession));
         emit firstSession->onAllTeamChannelsPopulated();
         QCOMPARE(ready.count(), 2);
@@ -610,8 +628,10 @@ private slots:
         emit first.conversations().channelMutedChanged(channelId, false);
         QCOMPARE(ready.count(), 2);
         QCOMPARE(muted.count(), 4);
+        QVERIFY(rowA->data(SidebarItem::MutedRole).toBool());
         emit second.conversations().channelMutedChanged(channelId, true);
         QCOMPARE(muted.count(), 5);
+        QVERIFY(rowB->data(SidebarItem::MutedRole).toBool());
     }
 
     void sidebarEventsAffectOnlyTheirOriginatingAccount()

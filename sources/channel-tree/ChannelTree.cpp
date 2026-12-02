@@ -176,14 +176,7 @@ ChannelTree::ChannelTree (QWidget* parent)
             this, &ChannelTree::refreshMergedConversations);
     connect(&_sources, &SidebarChannelSources::categoriesChanged,
             this, &ChannelTree::onSidebarCategoriesChanged);
-    connect(&_sources, &SidebarChannelSources::channelMutedChanged,
-            this, &ChannelTree::setChannelMutedVisual);
-    connect(&_sources, &SidebarChannelSources::channelMentionedChanged,
-            this, &ChannelTree::setChannelMentionedVisual);
-    connect(&_sources, &SidebarChannelSources::channelActivityChanged,
-            this, &ChannelTree::refreshChannelUnreadVisual);
-    connect(&_sources, &SidebarChannelSources::channelActivityReset,
-            this, &ChannelTree::refreshAllChannelActivityVisuals);
+    _sources.bindActivity(*sidebarModel());
     connect(&_sources, &SidebarChannelSources::teamMembershipChanged,
             this, &ChannelTree::onTeamMembershipChanged);
     connect(&_sources, &SidebarChannelSources::teamLeft,
@@ -1498,67 +1491,6 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
 
     category->collapsed = collapsed;
     model->updateCategory(*category);
-}
-
-void ChannelTree::setChannelMutedVisual(const QString& accountId, const QString& channelId, bool muted)
-{
-    const auto context = sidebarContext(accountId);
-    if (!context.model)
-        return;
-    sidebarModel()->setChannelRole({context.accountId, channelId}, SidebarItem::MutedRole, muted);
-}
-
-void ChannelTree::refreshChannelUnreadVisual(const QString& accountId, const QString& channelId)
-{
-    const auto context = sidebarContext(accountId);
-    if (!context.model || !context.storage)
-        return;
-    auto* channel = context.storage->getChannelById(channelId);
-    if (!channel) {
-        return;
-    }
-
-    setChannelUnreadVisual(
-        accountId, channelId, context.model->isChannelUnread(*channel));
-}
-
-void ChannelTree::refreshAllChannelActivityVisuals(const QString& accountId)
-{
-    const auto context = sidebarContext(accountId);
-    if (!context.model || !context.storage)
-        return;
-    auto& sidebar = *context.model;
-    const QList<ScopedId> channelIds = sidebarModel()->channelRows().keys();
-    for (const ScopedId& identity : channelIds) {
-        if (identity.first != accountId)
-            continue;
-        const QString& channelId = identity.second;
-        BackendChannel* channel = context.storage->getChannelById(channelId);
-        if (!channel) {
-            continue;
-        }
-
-        setChannelUnreadVisual(
-            accountId, channelId, sidebar.isChannelUnread(*channel));
-        setChannelMentionedVisual(
-            accountId, channelId, sidebar.hasUnreadMention(channelId));
-    }
-}
-
-void ChannelTree::setChannelUnreadVisual(const QString& accountId, const QString& channelId, bool unread)
-{
-    const auto context = sidebarContext(accountId);
-    if (!context.model)
-        return;
-    sidebarModel()->setChannelRole({context.accountId, channelId}, SidebarItem::UnreadRole, unread);
-}
-
-void ChannelTree::setChannelMentionedVisual(const QString& accountId, const QString& channelId, bool mentioned)
-{
-    const auto context = sidebarContext(accountId);
-    if (!context.model)
-        return;
-    sidebarModel()->setChannelRole({context.accountId, channelId}, SidebarItem::MentionedRole, mentioned);
 }
 
 void ChannelTree::moveChannel(SidebarTreeNode* item,

@@ -276,11 +276,6 @@ private:
 	void setCategoryCollapsed(SidebarTreeNode* item, bool collapsed);
     void showCategoryMenu(const QString& accountId, const QString& teamId,
                           const QString& categoryId);
-	void setChannelMutedVisual(const QString& accountId, const QString& channelId, bool muted);
-    void refreshChannelUnreadVisual(const QString& accountId, const QString& channelId);
-    void refreshAllChannelActivityVisuals(const QString& accountId);
-	void setChannelUnreadVisual(const QString& accountId, const QString& channelId, bool unread);
-	void setChannelMentionedVisual(const QString& accountId, const QString& channelId, bool mentioned);
 	bool resolveChannelDropTarget(SidebarTreeNode* source, const QPoint& pos,
 	                              SidebarTreeNode*& targetCategoryItem,
 	                              QString& targetChannelId, bool& afterTarget) const;

@@ -1,4 +1,6 @@
 #include "SidebarChannelSources.h"
+#include "SidebarTreeModel.h"
+#include "SidebarItem.h"
 
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -261,6 +263,45 @@ QStringList SidebarChannelSources::observedUserIds(const QString& id) const
 {
     const auto it = _sources.constFind(id);
     return it == _sources.cend() ? QStringList{} : it->users.keys();
+}
+
+void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
+{
+    connect(this, &SidebarChannelSources::channelMutedChanged, &model,
+        [&model](const QString& id, const QString& channelId, bool muted) {
+            model.setChannelRole({id, channelId}, SidebarItem::MutedRole, muted);
+        });
+    connect(this, &SidebarChannelSources::channelMentionedChanged, &model,
+        [&model](const QString& id, const QString& channelId, bool mentioned) {
+            model.setChannelRole({id, channelId}, SidebarItem::MentionedRole, mentioned);
+        });
+    connect(this, &SidebarChannelSources::channelActivityChanged, &model,
+        [this, &model](const QString& id, const QString& channelId) {
+            const auto it = _sources.constFind(id);
+            auto* account = it != _sources.cend() ? it->account.data() : nullptr;
+            if (!account)
+                return;
+            if (const auto* channel = account->storage()->getChannelById(channelId))
+                model.setChannelRole({id, channelId}, SidebarItem::UnreadRole,
+                                     account->conversations().isChannelUnread(*channel));
+        });
+    connect(this, &SidebarChannelSources::channelActivityReset, &model,
+        [this, &model](const QString& id) {
+            const auto it = _sources.constFind(id);
+            auto* account = it != _sources.cend() ? it->account.data() : nullptr;
+            if (!account)
+                return;
+            auto& sidebar = account->conversations();
+            const auto keys = model.channelRows().keys();
+            for (const auto& key : keys) {
+                if (key.first != id)
+                    continue;
+                if (const auto* channel = account->storage()->getChannelById(key.second)) {
+                    model.setChannelRole(key, SidebarItem::UnreadRole, sidebar.isChannelUnread(*channel));
+                    model.setChannelRole(key, SidebarItem::MentionedRole, sidebar.hasUnreadMention(key.second));
+                }
+            }
+        });
 }
 
 } // namespace Mattermost

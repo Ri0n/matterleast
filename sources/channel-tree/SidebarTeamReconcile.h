@@ -39,13 +39,10 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
                                       const QString& teamId, const QString& channelId,
                                       const SidebarChannelData& data);
 
-// Incrementally reconcile the actual model, never a parallel tree. The optional
-// retirement observer runs on a detached, still-live node before it is deleted;
-// it lets a frontend forget presentation-specific indexes/subscriptions.
+// Incrementally reconcile the actual model, never a parallel tree.
 SidebarTeamReconcileResult reconcileSidebarTeam(
     SidebarTreeNode& team, const SidebarTeamState& state,
-    const SidebarTeamProjection& projection, const SidebarTeamReconcileInput& input,
-    const std::function<void(SidebarTreeNode&)>& retiring = {});
+    const SidebarTeamProjection& projection, const SidebarTeamReconcileInput& input);
 
 struct SidebarMergedConversation {
     QString accountId;
@@ -57,8 +54,7 @@ struct SidebarMergedConversation {
 // The shared branch is ordered across accounts, not by a server category.
 // Input contains only admitted conversations, including any retained current DM.
 SidebarTeamReconcileResult reconcileSidebarMergedConversations(
-    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical,
-    const std::function<void(SidebarTreeNode&)>& retiring = {});
+    SidebarTreeNode& root, QVector<SidebarMergedConversation> desired, bool alphabetical);
 
 struct SidebarAccountRoots {
     SidebarTreeNode* sharedConversations = nullptr;
@@ -74,7 +70,6 @@ void attachSidebarTeamToAccountRoot(SidebarTreeModel& model, SidebarTreeNode& te
 // presentation grouping nodes are created/retired on a View change.
 SidebarAccountRoots reconcileSidebarAccountRoots(
     SidebarTreeModel& model, const QStringList& accountIds,
-    const QHash<QString, QString>& labels, const QString& sharedLabel,
-    const std::function<void(SidebarTreeNode&)>& retiring = {});
+    const QHash<QString, QString>& labels, const QString& sharedLabel);
 
 } // namespace Mattermost
