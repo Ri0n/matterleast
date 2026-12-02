@@ -41,14 +41,14 @@ private slots:
 
         const auto reordered = prepareSidebarChannelMove(
             state, "team", "source", "source", "d", "a", false, true, visible);
-        QVERIFY(reordered);
+        QVERIFY(reordered.has_value());
         QCOMPARE(reordered->category("source")->channelIds,
                  (QStringList{"d", "a", "b", "hidden"}));
         QCOMPARE(reordered->category("source")->sorting, QStringLiteral("manual"));
 
         const auto moved = prepareSidebarChannelMove(
             state, "team", "source", "target", "d", "z", false, true, visible);
-        QVERIFY(moved);
+        QVERIFY(moved.has_value());
         QCOMPARE(moved->category("source")->channelIds, (QStringList{"hidden", "b", "a"}));
         QCOMPARE(moved->category("source")->sorting, QStringLiteral("alpha"));
         QCOMPARE(moved->category("target")->channelIds, (QStringList{"c", "d", "z", "hidden2"}));
@@ -56,7 +56,7 @@ private slots:
 
         const auto appended = prepareSidebarChannelMove(
             state, "team", "source", "target", "d", {}, false, false, visible);
-        QVERIFY(appended);
+        QVERIFY(appended.has_value());
         QCOMPARE(appended->category("target")->channelIds, (QStringList{"hidden2", "z", "c", "d"}));
         QCOMPARE(appended->category("target")->sorting, QStringLiteral("recent"));
         QCOMPARE(state.category("source")->channelIds, source.channelIds);

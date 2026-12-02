@@ -1,6 +1,7 @@
 #include "SidebarTeamProjection.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace Mattermost {
 
