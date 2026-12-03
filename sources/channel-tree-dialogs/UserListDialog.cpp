@@ -309,7 +309,7 @@ void UserListDialog::ensureVisibleAvatars()
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
-    auto* avatars = profileAccount ? profileAccount->avatars() : nullptr;
+    auto* avatars = profileAccount ? AvatarService::forAccount(*profileAccount) : nullptr;
     if (!avatars) return;
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {

@@ -23,7 +23,11 @@ public:
     {
     }
 
-    bool isNull() const { return _bytes.isEmpty(); }
+    // Content identity can survive eviction of the encoded payload so a
+    // decoded pixmap can still be reused without another disk/network read.
+    bool isNull() const { return _digest.isEmpty(); }
+    bool hasEncodedBytes() const { return !_bytes.isEmpty(); }
+    void discardEncodedBytes() { _bytes = QByteArray(); }
     const QByteArray& bytes() const { return _bytes; }
     const QString& contentDigest() const { return _digest; }
 

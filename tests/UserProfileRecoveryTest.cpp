@@ -106,6 +106,43 @@ class UserProfileRecoveryTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void encodedAvatarBudgetUsesLeastRecentlyDemandedPayload()
+    {
+        Storage storage;
+        AvatarService avatars(storage);
+        const auto red = makeAvatarTestData(Qt::red, 24);
+        const auto blue = makeAvatarTestData(Qt::blue, 24);
+        const auto green = makeAvatarTestData(Qt::green, 24);
+        auto addUser = [&](const QString& id, const AvatarData& data) {
+            auto* user = storage.addUser(QJsonObject{{"id", id}, {"last_picture_update", 1}});
+            user->avatar = data;
+            user->avatar_picture_update = 1;
+            return user;
+        };
+        auto* first = addUser(QStringLiteral("avatar-lru-first"), red);
+        auto* second = addUser(QStringLiteral("avatar-lru-second"), blue);
+        auto* third = addUser(QStringLiteral("avatar-lru-third"), green);
+        const qint64 budget = qMax(qint64(red.bytes().size() + blue.bytes().size()),
+                                   qint64(red.bytes().size() + green.bytes().size()));
+        avatars.setEncodedByteBudget(budget);
+        QVERIFY(!avatarPixmap(second->avatar).isNull());
+        avatars.ensureAvatar(*first);
+        avatars.ensureAvatar(*second);
+        avatars.ensureAvatar(*first);
+        QSignalSpy evicted(second, &BackendUser::onAvatarChanged);
+        avatars.ensureAvatar(*third);
+        QVERIFY(first->avatar.hasEncodedBytes());
+        QVERIFY(!second->avatar.hasEncodedBytes());
+        QVERIFY(third->avatar.hasEncodedBytes());
+        QCOMPARE(second->avatar.contentDigest(), blue.contentDigest());
+        QVERIFY(!avatarPixmap(second->avatar).isNull());
+        QCOMPARE(evicted.count(), 0);
+        QCOMPARE(avatars.residentEncodedBytes(), qint64(red.bytes().size() + green.bytes().size()));
+        QVERIFY(avatars.residentEncodedBytes() <= budget);
+        storage.reset();
+        QCOMPARE(avatars.residentEncodedBytes(), qint64(0));
+    }
+
     void avatarRequestsCoalesceAndIgnoreStaleReplies()
     {
         QTcpServer server;

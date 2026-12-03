@@ -357,8 +357,7 @@ void AttentionList::refresh()
                 account->emojiRegistry(), *user, 18, font())) : QVariant());
         if (user) {
             item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
-            if (account->avatars())
-                account->avatars()->ensureAvatar(*user);
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
         } else if (thread) {
             item->setData(Qt::DecorationRole, ChannelIcons::thread());
         } else {

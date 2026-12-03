@@ -906,7 +906,7 @@ void ChatArea::bindDirectPeer()
     ui->userAvatar->show();
     setUserAvatar(*user);
     refreshPeerStatus();
-    account_.avatars()->ensureAvatar(*user);
+    AvatarService::forAccount(account_)->ensureAvatar(*user);
     if (auto* transport = session(); transport && user->status.isEmpty() && transport->loggedIn()) {
         UserProfileService::instance(*transport).ensureStatuses({user->id});
     }

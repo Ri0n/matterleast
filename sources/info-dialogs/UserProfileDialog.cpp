@@ -93,8 +93,8 @@ UserProfileDialog::UserProfileDialog(Account* account,
             connect(storedUser, &BackendUser::onAvatarChanged,
                     this, &UserProfileDialog::refreshSharedAvatar);
             refreshSharedAvatar();
-            if (account && account->avatars())
-                account->avatars()->ensureAvatar(*storedUser);
+            if (account)
+                AvatarService::forAccount(*account)->ensureAvatar(*storedUser);
         } else if (!user.avatar.isNull()) {
             ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
                                                       ProfileAvatarSize,

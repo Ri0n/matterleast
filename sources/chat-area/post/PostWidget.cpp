@@ -1875,8 +1875,8 @@ void PostWidget::setAuthor(const BackendUser* user)
     connect(user, &BackendUser::onCustomStatusChanged,
             this, &PostWidget::updateAuthorStatusEmoji, Qt::UniqueConnection);
 
-	if (auto* account = _account.data(); account && account->avatars())
-	    account->avatars()->ensureAvatar(*user);
+	if (auto* account = _account.data(); account)
+	    AvatarService::forAccount(*account)->ensureAvatar(*user);
 	if (!user->avatar.isNull() && user->avatar_picture_update == user->last_picture_update) {
 		updateAuthorAvatar();
 	}

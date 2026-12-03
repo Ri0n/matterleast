@@ -5,6 +5,7 @@
 
 #include "ChannelQuickList.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "SidebarQueueRows.h"
 
 #include <utility>
@@ -341,6 +342,7 @@ void ChannelQuickList::refresh()
             user ? QVariant::fromValue(UserStatusEmoji::pixmap(
                 account->emojiRegistry(), *user, 18, font())) : QVariant());
         if (user) {
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
             item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
         } else if (thread) {
             item->setData(Qt::DecorationRole, type == BackendChannel::privateChannel

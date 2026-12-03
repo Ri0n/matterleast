@@ -154,8 +154,7 @@ public:
                     this, [this] { updateText(); });
             connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            if (account.avatars())
-                account.avatars()->ensureAvatar(*user_);
+            AvatarService::forAccount(account)->ensureAvatar(*user_);
         }
 
         updateText();
