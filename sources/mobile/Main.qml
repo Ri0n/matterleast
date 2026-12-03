@@ -42,12 +42,23 @@ ApplicationWindow {
     function backAvailable() {
         return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
     }
-    header: ToolBar {
-        implicitHeight: window.chatVisible ? 60 : 76
-        leftPadding: 12
-        rightPadding: 12
+    // ApplicationWindow's content area respects the Android safe area.
+    // Unlike its header slot, it does not put the system status bar inside
+    // the requested toolbar height. Reserve touch targets plus equal padding.
+    ToolBar {
+        id: mobileHeader
+        objectName: "mobileHeader"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: window.loginVisible ? 76 : 64
+        topPadding: (height - 48) / 2
+        bottomPadding: topPadding
+        leftPadding: 8
+        rightPadding: 8
         background: Rectangle { color: MobileTheme.headerBackground }
         contentItem: Item {
+            objectName: "mobileHeaderContent"
             ToolButton {
                 id: backButton
                 anchors.left: parent.left
@@ -145,7 +156,10 @@ ApplicationWindow {
     }
     Loader {
         objectName: "mobilePageLoader"
-        anchors.fill: parent
+        anchors.top: mobileHeader.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
         sourceComponent: !window.catalogReady ? null
                        : window.showPreview ? previewPage
                        : window.loginVisible ? loginPage
@@ -476,7 +490,26 @@ ApplicationWindow {
             TextField {
                 id: conversationSearch
                 Layout.fillWidth: true
-                Layout.margins: 6
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
+                Layout.preferredHeight: 44
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.topMargin: 8
+                Layout.bottomMargin: 4
+                leftPadding: 14
+                rightPadding: 14
+                topPadding: 8
+                bottomPadding: 8
+                font.pixelSize: 16
+                verticalAlignment: TextInput.AlignVCenter
+                placeholderTextColor: MobileTheme.secondaryText
+                background: Rectangle {
+                    radius: 12
+                    color: MobileTheme.surface
+                    border.width: conversationSearch.activeFocus ? 1 : 0
+                    border.color: MobileTheme.accent
+                }
                 placeholderText: qsTr("Search conversations")
                 inputMethodHints: Qt.ImhNoPredictiveText
                 onTextEdited: window.controller.setConversationSearch(text)
@@ -536,16 +569,23 @@ ApplicationWindow {
                     // Model roles belong to an Item, not to the control:
                     // AbstractButton has its own FINAL display property.
                     ItemDelegate {
+                        id: sectionControl
                         anchors.fill: parent
-                        leftPadding: entry.section ? 16 : 20
-                        rightPadding: 16
+                        // Inset the entire control, not only its background.
+                        // Section text, chevron and surface share one center.
+                        anchors.topMargin: entry.section ? 3 : 0
+                        anchors.bottomMargin: entry.section ? 3 : 0
+                        anchors.leftMargin: entry.section ? 8 : 0
+                        anchors.rightMargin: entry.section ? 8 : 0
+                        leftPadding: entry.section ? 12 : 20
+                        rightPadding: entry.section ? 12 : 16
+                        topPadding: 6
+                        bottomPadding: 6
                         enabled: entry.kind !== 5 || entry.destination === 1
                         background: Rectangle {
-                            anchors.fill: parent
-                            anchors.topMargin: entry.section ? 6 : 0
-                            color: parent.down ? MobileTheme.divider
+                            color: sectionControl.down ? MobileTheme.divider
                                  : entry.section ? MobileTheme.surface : "transparent"
-                            radius: entry.section ? 6 : 0
+                            radius: entry.section ? 12 : 0
                         }
                         contentItem: RowLayout {
                             spacing: 12
@@ -604,6 +644,8 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 font.pixelSize: entry.kind === 2 ? 15 : 16
+                                Layout.alignment: Qt.AlignVCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: String(entry.display || "")
                                 elide: Text.ElideRight
                                 font.bold: entry.section || !!entry.unread

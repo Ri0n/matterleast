@@ -188,6 +188,10 @@ int main(int argc, char** argv)
         auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
         if (!loader || !loader->property("item").value<QObject*>())
             return 1;
+        auto* header = window->findChild<QQuickItem*>(QStringLiteral("mobileHeader"));
+        auto* headerContent = window->findChild<QQuickItem*>(QStringLiteral("mobileHeaderContent"));
+        if (!header || !headerContent)
+            return 1;
         auto* server = window->findChild<QQuickItem*>(QStringLiteral("loginServerField"));
         auto* user = window->findChild<QQuickItem*>(QStringLiteral("loginUserField"));
         if (!server || !user)
@@ -206,6 +210,14 @@ int main(int argc, char** argv)
                 return;
             }
             loginEdits.stop();
+            // The real content area must fit the touch target, with equal
+            // top and bottom padding after the window has settled.
+            if (headerContent->height() < 48
+                || qAbs(headerContent->y() - (header->height() - headerContent->y()
+                                             - headerContent->height())) > 0.5) {
+                app.exit(1);
+                return;
+            }
             window->setProperty("showLogin", false);
             window->setProperty("showPreview", true);
             if (!loader->property("item").value<QObject*>()) {
