@@ -568,7 +568,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     if (source) {
         auto* authoritative = source->authoritativeSource();
         connect(authoritative, &AbstractPostSource::typingChanged, _channelContext,
-                &MobileController::typingChanged);
+                [this] { emit typingChanged(); });
         authoritative->setTypingRequested(true);
     }
     connect(channel, &BackendChannel::onPostReactionUpdated, _channelContext,
