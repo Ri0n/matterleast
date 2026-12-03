@@ -7,7 +7,6 @@
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
-#include <QQuickStyle>
 #include <QQuickImageProvider>
 #include <QPainter>
 #include <QPainterPath>
@@ -73,7 +72,6 @@ private:
 int main(int argc, char** argv)
 {
     QGuiApplication app(argc, argv);
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
     app.setApplicationDisplayName(QStringLiteral("MatterLeast"));

@@ -10,7 +10,7 @@ qt_add_qml_module(matterleast-mobile
         MobileTheme.qml ChatBackground.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg artwork/chat-pattern.svg)
 target_link_libraries(matterleast-mobile PRIVATE
-    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick)
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
