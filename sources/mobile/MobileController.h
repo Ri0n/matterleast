@@ -80,7 +80,7 @@ public:
     bool unreadMuted() const { return _unreadFilters.muted; }
     Q_INVOKABLE void setQueueMode(int mode);
     Q_INVOKABLE void setUnreadFilters(bool following, bool channels, bool muted);
-    Q_INVOKABLE void activateQueueEntry(const QString& channel, const QString& thread);
+    Q_INVOKABLE void activateQueueEntry(const QString& account, const QString& channel, const QString& thread);
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
@@ -115,6 +115,7 @@ public:
     Q_INVOKABLE void abandonForward(const QString& context);
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
+    Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
@@ -188,6 +189,8 @@ private:
     void flushReadCheckpoint();
     void resetReadCheckpoint();
     void clearSidebar();
+    void syncVisibleAccounts();
+    bool bindVisibleAccount(const QString& id);
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
     QString composerContext() const;
@@ -201,6 +204,9 @@ private:
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;
     SidebarChannelSources _sidebar;
+    QStringList _visibleAccountIds;
+    SidebarTreeNode* _sharedConversations = nullptr;
+    QString _conversationSearch;
     MobileTimelineModel _timeline;
     MobileCollectionModel _collection;
     SidebarTreeModel _queueModel;

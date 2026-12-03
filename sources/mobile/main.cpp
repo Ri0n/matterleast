@@ -18,6 +18,8 @@
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
 #include "channel-tree/ChannelIcons.h"
+#include "channel-tree/SidebarItem.h"
+#include <functional>
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
 #include <QJsonObject>
@@ -293,9 +295,11 @@ int main(int argc, char** argv)
                 layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A")},
                                    {QStringLiteral("b"), QStringLiteral("Server B")}};
                 layout.profiles = {{QStringLiteral("pa"), QStringLiteral("Profile A"), {QStringLiteral("a")}},
-                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}}};
+                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}},
+                                   {QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
                 layout.views = {{QStringLiteral("va"), QStringLiteral("pa"), QStringLiteral("View A"), {QStringLiteral("a")}},
-                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}}};
+                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}},
+                                {QStringLiteral("vab"), QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
                 layout.activeViewId = QStringLiteral("vb");
                 if (!runtime.accounts().load(layout.toJson())) {
                     app.exit(1);
@@ -427,6 +431,44 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                auto* other = runtime.accounts().account(QStringLiteral("a"));
+                if (!other) {
+                    app.exit(1);
+                    return;
+                }
+                other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
+                storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
+                controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
+                const auto* sidebar = controller.sidebar();
+                using namespace Mattermost::SidebarItem;
+                QModelIndex draftA;
+                int teams = 0;
+                std::function<void(const QModelIndex&)> inspect = [&](const QModelIndex& parent) {
+                    for (int i = 0; i < sidebar->rowCount(parent); ++i) {
+                        const auto index = sidebar->index(i, 0, parent);
+                        const auto kind = index.data(KindRole).toInt();
+                        if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team"))
+                            ++teams;
+                        if (kind == VirtualDestination && index.data(AccountIdRole).toString() == QStringLiteral("a")
+                            && index.data(DestinationRole).toInt() == DraftsDestination)
+                            draftA = index;
+                        inspect(index);
+                    }
+                };
+                inspect({});
+                if (teams != 2 || !draftA.isValid()) {
+                    qWarning() << "Merged sidebar smoke: missing account-qualified teams" << teams;
+                    app.exit(1);
+                    return;
+                }
+                controller.activateSidebar(draftA);
+                if (controller.accountId() != QStringLiteral("a")) {
+                    qWarning("Merged sidebar smoke: routed to wrong account");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                controller.back();
                 QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
             });
         });

@@ -38,6 +38,7 @@ ColumnLayout {
         delegate: Item {
             id: queueRow
             required property var display
+            required property var accountId
             required property var channelId
             required property var threadId
             required property var userId
@@ -72,8 +73,8 @@ ColumnLayout {
                                 id: queueAvatar
                                 anchors.fill: parent
                                 sourceSize: Qt.size(96, 96)
-                                source: queueRow.userId ? page.controller.avatarSource(
-                                    String(queueRow.userId), "", page.controller.avatarRevision) : ""
+                                source: queueRow.userId ? page.controller.accountAvatarSource(
+                                    String(queueRow.accountId), String(queueRow.userId), page.controller.avatarRevision) : ""
                             }
                         }
                         Image {
@@ -104,7 +105,7 @@ ColumnLayout {
                         color: MobileTheme.senderText
                     }
                 }
-                onClicked: page.controller.activateQueueEntry(String(queueRow.channelId || ""), String(queueRow.threadId || ""))
+                onClicked: page.controller.activateQueueEntry(String(queueRow.accountId || ""), String(queueRow.channelId || ""), String(queueRow.threadId || ""))
             }
         }
         Label {

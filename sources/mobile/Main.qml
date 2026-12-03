@@ -657,6 +657,7 @@ ApplicationWindow {
                     required property var destination
                     required property var categoryCollapsed
                     required property var teamId
+                    required property var accountId
                     required property var unread
                     required property var mentioned
                     required property var muted
@@ -664,7 +665,7 @@ ApplicationWindow {
                     required property var presence
                     required property var categoryType
                     required property var channelType
-                    readonly property bool section: kind === 1 || kind === 2
+                    readonly property bool section: kind === 1 || kind === 2 || kind === 6 || kind === 7
                     readonly property bool favorite: kind === 2 && categoryType === "favorites"
                     readonly property string symbol: {
                         if (section)
@@ -734,7 +735,7 @@ ApplicationWindow {
                                         asynchronous: false
                                         sourceSize: Qt.size(96, 96)
                                         source: entry.userId && entry.visible
-                                            ? window.controller.avatarSource(String(entry.userId), "",
+                                            ? window.controller.accountAvatarSource(String(entry.accountId), String(entry.userId),
                                                                             window.controller.avatarRevision) : ""
                                     }
                                 }
@@ -792,7 +793,7 @@ ApplicationWindow {
                             }
                         }
                         onClicked: {
-                            if (entry.kind === 1 || entry.kind === 2) {
+                            if (entry.section) {
                                 const next = !entry.expanded
                                 if (entry.kind === 2 && !conversationSearch.text.trim().length)
                                     window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
@@ -808,9 +809,10 @@ ApplicationWindow {
                     function synchronizeBranch() {
                         if (!hasChildren)
                             return
-                        if (kind === 1) {
-                            if (!tree.initializedTeams[teamId]) {
-                                tree.initializedTeams[teamId] = true
+                        if (kind === 1 || kind === 6 || kind === 7) {
+                            const key = JSON.stringify([kind, accountId || "", teamId || ""])
+                            if (!tree.initializedTeams[key]) {
+                                tree.initializedTeams[key] = true
                                 tree.expand(row)
                             }
                         } else if (kind === 2) {
