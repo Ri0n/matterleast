@@ -45,6 +45,10 @@
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
+#ifdef MATTERLEAST_ENABLE_AI
+#include "ai/AgentThreadSession.h"
+#include "ai/AiThreadMcpServer.h"
+#endif
 
 using namespace Mattermost;
 
@@ -564,6 +568,66 @@ private slots:
             QCOMPARE(backend.getLoginUser().id, QStringLiteral("vpn-user"));
         }
     }
+
+#ifdef MATTERLEAST_ENABLE_AI
+    void agentSessionOwnsAndRevokesThreadCapability()
+    {
+        auto* options = MLOptions::instance();
+        const auto enabled = options->value<bool>(AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT);
+        const auto command = options->value<QString>(AI_AGENT_COMMAND, QStringLiteral("hermes"));
+        struct Restore {
+            MLOptions* options;
+            bool enabled;
+            QString command;
+            ~Restore() {
+                options->setValue(AI_AGENT_ENABLED, enabled);
+                options->setValue(AI_AGENT_COMMAND, command);
+            }
+        } restore{options, enabled, command};
+        options->setValue(AI_AGENT_ENABLED, false);
+        options->setValue(AI_AGENT_COMMAND, QString());
+
+        FakeMattermostServer fake(QByteArrayLiteral("agent-user"));
+        QVERIFY(fake.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        bool loggedIn = false;
+        account->login(credentials(fake, QStringLiteral("agent-token")), QStringLiteral("Agent"),
+            [&](bool ok, const QString&) { loggedIn = ok; },
+            Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(loggedIn);
+        auto* backend = account->backend();
+        QVERIFY(backend && backend->loggedIn());
+        auto* channel = backend->getStorage().addGroupChannel(
+            QJsonObject{{"id", "agent-channel"}, {"type", "G"}, {"display_name", "Agent"}});
+        QVERIFY(channel);
+        auto& mcp = AiThreadMcpServer::instance(*backend, account->posts());
+
+        {
+            AgentThreadSession disabled(mcp, channel->id, QStringLiteral("root"));
+            disabled.initialize();
+            QVERIFY(!disabled.available());
+            QVERIFY(!mcp.listening());
+        }
+        options->setValue(AI_AGENT_ENABLED, true);
+        {
+            AgentThreadSession session(mcp, channel->id, QStringLiteral("root"));
+            session.initialize();
+            QVERIFY(session.available());
+            QVERIFY(mcp.listening());
+            QVERIFY(!session.canSend()); // Explicitly no configured executable.
+            QVERIFY(!session.submit(QStringLiteral("not ready")));
+        }
+        QVERIFY(!mcp.listening());
+
+        AgentThreadSession session(mcp, channel->id, QStringLiteral("root"));
+        session.initialize();
+        QVERIFY(mcp.listening());
+        options->setValue(AI_AGENT_ENABLED, false);
+        QVERIFY(!session.available());
+        QVERIFY(!mcp.listening());
+    }
+#endif
 
     void concurrentlyAuthenticatesTwoIndependentBackends()
     {
