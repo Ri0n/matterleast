@@ -190,6 +190,7 @@ ChatLogWidget::~ChatLogWidget()
     for (const QMetaObject::Connection& connection : sourceConnections) {
         disconnect(connection);
     }
+    setItemCount(0);
 }
 
 void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
@@ -1440,7 +1441,7 @@ void ChatLogWidget::destroyItemWidget(int index, QWidget* widget)
     if (editedPostWidget == widget) {
         editedPostWidget.clear();
     }
-    LongListWidget::destroyItemWidget(index, widget);
+    PostListWidget::destroyItemWidget(index, widget);
 }
 
 AbstractPostSource::RequestReason ChatLogWidget::toSourceReason(RequestReason reason)

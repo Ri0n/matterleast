@@ -42,6 +42,7 @@ class PostReactionList: public QWidget
 public:
     explicit PostReactionList(Storage& storage, EmojiRegistry& registry, QWidget* parent = nullptr);
     ~PostReactionList();
+    void retirePresentation();
 
     void addReaction(const QString& emojiName,
                      const QString& emojiValue,

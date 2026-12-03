@@ -127,6 +127,17 @@ PostListWidget::~PostListWidget()
     toolbar_ = nullptr;
 }
 
+void PostListWidget::destroyItemWidget(int index, QWidget* widget)
+{
+    if (auto* post = qobject_cast<PostWidget*>(widget)) {
+        post->retirePresentation();
+    } else if (widget) {
+        for (auto* row : widget->findChildren<PostWidget*>())
+            row->retirePresentation();
+    }
+    LongListWidget::destroyItemWidget(index, widget);
+}
+
 void PostListWidget::changeEvent(QEvent* event)
 {
     LongListWidget::changeEvent(event);

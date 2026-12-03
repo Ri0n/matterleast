@@ -594,6 +594,7 @@ private slots:
         collection.activatePinned(*channel);
         QVERIFY(row);
         QVERIFY(!weak.expired());
+        QVERIFY(!row->presentationActive());
         // A late account-scoped emoji event may run before DeferredDelete.
         emit account.emojiRegistry().customEmojiAdded(QStringLiteral("test_custom_emoji"));
         QCOMPARE(row->post.id, id);
