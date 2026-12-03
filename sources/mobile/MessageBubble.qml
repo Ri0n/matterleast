@@ -1,0 +1,70 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+import QtQuick
+
+Item {
+    id: root
+    required property bool outgoing
+    required property string message
+    property string author: ""
+    property string timestamp: ""
+    property bool pending: false
+    property bool showAuthor: !outgoing && author.length > 0
+    implicitHeight: bubble.implicitHeight + 6
+    SystemPalette { id: colors }
+
+    Rectangle {
+        id: bubble
+        readonly property real inset: 12
+        x: root.outgoing ? root.width - width - 8 : 8
+        y: 3
+        width: Math.min(Math.max(0, root.width - 16), root.width * 0.82,
+                        Math.max(88, body.implicitWidth + 2 * inset,
+                                 senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
+                                 footer.implicitWidth + 2 * inset))
+        implicitHeight: content.implicitHeight + 2 * inset
+        height: implicitHeight
+        radius: 14
+        color: root.outgoing ? Qt.tint(colors.base, Qt.rgba(colors.highlight.r,
+                                                            colors.highlight.g,
+                                                            colors.highlight.b, 0.20))
+                             : colors.alternateBase
+        Column {
+            id: content
+            x: bubble.inset
+            y: bubble.inset
+            width: Math.max(0, bubble.width - 2 * bubble.inset)
+            spacing: 4
+            Text {
+                id: senderName
+                visible: root.showAuthor
+                width: parent.width
+                text: root.author
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.bold: true
+                color: colors.text
+            }
+            Text {
+                id: body
+                width: parent.width
+                text: root.message
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: colors.text
+            }
+            Text {
+                id: footer
+                visible: root.timestamp.length > 0 || root.pending
+                anchors.right: parent.right
+                width: Math.min(parent.width, implicitWidth)
+                text: root.timestamp + (root.pending ? " · " + qsTr("Sending…") : "")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
+                color: colors.text
+                opacity: 0.75
+            }
+        }
+    }
+}

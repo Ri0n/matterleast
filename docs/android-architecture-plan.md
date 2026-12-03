@@ -1,7 +1,7 @@
 # Android and frontend-independent architecture
 
-Status: Phase A in progress; A2 implementation accepted, A1 target separation ongoing. A9 ownership corrections in [#458](https://github.com/Ri0n/matterleast/pull/458) are merged; full desktop acceptance is tracked in [#460](https://github.com/Ri0n/matterleast/issues/460). A4 sidebar implementation merged in #463; thread reopening performance fix #464 passed CI and maintainer verification. A7 composer operations merged in #466 after maintainer manual verification (CI was still running at merge). A8 remaining UI services merged in #467 after maintainer verification and green CI. A1/A3 target closure is implemented in merged [#468](https://github.com/Ri0n/matterleast/pull/468) (12/12 CI jobs); remaining acceptance findings are tracked in [A9 final audit](android/a9-final-audit.md) and desktop acceptance #460.
-Integration branch: `feat/android`. Baseline: master at `0d07e15b29239dd0921d0e5d192f3c2b952e3279`.
+Status: Phase A integrated into master in [#472](https://github.com/Ri0n/matterleast/pull/472), 12/12 CI jobs passed. Phase B starts from that merge. Desktop RSS/sanitizer and broader device acceptance remain outstanding.
+Integration branch: `feat/android-quick`. Baseline: master at `a415161508c3d70547f1746543ed5d63cb07b72a`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
 ## Scope and non-goals
@@ -149,6 +149,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 ## Phase B — Android-only Qt Quick frontend
 
 ### B1 — build and device foundation
+- Initial implementation: [B1 foundation](android/b1-quick-foundation.md). Classic incoming/outgoing bubbles are the chosen mobile message presentation; desktop unchanged.
 - Choose Qt6 Android toolchain/NDK/SDK via dependency lock after compatibility audit; maintainer-confirmed initial arm64-v8a primary ABI and API 28 baseline, subject to toolchain validation. Use existing AnyKeep Android build scripts as reference, not copy credentials or assumptions. Decide app/package ID, minimum/target SDK, release distribution/signing with maintainer before publication.
 - Explicit Android/mobile target selected by Android toolchain; Qt Qml/Quick/Controls found only in mobile branch, reject unsupported Qt5 Android. QGuiApplication + shared runtime + qt_add_qml_module; no Widgets frontend, no desktop-only plugin/updater/X11/DBus dependencies. Mobile-only QML registrations in mobile C++; avoid QML types/macros in shared model.
 - Minimal shell, logging, translations, theme, platform adapter, lifecycle and Android Back. CI build/debug APK and inspect dependency payload; no release publishing yet. Use actual device/emulator smoke as a separate gate. Keep desktop jobs unchanged.
@@ -178,9 +179,9 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Ensure clean desktop build/package/SDK/no-QML gate still passes. Final integration PR to master only after maintainer approval and green CI; keep Android publication/tag explicit. Document known unsupported features and tested devices.
 
 ## Working branch and review process
-- All task implementation branches start from latest feat/android and all related PRs target feat/android, never master during integration. Plan document committed directly to integration branch by explicit request. No code changes in initial planning commit.
+- All task implementation branches start from latest feat/android-quick and all related PRs target feat/android-quick, never master during integration. Plan document committed directly to integration branch by explicit request. No code changes in initial planning commit.
 - Prefer one active dependent PR at a time; independent PRs only where clearly non-overlapping. Name branches android/aN-description or android/bN-description; state phase/acceptance tests, ownership, risks and non-goals in PR. Green required CI before merge; use meaningful squash merge as in AGENTS.md; no gratuitous history rewrite. [skip ci] only for non-build intermediate commits per AGENTS.md. Documentation-only initial commit does not imply tested code.
-- Integrate master periodically using ordinary merge commits to feat/android, never rewrite shared history; record conflicts and rerun required CI. Unrelated fixes/releases continue on master and can be brought in by master merge. Urgent fix needed on both: normal master PR first if independent, avoid duplicating commits.
+- Integrate master periodically using ordinary merge commits to feat/android-quick, never rewrite shared history; record conflicts and rerun required CI. Unrelated fixes/releases continue on master and can be brought in by master merge. Urgent fix needed on both: normal master PR first if independent, avoid duplicating commits.
 - Track status per work package here as pending/in progress/accepted, with PR link and verification only when useful. Update subsystem contracts with actual changes. At A9 review decide if a separate safe refactor merge to master is desirable; default per request is integration branch remains the target through B7, no merge into master without approval. No nightly/release packaging trigger change that publishes this branch.
 - No production code or build changes for this documentation update; before each high-risk implementation, review its detailed plan. Do not conflate proposed class names, target names, SDK versions and UI design with approved final decisions.
 

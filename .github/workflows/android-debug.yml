@@ -1,0 +1,55 @@
+name: Android debug APK
+on:
+  pull_request:
+    branches: [feat/android-quick]
+  push:
+    branches: [feat/android-quick]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          target: android
+          arch: android_arm64_v8a
+          modules: qtwebsockets
+          cache: true
+      - name: Build Android app
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build
+          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+          test -x "$qt_cmake"
+          "$qt_cmake" -S . -B build-android -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Debug \
+            -DANDROID_PLATFORM=android-28 -DMATTERLEAST_USE_KEYCHAIN=ON \
+            -DBUILD_TESTING=OFF
+          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          apk=$(find build-android -type f -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libQt6Quick'
+          if unzip -Z1 "$apk" | grep -E 'libQt6Widgets|qca-ossl|seasonal-snow'; then
+            echo 'Unexpected desktop dependency in APK'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-android-arm64-debug
+          path: build-android/**/*.apk
+          if-no-files-found: error
