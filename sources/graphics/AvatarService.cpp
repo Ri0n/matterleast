@@ -11,6 +11,7 @@
 
 #include "AvatarImage.h"
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/NetworkRequest.h"
 #include "backend/types/BackendUser.h"
 
@@ -23,6 +24,18 @@ QString avatarRequestKey(const BackendUser& user, uint64_t pictureVersion)
         + QString::number(static_cast<qulonglong>(pictureVersion));
 }
 } // namespace
+
+AvatarService* Account::avatars() const
+{
+    if (!_avatars) {
+        auto service = std::make_unique<AvatarService>(*storage());
+        connect(this, &Account::sessionChanged, service.get(), &AvatarService::setBackend);
+        connect(this, &Account::retainedDataClearing, service.get(), &AvatarService::clear);
+        service->setBackend(backend());
+        _avatars = std::move(service);
+    }
+    return static_cast<AvatarService*>(_avatars.get());
+}
 
 AvatarService::AvatarService(Storage& storage)
     : _storage(storage)

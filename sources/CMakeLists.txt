@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+
+file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+list(REMOVE_ITEM sources "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
+target_sources(matterleast-widgets PRIVATE ${sources})
+
+add_subdirectory(channel-tree-dialogs)
+add_subdirectory(choose-emoji-dialog)
+add_subdirectory(diagnostics)
+add_subdirectory(graphics)
+add_subdirectory(info-dialogs)
+add_subdirectory(integrations)
+add_subdirectory(login)
+add_subdirectory(post-collection)
+add_subdirectory(preview-window)
+add_subdirectory(server-dialog)
+add_subdirectory(ui)
+add_subdirectory(widgets)
+add_subdirectory(update)
+if(MATTERLEAST_ENABLE_AI)
+    add_subdirectory(ai)
+endif()

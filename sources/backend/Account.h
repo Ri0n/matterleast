@@ -27,9 +27,7 @@ class AttachmentService;
 class AccountManager;
 class BackendChannel;
 class AbstractPostSource;
-#ifdef MATTERLEAST_HAVE_GRAPHICS
 class AvatarService;
-#endif
 
 // Durable account identity with an optional network session. Account remains
 // alive when its Backend is absent, disconnected or being authenticated.
@@ -41,9 +39,8 @@ class Account final : public QObject
 public:
     ~Account() override;
 
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    AvatarService* avatars() const { return _avatars.get(); }
-#endif
+    // Defined by optional graphical support, allocated only on graphical demand.
+    AvatarService* avatars() const;
 
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
@@ -80,6 +77,8 @@ signals:
     void stateChanged();
     // Published only for authenticated sessions, and cleared on retirement.
     void sessionChanged(Backend* session);
+    // Optional frontend services invalidate account-bound data before retirement.
+    void retainedDataClearing();
     void typingReset();
     void loginNetworkError(uint32_t number, const QString& text);
     void loginHttpError(uint32_t number, const QString& text);
@@ -132,9 +131,9 @@ private:
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    const std::unique_ptr<AvatarService> _avatars;
-#endif
+    // Account owns the optional service but does not compile or link its
+    // graphical implementation. Its concrete type is known only in graphics.
+    mutable std::unique_ptr<QObject> _avatars;
 };
 
 } // namespace Mattermost

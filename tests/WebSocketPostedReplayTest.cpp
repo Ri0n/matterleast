@@ -147,5 +147,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(WebSocketPostedReplayTest)
+QTEST_GUILESS_MAIN(WebSocketPostedReplayTest)
 #include "WebSocketPostedReplayTest.moc"

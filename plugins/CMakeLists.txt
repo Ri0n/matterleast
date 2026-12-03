@@ -22,6 +22,12 @@ target_link_libraries(matterleast-plugin-api
         Qt${QT_VERSION_MAJOR}::Core
 )
 
+# The headless runtime uses the same semantic plugin API, but neither builds
+# nor installs native graphical plugins.
+if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    return()
+endif()
+
 install(TARGETS matterleast-plugin-api
     EXPORT MatterLeastPluginApiTargets
     COMPONENT Development

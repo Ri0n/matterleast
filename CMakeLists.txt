@@ -147,6 +147,11 @@ set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 option(QT_6 "Prefer Qt6" ON)
 option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
     "Build only the extracted QtCore libraries and their tests (not a client)" OFF)
+option(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY
+    "Build the production application runtime and its non-graphical tests" OFF)
+if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY AND MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    message(FATAL_ERROR "Select only one headless build configuration")
+endif()
 
 if(ANDROID)
     message(FATAL_ERROR "Android frontend is not implemented yet; see docs/android-architecture-plan.md")
@@ -172,36 +177,20 @@ if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
     return()
 endif()
 
-# QtCreator supports the following variables for Android, which are identical to qmake Android variables.
-# Check http://doc.qt.io/qt-5/deployment-android.html for more information.
-# They need to be set before the find_package(Qt5 ...) call.
-
-#if(ANDROID)
-#    set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
-#    if(ANDROID_ABI STREQUAL "armeabi-v7a")
-#        set(ANDROID_EXTRA_LIBS
-#            ${CMAKE_CURRENT_SOURCE_DIR}/path/to/libcrypto.so
-#            ${CMAKE_CURRENT_SOURCE_DIR}/path/to/libssl.so)
-#    endif()
-#endif()
-
 option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
+find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Network Sql WebSockets REQUIRED)
 
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Network REQUIRED)
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Sql REQUIRED)
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS WebSockets REQUIRED)
-# Symbolic icons are rasterized with QSvgRenderer, not the optional
-# imageformats/qsvg plugin. Require QtSvg at build time so a custom/minimal
-# Qt installation cannot silently produce blank icon-only controls.
-find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Svg REQUIRED)
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS DBus QUIET)
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(MATTERLEAST_HUNSPELL QUIET IMPORTED_TARGET hunspell)
+if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Svg REQUIRED)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(Qt${QT_VERSION_MAJOR} COMPONENTS DBus QUIET)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(MATTERLEAST_HUNSPELL QUIET IMPORTED_TARGET hunspell)
+        endif()
     endif()
+elseif(BUILD_MULTIMEDIA OR MATTERLEAST_ENABLE_AI)
+    message(FATAL_ERROR "Headless runtime excludes multimedia and the optional AI frontend")
 endif()
 
 include(CTest)
@@ -474,35 +463,55 @@ endif()
 
 include_directories(${Qt${QT_VERSION_MAJOR}Network_INCLUDE_DIRS} sources/)
 add_subdirectory(plugins)
+
+# Real shared runtime. Each subsystem declares its own source ownership.
+# The desktop target consumes this exact library, not a second compilation.
+add_library(matterleast-core STATIC)
+set_target_properties(matterleast-core PROPERTIES AUTOUIC OFF AUTORCC OFF)
+target_include_directories(matterleast-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/sources")
+target_include_directories(matterleast-core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(matterleast-core PUBLIC
+    matterleast-models matterleast-settings matterleast-crypto matterleast-plugin-api
+    Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network
+    Qt${QT_VERSION_MAJOR}::Sql Qt${QT_VERSION_MAJOR}::WebSockets)
+if(MATTERLEAST_USE_KEYCHAIN)
+    target_link_libraries(matterleast-core PUBLIC ${MATTERLEAST_KEYCHAIN_TARGET})
+    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_KEYCHAIN)
+endif()
+if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
+    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_DEBUG_UPLOAD_HEADERS)
+endif()
+if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(matterleast-core PRIVATE
+      "MATTERLEAST_SYSTEM_PLUGIN_RELATIVE_DIR=\"${MATTERLEAST_NATIVE_PLUGIN_FROM_BINDIR}\"")
+endif()
+if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
+    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
+endif()
+if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    add_library(matterleast-widgets OBJECT)
+endif()
+foreach(subsystem IN ITEMS backend application config crypto migrations navigation
+        chat-area channel-tree notifications plugins reactions)
+    add_subdirectory(sources/${subsystem})
+endforeach()
+
+if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    if(BUILD_TESTING)
+        add_subdirectory(tests/headless-models "${CMAKE_CURRENT_BINARY_DIR}/tests")
+        add_subdirectory(tests/headless-runtime "${CMAKE_CURRENT_BINARY_DIR}/tests/runtime")
+    endif()
+    return()
+endif()
+
 add_subdirectory(third_party/QSourceHighlite)
 
-if(ANDROID)
-  add_library(${APPID} SHARED
-    main.cpp
-    mainwindow.cpp
-    mainwindow.h
-    mainwindow.ui
-    logindialog.cpp
-    logindialog.h
-    logindialog.ui
-    qmattermostbackend.cpp
-    qmattermostbackend.h
-    resource.qrc
-  )
-else()
-  # Keep an existing build tree aware of newly added/removed implementation
-  # files. CI always configures from scratch, but local incremental builds must
-  # also rerun CMake when the recursive source set changes.
-  file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS sources/*.cpp)
-  # deprecated/ is intentionally a compile-time quarantine. There are no
-  # forwarding headers: any remaining dependency on the old chat timeline must
-  # fail at its real active call site and become part of the migration checklist.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)deprecated/")
-  # Native Win32 helpers are standalone executables; not part of Qt core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/win/")
-  if(NOT WIN32 OR NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/WindowsUpdateController\\.cpp$")
-  endif()
+# Desktop implementation and optional graphical adapters.
+if(NOT ANDROID)
+  add_subdirectory(sources)
   # Build the spell checker once and share its real implementation between
   # the application and isolated composer tests. The former standalone test
   # compiled MessageTextEditWidget.cpp without its SpellChecker definitions,
@@ -528,80 +537,35 @@ else()
     message(WARNING "Hunspell development files not found: spell check disabled")
   endif()
 
-  # Avoid compiling the same spellcheck translation units twice when the
-  # application and standalone tests consume the shared target.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)spellcheck/")
-  # Share the production implementation with integration tests, including the
-  # real repository, HTTP connector and source/widget signal wiring.
-  list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/sources/main.cpp")
-  # Separate stdio bridge has a different main(), exclude it from the GUI core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/McpStdioBridge\\.cpp$")
-  # This is a compile-time feature gate, not merely a hidden UI setting.
-  if(NOT MATTERLEAST_ENABLE_AI)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/")
-  endif()
-  # The model library is also built by the headless configuration. Do not
-  # compile the same implementation again into the desktop object library.
-  list(REMOVE_ITEM SOURCES ${MATTERLEAST_MODEL_SOURCES})
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)options/")
-  # Desktop input observation is not an application-domain service.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)platform/desktop/activity/")
   add_subdirectory(sources/platform/desktop/activity)
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)platform/linux/network/")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
     add_subdirectory(sources/platform/linux/network)
   endif()
-  add_library(matterleast-core OBJECT ${SOURCES})
-  # This target is the graphical application. Future terminal builds omit
-  # the graphical sources and this definition. Propagate Account's layout.
-  target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_HAVE_GRAPHICS)
-  target_link_libraries(matterleast-core PUBLIC matterleast-models matterleast-settings)
+  target_compile_definitions(matterleast-widgets PUBLIC MATTERLEAST_HAVE_GRAPHICS)
+  target_link_libraries(matterleast-widgets PUBLIC matterleast-core)
   if(MATTERLEAST_ENABLE_AI)
-    # SettingsWindow.h has feature-dependent members: propagate the definition
-    # to all consumers of the object library to preserve class layout.
-    target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_ENABLE_AI)
+    target_compile_definitions(matterleast-widgets PUBLIC MATTERLEAST_ENABLE_AI)
   endif()
-  target_link_libraries(matterleast-core PUBLIC matterleast-spellcheck)
-  if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_DEBUG_UPLOAD_HEADERS)
-  endif()
-  if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
-  endif()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_compile_definitions(matterleast-core PRIVATE
-      "MATTERLEAST_SYSTEM_PLUGIN_RELATIVE_DIR=\"${MATTERLEAST_NATIVE_PLUGIN_FROM_BINDIR}\"")
-  endif()
-  if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
-  endif()
-  target_include_directories(matterleast-core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  target_link_libraries(matterleast-widgets PUBLIC
+    matterleast-spellcheck Qt${QT_VERSION_MAJOR}::Widgets
+    Qt${QT_VERSION_MAJOR}::Svg qsourcehighlite)
   if(NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_UPDATES_DISABLED)
+    target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_UPDATES_DISABLED)
   endif()
-  if(MATTERLEAST_USE_KEYCHAIN)
-    target_link_libraries(matterleast-core PUBLIC ${MATTERLEAST_KEYCHAIN_TARGET})
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_HAVE_KEYCHAIN)
-  endif()
-  target_link_libraries(matterleast-core PUBLIC
-    matterleast-crypto
-    Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network
-    Qt${QT_VERSION_MAJOR}::Sql Qt${QT_VERSION_MAJOR}::WebSockets
-    Qt${QT_VERSION_MAJOR}::Svg qsourcehighlite
-    matterleast-plugin-api)
+  target_include_directories(matterleast-widgets PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   if(BUILD_MULTIMEDIA)
-    # matterleast-core compiles the multimedia-aware production sources. Keep
+    # matterleast-widgets compiles the multimedia-aware production sources. Keep
     # those Qt modules in its public link interface so integration tests that
     # consume the object library inherit the same link requirements instead of
     # duplicating them target by target.
-    target_link_libraries(matterleast-core PUBLIC matterleast-qite)
+    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite)
     # The voice recorder is a private optional implementation; Qt Multimedia
     # is not required by non-multimedia distribution builds.
-    target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_VOICE_RECORDING)
+    target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_VOICE_RECORDING)
   endif()
   if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
-    target_link_libraries(matterleast-core PUBLIC Qt${QT_VERSION_MAJOR}::DBus)
-    target_compile_definitions(matterleast-core PRIVATE MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
+    target_link_libraries(matterleast-widgets PUBLIC Qt${QT_VERSION_MAJOR}::DBus)
+    target_compile_definitions(matterleast-widgets PRIVATE MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
   endif()
   include(GNUInstallDirs)
   if(MATTERLEAST_ENABLE_AI)
@@ -612,7 +576,7 @@ else()
             COMPONENT Runtime)
   endif()
   add_executable(${APPID} sources/main.cpp resource.qrc)
-  target_link_libraries(${APPID} PRIVATE matterleast-core matterleast-desktop-activity)
+  target_link_libraries(${APPID} PRIVATE matterleast-widgets matterleast-desktop-activity)
   if(TARGET matterleast-linux-network)
     target_link_libraries(${APPID} PRIVATE matterleast-linux-network)
     target_compile_definitions(${APPID} PRIVATE MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER)
@@ -659,7 +623,7 @@ else()
     message(STATUS "MatterLeast Windows install identity: ${MATTERLEAST_INSTALL_ID}")
     target_compile_definitions(${APPID} PRIVATE
       MATTERLEAST_BUILD_ID="${MATTERLEAST_INSTALL_ID}")
-    target_link_libraries(matterleast-core PRIVATE matterleast-miniz)
+    target_link_libraries(matterleast-widgets PRIVATE matterleast-miniz)
     configure_file(sources/update/win/LauncherVersion.h.in
       "${CMAKE_CURRENT_BINARY_DIR}/LauncherVersion.h" @ONLY)
     add_executable(MatterLeastLauncher WIN32 sources/update/win/launcher.cpp)

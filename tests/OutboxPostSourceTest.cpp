@@ -676,5 +676,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(OutboxPostSourceTest)
+QTEST_GUILESS_MAIN(OutboxPostSourceTest)
 #include "OutboxPostSourceTest.moc"

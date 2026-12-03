@@ -18,9 +18,6 @@
 #include <QLoggingCategory>
 #include <QUrl>
 #include <utility>
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-#include "graphics/AvatarService.h"
-#endif
 
 namespace Mattermost {
 namespace {
@@ -38,9 +35,6 @@ Account::Account(const QString& id, AccountManager& manager)
     , _accountId(id)
     , _manager(manager)
     , _storage(std::make_shared<Storage>())
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    , _avatars(std::make_unique<AvatarService>(*_storage))
-#endif
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
@@ -430,9 +424,6 @@ void Account::bindSessionServices(Backend* session)
     outbox().setBackend(session);
     conversations().setBackend(session);
     following().setBackend(session);
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars->setBackend(session);
-#endif
 }
 
 void Account::observeBackend(Backend* session)
@@ -530,6 +521,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
 
 void Account::clearSessionServices()
 {
+    emit retainedDataClearing();
     clearIdleThreadSources();
     if (_attachments)
         _attachments->clearSessionState();
@@ -546,9 +538,6 @@ void Account::clearSessionServices()
         _following->clear();
     if (_conversations)
         _conversations->clear();
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars->clear();
-#endif
 }
 
 void Account::suspendBackend()
@@ -561,9 +550,6 @@ void Account::releaseBackend()
 {
     if (!backend())
         return;
-#ifdef MATTERLEAST_HAVE_GRAPHICS
-    _avatars->setBackend(nullptr);
-#endif
     retireSession();
     emit sessionChanged(nullptr);
 }

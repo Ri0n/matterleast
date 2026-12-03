@@ -26,10 +26,12 @@ jobs:
           - os: ubuntu-22.04
             qt: 5
             qt-package: qtbase5-dev
+            runtime-packages: libqt5websockets5-dev libqt5sql5-sqlite
             prefer-qt6: "OFF"
           - os: ubuntu-24.04
             qt: 6
             qt-package: qt6-base-dev
+            runtime-packages: qt6-websockets-dev libqt6sql6-sqlite
             prefer-qt6: "ON"
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +66,36 @@ jobs:
             fi
           done
           ctest --test-dir build-headless --output-on-failure -L headless-models
+      - name: Install production runtime dependencies
+        run: |
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config ${{ matrix.runtime-packages }}
+      - name: Configure and build production runtime without GUI modules
+        run: |
+          cmake -S . -B build-runtime -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 \
+            -DMATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DBUILD_TESTING=ON -DQT_6=${{ matrix.prefer-qt6 }} \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Gui=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Widgets=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Qml=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Quick=ON
+          cmake --build build-runtime --parallel 4
+      - name: Verify production runtime link closure and run without a display
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
+          for exe in build-runtime/tests/runtime/*-test; do
+            deps=$(ldd "$exe")
+            echo "$deps"
+            grep -q "libQt${{ matrix.qt }}Core" <<< "$deps"
+            if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
+              echo "::error::GUI dependency in $exe"
+              exit 1
+            fi
+          done
+          ctest --test-dir build-runtime --output-on-failure -L headless-runtime
 
   dependency-lock:
     name: QCA and QtKeychain dependency lock
