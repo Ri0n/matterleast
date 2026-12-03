@@ -1595,8 +1595,13 @@ void Backend::retrieveChannelUnreadPost(
     BackendChannel& channel, std::function<void(const QString&)> responseHandler,
     bool rootsOnly)
 {
-    NetworkRequest request(_networkSession, "users/me/channels/" + channel.id
-                           + "/posts/unread?limit_before=0&limit_after=1");
+    // Ask the server for the first unread root, not the first unread reply
+    // in the all-post timeline. CRT changes the server-side time lookup too.
+    const QString path = QStringLiteral("users/me/channels/") + channel.id
+        + QStringLiteral("/posts/unread?limit_before=0&limit_after=1")
+        + (rootsOnly ? QStringLiteral("&collapsedThreads=true&skipFetchThreads=true")
+                     : QString());
+    NetworkRequest request(_networkSession, path);
 
     const QPointer<Backend> ownerGuard(this);
     const QPointer<BackendChannel> channelGuard(&channel);

@@ -11,11 +11,10 @@
 namespace Mattermost {
 
 /**
- * /posts/unread is an all-post timeline response, even for channels whose
- * sidebar unread status is defined by CRT root counters. Its oldest returned
- * post can therefore be a reply from a previously read thread. Opening that
- * reply via openPost() incorrectly navigates into the thread, instead of the
- * unread parent conversation.
+ * A legacy /posts/unread response may contain replies even if the channel
+ * uses CRT root counters. Request collapsedThreads on the server in that case,
+ * and still validate the response: opening a reply via openPost() would
+ * incorrectly navigate into a thread instead of the unread parent.
  *
  * For root-only navigation accept only a post whose root_id is explicitly
  * empty in the same server response. If the short unread window contains no

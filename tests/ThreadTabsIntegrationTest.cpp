@@ -161,6 +161,8 @@ public:
     bool secondChannel = false;
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
+    QString unreadRootTarget;
+    QList<QUrl> unreadPostRequests;
     bool threadSnapshotFixture = false;
     bool failUnreadThreadSnapshot = false;
     bool emptyThreadSnapshot = false;
@@ -279,9 +281,20 @@ public:
                         }
                         body = QJsonDocument(QJsonObject{{"threads", threads}})
                             .toJson(QJsonDocument::Compact);
-                    } else if (unreadReplyFixture
+                    } else if ((unreadReplyFixture || !unreadRootTarget.isEmpty())
                         && url.path() == "/api/v4/users/me/channels/channel/posts/unread") {
-                        body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        unreadPostRequests.append(url);
+                        if (!unreadRootTarget.isEmpty()
+                            && QUrlQuery(url).queryItemValue("collapsedThreads") == "true") {
+                            const auto target = channelPost(unreadRootTarget.mid(
+                                QStringLiteral("channel_post_").size()).toInt());
+                            body = QJsonDocument(QJsonObject{
+                                {"order", QJsonArray{unreadRootTarget}},
+                                {"posts", QJsonObject{{unreadRootTarget, target}}}
+                            }).toJson(QJsonDocument::Compact);
+                        } else {
+                            body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        }
                     } else if (crtMentionFixture && url.path() == "/api/v4/config/client") {
                         body = R"({"CollapsedThreads":"always_on"})";
                     } else if (crtMentionFixture
@@ -903,11 +916,14 @@ private slots:
             [&rootOnlyTarget](const QString& id) { rootOnlyTarget = id; }, true);
         QTRY_VERIFY(rootOnlyTarget != QStringLiteral("unresolved"));
         QVERIFY(rootOnlyTarget.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.last()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
 
         QString legacyTarget;
         backend.retrieveChannelUnreadPost(*channel,
             [&legacyTarget](const QString& id) { legacyTarget = id; });
         QTRY_COMPARE(legacyTarget, QStringLiteral("reply-1"));
+        QVERIFY(!QUrlQuery(server.unreadPostRequests.last()).hasQueryItem("collapsedThreads"));
 
         // The response must not dereference a retired channel or announce an
         // unread target for a new object reusing the same remote identity.
@@ -921,6 +937,68 @@ private slots:
         QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
         QVERIFY(retiredTarget.isEmpty());
         QCOMPARE(startupCount, 0);
+    }
+
+    void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail()
+    {
+        Server server;
+        server.crtMentionFixture = true;
+        server.channelRootCount = 48;
+        server.unreadRootTarget = channelPostId(6);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("unread-channel-cursor"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"},
+            {"total_msg_count", 48}, {"total_msg_count_root", 48},
+            {"last_post_at", channelPost(48).value("create_at")},
+            {"last_root_post_at", channelPost(48).value("create_at")}});
+        QVERIFY(channel);
+        QJsonObject cachedTail = channelPost(48);
+        cachedTail.insert("user_id", "peer");
+        QVERIFY(channel->addPost(cachedTail));
+        SidebarCategory category;
+        category.id = QStringLiteral("channels");
+        category.teamId = team->id;
+        category.type = QStringLiteral("channels");
+        category.channelIds = QStringList{channel->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        sidebar.retrieveClientConfig();
+        sidebar.retrieveChannelMemberships();
+        QTRY_VERIFY(sidebar.usesRootUnreadCounts(*channel));
+        QVERIFY(sidebar.isChannelTracked(channel->id));
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        QVERIFY(!account.following().findEntry(channel->id));
+        QCOMPARE(firstCachedUnreadRootPostId(*channel, sidebar.channelLastViewedTime(channel->id)),
+                 channelPostId(48));
+
+        ChannelQuickList list;
+        list.setUnreadFilters({false, true, false});
+        list.setAccounts({{account.id(), &account}});
+        QCOMPARE(list.topLevelItemCount(), 1);
+        list.setCurrentItem(list.topLevelItem(0));
+        QSignalSpy navigation(&account.navigation(), &AppNavigationService::channelRequested);
+        QTest::keyClick(&list, Qt::Key_Return);
+        QTRY_VERIFY(!server.unreadPostRequests.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.first()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(0).toString(), channel->id);
+        QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
+        QVERIFY(navigation.first().at(2).toString().isEmpty());
+        QVERIFY(server.channelContextRequests.contains(server.unreadRootTarget));
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
