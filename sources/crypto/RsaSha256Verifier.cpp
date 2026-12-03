@@ -1,4 +1,5 @@
 #include "RsaSha256Verifier.h"
+#include "CryptoInitializer.h"
 
 #include <QtCrypto>
 
@@ -9,8 +10,7 @@ bool verifyRsaSha256(const QByteArray& data, const QByteArray& signature,
     if (data.isEmpty() || signature.isEmpty() || publicKeyPem.isEmpty())
         return false;
 
-    static QCA::Initializer _qca;
-    Q_UNUSED(_qca)
+    initializeCrypto();
     QCA::ConvertResult result = QCA::ConvertGood;
     QCA::PublicKey key = QCA::PublicKey::fromPEM(QString::fromUtf8(publicKeyPem), &result);
     if (result != QCA::ConvertGood || key.isNull() || !key.isRSA()
