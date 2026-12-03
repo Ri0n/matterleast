@@ -909,7 +909,7 @@ void UserSearchDialog::addSelectedChannelMembers()
             selectedParticipantIds.insert(user->id);
         }
     }
-    auto userIds = selectedParticipantIds.values();
+    QStringList userIds = selectedParticipantIds.values();
     userIds.sort();
     if (userIds.isEmpty()) return;
     searchTimer.stop();
