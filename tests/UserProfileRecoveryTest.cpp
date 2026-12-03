@@ -367,8 +367,9 @@ private slots:
         QVERIFY(!user->avatar.isNull());
         user->avatar_picture_update = user->last_picture_update;
 
-        auto post = makePost(backend.getStorage());
-        QCOMPARE(post.author, user);
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage()));
+        auto& post = *postOwner;
+        QCOMPARE(post.author.data(), user);
         PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(650, 160);
         widget.show();
@@ -419,8 +420,9 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(backend.getStorage());
-        QCOMPARE(post.author, nullptr);
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage()));
+        auto& post = *postOwner;
+        QCOMPARE(post.author.data(), nullptr);
 
         PostWidget widget(account, post, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("authorName"));
@@ -436,7 +438,7 @@ private slots:
 
         emit profiles.profileResolved(kUserId);
 
-        QCOMPARE(post.author, user);
+        QCOMPARE(post.author.data(), user);
         QCOMPARE(label->text(), QStringLiteral("Resolved Author"));
         auto* avatar = widget.findChild<QLabel*>(QStringLiteral("authorAvatar"));
         QVERIFY(avatar);
@@ -549,14 +551,15 @@ private slots:
         auto& [manager, account, session, backend] = fixture;
         BackendUser* author = backend.getStorage().addUser(userJson());
         QVERIFY(author);
-        auto post = BackendPost(QJsonObject {
+        auto postOwner = std::make_shared<BackendPost>(BackendPost(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee2")},
             {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
             {QStringLiteral("user_id"), kUserId},
             {QStringLiteral("create_at"), 1791534000000.0},
             {QStringLiteral("message"),
              QStringLiteral("Hello @retried.author and @second.user.")},
-        }, backend.getStorage());
+        }, backend.getStorage()));
+        auto& post = *postOwner;
 
         PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(700, 220);

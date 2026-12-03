@@ -811,7 +811,7 @@ private slots:
         QCOMPARE(storage->getChannelById(channelId), cachedChannel.data());
         QCOMPARE(cachedChannel->postIdToPost.value(postId), post);
         QCOMPARE(post->message, QStringLiteral("Cached offline"));
-        QCOMPARE(post->author, static_cast<const BackendUser*>(cachedUser.data()));
+        QCOMPARE(post->author.data(), static_cast<const BackendUser*>(cachedUser.data()));
         QCOMPARE(storage->serverEndpoint(), endpoint);
         sessions.restoreActiveProfile();
         const int identityBaseline = server.identityRequests;

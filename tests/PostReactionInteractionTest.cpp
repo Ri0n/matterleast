@@ -47,13 +47,14 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("hello")},
             }, storage);
+        auto& post = *postOwner;
 
         HoverTestList list;
         list.resize(450, 350);
@@ -91,20 +92,22 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost first(
+        auto firstOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("first")},
             }, storage);
-        BackendPost second(
+        auto& first = *firstOwner;
+        auto secondOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("fffffggggghhhhhiiiiijjjjj")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 2},
                 {QStringLiteral("message"), QStringLiteral("second")},
             }, storage);
+        auto& second = *secondOwner;
 
         HoverTestList list;
         list.resize(450, 360);
@@ -161,13 +164,14 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("hello")},
             }, storage);
+        auto& post = *postOwner;
 
         QPalette first = restore.original;
         first.setColor(QPalette::WindowText, Qt::white);
@@ -335,7 +339,7 @@ private slots:
         QCOMPARE(presentation->name, QStringLiteral("+1"));
         QVERIFY(presentation->name != wireName);
 
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("yyyyyyyyyyyyyyyyyyyyyyyyyy")},
                 {QStringLiteral("channel_id"), QStringLiteral("xxxxxxxxxxxxxxxxxxxxxxxxxx")},
@@ -354,6 +358,7 @@ private slots:
                  }},
             },
             storage);
+        auto& post = *postOwner;
 
         auto reaction = post.reactions.find(wireName);
         QVERIFY(reaction != post.reactions.end());
@@ -403,7 +408,7 @@ private slots:
                 {QStringLiteral("emoji_name"), customName},
             },
         };
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("eeeeeeeeeeeeeeeeeeeeeeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("ffffffffffffffffffffffffff")},
@@ -414,6 +419,7 @@ private slots:
                  QJsonObject {{QStringLiteral("reactions"), reactionArray}}},
             },
             storage);
+        auto& post = *postOwner;
 
         QCOMPARE(static_cast<int>(post.reactions.size()), 2);
         auto customReaction = post.reactions.find(customName);
@@ -576,7 +582,7 @@ private slots:
         QVERIFY(user);
         user->isLoginUser = true;
 
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbb")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
@@ -585,6 +591,7 @@ private slots:
                 {QStringLiteral("message"), QStringLiteral("hello")},
             },
             storage);
+        auto& post = *postOwner;
 
         PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(480, widget.sizeHint().height());

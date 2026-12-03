@@ -118,6 +118,18 @@ private slots:
         QVERIFY(weak.expired());
     }
 
+    void retainedBodyDoesNotOwnAuthor()
+    {
+        Storage storage;
+        auto* user = storage.addUser(QJsonObject{{"id", "user"}, {"username", "author"}});
+        QVERIFY(user);
+        auto post = std::make_shared<BackendPost>(rootSnapshot(1, 1), storage);
+        QCOMPARE(post->author.data(), static_cast<const BackendUser*>(user));
+        storage.reset();
+        QVERIFY(!post->author);
+        QVERIFY(!post->isOwnPost());
+    }
+
     void rootBodyCanBeEvictedWhileReplyRemainsResident()
     {
         Backend backend;

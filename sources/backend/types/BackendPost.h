@@ -29,6 +29,7 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QVariant>
+#include <QPointer>
 #include <list>
 #include <map>
 #include <memory>
@@ -118,7 +119,7 @@ public:
 	QStringList                     threadParticipantUserIds;
 
 	std::unique_ptr<BackendPoll> poll;
-	const BackendUser*			author;
+	QPointer<const BackendUser>	author;
 	bool						isDeleted;
 	bool 						hidden;
 	bool						is_pinned;

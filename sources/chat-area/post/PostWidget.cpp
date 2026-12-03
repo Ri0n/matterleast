@@ -171,20 +171,20 @@ PostWidget::PostWidget(Account& account,
                        BackendPost& post,
                        QWidget* parent,
                        ChatArea* chatArea,
-                       PresentationMode presentationMode,
-                       std::shared_ptr<BackendPost> postLease)
+                       PresentationMode presentationMode)
     : QWidget(parent)
     , post(post)
     , threadButton(nullptr)
     , _account(&account)
     , session_(account.backend())
-    , postLease_(std::move(postLease))
     , residencyLease(account.posts().leasePost(post))
     , ui(new Ui::PostWidget)
     , messageContent(nullptr)
     , parentChatArea(chatArea)
     , presentationMode_(presentationMode)
 {
+    if (!residencyLease)
+        qFatal("PostWidget requires an owned BackendPost body");
 	ui->setupUi(this);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero

@@ -21,3 +21,5 @@ The precise canonical container and handle API are not finalized by this initial
 ## Implementation progress
 
 Canonical bodies now use one make_shared allocation each, owned by the existing chronological list. The existing ID index remains nonowning. PostResidencyLease retains the actual shared body (also for snapshot bodies), with a weak active-body index for recovery and the control block as the reference count. Release compares control-block identity before touching cache state. The channel rejects eviction while another owner exists. No duplicate owning index or body copy. Stack-backed synchronous test fixtures still borrow their local bodies; the PostWidget consumer API and author invalidation are the next migration steps. CI pending.
+
+PostWidget now uses the same owning lease for canonical and snapshot bodies. The extra snapshot-only member and constructor argument are removed; widget fixtures explicitly allocate owned bodies. The post's author is a nonowning guarded QObject pointer, so a retained body cannot dereference a deleted Storage user. Further audit of child widgets and queued signals remains necessary; CI pending.

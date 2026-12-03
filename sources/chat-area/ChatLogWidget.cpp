@@ -1246,8 +1246,7 @@ QWidget* ChatLogWidget::createItemWidget(int index)
     if (pending) {
         widget = new PostWidget(
             *chatArea->account(), *post, viewport(), chatArea,
-            PostWidget::PresentationMode::Pending,
-            std::move(pendingSnapshotLease));
+            PostWidget::PresentationMode::Pending);
         applyPendingPresentation(*widget, *pending);
     } else {
         widget = new InteractivePostWidget(

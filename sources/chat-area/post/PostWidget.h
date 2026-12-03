@@ -89,8 +89,7 @@ public:
     explicit PostWidget(
         Account& account, BackendPost& post, QWidget* parent,
         ChatArea* chatArea,
-        PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {});
+        PresentationMode presentationMode = PresentationMode::Interactive);
     ~PostWidget();
 public:
 
@@ -250,7 +249,6 @@ private:
     QPointer<Account>                  _account;
     QPointer<Backend>                  session_;
     QObject*                           sessionConnections_ = nullptr;
-    std::shared_ptr<BackendPost>       postLease_;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;
     std::unique_ptr<QuotedPostPreview>    quotedReplyPreview;

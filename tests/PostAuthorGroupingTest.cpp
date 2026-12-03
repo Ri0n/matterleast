@@ -184,8 +184,9 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
         const qint64 timestamp = localMs(QDate(2026, 11, 4), QTime(9, 45));
-        auto post = makePost(backend.getStorage(), QStringLiteral("tttttttttttttttttttttttttt"),
-                             QStringLiteral("user"), timestamp);
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage(), QStringLiteral("tttttttttttttttttttttttttt"),
+                             QStringLiteral("user"), timestamp));
+        auto& post = *postOwner;
         PostWidget widget(account, post, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("time"));
         QVERIFY(label);
@@ -208,9 +209,10 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(backend.getStorage(), QStringLiteral("dddddddddddddddddddddddddd"),
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage(), QStringLiteral("dddddddddddddddddddddddddd"),
                              QStringLiteral("user"),
-                             localMs(QDate(2026, 11, 4), QTime(12, 0)));
+                             localMs(QDate(2026, 11, 4), QTime(12, 0))));
+        auto& post = *postOwner;
         PostWidget widget(account, post, nullptr, nullptr);
         // Ordinary rows must not eagerly allocate hidden separator widgets.
         QVERIFY(!widget.findChild<QWidget*>(
@@ -241,10 +243,11 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(backend.getStorage(),
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage(),
             QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 11, 4), QTime(13, 0)));
+            localMs(QDate(2026, 11, 4), QTime(13, 0))));
+        auto& post = *postOwner;
         PostWidget widget(account, post, nullptr, nullptr);
 
         // A dark theme can define Mid as black even though its text is light.
@@ -316,11 +319,12 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 9, 29), QTime(12, 0)));
+            localMs(QDate(2026, 9, 29), QTime(12, 0))));
+        auto& post = *postOwner;
         PostWidget widget(account, post, nullptr, nullptr);
         auto* author = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(author);
@@ -340,11 +344,12 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("pppppppppppppppppppppppppp"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 9, 29), QTime(12, 5)));
+            localMs(QDate(2026, 9, 29), QTime(12, 5))));
+        auto& post = *postOwner;
 
         PostWidget pending(account, post, nullptr, nullptr,
                            PostWidget::PresentationMode::Pending);
@@ -382,11 +387,12 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("avatarspacingtestpost000001"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 11, 4), QTime(12, 0)));
+            localMs(QDate(2026, 11, 4), QTime(12, 0))));
+        auto& post = *postOwner;
         PostWidget widget(account, post, nullptr, nullptr);
         auto* row = widget.findChild<QHBoxLayout*>(
             QStringLiteral("horizontalLayout_2"));
@@ -428,11 +434,12 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("gggggggggggggggggggggggggg"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 9, 29), QTime(12, 0)));
+            localMs(QDate(2026, 9, 29), QTime(12, 0))));
+        auto& post = *postOwner;
 
         PostWidget widget(account, post, nullptr, nullptr);
         auto* avatar = widget.findChild<QWidget*>(
@@ -506,11 +513,12 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
-        auto post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             backend.getStorage(),
             QStringLiteral("iiiiiiiiiiiiiiiiiiiiiiiiii"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
-            localMs(QDate(2026, 9, 29), QTime(12, 15)));
+            localMs(QDate(2026, 9, 29), QTime(12, 15))));
+        auto& post = *postOwner;
 
         PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(640, 180);
@@ -607,7 +615,7 @@ private slots:
 
         auto* widget = new PostWidget(
             account, *snapshot, nullptr, nullptr,
-            PostWidget::PresentationMode::Interactive, snapshot);
+            PostWidget::PresentationMode::Interactive);
         widget->deleteLater();
         snapshot.reset();
 

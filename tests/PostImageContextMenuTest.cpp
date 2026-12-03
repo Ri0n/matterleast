@@ -228,7 +228,8 @@ private slots:
 
     void attachedImageOffersCopyOfOriginal()
     {
-        BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
+        auto postOwner = std::make_shared<BackendPost>(makePost(_backend->getStorage(), QStringLiteral("Look at this mug")));
+        auto& post = *postOwner;
         PostWidget widget(*_account, post, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
@@ -261,8 +262,9 @@ private slots:
 #if BUILD_MULTIMEDIA
     void videoContextMenuUsesPostAttachmentSaveAction()
     {
-        BackendPost post = makePost(
-            _backend->getStorage(), QStringLiteral("Attached video"));
+        auto postOwner = std::make_shared<BackendPost>(makePost(
+            _backend->getStorage(), QStringLiteral("Attached video")));
+        auto& post = *postOwner;
         post.files.clear();
         post.files.emplace_back(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("test-video-id")},
@@ -304,7 +306,8 @@ private slots:
 
     void messageTextDoesNotOfferCopyImage()
     {
-        BackendPost post = makePost(_backend->getStorage(), QStringLiteral("Look at this mug"));
+        auto postOwner = std::make_shared<BackendPost>(makePost(_backend->getStorage(), QStringLiteral("Look at this mug")));
+        auto& post = *postOwner;
         PostWidget widget(*_account, post, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
@@ -326,9 +329,10 @@ private slots:
 
     void inlineMarkdownImageOffersCopyOfOriginal()
     {
-        BackendPost post = makePost(
+        auto postOwner = std::make_shared<BackendPost>(makePost(
             _backend->getStorage(),
-            QStringLiteral("Look at this mug\n\n![mug](/api/v4/files/%1) trailing text").arg(FileId));
+            QStringLiteral("Look at this mug\n\n![mug](/api/v4/files/%1) trailing text").arg(FileId)));
+        auto& post = *postOwner;
         PostWidget widget(*_account, post, nullptr, nullptr);
         widget.resize(640, 400);
         widget.show();
