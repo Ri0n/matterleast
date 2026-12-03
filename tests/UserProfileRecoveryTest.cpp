@@ -154,7 +154,28 @@ private slots:
 
     void avatarRequestsCoalesceAndIgnoreStaleReplies()
     {
+        QList<QPair<QTcpSocket*, QByteArray>> requests;
         QTcpServer server;
+        // Qt may open idle TCP connections speculatively. Count complete
+        // HTTP requests, not the transport's connection pool.
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                auto* socket = server.nextPendingConnection();
+                const auto readRequest = [&requests, socket] {
+                    if (socket->property("requestReceived").toBool())
+                        return;
+                    auto bytes = socket->property("requestBytes").toByteArray();
+                    bytes += socket->readAll();
+                    socket->setProperty("requestBytes", bytes);
+                    if (!bytes.contains("\r\n\r\n"))
+                        return;
+                    socket->setProperty("requestReceived", true);
+                    requests.append(qMakePair(socket, bytes.left(bytes.indexOf("\r\n"))));
+                };
+                connect(socket, &QTcpSocket::readyRead, socket, readRequest);
+                readRequest();
+            }
+        });
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Backend backend;
         backend.networkSession().setHost(
@@ -168,12 +189,10 @@ private slots:
         avatars.ensureAvatar(*user);
         avatars.ensureAvatar(*user);
 
-        QTRY_VERIFY(server.hasPendingConnections());
-        auto* oldSocket = server.nextPendingConnection();
-        QTRY_VERIFY(oldSocket->canReadLine());
-        QVERIFY(oldSocket->readLine().startsWith(
+        QTRY_COMPARE(requests.size(), 1);
+        auto* oldSocket = requests.at(0).first;
+        QVERIFY(requests.at(0).second.startsWith(
             "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=1 "));
-        QVERIFY(!server.hasPendingConnections());
 
         // Request the new revision while the old one is outstanding.
         // Qt's HTTP scheduler may serialize background requests, so do not
@@ -199,12 +218,10 @@ private slots:
             return true;
         };
         QVERIFY(reply(oldSocket, Qt::red));
-        QTRY_VERIFY(server.hasPendingConnections());
-        auto* newSocket = server.nextPendingConnection();
-        QTRY_VERIFY(newSocket->canReadLine());
-        QVERIFY(newSocket->readLine().startsWith(
+        QTRY_COMPARE(requests.size(), 2);
+        auto* newSocket = requests.at(1).first;
+        QVERIFY(requests.at(1).second.startsWith(
             "GET /api/v4/users/" + kUserId.toUtf8() + "/image?_=2 "));
-        QVERIFY(!server.hasPendingConnections());
         QVERIFY(reply(newSocket, Qt::blue));
 
         QTRY_COMPARE(changed.count(), 1);
@@ -215,9 +232,11 @@ private slots:
         // Subsequent requests should now use the same already-loaded revision.
         avatars.ensureAvatar(*user);
         avatars.ensureAvatar(*user);
-        QCoreApplication::processEvents();
+        // Give the transport a chance to dispatch any erroneous duplicate.
+        // A single processEvents() cannot observe asynchronous socket I/O.
+        QTest::qWait(100);
         QCOMPARE(changed.count(), 1);
-        QVERIFY(!server.hasPendingConnections());
+        QCOMPARE(requests.size(), 2);
     }
 
     void profileStartupDoesNotLoadAvatars()
