@@ -104,6 +104,9 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     };
     connect(&backend, &Backend::sessionEnding, this, retire);
     connect(&backend, &QObject::destroyed, this, retire);
+    connect(this, &QDialog::finished, this, [this] {
+        memberBatch.reset();
+    });
 }
 
 UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
@@ -336,32 +339,11 @@ void UserSearchDialog::performSearch()
     };
 
     if (mode == Mode::ChannelMembers) {
-        struct Results {
-            QVector<const BackendUser*> users;
-            int pending = 2;
-        };
-        auto results = std::make_shared<Results>();
-        const auto receive = [guard, generation, results, publish](
-                                 bool members, QVector<const BackendUser*> users) {
-            if (!guard || !guard->sessionActive_ || generation != guard->searchGeneration) return;
-            for (const BackendUser* user : std::as_const(users)) {
-                if (members && user) guard->disabledUserIds.insert(user->id);
-                results->users.push_back(user);
-            }
-            if (--results->pending == 0) publish(std::move(results->users));
-        };
-        // Search both sides of membership instead of hiding existing members.
-        // This also classifies matches outside the paged member-list cache,
-        // while retaining a full bounded page of selectable candidates.
-        UserProfileService::instance(backend).searchUsers(options,
-            [receive](QVector<const BackendUser*> users) mutable {
-                receive(false, std::move(users));
-            });
-        options.inChannelId = options.notInChannelId;
-        options.notInChannelId.clear();
-        UserProfileService::instance(backend).searchUsers(options,
-            [receive](QVector<const BackendUser*> users) mutable {
-                receive(true, std::move(users));
+        UserProfileService::instance(backend).searchChannelMembershipCandidates(
+            std::move(options), [guard, generation, publish](ChannelMembershipSearchResult result) {
+                if (!guard || !guard->sessionActive_ || generation != guard->searchGeneration) return;
+                guard->disabledUserIds.unite(result.memberIds);
+                publish(std::move(result.users));
             });
         return;
     }
@@ -927,43 +909,35 @@ void UserSearchDialog::addSelectedChannelMembers()
             selectedParticipantIds.insert(user->id);
         }
     }
-    memberAddQueue = selectedParticipantIds.values();
-    memberAddQueue.sort();
-    if (memberAddQueue.isEmpty()) return;
+    auto userIds = selectedParticipantIds.values();
+    userIds.sort();
+    if (userIds.isEmpty()) return;
     searchTimer.stop();
     memberError->hide();
     rebuildParticipantChips();
     setAddingMembers(true);
-    addNextChannelMember();
-}
-
-void UserSearchDialog::addNextChannelMember()
-{
-    if (!sessionActive_) return;
-    if (!memberChannel) return;
-    if (memberAddQueue.isEmpty()) {
-        QDialog::accept();
-        return;
-    }
-    const QString userId = memberAddQueue.takeFirst();
+    memberBatch = std::make_unique<QObject>();
     QPointer<UserSearchDialog> guard(this);
-    backend.addChannelMember(*memberChannel, userId,
-        [guard, userId](bool success, const QString& error) {
-        if (!guard || !guard->sessionActive_) return;
-        if (!success) {
+    backend.addChannelMembers(*memberChannel, std::move(userIds), *memberBatch,
+        [guard](const QString& userId) {
+            if (!guard || !guard->sessionActive_) return;
+            // Successful additions are never sent again after a partial failure.
+            guard->disabledUserIds.insert(userId);
+            guard->selectedParticipantIds.remove(userId);
+            guard->rebuildParticipantChips();
+            guard->showUsers(guard->lastServerUsers);
+        },
+        [guard](bool success, const QString& error) {
+            if (!guard || !guard->sessionActive_) return;
+            guard->memberBatch.reset();
+            if (success) {
+                guard->QDialog::accept();
+                return;
+            }
             guard->memberError->setText(error);
             guard->memberError->show();
             guard->setAddingMembers(false);
-            return;
-        }
-        // Keep successful additions out of retries after a later partial
-        // failure. Failed and not-yet-submitted people retain their chips.
-        guard->disabledUserIds.insert(userId);
-        guard->selectedParticipantIds.remove(userId);
-        guard->rebuildParticipantChips();
-        guard->showUsers(guard->lastServerUsers);
-        guard->addNextChannelMember();
-    });
+        });
 }
 
 } // namespace Mattermost

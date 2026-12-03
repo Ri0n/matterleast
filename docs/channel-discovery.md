@@ -84,7 +84,7 @@ semantics. A pending mutation disables the editor and retains the canonical
 role until the server responds and membership is refreshed. Permission changes
 and successful role changes update only materialized rows, not the paged list.
 
-Adds run sequentially through `Backend::addChannelMember()`. A validated success updates canonical
+Adds run sequentially through the shared `Backend::addChannelMembers()` batch, using `addChannelMember()` for each validated mutation. `UserProfileService::searchChannelMembershipCandidates()` owns the paired search and membership classification. A validated success updates canonical
 membership and notifies the member list immediately. If a later addition fails, show the server error
 and retain the failed/unsubmitted chips; retry must not resend successful additions. Closing the picker
 stops further submissions without undoing an already submitted HTTP operation. Disconnect child

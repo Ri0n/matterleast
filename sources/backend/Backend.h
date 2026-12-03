@@ -287,6 +287,11 @@ public:
     // Report failures and update canonical membership before completing.
     void addChannelMember(BackendChannel& channel, const QString& userId,
                           StatusUpdateResult callback);
+    // Sequential validated mutations. The receiver controls submission lifetime;
+    // retiring it stops the unsent suffix, not the already submitted request.
+    void addChannelMembers(BackendChannel& channel, QStringList userIds,
+                           QObject& receiver, std::function<void(const QString&)> added,
+                           StatusUpdateResult finished);
 
 	//add a user to a channel (/channels/{channel_id}/members)
 	void addUserToChannel (const BackendChannel& channel, const QString& userID,

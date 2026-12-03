@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QMap>
 #include <QPointer>
@@ -72,7 +73,6 @@ private:
     void openSelectedConversation();
     void createConversation();
     void addSelectedChannelMembers();
-    void addNextChannelMember();
     void setAddingMembers(bool adding);
 
     QString conversationIdForRow(int row) const;
@@ -101,7 +101,7 @@ private:
     QPushButton* addMembersButton = nullptr;
     QLabel* memberError = nullptr;
     QPointer<BackendChannel> memberChannel;
-    QStringList memberAddQueue;
+    std::unique_ptr<QObject> memberBatch;
     bool addingMembers = false;
     QSet<QString> selectedParticipantIds;
     QVector<const BackendUser*> lastServerUsers;

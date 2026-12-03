@@ -22,6 +22,8 @@
 #include <QUrl>
 
 #include "backend/Backend.h"
+#include "backend/UserProfileService.h"
+#include <memory>
 #include "AccountTestSession.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/ServerUiService.h"
@@ -618,6 +620,45 @@ private slots:
         QVERIFY(!succeeded);
         QCOMPARE(roleFor(QStringLiteral("person03")), QStringLiteral("Member"));
         QCOMPARE(server.roleMutations, 3);
+    }
+
+    void sharedMembershipSearchAndBatchCanRunWithoutPicker()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        server.existingMembers.insert(QStringLiteral("person03"));
+        Backend backend;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend);
+        UserSearchOptions options;
+        options.term = QStringLiteral("person");
+        options.teamId = QStringLiteral("team");
+        options.notInChannelId = QStringLiteral("channel");
+        bool searched = false;
+        ChannelMembershipSearchResult result;
+        UserProfileService::instance(backend).searchChannelMembershipCandidates(options,
+            [&](ChannelMembershipSearchResult value) {
+                result = std::move(value);
+                searched = true;
+            });
+        QTRY_VERIFY(searched);
+        QCOMPARE(result.users.size(), 9);
+        QCOMPARE(result.memberIds.size(), 1);
+        QVERIFY(result.memberIds.contains(QStringLiteral("person03")));
+
+        auto receiver = std::make_unique<QObject>();
+        QStringList added;
+        bool completed = false;
+        backend.addChannelMembers(*channel, {"person00", "person01"}, *receiver,
+            [&](const QString& id) {
+                added.append(id);
+                receiver.reset();
+            }, [&](bool, const QString&) { completed = true; });
+        QTRY_COMPARE(added.size(), 1);
+        QCOMPARE(added.first(), QStringLiteral("person00"));
+        QCOMPARE(server.additions, QStringList{QStringLiteral("person00")});
+        QVERIFY(channel->members.contains(QStringLiteral("person00")));
+        QVERIFY(!completed);
     }
 
     void existingMembersOutsideTheCacheRemainVisibleAndCannotBeAdded()
