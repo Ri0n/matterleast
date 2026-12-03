@@ -491,11 +491,13 @@ endif()
 if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
 endif()
+if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    add_library(matterleast-widgets OBJECT)
+endif()
 foreach(subsystem IN ITEMS backend application config crypto migrations navigation
         chat-area channel-tree notifications plugins reactions)
     add_subdirectory(sources/${subsystem})
 endforeach()
-get_target_property(MATTERLEAST_CORE_SOURCES matterleast-core SOURCES)
 
 if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
     if(BUILD_TESTING)
@@ -507,22 +509,9 @@ endif()
 
 add_subdirectory(third_party/QSourceHighlite)
 
-# Transitional desktop source discovery: subtract the shared target's actual
-# sources, never maintain a second list of common translation units.
+# Desktop implementation and optional graphical adapters.
 if(NOT ANDROID)
-  # Keep an existing build tree aware of newly added/removed implementation
-  # files. CI always configures from scratch, but local incremental builds must
-  # also rerun CMake when the recursive source set changes.
-  file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS sources/*.cpp)
-  # deprecated/ is intentionally a compile-time quarantine. There are no
-  # forwarding headers: any remaining dependency on the old chat timeline must
-  # fail at its real active call site and become part of the migration checklist.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)deprecated/")
-  # Native Win32 helpers are standalone executables; not part of Qt core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/win/")
-  if(NOT WIN32 OR NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)update/WindowsUpdateController\\.cpp$")
-  endif()
+  add_subdirectory(sources)
   # Build the spell checker once and share its real implementation between
   # the application and isolated composer tests. The former standalone test
   # compiled MessageTextEditWidget.cpp without its SpellChecker definitions,
@@ -548,30 +537,10 @@ if(NOT ANDROID)
     message(WARNING "Hunspell development files not found: spell check disabled")
   endif()
 
-  # Avoid compiling the same spellcheck translation units twice when the
-  # application and standalone tests consume the shared target.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)spellcheck/")
-  # Share the production implementation with integration tests, including the
-  # real repository, HTTP connector and source/widget signal wiring.
-  list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/sources/main.cpp")
-  # Separate stdio bridge has a different main(), exclude it from the GUI core.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/McpStdioBridge\\.cpp$")
-  # This is a compile-time feature gate, not merely a hidden UI setting.
-  if(NOT MATTERLEAST_ENABLE_AI)
-    list(FILTER SOURCES EXCLUDE REGEX "(^|/)ai/")
-  endif()
-  # The model library is also built by the headless configuration. Do not
-  # compile the same implementation again into the desktop object library.
-  list(REMOVE_ITEM SOURCES ${MATTERLEAST_MODEL_SOURCES} ${MATTERLEAST_CORE_SOURCES})
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)options/")
-  # Desktop input observation is not an application-domain service.
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)platform/desktop/activity/")
   add_subdirectory(sources/platform/desktop/activity)
-  list(FILTER SOURCES EXCLUDE REGEX "(^|/)platform/linux/network/")
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
     add_subdirectory(sources/platform/linux/network)
   endif()
-  add_library(matterleast-widgets OBJECT ${SOURCES})
   target_compile_definitions(matterleast-widgets PUBLIC MATTERLEAST_HAVE_GRAPHICS)
   target_link_libraries(matterleast-widgets PUBLIC matterleast-core)
   if(MATTERLEAST_ENABLE_AI)
