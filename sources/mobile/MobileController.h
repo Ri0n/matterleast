@@ -25,6 +25,7 @@ namespace Mattermost {
 
 class AccountManager;
 class ComposerAutocomplete;
+class VoiceMessageRecorder;
 struct DraftEntry;
 
 class MobileController final : public QObject
@@ -54,6 +55,9 @@ class MobileController final : public QObject
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
+    Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceRecording READ voiceRecording NOTIFY voiceChanged)
+    Q_PROPERTY(QString voiceElapsed READ voiceElapsed NOTIFY voiceChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
@@ -126,6 +130,11 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
+    bool voiceBusy() const;
+    bool voiceRecording() const;
+    QString voiceElapsed() const;
+    Q_INVOKABLE void startVoice(const QString& context);
+    Q_INVOKABLE void finishVoice(bool sendRecording);
     Q_INVOKABLE QVariantMap composerCompletion(const QString& text, int cursor, const QString& context);
     Q_INVOKABLE void cancelComposerCompletion(const QString& context);
     Q_INVOKABLE QVariantMap composerLink(const QString& text, int start, int end,
@@ -154,6 +163,7 @@ signals:
     void draftChanged();
     void composerCompletionsChanged();
     void importingFilesChanged();
+    void voiceChanged();
     void avatarsChanged();
     void emojisChanged();
     void typingChanged();
@@ -185,6 +195,8 @@ private:
     void updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
+    void cancelVoice();
+    void startVoiceGranted(const QString& context);
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;
@@ -215,6 +227,11 @@ private:
     PostResidencyLease _quoteLease;
     quint64 _composerRevision = 0;
     QThread* _importThread = nullptr;
+    VoiceMessageRecorder* _voice = nullptr;
+    QString _voiceContext;
+    qint64 _voiceElapsed = 0;
+    bool _voicePermissionPending = false;
+    quint64 _voicePermissionGeneration = 0;
     bool _updatingComposerDraft = false;
     QTimer _readCheckpointTimer;
     quint64 _readCheckpointGeneration = 0;

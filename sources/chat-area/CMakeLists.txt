@@ -38,7 +38,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorImages.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorPoll.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingPostCreatorPriority.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/VoiceMessageRecorder.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post-separator/PostDaySeparatorWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post-separator/PostSeparatorWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/ForwardPostDialog.cpp"
@@ -66,4 +65,15 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/post/reactions/PostReaction.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/reactions/PostReactionList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/reactions/ReactionQuickBarController.cpp")
+endif()
+
+# The recorder is shared by the two frontends, but is deliberately outside
+# the headless core and optional for desktop distributions.
+if(BUILD_MULTIMEDIA OR MATTERLEAST_BUILD_QUICK_FRONTEND)
+    add_library(matterleast-voice STATIC outgoing-post/VoiceMessageRecorder.cpp
+        outgoing-post/VoiceMessageRecorder.h)
+    set_target_properties(matterleast-voice PROPERTIES AUTOUIC OFF AUTORCC OFF)
+    target_link_libraries(matterleast-voice PUBLIC Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Multimedia)
+    target_compile_definitions(matterleast-voice PRIVATE MATTERLEAST_VOICE_RECORDING)
 endif()

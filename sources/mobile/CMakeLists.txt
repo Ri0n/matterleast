@@ -26,7 +26,8 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/pin.svg" "${_sidebar_icon_dir}/unread.svg"
           "${_sidebar_icon_dir}/trash.svg")
 target_link_libraries(matterleast-mobile PRIVATE
-    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
+    matterleast-graphics matterleast-voice Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
+target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
@@ -50,4 +51,5 @@ if(ANDROID)
     set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
         "${CMAKE_CURRENT_SOURCE_DIR}/android")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
+    qt_add_android_permission(matterleast-mobile NAME android.permission.RECORD_AUDIO)
 endif()

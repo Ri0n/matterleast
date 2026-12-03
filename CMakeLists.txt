@@ -592,7 +592,7 @@ if(NOT ANDROID)
     # those Qt modules in its public link interface so integration tests that
     # consume the object library inherit the same link requirements instead of
     # duplicating them target by target.
-    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite)
+    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite matterleast-voice)
     # The voice recorder is a private optional implementation; Qt Multimedia
     # is not required by non-multimedia distribution builds.
     target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_VOICE_RECORDING)

@@ -21,6 +21,9 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/outgoing-post/ComposerMarkdown.h"
+#include "chat-area/outgoing-post/VoiceMessageRecorder.h"
+#include "chat-area/outgoing-post/VoiceRecordingPolicy.h"
+#include <QPermissions>
 #include "chat-area/outgoing-post/MentionAutocomplete.h"
 #include "widgets/TextCompletionRange.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -63,6 +66,44 @@ MobileController::MobileController(AccountManager& manager)
     , _queueSources(nullptr, _queueModel, [this] { scheduleQueueRefresh(); },
         [this](const QString&, const BackendUser&) { ++_avatarRevision; emit avatarsChanged(); })
 {
+    _voice = new VoiceMessageRecorder(this);
+    connect(_voice, &VoiceMessageRecorder::elapsedChanged, this, [this](qint64 elapsed) {
+        _voiceElapsed = elapsed;
+        emit voiceChanged();
+    });
+    connect(_voice, &VoiceMessageRecorder::completed, this, [this](const QString& path, const QString& error) {
+        const auto context = _voiceContext;
+        _voiceContext.clear();
+        _voiceElapsed = 0;
+        emit voiceChanged();
+        if (context.isEmpty() || !_channel || context != composerContext()) {
+            AttachmentUploadService::removeManagedLocalFile(path);
+            return;
+        }
+        if (!error.isEmpty()) {
+            setStatus(error);
+            return;
+        }
+        if (path.isEmpty())
+            return;
+        auto entry = currentDraft();
+        entry.attachmentPaths.append(path);
+        updateComposerDraft(entry);
+        if (!currentDraft().attachmentPaths.contains(path)) {
+            AttachmentUploadService::removeManagedLocalFile(path);
+            setStatus(tr("Could not retain the recording."));
+            return;
+        }
+        // Same behavior as desktop: finalize first, hand off to the outbox
+        // only after the durable draft owns the file. A failed enqueue leaves
+        // the recording in the composer so it can be retried.
+        if (canSend())
+            send(currentDraft().message, context);
+    });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive && _voice->active())
+            cancelVoice();
+    });
     _readCheckpointTimer.setSingleShot(true);
     _readCheckpointTimer.setInterval(1000);
     connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
@@ -71,6 +112,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager, &AccountManager::sessionRetirementRequested, this,
         [this](Account* account, Backend* backend) {
             if (_account == account) {
+                cancelVoice();
                 resetReadCheckpoint();
                 if (!_manager.retainsAccountData(*account))
                     closeChannel(false);
@@ -860,6 +902,7 @@ void MobileController::flushReadCheckpoint()
 
 void MobileController::closeChannel(bool flush)
 {
+    cancelVoice();
     if (flush)
         saveViewportBookmark();
     cancelViewportRestore();
@@ -1139,6 +1182,7 @@ void MobileController::activateRecoveredDraft(const QString& key)
     if (!_account || !_channel || !_account->drafts().findDraftByKey(key, entry)
         || !entry.isRecovered() || entry.channelId != channelId() || entry.rootId != _rootId)
         return;
+    cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
     if (_autocomplete)
@@ -1155,6 +1199,7 @@ void MobileController::finishRecoveredDraft(const QString& context)
 {
     if (context != composerContext() || _recoveryId.isEmpty())
         return;
+    cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
     if (_autocomplete)
@@ -1196,6 +1241,96 @@ void MobileController::updateComposerDraft(const DraftEntry& entry)
     }
     refreshComposerQuote();
     emit draftChanged();
+}
+
+bool MobileController::voiceBusy() const
+{
+    return _voicePermissionPending || (_voice && (_voice->active() || _voice->finishing()));
+}
+
+bool MobileController::voiceRecording() const
+{
+    return _voice && _voice->active() && !_voice->finishing() && !_voiceContext.isEmpty();
+}
+
+QString MobileController::voiceElapsed() const
+{
+    return VoiceRecordingPolicy::elapsedLabel(_voiceElapsed);
+}
+
+void MobileController::startVoice(const QString& context)
+{
+    if (!canSend() || context != composerContext() || voiceBusy() || _importThread)
+        return;
+    const auto draft = currentDraft();
+    if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
+            !draft.attachmentPaths.isEmpty(), false, false))
+        return;
+    QMicrophonePermission permission;
+    const auto status = qApp->checkPermission(permission);
+    if (status == Qt::PermissionStatus::Granted) {
+        startVoiceGranted(context);
+        return;
+    }
+    if (status == Qt::PermissionStatus::Denied) {
+        setStatus(tr("Microphone access is denied. Enable it in system settings."));
+        return;
+    }
+    _voicePermissionPending = true;
+    const auto generation = ++_voicePermissionGeneration;
+    emit voiceChanged();
+    qApp->requestPermission(permission, this, [this, context, generation](const QPermission& result) {
+        if (generation != _voicePermissionGeneration)
+            return;
+        _voicePermissionPending = false;
+        if (context == composerContext() && canSend()) {
+            if (result.status() == Qt::PermissionStatus::Granted)
+                startVoiceGranted(context);
+            else
+                setStatus(tr("Microphone access is denied."));
+        }
+        emit voiceChanged();
+    });
+}
+
+void MobileController::startVoiceGranted(const QString& context)
+{
+    if (!canSend() || voiceBusy() || _importThread || context != composerContext()
+        || QGuiApplication::applicationState() != Qt::ApplicationActive)
+        return;
+    const auto draft = currentDraft();
+    if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
+            !draft.attachmentPaths.isEmpty(), false, false))
+        return;
+    _voiceContext = context;
+    _voiceElapsed = 0;
+    QString error;
+    if (!_voice->start(error)) {
+        _voiceContext.clear();
+        setStatus(error);
+    }
+    emit voiceChanged();
+}
+
+void MobileController::finishVoice(bool sendRecording)
+{
+    if (!sendRecording) {
+        cancelVoice();
+        return;
+    }
+    if (voiceRecording())
+        _voice->finish(true);
+    emit voiceChanged();
+}
+
+void MobileController::cancelVoice()
+{
+    ++_voicePermissionGeneration;
+    _voicePermissionPending = false;
+    _voiceContext.clear();
+    if (_voice && _voice->active() && !_voice->finishing())
+        _voice->finish(false);
+    emit voiceChanged();
 }
 
 QVariantMap MobileController::composerCompletion(const QString& text, int cursor, const QString& context)
@@ -1291,7 +1426,7 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 
 bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
-    if (!_channel || !_account || context != composerContext() || _importThread || urls.isEmpty())
+    if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy() || urls.isEmpty())
         return false;
     QStringList sources;
     for (const auto& url : urls) {
@@ -1388,7 +1523,7 @@ void MobileController::clearDraftQuote(const QString& context)
 
 bool MobileController::send(const QString& message, const QString& context)
 {
-    if (!canSend() || _importThread || context != composerContext())
+    if (!canSend() || _importThread || voiceBusy() || context != composerContext())
         return false;
     const auto entry = currentDraft();
     if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())

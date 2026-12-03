@@ -1243,6 +1243,20 @@ ApplicationWindow {
                     ToolButton { width: 56; height: 40; text: qsTr("View"); focusPolicy: Qt.NoFocus; checkable: true; checked: conversation.previewVisible; onClicked: conversation.previewVisible = checked }
                 }
             }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: window.controller.voiceBusy
+                Label {
+                    Layout.fillWidth: true
+                    text: window.controller.voiceRecording
+                          ? qsTr("Recording · %1").arg(window.controller.voiceElapsed)
+                          : qsTr("Preparing or finalizing recording…")
+                    color: MobileTheme.primaryText
+                }
+                Button { text: qsTr("Cancel"); onClicked: window.controller.finishVoice(false) }
+            }
             FileDialog {
                 id: attachmentPicker
                 title: qsTr("Attach files")
@@ -1260,7 +1274,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 48
                     text: "+"
                     Accessible.name: qsTr("Attach files")
-                    enabled: !window.controller.importingFiles
+                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
                     onClicked: {
                         attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
@@ -1275,6 +1289,7 @@ ApplicationWindow {
                     checkable: true
                     checked: conversation.formattingVisible
                     focusPolicy: Qt.NoFocus
+                    enabled: !window.controller.voiceBusy
                     onClicked: conversation.formattingVisible = checked
                 }
                 ToolButton {
@@ -1284,6 +1299,7 @@ ApplicationWindow {
                     text: "☺"
                     Accessible.name: qsTr("Insert emoji")
                     focusPolicy: Qt.NoFocus
+                    enabled: !window.controller.voiceBusy
                     onClicked: composerEmojiPopup.showForEditor()
                 }
                 ScrollView {
@@ -1380,6 +1396,7 @@ ApplicationWindow {
                                 editor.scheduleCompletion()
                             }
                         }
+                        readOnly: window.controller.voiceBusy
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font.pixelSize: 16
@@ -1410,19 +1427,27 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    icon.source: Qt.resolvedUrl("icons/send.svg")
+                    readonly property bool hasContent: editor.text.trim().length > 0
+                        || (conversation.draftState.attachments || []).length > 0
+                    icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg") : ""
+                    text: hasContent || window.controller.voiceRecording ? "" : "🎙"
                     icon.width: 24
                     icon.height: 24
                     icon.color: enabled ? MobileTheme.primaryText : MobileTheme.placeholderText
-                    Accessible.name: qsTr("Send")
+                    Accessible.name: window.controller.voiceRecording ? qsTr("Send recording")
+                                    : hasContent ? qsTr("Send") : qsTr("Record voice message")
                     background: Rectangle {
                         radius: width / 2
                         color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
                     }
-                    enabled: window.controller.canSend && !window.controller.importingFiles
-                             && (editor.text.trim().length > 0 || (conversation.draftState.attachments || []).length > 0)
+                    enabled: window.controller.voiceRecording || (window.controller.canSend
+                             && !window.controller.importingFiles && !window.controller.voiceBusy)
                     onClicked: {
-                        if (window.controller.send(editor.text, editor.loadedDestination))
+                        if (window.controller.voiceRecording)
+                            window.controller.finishVoice(true)
+                        else if (!hasContent)
+                            window.controller.startVoice(editor.loadedDestination)
+                        else if (window.controller.send(editor.text, editor.loadedDestination))
                             editor.reloadDraft()
                     }
                 }
