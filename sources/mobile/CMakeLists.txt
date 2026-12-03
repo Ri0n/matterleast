@@ -5,7 +5,8 @@ qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
-    QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml)
+    QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml PasswordField.qml
+    RESOURCES icons/show-password.svg icons/hide-password.svg)
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 set_target_properties(matterleast-mobile PROPERTIES

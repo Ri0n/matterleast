@@ -137,12 +137,10 @@ ApplicationWindow {
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Password"); Layout.leftMargin: 16 }
-                TextField {
+                PasswordField {
                     id: passwordField
                     Layout.fillWidth: true
                     Layout.margins: 16
-                    echoMode: TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Button {
