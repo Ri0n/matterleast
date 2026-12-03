@@ -146,10 +146,10 @@ lock structure is used by Iris. To update a dependency, verify the upstream
 release tag and its commit, change the lock, then run CI; do not duplicate pins
 in CMake or GitHub Actions.
 
-For local message encryption, MatterLeast supports system QCA 3.0.10+ or
+For local message encryption, MatterLeast supports system [QCA3 (Qt Cryptographic Architecture 3)](https://psi-im.github.io/qca/) 3.0.10+ or
 QCA 2.3.4+ with its OpenSSL crypto provider. CMake selects the matching Qt
 major version in this order: **installed QCA 3 → installed QCA 2 →
-locked QCA 3.0.12**, downloaded only if no compatible system package exists.
+locked QCA 3**, downloaded only if no compatible system package exists. See `dependencies.lock.json` for the current pinned version and [QCA3 releases](https://github.com/psi-im/qca/releases) for SDKs.
 The shared AES-256-GCM envelope is compatible across QCA 2 and QCA 3.
 
 Windows and AppImage jobs explicitly request reproducible bundled QCA 3.
