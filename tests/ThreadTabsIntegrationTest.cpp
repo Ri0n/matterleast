@@ -3422,6 +3422,11 @@ private slots:
         QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
         QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
         QVERIFY(!tree.currentItem());
+        // A subsequent echo of the already acknowledged post must not create
+        // a second incoming notification or undo the new ordering.
+        emit backend.serverPostReady(old->id, server.createdPostResponse);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
 
         server.createdPostResponse = {{"id", "sent-hidden"}, {"channel_id", hidden->id},
             {"user_id", "user"}, {"message", "sent"}, {"create_at", 600}};
@@ -3435,7 +3440,7 @@ private slots:
         QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
     }
 
-    void restoringStoredGroupConversationDoesNotReenterOnCategoryAdmission()
+    void restoringStoredGroupConversationDoesNotRequireCategoryAdmission()
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));

@@ -23,6 +23,7 @@ namespace Mattermost {
 
 class Account;
 class Backend;
+class BackendChannel;
 class ChatArea;
 class ChannelTree;
 class MainWindow;

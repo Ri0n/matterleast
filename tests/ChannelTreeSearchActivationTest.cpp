@@ -250,7 +250,7 @@ private slots:
         connect(&tree, &ChannelTree::currentItemChanged, &tree,
                 [&](SidebarTreeNode*, SidebarTreeNode*) { ++selectionNotifications; });
 
-        // Own outgoing WebSocket activity promotes the selected conversation
+        // A locally acknowledged outgoing post promotes the selected conversation
         // from the bottom of Recent to the top. Intermediate Qt indices are
         // not a request to navigate to a neighbouring conversation.
         const BackendPost ownPost(QJsonObject{
