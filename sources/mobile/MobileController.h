@@ -128,6 +128,11 @@ public:
     Q_INVOKABLE void back();
     Q_INVOKABLE QVariantMap composerCompletion(const QString& text, int cursor, const QString& context);
     Q_INVOKABLE void cancelComposerCompletion(const QString& context);
+    Q_INVOKABLE QVariantMap composerLink(const QString& text, int start, int end,
+                                        const QString& context) const;
+    Q_INVOKABLE QVariantMap makeComposerLink(const QString& text, int start, int end,
+        const QString& label, const QString& url, const QString& context) const;
+    Q_INVOKABLE QString composerEmoji(const QString& name, const QString& context);
     Q_INVOKABLE QVariantMap formatComposer(const QString& text, int start, int end,
                                           const QString& command, const QString& context) const;
     Q_INVOKABLE void saveDraft(const QString& message, const QString& context);

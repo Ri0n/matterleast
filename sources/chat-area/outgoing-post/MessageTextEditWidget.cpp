@@ -51,14 +51,9 @@ namespace Mattermost {
 namespace {
 
 constexpr int ComposerMaximumHeight = 300;
-struct MarkdownLinkMatch {
-    int start = -1;
-    int end = -1;
-    QString label;
-    QString url;
-
-    bool isValid() const { return start >= 0 && end > start; }
-};
+using ComposerMarkdown::MarkdownLinkMatch;
+using ComposerMarkdown::markdownLinkAt;
+using ComposerMarkdown::escapedMarkdownLinkLabel;
 
 bool hasPrimaryModifier(Qt::KeyboardModifiers modifiers)
 {
@@ -104,60 +99,6 @@ QString httpUrlFromMimeData(const QMimeData* source)
     }
     if (source->hasText()) {
         return normalizedHttpUrl(source->text());
-    }
-    return {};
-}
-
-QString escapedMarkdownLinkLabel(QString label)
-{
-    label.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    label.replace(QLatin1Char('['), QStringLiteral("\\["));
-    label.replace(QLatin1Char(']'), QStringLiteral("\\]"));
-    return label;
-}
-
-QString unescapedMarkdownLinkLabel(const QString& label)
-{
-    QString unescaped;
-    unescaped.reserve(label.size());
-    for (int i = 0; i < label.size(); ++i) {
-        if (label.at(i) == QLatin1Char('\\') && i + 1 < label.size()
-            && (label.at(i + 1) == QLatin1Char('\\')
-                || label.at(i + 1) == QLatin1Char('[')
-                || label.at(i + 1) == QLatin1Char(']'))) {
-            ++i;
-        }
-        unescaped.append(label.at(i));
-    }
-    return unescaped;
-}
-
-MarkdownLinkMatch markdownLinkAt(const QString& text,
-                                 int selectionStart,
-                                 int selectionEnd)
-{
-    static const QRegularExpression expression(
-        QStringLiteral(R"(\[((?:\\.|[^\]\\\n])*)\]\((https?://[^)\s]+)\))"),
-        QRegularExpression::CaseInsensitiveOption);
-
-    auto matches = expression.globalMatch(text);
-    while (matches.hasNext()) {
-        const QRegularExpressionMatch match = matches.next();
-        const int start = match.capturedStart(0);
-        const int end = match.capturedEnd(0);
-        const bool intersects = selectionStart == selectionEnd
-            ? selectionStart >= start && selectionStart <= end
-            : selectionStart < end && selectionEnd > start;
-        if (!intersects) {
-            continue;
-        }
-
-        return MarkdownLinkMatch {
-            start,
-            end,
-            unescapedMarkdownLinkLabel(match.captured(1)),
-            match.captured(2),
-        };
     }
     return {};
 }

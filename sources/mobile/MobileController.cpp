@@ -1227,6 +1227,45 @@ void MobileController::cancelComposerCompletion(const QString& context)
     _autocomplete->clear();
 }
 
+QVariantMap MobileController::composerLink(const QString& text, int start, int end,
+    const QString& context) const
+{
+    if (!_channel || context != composerContext() || !ComposerMarkdown::validRange(text, start, end))
+        return {};
+    const auto link = ComposerMarkdown::markdownLinkAt(text, start, end);
+    return {{QStringLiteral("start"), link.isValid() ? link.start : start},
+            {QStringLiteral("end"), link.isValid() ? link.end : end},
+            {QStringLiteral("label"), link.isValid() ? link.label : text.mid(start, end - start).replace(QLatin1Char('\n'), QLatin1Char(' '))},
+            {QStringLiteral("url"), link.url}};
+}
+
+QVariantMap MobileController::makeComposerLink(const QString& text, int start, int end,
+    const QString& label, const QString& url, const QString& context) const
+{
+    if (!_channel || context != composerContext() || !ComposerMarkdown::validRange(text, start, end))
+        return {};
+    const QUrl parsed(url.trimmed(), QUrl::StrictMode);
+    if (!parsed.isValid() || parsed.host().isEmpty()
+        || (parsed.scheme() != QLatin1String("https") && parsed.scheme() != QLatin1String("http")))
+        return {};
+    QString encoded = parsed.toString(QUrl::FullyEncoded);
+    encoded.replace(QLatin1Char('('), QStringLiteral("%28"));
+    encoded.replace(QLatin1Char(')'), QStringLiteral("%29"));
+    const QString replacement = ComposerMarkdown::linkMarkdown(label, encoded);
+    const int cursor = start + int(replacement.size());
+    return {{QStringLiteral("start"), start}, {QStringLiteral("end"), end},
+            {QStringLiteral("replacement"), replacement}, {QStringLiteral("selectionStart"), cursor},
+            {QStringLiteral("selectionEnd"), cursor}};
+}
+
+QString MobileController::composerEmoji(const QString& name, const QString& context)
+{
+    if (!_account || !_channel || context != composerContext()
+        || !_account->emojiRegistry().resolveByName(name))
+        return {};
+    return QStringLiteral(" :%1: ").arg(name);
+}
+
 QVariantMap MobileController::formatComposer(const QString& text, int start, int end,
     const QString& command, const QString& context) const
 {

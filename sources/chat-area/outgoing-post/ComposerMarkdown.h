@@ -11,6 +11,8 @@
 
 #include <QString>
 #include <QStringList>
+#include <QRegularExpression>
+#include <QUrl>
 #include <algorithm>
 
 namespace Mattermost::ComposerMarkdown {
@@ -82,6 +84,77 @@ inline Edit format(const QString& text, int start, int end, const QString& comma
     if (command == QLatin1String("number"))
         return prefixLines(text, start, end, {}, true);
     return {};
+}
+
+struct MarkdownLinkMatch {
+    int start = -1;
+    int end = -1;
+    QString label;
+    QString url;
+
+    bool isValid() const { return start >= 0 && end > start; }
+};
+
+inline QString escapedMarkdownLinkLabel(QString label)
+{
+    label.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    label.replace(QLatin1Char('['), QStringLiteral("\\["));
+    label.replace(QLatin1Char(']'), QStringLiteral("\\]"));
+    return label;
+}
+
+inline QString unescapedMarkdownLinkLabel(const QString& label)
+{
+    QString unescaped;
+    unescaped.reserve(label.size());
+    for (int i = 0; i < label.size(); ++i) {
+        if (label.at(i) == QLatin1Char('\\') && i + 1 < label.size()
+            && (label.at(i + 1) == QLatin1Char('\\')
+                || label.at(i + 1) == QLatin1Char('[')
+                || label.at(i + 1) == QLatin1Char(']'))) {
+            ++i;
+        }
+        unescaped.append(label.at(i));
+    }
+    return unescaped;
+}
+
+inline MarkdownLinkMatch markdownLinkAt(const QString& text,
+                                 int selectionStart,
+                                 int selectionEnd)
+{
+    static const QRegularExpression expression(
+        QStringLiteral(R"(\[((?:\\.|[^\]\\\n])*)\]\((https?://[^)\s]+)\))"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    auto matches = expression.globalMatch(text);
+    while (matches.hasNext()) {
+        const QRegularExpressionMatch match = matches.next();
+        const int start = match.capturedStart(0);
+        const int end = match.capturedEnd(0);
+        const bool intersects = selectionStart == selectionEnd
+            ? selectionStart >= start && selectionStart <= end
+            : selectionStart < end && selectionEnd > start;
+        if (!intersects) {
+            continue;
+        }
+
+        return MarkdownLinkMatch {
+            start,
+            end,
+            unescapedMarkdownLinkLabel(match.captured(1)),
+            match.captured(2),
+        };
+    }
+    return {};
+}
+
+inline QString linkMarkdown(QString label, const QString& url)
+{
+    if (label.isEmpty())
+        label = url;
+    label.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    return QStringLiteral("[%1](%2)").arg(escapedMarkdownLinkLabel(label), url);
 }
 
 } // namespace Mattermost::ComposerMarkdown

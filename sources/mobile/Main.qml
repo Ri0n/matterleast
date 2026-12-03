@@ -861,6 +861,7 @@ ApplicationWindow {
             id: conversation
             readonly property var draftState: window.controller.composerDraft
             property bool formattingVisible: false
+            property bool previewVisible: false
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -1086,6 +1087,126 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
+            ScrollView {
+                id: markdownPreview
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(160, previewText.implicitHeight + 16)
+                visible: conversation.formattingVisible && conversation.previewVisible
+                clip: true
+                contentWidth: availableWidth
+                Text {
+                    id: previewText
+                    width: markdownPreview.availableWidth
+                    padding: 8
+                    wrapMode: Text.Wrap
+                    textFormat: Text.RichText
+                    color: MobileTheme.primaryText
+                    font.pixelSize: 16
+                    text: ""
+                }
+                Timer {
+                    id: previewTimer
+                    interval: 120
+                    onTriggered: previewText.text = markdownPreview.visible
+                        ? MobileMarkdown.render(editor.text, previewText.font, MobileTheme.primaryText, MobileTheme.senderText) : ""
+                }
+                onVisibleChanged: {
+                    if (visible) previewTimer.restart()
+                    else { previewTimer.stop(); previewText.text = "" }
+                }
+            }
+            Popup {
+                id: composerLinkPopup
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 24, 440)
+                modal: true
+                padding: 12
+                property string context: ""
+                property string originalText: ""
+                property var range: ({})
+                function showForEditor() {
+                    if (editor.inputMethodComposing) return
+                    context = editor.loadedDestination
+                    originalText = editor.text
+                    range = window.controller.composerLink(originalText, editor.selectionStart, editor.selectionEnd, context)
+                    if (range.start === undefined) return
+                    linkLabel.text = range.label || ""
+                    linkUrl.text = range.url || ""
+                    linkError.text = ""
+                    open()
+                    linkUrl.forceActiveFocus()
+                }
+                onOpened: window.activeBackPopup = composerLinkPopup
+                onClosed: if (window.activeBackPopup === composerLinkPopup) window.activeBackPopup = null
+                contentItem: ColumnLayout {
+                    Label { text: qsTr("Link"); font.bold: true }
+                    TextField { id: linkLabel; Layout.fillWidth: true; placeholderText: qsTr("Text") }
+                    TextField { id: linkUrl; Layout.fillWidth: true; placeholderText: "https://"; inputMethodHints: Qt.ImhUrlCharactersOnly }
+                    Label { id: linkError; Layout.fillWidth: true; visible: text.length > 0; wrapMode: Text.Wrap }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button { text: qsTr("Cancel"); onClicked: composerLinkPopup.close() }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: qsTr("Apply")
+                            onClicked: {
+                                if (editor.loadedDestination !== composerLinkPopup.context || editor.text !== composerLinkPopup.originalText) {
+                                    composerLinkPopup.close()
+                                    return
+                                }
+                                const edit = window.controller.makeComposerLink(editor.text, composerLinkPopup.range.start,
+                                    composerLinkPopup.range.end, linkLabel.text, linkUrl.text, composerLinkPopup.context)
+                                if (edit.start === undefined) {
+                                    linkError.text = qsTr("Enter a valid HTTP or HTTPS URL.")
+                                    return
+                                }
+                                composerLinkPopup.close()
+                                editor.applyEdit(edit)
+                            }
+                        }
+                    }
+                }
+            }
+            Popup {
+                id: composerEmojiPopup
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 24, 440)
+                modal: true
+                padding: 12
+                property string context: ""
+                property string originalText: ""
+                property int start: 0
+                property int end: 0
+                function showForEditor() {
+                    if (editor.inputMethodComposing) return
+                    context = editor.loadedDestination
+                    originalText = editor.text
+                    start = editor.selectionStart
+                    end = editor.selectionEnd
+                    open()
+                }
+                onOpened: window.activeBackPopup = composerEmojiPopup
+                onClosed: if (window.activeBackPopup === composerEmojiPopup) window.activeBackPopup = null
+                contentItem: MobileEmojiPicker {
+                    controller: window.controller
+                    active: composerEmojiPopup.opened
+                    onCancelled: composerEmojiPopup.close()
+                    onPicked: function(name) {
+                        if (editor.loadedDestination !== composerEmojiPopup.context || editor.text !== composerEmojiPopup.originalText) {
+                            composerEmojiPopup.close()
+                            return
+                        }
+                        const value = window.controller.composerEmoji(name, composerEmojiPopup.context)
+                        if (!value.length) return
+                        const cursor = composerEmojiPopup.start + value.length
+                        composerEmojiPopup.close()
+                        editor.applyEdit({start: composerEmojiPopup.start, end: composerEmojiPopup.end,
+                            replacement: value, selectionStart: cursor, selectionEnd: cursor})
+                    }
+                }
+            }
             Flickable {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
@@ -1118,6 +1239,8 @@ ApplicationWindow {
                             onClicked: editor.formatMarkdown(modelData.command)
                         }
                     }
+                    ToolButton { width: 44; height: 40; text: qsTr("Link"); focusPolicy: Qt.NoFocus; onClicked: composerLinkPopup.showForEditor() }
+                    ToolButton { width: 56; height: 40; text: qsTr("View"); focusPolicy: Qt.NoFocus; checkable: true; checked: conversation.previewVisible; onClicked: conversation.previewVisible = checked }
                 }
             }
             FileDialog {
@@ -1153,6 +1276,15 @@ ApplicationWindow {
                     checked: conversation.formattingVisible
                     focusPolicy: Qt.NoFocus
                     onClicked: conversation.formattingVisible = checked
+                }
+                ToolButton {
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 48
+                    text: "☺"
+                    Accessible.name: qsTr("Insert emoji")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: composerEmojiPopup.showForEditor()
                 }
                 ScrollView {
                     Layout.fillWidth: true
@@ -1210,7 +1342,10 @@ ApplicationWindow {
                                 return
                             const edit = window.controller.formatComposer(text, selectionStart, selectionEnd,
                                                                           command, loadedDestination)
-                            if (edit.start === undefined)
+                            applyEdit(edit)
+                        }
+                        function applyEdit(edit) {
+                            if (!initialized || inputMethodComposing || edit.start === undefined)
                                 return
                             // Suppress the intermediate deletion from autosave.
                             initialized = false
@@ -1256,6 +1391,7 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
+                            if (markdownPreview.visible) previewTimer.restart()
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
