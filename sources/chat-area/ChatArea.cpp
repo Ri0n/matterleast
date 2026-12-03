@@ -33,6 +33,7 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -299,6 +300,16 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 
 ChatArea::~ChatArea()
 {
+    // The Ui wrapper and derived members die before QWidget deletes its
+    // children. Stop child-to-page callbacks and viewport events explicitly,
+    // while both endpoints are still alive.
+    auto* list = ui->listWidget;
+    disconnect(list, nullptr, this, nullptr);
+    disconnect(list->verticalScrollBar(), nullptr, this, nullptr);
+    list->viewport()->removeEventFilter(this);
+    if (postSource)
+        disconnect(postSource->authoritativeSource(), nullptr, this, nullptr);
+    setTypingOverlayVisible(false, true);
     // Release live data demand before deleting ui/viewport children.
     setSessionViewVisible(session(), false);
     delete sessionConnections_;
@@ -308,7 +319,6 @@ ChatArea::~ChatArea()
         // Drop every view connection and body lease before transferring the
         // logical chain. A failed retention leaves ordinary QObject ownership.
         ui->listWidget->setSource(nullptr);
-        disconnect(postSource->authoritativeSource(), nullptr, this, nullptr);
         account_.retainThreadPostSource(channel, *postSource);
         postSource = nullptr;
     }
@@ -316,6 +326,7 @@ ChatArea::~ChatArea()
         parentArea->threadsAreas.remove(this);
     }
     delete ui;
+    ui = nullptr;
 }
 
 void ChatArea::setupHeaderUi()

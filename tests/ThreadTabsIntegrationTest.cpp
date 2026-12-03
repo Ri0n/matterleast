@@ -63,6 +63,7 @@
 #include "Settings.h"
 #include "SettingsWindow.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/ChannelPageHost.h"
 #include "navigation/NavigationUiController.h"
 #include "ui/IconUtils.h"
 #include "ui/AccountTrayBadgeMonitor.h"
@@ -948,6 +949,50 @@ private slots:
         QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
         QVERIFY(retiredTarget.isEmpty());
         QCOMPARE(startupCount, 0);
+    }
+
+    void leavingMaterializedChannelDoesNotEmitTeardownRangeChanges()
+    {
+        Server server;
+        server.channelRootCount = 3;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("channel-leave-teardown"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"},
+            {"total_msg_count", 3}, {"total_msg_count_root", 3},
+            {"last_post_at", channelPost(3).value("create_at")},
+            {"last_root_post_at", channelPost(3).value("create_at")}});
+        QVERIFY(channel);
+        QStackedWidget stack;
+        stack.resize(900, 700);
+        stack.show();
+        auto& host = ChannelPageHost::instance(stack);
+        QPointer<ChatArea> page(host.activate(account, *channel, team->id));
+        QVERIFY(page);
+        page->goToNewest();
+        auto* log = page->findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(log);
+        QTRY_VERIFY(log->materializedCount() > 0);
+        QTRY_VERIFY(log->visibleRange().isValid());
+        QSignalSpy visibleChanges(log, &LongListWidget::visibleRangeChanged);
+        QSignalSpy materializedChanges(log, &LongListWidget::materializedRangeChanged);
+        // The real membership-removal path destroys the page synchronously,
+        // before Storage removes the channel.
+        emit channel->onLeave();
+        QVERIFY(page.isNull());
+        QVERIFY(!host.pageFor(*channel));
+        QCOMPARE(visibleChanges.count(), 0);
+        QCOMPARE(materializedChanges.count(), 0);
+        storage.eraseChannel(*channel);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
     void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail()

@@ -121,11 +121,24 @@ LongListWidget::LongListWidget(QWidget* parent)
 
 LongListWidget::~LongListWidget()
 {
+    destroyMaterializedWidgets();
+}
+
+void LongListWidget::destroyMaterializedWidgets()
+{
+    // Parents and derived state may already be partially destroyed. Do not
+    // commit geometry, update visibility, or announce a logical range change.
+    blockSignals(true);
     const auto widgets = materialized;
     materialized.clear();
     widgetIndexes.clear();
+    hoveredWidget.clear();
+    hoverHighlightOverride.clear();
     for (auto it = widgets.cbegin(); it != widgets.cend(); ++it) {
-        destroyItemWidget(it.key(), it.value());
+        if (auto* widget = it.value()) {
+            widget->removeEventFilter(this);
+            destroyItemWidget(it.key(), widget);
+        }
     }
 }
 

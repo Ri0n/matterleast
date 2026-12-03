@@ -117,9 +117,10 @@ QColor PostListWidget::hoverHighlightOverlayColor() const
 
 PostListWidget::~PostListWidget()
 {
-    // LongListWidget destroys materialized rows after our derived destructor.
-    // Unbind their borrowed toolbar pointers while they are still alive.
+    // Unbind borrowed toolbar pointers and retire rows before losing the
+    // derived destruction hook. This must not reset the logical list.
     setToolbarTarget(nullptr);
+    destroyMaterializedWidgets();
     if (toolbarAnimation_) {
         toolbarAnimation_->stop();
     }
@@ -129,6 +130,11 @@ PostListWidget::~PostListWidget()
 
 void PostListWidget::destroyItemWidget(int index, QWidget* widget)
 {
+    if (widget && toolbarPost_
+        && (widget == toolbarPost_.data() || widget->isAncestorOf(toolbarPost_.data()))) {
+        hideToolbar(true);
+        setToolbarTarget(nullptr);
+    }
     if (auto* post = qobject_cast<PostWidget*>(widget)) {
         post->retirePresentation();
     } else if (widget) {

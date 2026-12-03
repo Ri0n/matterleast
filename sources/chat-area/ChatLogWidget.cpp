@@ -183,14 +183,13 @@ ChatLogWidget::~ChatLogWidget()
     if (backend) {
         ServerUiService::instance(*backend).unregisterEphemeralPostHandler(this);
     }
-    // QObject's automatic receiver cleanup happens only in QObject::~QObject.
-    // LongListWidget destroys materialized posts before then, after our C++
-    // members have gone away. Disconnect row callbacks while they are alive.
+    // Retire rows while the derived hooks and source state are alive, but
+    // never emit geometry or visibility changes during parent destruction.
     _attentionFlashLifetime.reset();
     for (const QMetaObject::Connection& connection : sourceConnections) {
         disconnect(connection);
     }
-    setItemCount(0);
+    destroyMaterializedWidgets();
 }
 
 void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)

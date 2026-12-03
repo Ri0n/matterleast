@@ -294,6 +294,10 @@ protected:
     /** Default destruction policy for an evicted materialized widget. */
     virtual void destroyItemWidget(int index, QWidget* widget);
 
+    // Terminal teardown, not a logical model reset. Derived destructors may
+    // call this while their row retirement hooks are still available.
+    void destroyMaterializedWidgets();
+
     /** Override when some unmeasured items have a better per-index estimate. */
     virtual int estimatedItemHeight(int index) const;
 
