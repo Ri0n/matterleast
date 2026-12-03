@@ -30,6 +30,8 @@ ApplicationWindow {
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
     readonly property bool chatVisible: catalogReady && !loginVisible
                                         && controller.channelId.length > 0
+    readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
+                                              && controller.collection.mode > 0
     property var activeBackPopup: null
     function handleBack() {
         if (Qt.inputMethod.visible) {
@@ -210,6 +212,7 @@ ApplicationWindow {
                 text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
+                    : window.collectionVisible ? window.controller.collection.title
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
             }
         }
@@ -250,6 +253,7 @@ ApplicationWindow {
         sourceComponent: !window.catalogReady ? null
                        : window.loginVisible ? loginPage
                        : window.controller.channelId.length > 0 ? conversationPage
+                       : window.collectionVisible ? collectionPage
                        : window.controller.accountId.length > 0 ? channelPage
                        : accountsPage
     }
@@ -578,6 +582,13 @@ ApplicationWindow {
                 text: window.controller.status
                 wrapMode: Text.WordWrap
             }
+            Button {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                text: qsTr("Search messages")
+                onClicked: window.controller.openCollection(4)
+            }
             TextField {
                 id: conversationSearch
                 Layout.fillWidth: true
@@ -672,7 +683,7 @@ ApplicationWindow {
                         rightPadding: entry.section ? 12 : 16
                         topPadding: 6
                         bottomPadding: 6
-                        enabled: entry.kind !== 5 || entry.destination === 1
+                        enabled: true
                         background: Rectangle {
                             color: sectionControl.down ? MobileTheme.divider
                                  : entry.section ? MobileTheme.surface : "transparent"
@@ -802,6 +813,17 @@ ApplicationWindow {
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
+            }
+        }
+    }
+    Component {
+        id: collectionPage
+        CollectionPage {
+            objectName: "mobileCollectionPage"
+            controller: window.controller
+            onPopupOpened: function(popup) { window.activeBackPopup = popup }
+            onPopupClosed: function(popup) {
+                if (window.activeBackPopup === popup) window.activeBackPopup = null
             }
         }
     }

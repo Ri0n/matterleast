@@ -18,6 +18,7 @@
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
+#include "navigation/AppNavigationService.h"
 #include "navigation/ConversationReference.h"
 #include <QGuiApplication>
 #include <QClipboard>
@@ -119,6 +120,7 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
 MobileController::~MobileController()
 {
     closeChannel();
+    closeCollection();
     delete _accountContext;
 }
 
@@ -320,6 +322,7 @@ void MobileController::bindAccount(Account* account)
     if (_account == account)
         return;
     closeChannel();
+    closeCollection();
     clearSidebar();
     if (_account) {
         _account->conversations().setConversationSearchTerm({});
@@ -331,6 +334,35 @@ void MobileController::bindAccount(Account* account)
     if (account) {
         _accountContext = new QObject(this);
         _sidebar.watchAccount(*account);
+        connect(&account->navigation(), &AppNavigationService::channelRequested, _accountContext,
+            [this](const QString& channel, const QString& post, const QString& root,
+                   const QStringList& ids, bool oldest, bool newest, bool) {
+                if (_collectionTarget.isEmpty() || post != _collectionTarget || !_account
+                    || _collection.mode() == MobileCollectionModel::None)
+                    return;
+                const auto draftRoot = _collectionDraftRoot;
+                _collectionTarget.clear();
+                _collectionDraftRoot.clear();
+                if (!draftRoot.isEmpty()) {
+                    openConversation(channel, draftRoot);
+                    return;
+                }
+                openConversation(channel, root, false);
+                if (channelId() != channel || _rootId != root || !_timeline.source())
+                    return;
+                cancelViewportRestore();
+                const NavigationTabsModel::ViewportAnchor anchor{post, false, 0};
+                auto* source = _timeline.source();
+                if (auto* channelSource = qobject_cast<ChannelPostSource*>(source->authoritativeSource())) {
+                    if (!ids.isEmpty())
+                        channelSource->adoptNavigationContext(post, ids, oldest, newest);
+                } else {
+                    source->ensurePostIndex(post);
+                }
+                _timeline.beginViewportRestore(anchor);
+                if (!_timeline.tryRestoreViewport())
+                    restoreViewportBookmark(anchor);
+            });
         connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
                 [this] { emit draftChanged(); });
         connect(account, &Account::stateChanged, _accountContext, [this] {
@@ -355,10 +387,12 @@ void MobileController::bindAccount(Account* account)
         });
         connect(account, &Account::retainedDataClearing, _accountContext, [this] {
             closeChannel(false);
+            closeCollection();
             clearSidebar();
         });
         connect(account, &QObject::destroyed, _accountContext, [this] {
             closeChannel(false);
+            closeCollection();
             _account.clear();
             clearSidebar();
             emit accountChanged();
@@ -464,10 +498,12 @@ void MobileController::activateSidebar(const QModelIndex& index)
     }
     if (kind != SidebarItem::VirtualDestination)
         return;
-    if (row->data(SidebarItem::DestinationRole).toInt() != SidebarItem::PersonalDestination) {
-        setStatus(tr("This destination is not implemented on mobile yet."));
+    const auto destination = row->data(SidebarItem::DestinationRole).toInt();
+    if (destination == SidebarItem::SavedDestination) { openCollection(MobileCollectionModel::Saved); return; }
+    if (destination == SidebarItem::DraftsDestination) { openCollection(MobileCollectionModel::Drafts); return; }
+    if (destination == SidebarItem::RecentMentionsDestination) { openCollection(MobileCollectionModel::RecentMentions); return; }
+    if (destination != SidebarItem::PersonalDestination)
         return;
-    }
     auto* self = _account->storage()->loginUser;
     if (!self)
         return;
@@ -510,7 +546,7 @@ void MobileController::openThread(const QString& rootId)
         openConversation(channelId(), rootId);
 }
 
-void MobileController::openConversation(const QString& id, const QString& rootId)
+void MobileController::openConversation(const QString& id, const QString& rootId, bool restoreBookmark)
 {
     if (!_account || id.isEmpty())
         return;
@@ -614,7 +650,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshUnreadEdge(); });
     refreshUnreadEdge();
     setStatus({});
-    if (bookmark)
+    if (bookmark && restoreBookmark)
         restoreViewportBookmark(*bookmark);
     emit channelChanged();
     emit draftChanged();
@@ -765,6 +801,65 @@ void MobileController::closeChannel(bool flush)
     emit typingChanged();
 }
 
+void MobileController::openCollection(int mode)
+{
+    if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
+        return;
+    closeChannel();
+    closeCollection();
+    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode));
+    setStatus({});
+}
+
+void MobileController::closeCollection()
+{
+    _collectionTarget.clear();
+    _collectionDraftRoot.clear();
+    if (_account)
+        _account->navigation().cancelPendingNavigation();
+    if (_collection.mode() != MobileCollectionModel::None)
+        _collection.clear();
+}
+
+void MobileController::activateCollectionEntry(const QString& key)
+{
+    if (!_account || _collection.mode() == MobileCollectionModel::None)
+        return;
+    const auto row = _collection.entry(key);
+    if (row.isEmpty())
+        return;
+    const auto channel = row.value(QStringLiteral("channel")).toString();
+    const auto root = row.value(QStringLiteral("root")).toString();
+    if (row.value(QStringLiteral("draft")).toBool()) {
+        if (row.value(QStringLiteral("recovered")).toBool()) {
+            setStatus(tr("Recovered drafts are not editable on mobile yet."));
+            return;
+        }
+        if (root.isEmpty() || (_account->storage()->getChannelById(channel)
+                && _account->storage()->getChannelById(channel)->postIdToPost.contains(root))) {
+            openConversation(channel, root);
+            return;
+        }
+        _collectionDraftRoot = root;
+        _collectionTarget = root;
+    } else {
+        _collectionDraftRoot.clear();
+        _collectionTarget = key;
+    }
+    if (!_account->backend()) {
+        setStatus(tr("Reconnect to open this message."));
+        return;
+    }
+    setStatus(tr("Opening message…"));
+    _account->navigation().openPost(_collectionTarget);
+}
+
+bool MobileController::removeSavedEntry(const QString& key)
+{
+    return _account && _account->backend() && !_manager.isRetiring(_account->backend())
+        && _collection.removeSaved(key);
+}
+
 void MobileController::back()
 {
     setStatus({});
@@ -772,6 +867,8 @@ void MobileController::back()
         openChannel(channelId());
     else if (_channelContext)
         closeChannel();
+    else if (_collection.mode() != MobileCollectionModel::None)
+        closeCollection();
     else
         bindAccount(nullptr);
 }

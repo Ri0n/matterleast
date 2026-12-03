@@ -15,6 +15,7 @@ Item {
     property int replyCount: 0
     signal threadRequested()
     signal actionsRequested()
+    signal activated()
     property url avatarSource: ""
     readonly property real avatarSize: 36
     readonly property real sideMargin: 3
@@ -73,6 +74,7 @@ Item {
             acceptedButtons: Qt.LeftButton
             gesturePolicy: TapHandler.DragThreshold
             onLongPressed: root.actionsRequested()
+            onTapped: root.activated()
         }
         Column {
             id: content

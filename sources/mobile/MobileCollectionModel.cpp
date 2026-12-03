@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: MIT
+#include "MobileCollectionModel.h"
+#include "MobileTimelineModel.h"
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/DraftService.h"
+#include "backend/PostCollectionPager.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendPost.h"
+#include "backend/types/BackendChannel.h"
+#include <QDateTime>
+#include <QTimer>
+#include <QSet>
+
+namespace Mattermost {
+
+MobileCollectionModel::MobileCollectionModel(QObject* parent) : QAbstractListModel(parent) {}
+MobileCollectionModel::~MobileCollectionModel() = default;
+
+int MobileCollectionModel::rowCount(const QModelIndex& parent) const
+{
+    return parent.isValid() ? 0 : int(_rows.size());
+}
+
+QVariant MobileCollectionModel::data(const QModelIndex& index, int role) const
+{
+    return index.isValid() && index.row() >= 0 && index.row() < _rows.size() && role == RowRole
+        ? QVariant(_rows.at(index.row())) : QVariant();
+}
+
+QHash<int, QByteArray> MobileCollectionModel::roleNames() const
+{
+    return {{RowRole, QByteArrayLiteral("rowData")}};
+}
+
+QVariantMap MobileCollectionModel::entry(const QString& key) const
+{
+    for (const auto& row : _rows)
+        if (row.value(QStringLiteral("key")).toString() == key)
+            return row;
+    return {};
+}
+
+QString MobileCollectionModel::title() const
+{
+    switch (_mode) {
+    case Saved: return tr("Saved");
+    case Drafts: return tr("Drafts");
+    case RecentMentions: return tr("Recent mentions");
+    case Search: return tr("Search messages");
+    default: return {};
+    }
+}
+
+QString MobileCollectionModel::status() const
+{
+    if (_mode == None) return {};
+    if (_mode == Search && _terms.isEmpty()) return tr("Enter search terms");
+    if (_failed) return tr("Could not load messages. Retry.");
+    if (loading()) return tr("Loading…");
+    if (!online() && _mode != Drafts) return tr("Offline");
+    if (_rows.isEmpty()) return _mode == Drafts ? tr("No drafts") : tr("No messages");
+    return {};
+}
+
+bool MobileCollectionModel::loading() const { return _pager && _pager->loading(); }
+bool MobileCollectionModel::online() const { return _session && _account; }
+bool MobileCollectionModel::canLoad() const
+{
+    return _pager && _mode != Drafts && (_mode != Search || !_terms.isEmpty())
+        && _pager->canRequest();
+}
+
+void MobileCollectionModel::clear()
+{
+    disconnect(_flagConnection);
+    _connections.reset();
+    _pager.reset();
+    _session.clear();
+    _account.clear();
+    _mode = None;
+    _terms.clear();
+    _failed = false;
+    beginResetModel();
+    _rows.clear();
+    endResetModel();
+    emit changed();
+}
+
+void MobileCollectionModel::open(Account& account, Mode mode)
+{
+    clear();
+    _account = &account;
+    _mode = mode;
+    _connections = std::make_unique<QObject>();
+    if (mode != Drafts) {
+        _pager = std::make_unique<PostCollectionPager>(account);
+        connect(_pager.get(), &PostCollectionPager::pageReady, this, &MobileCollectionModel::appendPosts);
+        connect(_pager.get(), &PostCollectionPager::changed, this, &MobileCollectionModel::changed);
+        connect(_pager.get(), &PostCollectionPager::failed, this, [this] {
+            _failed = true;
+            emit changed();
+        });
+    } else {
+        connect(&account.drafts(), &DraftService::draftsChanged, _connections.get(),
+                [this] { refreshDrafts(); }, Qt::QueuedConnection);
+    }
+    connect(&account, &Account::sessionChanged, _connections.get(),
+            [this](Backend* session) { bindSession(session); });
+    bindSession(account.backend());
+    refresh();
+}
+
+void MobileCollectionModel::bindSession(Backend* session)
+{
+    disconnect(_flagConnection);
+    _session = session;
+    if (session && _mode == Saved) {
+        _flagConnection = connect(session, &Backend::onFlaggedPostChanged, this,
+            [this](const QString& id, bool flagged) {
+                if (!flagged) {
+                    for (int i = 0; i < _rows.size(); ++i) {
+                        if (_rows.at(i).value(QStringLiteral("key")).toString() != id)
+                            continue;
+                        beginRemoveRows({}, i, i);
+                        _rows.removeAt(i);
+                        endRemoveRows();
+                        emit changed();
+                        break;
+                    }
+                } else if (entry(id).isEmpty() && !loading()) {
+                    QTimer::singleShot(0, this, [this] {
+                        if (_mode == Saved && !loading()) refresh();
+                    });
+                }
+            });
+    }
+    if (_pager) {
+        _pager->sessionChanged(session != nullptr);
+        if (session && (_pager->retryPending() || _rows.isEmpty()))
+            loadMore();
+    }
+    emit changed();
+}
+
+void MobileCollectionModel::refresh()
+{
+    if (!_account || _mode == None)
+        return;
+    if (_mode == Drafts) {
+        refreshDrafts();
+        if (online()) _account->drafts().syncAllTeams();
+        return;
+    }
+    _failed = false;
+    beginResetModel();
+    _rows.clear();
+    endResetModel();
+    _pager->reset();
+    loadMore();
+    emit changed();
+}
+
+void MobileCollectionModel::search(const QString& terms)
+{
+    if (_mode != Search)
+        return;
+    _terms = terms.trimmed();
+    refresh();
+}
+
+void MobileCollectionModel::loadMore()
+{
+    if (!canLoad())
+        return;
+    _failed = false;
+    const auto kind = _mode == Saved ? PostCollectionPager::Kind::Saved
+        : _mode == RecentMentions ? PostCollectionPager::Kind::RecentMentions
+                                  : PostCollectionPager::Kind::Search;
+    _pager->loadNext(kind, {}, _terms);
+}
+
+QString MobileCollectionModel::origin(const QString& channel, const QString& root) const
+{
+    QString label;
+    if (const auto* current = _account->storage()->getChannelById(channel)) {
+        label = current->type == BackendChannel::directChannel
+            ? _account->storage()->getUserDisplayNameByUserId(current->name)
+            : (current->display_name.isEmpty() ? current->name : current->display_name);
+    }
+    if (label.isEmpty()) label = tr("Channel %1").arg(channel.left(8));
+    if (!root.isEmpty()) label += tr(" · thread");
+    return label;
+}
+
+void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
+{
+    if (!_account)
+        return;
+    QVector<QVariantMap> rows;
+    rows.reserve(raw.size());
+    for (const auto& object : raw) {
+        BackendPost post(object, *_account->storage());
+        if (post.id.isEmpty()) continue;
+        auto row = MobileTimelineModel::postPayload(post);
+        row.insert(QStringLiteral("key"), post.id);
+        row.insert(QStringLiteral("origin"), origin(post.channel_id, post.root_id));
+        row.insert(QStringLiteral("channel"), post.channel_id);
+        row.insert(QStringLiteral("root"), post.root_id);
+        row.insert(QStringLiteral("draft"), false);
+        rows.append(row);
+    }
+    if (rows.isEmpty()) return;
+    const int first = int(_rows.size());
+    beginInsertRows({}, first, first + int(rows.size()) - 1);
+    _rows += rows;
+    endInsertRows();
+}
+
+void MobileCollectionModel::refreshDrafts()
+{
+    if (_mode != Drafts || !_account)
+        return;
+    QVector<QVariantMap> rows;
+    for (const auto& draft : _account->drafts().drafts()) {
+        QString message = draft.message;
+        if (!draft.attachmentPaths.isEmpty()) message += tr("\n[Attachments]");
+        rows.append({{QStringLiteral("key"), draft.key()},
+                     {QStringLiteral("channel"), draft.channelId},
+                     {QStringLiteral("root"), draft.rootId},
+                     {QStringLiteral("origin"), origin(draft.channelId, draft.rootId)},
+                     {QStringLiteral("draft"), true},
+                     {QStringLiteral("recovered"), draft.isRecovered()},
+                     {QStringLiteral("message"), message},
+                     {QStringLiteral("author"), draft.isRecovered() ? tr("Recovered draft") : tr("Draft")},
+                     {QStringLiteral("authorId"), QString()},
+                     {QStringLiteral("avatarDigest"), QString()},
+                     {QStringLiteral("outgoing"), true},
+                     {QStringLiteral("timestamp"), QDateTime::fromMSecsSinceEpoch(draft.updateAt).toLocalTime().toString(QStringLiteral("HH:mm"))}});
+    }
+    replaceRows(rows);
+    emit changed();
+}
+
+void MobileCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
+{
+    QSet<QString> wanted;
+    for (const auto& row : rows) wanted.insert(row.value(QStringLiteral("key")).toString());
+    for (int i = int(_rows.size()) - 1; i >= 0; --i) {
+        if (wanted.contains(_rows.at(i).value(QStringLiteral("key")).toString())) continue;
+        beginRemoveRows({}, i, i);
+        _rows.removeAt(i);
+        endRemoveRows();
+    }
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& row = rows.at(i);
+        int old = i;
+        while (old < _rows.size() && _rows.at(old).value(QStringLiteral("key")) != row.value(QStringLiteral("key"))) ++old;
+        if (old == _rows.size()) {
+            beginInsertRows({}, i, i);
+            _rows.insert(i, row);
+            endInsertRows();
+        } else {
+            if (old != i) {
+                beginMoveRows({}, old, old, {}, i);
+                _rows.move(old, i);
+                endMoveRows();
+            }
+            if (_rows.at(i) != row) {
+                _rows[i] = row;
+                emit dataChanged(index(i), index(i), {RowRole});
+            }
+        }
+    }
+}
+
+bool MobileCollectionModel::removeSaved(const QString& key)
+{
+    if (_mode != Saved || !online() || entry(key).isEmpty())
+        return false;
+    _session->setPostSaved(key, false);
+    return true;
+}
+
+}

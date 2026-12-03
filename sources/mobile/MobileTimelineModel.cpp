@@ -512,11 +512,9 @@ void MobileTimelineModel::scheduleRefresh()
     });
 }
 
-QVariantMap MobileTimelineModel::payloadAt(int index) const
+QVariantMap MobileTimelineModel::postPayload(const BackendPost& body)
 {
-    const auto* post = _source ? _source->postAt(index) : nullptr;
-    if (!post)
-        return {};
+    const auto* post = &body;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
     QVariantList media;
     bool otherAttachments = false;
@@ -541,6 +539,25 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     }
     if (otherAttachments)
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + tr("[Attachments]");
+    return {{QStringLiteral("message"), text},
+            {QStringLiteral("media"), media},
+            {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
+            {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
+            {QStringLiteral("author"), post->getDisplayAuthorName()},
+            {QStringLiteral("authorId"), post->user_id},
+            {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
+            {QStringLiteral("outgoing"), post->isOwnPost()},
+            {QStringLiteral("timestamp"), post->getCreationTime().toLocalTime().toString(QStringLiteral("HH:mm"))},
+
+            {QStringLiteral("edited"), post->edit_at != 0}};
+}
+
+QVariantMap MobileTimelineModel::payloadAt(int index) const
+{
+    const auto* post = _source ? _source->postAt(index) : nullptr;
+    if (!post)
+        return {};
+    auto result = postPayload(*post);
     QString delivery;
     bool failed = false;
     if (const auto* outbox = qobject_cast<const OutboxPostSource*>(_source.data())) {
@@ -551,19 +568,11 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
                 || pending->state == PendingPostState::Blocked;
         }
     }
-    return {{QStringLiteral("message"), text},
-            {QStringLiteral("media"), media},
-            {QStringLiteral("threadAvailable"), _source->isAuthoritativeRow(index)
-                && !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
-            {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
-            {QStringLiteral("author"), post->getDisplayAuthorName()},
-            {QStringLiteral("authorId"), post->user_id},
-            {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
-            {QStringLiteral("outgoing"), post->isOwnPost()},
-            {QStringLiteral("timestamp"), post->getCreationTime().toLocalTime().toString(QStringLiteral("HH:mm"))},
-            {QStringLiteral("delivery"), delivery},
-            {QStringLiteral("failed"), failed},
-            {QStringLiteral("edited"), post->edit_at != 0}};
+    result.insert(QStringLiteral("delivery"), delivery);
+    result.insert(QStringLiteral("failed"), failed);
+    result.insert(QStringLiteral("threadAvailable"),
+                  _source->isAuthoritativeRow(index) && result.value(QStringLiteral("threadAvailable")).toBool());
+    return result;
 }
 
 void MobileTimelineModel::refresh()

@@ -12,6 +12,7 @@
 #include "navigation/NavigationTabsModel.h"
 
 #include "MobileTimelineModel.h"
+#include "MobileCollectionModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -27,6 +28,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* collection READ collection CONSTANT)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
@@ -53,6 +55,7 @@ public:
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
+    QAbstractItemModel* collection() { return &_collection; }
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
@@ -79,6 +82,9 @@ public:
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     Q_INVOKABLE void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
+    Q_INVOKABLE void openCollection(int mode);
+    Q_INVOKABLE void activateCollectionEntry(const QString& key);
+    Q_INVOKABLE bool removeSavedEntry(const QString& key);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
@@ -108,7 +114,8 @@ signals:
 private:
     void setStatus(const QString& status, bool busy = false);
     void bindAccount(Account* account);
-    void openConversation(const QString& channelId, const QString& rootId);
+    void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
+    void closeCollection();
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
@@ -124,6 +131,9 @@ private:
     QSortFilterProxyModel _sidebarProxy;
     SidebarChannelSources _sidebar;
     MobileTimelineModel _timeline;
+    MobileCollectionModel _collection;
+    QString _collectionTarget;
+    QString _collectionDraftRoot;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;

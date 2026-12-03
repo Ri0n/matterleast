@@ -45,6 +45,7 @@ public:
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
     void contentChanged();
+    static QVariantMap postPayload(const BackendPost& post);
     AbstractPostSource* source() const { return _source.data(); }
     std::optional<NavigationTabsModel::ViewportAnchor> viewportBookmark() const;
     std::optional<NavigationTabsModel::ViewportAnchor> pendingViewportBookmark() const { return _restoreAnchor; }

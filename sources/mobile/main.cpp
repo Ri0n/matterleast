@@ -309,7 +309,14 @@ int main(int argc, char** argv)
                 smokeBubble.reset();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.
-                if (!backShortcut->property("enabled").toBool()
+                controller.openCollection(4);
+                if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))) {
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (controller.accountId() != QStringLiteral("b")
+                    || !backShortcut->property("enabled").toBool()
                     || !QMetaObject::invokeMethod(backShortcut, "activated")
                     || !controller.accountId().isEmpty()) {
                     app.exit(1);
