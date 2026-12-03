@@ -152,10 +152,12 @@ public:
 
 	//get one page of public channels for a team (/teams/{team_id}/channels)
 	void retrieveTeamPublicChannelsPage(QString teamID, int page, int perPage,
-	                                    std::function<void(QJsonArray)> callback);
+	                                    std::function<void(QJsonArray)> callback,
+                                        std::function<void()> failed = {});
 	//search channels in a team without preloading the public channel directory
 	void searchTeamPublicChannels(QString teamID, QString term,
-	                              std::function<void(QJsonArray)> callback);
+	                              std::function<void(QJsonArray)> callback,
+                                  std::function<void()> failed = {});
 
     // Get member counts for multiple channels in one request
     // (/channels/stats/member_count), matching Mattermost's Browse Channels UI.

@@ -1141,31 +1141,39 @@ void Backend::retrieveTeamPublicChannelsPage(
     QString teamID,
     int page,
     int perPage,
-    std::function<void(QJsonArray)> callback)
+    std::function<void(QJsonArray)> callback,
+    std::function<void()> failed)
 {
     NetworkRequest request(_networkSession, publicChannelsPagePath(teamID, page, perPage));
     httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](QVariant, const QJsonDocument& doc) mutable {
-            if (callback) {
-                callback(doc.array());
+        [callback = std::move(callback), failed = std::move(failed)]
+        (const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (failed && (reply.error() != QNetworkReply::NoError || !doc.isArray())) {
+                failed();
+                return;
             }
+            if (callback) callback(doc.array());
         }));
 }
 
 void Backend::searchTeamPublicChannels(
     QString teamID,
     QString term,
-    std::function<void(QJsonArray)> callback)
+    std::function<void(QJsonArray)> callback,
+    std::function<void()> failed)
 {
     NetworkRequest request(_networkSession, QStringLiteral("teams/") + teamID
                            + QStringLiteral("/channels/search"));
     const QJsonObject payload {{QStringLiteral("term"), std::move(term)}};
     httpConnector.post(request, QByteArrayCreator(payload),
                        HttpResponseCallback(
-        [callback = std::move(callback)](const QJsonDocument& doc) mutable {
-            if (callback) {
-                callback(doc.array());
+        [callback = std::move(callback), failed = std::move(failed)]
+        (const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (failed && (reply.error() != QNetworkReply::NoError || !doc.isArray())) {
+                failed();
+                return;
             }
+            if (callback) callback(doc.array());
         }));
 }
 

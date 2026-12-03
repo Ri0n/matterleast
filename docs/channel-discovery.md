@@ -14,7 +14,7 @@ Category + controls are real `QToolButton` widgets installed in column 1 of the 
 
 ## Public-channel browser
 
-`TeamChannelsListDialog` uses `LongListWidget`; HTTP pagination is an input to the directory source, not a reason to use a table widget.
+`TeamChannelsListDialog` uses `LongListWidget` as a view of the session/team-scoped `PublicChannelDirectory`. The directory owns sparse range demand, coalesced HTTP pagination, member counts, debounced search, result replacement and retirement. An error is not evidence of the directory end. A late full page cannot reopen a known end. HTTP pagination is an input to the directory source, not a reason to use a table widget.
 
 Rows follow the same visual identity as the sidebar:
 
