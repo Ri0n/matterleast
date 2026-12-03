@@ -4,9 +4,6 @@
 #include "crypto/RsaSha256Verifier.h"
 
 #include <QFile>
-#include <QtPlugin>
-
-Q_IMPORT_PLUGIN(qca_wincrypto)
 
 namespace Mattermost {
 bool updateChecksCompiled() { return true; }
