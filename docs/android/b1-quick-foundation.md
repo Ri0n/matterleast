@@ -1,6 +1,6 @@
 # B1: Qt Quick foundation
 
-Status: initial build implementation; Android CI and device smoke pending.
+Status: initial build/device foundation accepted in #473; green CI and maintainer real-phone smoke. Release/lifecycle gates remain separate.
 - Start from Phase A merge #472, use separate integration branch `feat/android-quick`.
 - Qt Quick is selected by the Android toolchain or explicit host development option `MATTERLEAST_BUILD_QUICK_FRONTEND=ON`; default desktop continues to use Widgets and never discovers Quick.
 - QGuiApplication owns the existing ApplicationRuntime and exposes its real AccountListModel. QML engine is destroyed before runtime. No duplicated account storage. Native MatterLeast plugins are excluded; Android builds select static qca-android. Initial QtKeychain uses the existing locked 0.17.0 sources, no plaintext fallback.

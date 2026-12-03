@@ -1,6 +1,6 @@
 # B2/B3: first real text client
 
-Status: implementation on the B1 development branch; CI and physical device verification pending.
+Status: initial Android text client accepted and merged in #473; B2/B3 parity work continues.
 
 - `MobileController` composes the existing AccountManager, Account, SidebarChannelSources, Storage, DraftService and PendingPostService. No second protocol implementation or durable history. Login uses Account::login and the platform keychain; no plaintext fallback. Account selector and Qt Quick TreeView now consume SidebarTreeModel and the existing SidebarChannelSources reconciliation. Personal opens or creates the self DM. Full multi-account merged views, queue destinations, persisted expansion and search are still pending.
 - Opening a channel acquires the real Account::createPostSource chain (including the shared outbox); the view owns it and destroys it on close, membership revocation, or session retirement. Acknowledges retirement only after source release. This first slice closes the chat on session retirement; offline view retention and reconnect parity are follow-up work.
@@ -45,3 +45,7 @@ Baseline (run 47176070437, artifact 15760449095): 309.6 seconds from runner setu
 - Android Back follows Qt 6.12's window-level `Back` shortcut rather than relying on a close event; dismiss the keyboard or open popup before navigating, leave the root Back unhandled, and suppress auto-repeat. The conversation popup uses desktop copy/bell icons and compact rounded touch rows. Reuse MessageFormatter from the GUI-only shared graphics target, with a small QML Markdown adapter; raw HTML remains disabled, inline images show alt labels rather than loading arbitrary URLs, and explicit link taps open only HTTP(S). Built-in emoji and the shared text/code/list/link formatting are available; custom emoji, inline media and the complete desktop actions list still need mobile integration. Smoke covers safe Markdown rendering and Back shortcut wiring, not native gesture delivery.
 
 - Compact normal toolbar after device review: 56 dp instead of 64 dp, keeping 48 dp touch targets and symmetrical 4 dp vertical padding. Login toolbar remains 76 dp; floating chrome and system status bar styling are unchanged.
+
+## Acceptance of #473
+
+All four workflows passed at 2ed4136; maintainer verified real-device sign-in, conversation navigation, message sending, avatars, Markdown and visual appearance. Accepted as the initial client, not full B2/B3 parity. Native Back, multi-account merged views, reconnect/read parity and long-history performance still require targeted validation.
