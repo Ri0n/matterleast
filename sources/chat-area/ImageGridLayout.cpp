@@ -15,7 +15,7 @@ ImageGridLayout::Result ImageGridLayout::calculate(
     if (count == 0 || options.maxWidth <= 0) return result;
 
     const int width = options.maxWidth;
-    const int gap = std::clamp(options.spacing, 0, width);
+    const int gap = std::max(0, options.spacing);
     const int maxHeight = std::max(1, options.maxRowHeight);
     const int minHeight = std::clamp(options.minItemHeight, 1, maxHeight);
     const int minWidth = std::clamp(options.minItemWidth, 1, width);
