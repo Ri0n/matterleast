@@ -79,7 +79,11 @@ public:
     // Move a converted GM to its destination team without replacing the QObject.
     BackendChannel* applyConvertedGroupChannel(const QJsonObject& json);
 	BackendChannel* addChannel (BackendTeam& team, const QJsonObject& json);
-	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json);
+	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json,
+                                    bool membershipKnown = true);
+    // Metadata discovered through a permalink is not evidence of membership.
+    bool channelMembershipUnconfirmed(const QString& id) const { return lookupOnlyTeamChannels_.contains(id); }
+    bool confirmChannelMembership(const QString& id) { return lookupOnlyTeamChannels_.remove(id); }
 	BackendChannel* addDirectChannel (const QJsonObject& json);
 	BackendChannel* addGroupChannel (const QJsonObject& json);
 
@@ -113,6 +117,7 @@ private:
     const NetworkSessionContext* session_;
     QString detachedEndpoint_;
     QSet<QString> ownChannelIds_;
+    QSet<QString> lookupOnlyTeamChannels_;
 };
 
 } /* namespace Mattermost */

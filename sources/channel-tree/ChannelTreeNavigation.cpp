@@ -18,7 +18,7 @@ void ChannelTree::openStoredChannelForAccount(QString channelID, const QString& 
     const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
     auto* account = accountForId(id);
     auto* channel = account ? account->storage()->getChannelById(channelID) : nullptr;
-    if (!channel) {
+    if (!channel || account->storage()->channelMembershipUnconfirmed(channelID)) {
         emit storedChannelOpenFinished(id, channelID, false);
         return;
     }

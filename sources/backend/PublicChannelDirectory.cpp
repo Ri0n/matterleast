@@ -53,7 +53,8 @@ BackendChannel* PublicChannelDirectory::channelAt(int index) const
 bool PublicChannelDirectory::isJoined(const BackendChannel& channel) const
 {
     return active_ && &channel.storage == &backend_.getStorage()
-        && backend_.getStorage().getChannelById(channel.id) != nullptr;
+        && backend_.getStorage().getChannelById(channel.id) != nullptr
+        && !backend_.getStorage().channelMembershipUnconfirmed(channel.id);
 }
 
 void PublicChannelDirectory::openChannel(BackendChannel& channel,

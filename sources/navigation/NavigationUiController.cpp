@@ -2351,7 +2351,8 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
 
 ChatArea* NavigationUiController::activateChannel(Account& account, BackendChannel& channel)
 {
-    if (!mainStack || !canPresentAccount(account)) return nullptr;
+    if (!mainStack || !canPresentAccount(account)
+        || account.storage()->channelMembershipUnconfirmed(channel.id)) return nullptr;
     const auto team = channelTree
         ? channelTree->selectChannelForAccount(channel.id, account.id()) : QString();
     return ChannelPageHost::instance(*mainStack).activate(account, channel,

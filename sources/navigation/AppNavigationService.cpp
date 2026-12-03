@@ -224,7 +224,7 @@ private:
         if (!team) {
             return nullptr;
         }
-        return storage.addTeamChannel(*team, channelObject);
+        return storage.addTeamChannel(*team, channelObject, false);
     }
 
     void finishWithChannel(BackendChannel* channel)
@@ -378,8 +378,15 @@ BackendChannel* AppNavigationService::findPostChannel(const QString& postId) con
 
 void AppNavigationService::openChannel(const QString& channelId)
 {
-    beginNavigation();
-    if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
+    const auto generation = beginNavigation();
+    auto* channel = storage.getChannelById(channelId);
+    if (!channel) return;
+    if (storage.channelMembershipUnconfirmed(channelId)) {
+        if (!backend) return;
+        QPointer<AppNavigationService> guard(this);
+        backend->ensureChannelMembership(*channel, [guard, generation, channelId](bool ok) {
+            if (guard && ok && guard->isNavigationCurrent(generation)) guard->openChannel(channelId);
+        });
         return;
     }
 
@@ -396,8 +403,15 @@ void AppNavigationService::openChannel(const QString& channelId)
 
 void AppNavigationService::openChannelInTab(const QString& channelId)
 {
-    beginNavigation();
-    if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
+    const auto generation = beginNavigation();
+    auto* channel = storage.getChannelById(channelId);
+    if (!channel) return;
+    if (storage.channelMembershipUnconfirmed(channelId)) {
+        if (!backend) return;
+        QPointer<AppNavigationService> guard(this);
+        backend->ensureChannelMembership(*channel, [guard, generation, channelId](bool ok) {
+            if (guard && ok && guard->isNavigationCurrent(generation)) guard->openChannelInTab(channelId);
+        });
         return;
     }
     emit tabRequested(channelId, QString(), QString(), QStringList(),
@@ -521,7 +535,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
                             if (loaded.team && loaded.team->name == teamName) {
                                 navigate(loaded);
                             }
-                        });
+                        }, false);
                     return;
                 }
                 qCWarning(lcNavigationResolve)
@@ -766,6 +780,17 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                                              bool inTab)
 {
     if (!navigationRequests.isCurrent(navigationGeneration)) {
+        return;
+    }
+    if (storage.channelMembershipUnconfirmed(channel.id)) {
+        if (!backend) return;
+        const QString channelId = channel.id;
+        QPointer<AppNavigationService> guard(this);
+        backend->ensureChannelMembership(channel, [guard, navigationGeneration, channelId, postId, inTab](bool ok) {
+            if (!guard || !ok || !guard->isNavigationCurrent(navigationGeneration)) return;
+            if (auto* current = guard->storage.getChannelById(channelId))
+                guard->openPostInChannel(*current, postId, navigationGeneration, inTab);
+        });
         return;
     }
     if (BackendPost* cached = channel.postIdToPost.value(postId, nullptr)) {

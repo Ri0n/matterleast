@@ -844,7 +844,8 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
 {
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
     auto* account = accountForId(key.first);
-    if (!account)
+    if (!account || !accountVisible(key.first)
+        || account->storage()->channelMembershipUnconfirmed(channelId))
         return;
     BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
@@ -964,7 +965,8 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return;
     const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
     auto* account = accountForId(id);
-    if (!account || !accountVisible(id) || !account->storage()->getChannelById(channelID)) return;
+    if (!account || !accountVisible(id) || !account->storage()->getChannelById(channelID)
+        || account->storage()->channelMembershipUnconfirmed(channelID)) return;
     const auto teamId = selectChannelForAccount(channelID, id);
     activateConversation(channelID, teamId, id);
 }

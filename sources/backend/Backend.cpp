@@ -1226,7 +1226,8 @@ void Backend::retrieveNewTeamChannels(BackendTeam& team)
             for (const QJsonValue& value : doc.array()) {
                 const QJsonObject object = value.toObject();
                 const QString channelId = object.value(QStringLiteral("id")).toString();
-                if (channelId.isEmpty() || storage.getChannelById(channelId))
+                if (channelId.isEmpty() || (storage.getChannelById(channelId)
+                    && !storage.channelMembershipUnconfirmed(channelId)))
                     continue;
                 BackendChannel* channel = storage.addOwnChannel(object);
                 if (!channel)
@@ -1378,14 +1379,15 @@ void Backend::retrieveTeamMember (BackendTeam& team, const BackendUser& user)
 
 void Backend::retrieveChannel (BackendTeam& team,
                                QString channelID,
-                               std::function<void(BackendChannel&)> callback)
+                               std::function<void(BackendChannel&)> callback,
+                               bool membershipKnown)
 {
     NetworkRequest request(_networkSession, "channels/" + channelID);
     LOG_DEBUG("retrieveChannel '" << channelID << "' of team '" << team.name << "'");
 
     QPointer<BackendTeam> teamGuard(&team);
     httpConnector.get(request, HttpResponseCallback(
-        [this, teamGuard, channelID, callback = std::move(callback)]
+        [this, teamGuard, channelID, membershipKnown, callback = std::move(callback)]
         (const QJsonDocument& doc, const QNetworkReply& reply) mutable {
         if (!teamGuard) {
             return;
@@ -1420,17 +1422,76 @@ void Backend::retrieveChannel (BackendTeam& team,
             return;
         }
         if (!channel)
-            channel = storage.addTeamChannel(*teamGuard, channelData);
+            channel = storage.addTeamChannel(*teamGuard, channelData, membershipKnown);
         if (!channel) {
             return;
         }
 
         LOG_DEBUG("\tChannel available: " << channel->id << " " << channel->display_name);
-        emit teamGuard->onNewChannel(*channel);
+        if (membershipKnown) {
+            storage.confirmChannelMembership(channelID);
+            emit teamGuard->onNewChannel(*channel);
+        }
         if (callback) {
             callback(*channel);
         }
     }));
+}
+
+void Backend::ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback)
+{
+    if (!callback) return;
+    if (&channel.storage != &storage || storage.getChannelById(channel.id) != &channel
+        || _sessionEndingNotified || _networkSession.retired() || !storage.loginUser) {
+        callback(false);
+        return;
+    }
+    if (!storage.channelMembershipUnconfirmed(channel.id)) {
+        callback(true);
+        return;
+    }
+
+    const QString userId = storage.loginUser->id;
+    const QString channelId = channel.id;
+    const QPointer<BackendChannel> guard(&channel);
+    const auto complete = [this, guard, channelId, userId, callback](bool success) {
+        if (!guard || _sessionEndingNotified || _networkSession.retired()
+            || !storage.loginUser || storage.loginUser->id != userId
+            || storage.getChannelById(channelId) != guard.data()) {
+            callback(false);
+            return;
+        }
+        if (success && storage.confirmChannelMembership(channelId) && guard->team)
+            emit guard->team->onNewChannel(*guard);
+        callback(success);
+    };
+    NetworkRequest request(_networkSession, QStringLiteral("channels/") + channelId
+        + QStringLiteral("/members/") + userId);
+    httpConnector.get(request, HttpResponseCallback(
+        [this, guard, channelId, userId, complete](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (!guard || _sessionEndingNotified || _networkSession.retired()
+                || !storage.loginUser || storage.loginUser->id != userId) {
+                complete(false);
+                return;
+            }
+            if (!storage.channelMembershipUnconfirmed(channelId)) {
+                complete(true);
+                return;
+            }
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+                && doc.isObject() && doc.object().value(QStringLiteral("channel_id")).toString() == channelId
+                && doc.object().value(QStringLiteral("user_id")).toString() == userId) {
+                complete(true);
+                return;
+            }
+            if (guard->type != BackendChannel::publicChannel || (status != 404 && status != 403)) {
+                complete(false);
+                return;
+            }
+            addUserToChannel(*guard, userId, [complete] { complete(true); },
+                             [complete] { complete(false); });
+        }));
 }
 
 void Backend::retrieveDirectChannel (QString channelID)
@@ -2216,7 +2277,8 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
 
 void Backend::addUserToChannel (const BackendChannel& channel,
                                 const QString& userID,
-                                std::function<void()> callback)
+                                std::function<void()> callback,
+                                std::function<void()> failure)
 {
 	QJsonObject json {
 		{"user_id", userID}
@@ -2225,9 +2287,11 @@ void Backend::addUserToChannel (const BackendChannel& channel,
 	NetworkRequest request (_networkSession, "channels/" + channel.id + "/members");
 
 	httpConnector.post(request, json, HttpResponseCallback(
-        [callback = std::move(callback)](QVariant status, QByteArray) mutable {
-            if (status.toInt() == QNetworkReply::NoError && callback) {
-                callback();
+        [callback = std::move(callback), failure = std::move(failure)](QVariant status, QByteArray) mutable {
+            if (status.toInt() == QNetworkReply::NoError) {
+                if (callback) callback();
+            } else if (failure) {
+                failure();
             }
         }));
 }

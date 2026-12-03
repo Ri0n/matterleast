@@ -111,7 +111,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     }
 
     BackendChannel* channel = source.getStorage().getChannelById(channelId);
-    if (!channel) {
+    if (!channel || source.getStorage().channelMembershipUnconfirmed(channelId)) {
         return;
     }
 

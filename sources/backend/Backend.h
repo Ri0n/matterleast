@@ -178,7 +178,9 @@ public:
 
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
-	                     std::function<void(BackendChannel&)> callback = {});
+	                     std::function<void(BackendChannel&)> callback = {},
+                             bool membershipKnown = true);
+    void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
 	//get posts in a channel (/channels/{channel_id}/posts)
@@ -295,7 +297,8 @@ public:
 
 	//add a user to a channel (/channels/{channel_id}/members)
 	void addUserToChannel (const BackendChannel& channel, const QString& userID,
-	                       std::function<void()> callback = {});
+	                       std::function<void()> callback = {},
+                               std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
 	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
