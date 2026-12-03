@@ -13,8 +13,6 @@
 
 #include "plugins/api/CallsTypes.h"
 
-class QAction;
-class QWidget;
 class QTemporaryDir;
 
 namespace MatterLeast::PluginApi { class CallsProviderInterface; }
@@ -67,15 +65,6 @@ public:
                                        const QString& conversationId, const QString& threadRootId,
                                        bool checked);
     QList<QObject*> enabledPluginObjects() const;
-
-    // Desktop compatibility entry points, implemented in the Widgets adapter.
-    QList<QAction*> createConversationMenuActions(
-        QObject* parent,
-        const QString& conversationId,
-        const QString& threadRootId);
-
-    /** Attach enabled window-overlay extensions to the application window once. */
-    void attachMainWindow(QWidget& window);
 
     QList<PluginInfo> pluginInfos() const;
     bool setPluginEnabled(const QString& pluginId, bool enabled);
@@ -141,7 +130,6 @@ private:
 
     AccountManager& accounts() const;
     ApplicationRuntime* const runtime_;
-    QPointer<QObject> _presentationOwner;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;

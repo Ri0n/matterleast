@@ -1,4 +1,5 @@
 // Desktop adapter extracted from PluginManager.cpp; licensing unchanged.
+#include "PluginManagerDesktop.h"
 #include "PluginManager.h"
 
 #include <QAction>
@@ -6,20 +7,14 @@
 
 #include "plugins/api/MainWindowOverlayInterface.h"
 
-namespace Mattermost {
+namespace Mattermost::DesktopPlugins {
 namespace {
 const char PluginActionProperty[] = "matterleastPluginAction";
 const char PluginIdProperty[] = "matterleastPluginId";
 } // namespace
 
-void PluginManager::attachMainWindow(QWidget& window)
+void attachMainWindow(PluginManager& manager, QWidget& window)
 {
-    if (_presentationOwner) {
-        Q_ASSERT(_presentationOwner == &window);
-        return;
-    }
-    _presentationOwner = &window;
-
     const auto attachOverlay = [&window](QObject* object) {
         auto* overlay = object
             ? qobject_cast<MatterLeast::PluginApi::MainWindowOverlayInterface*>(object)
@@ -27,16 +22,17 @@ void PluginManager::attachMainWindow(QWidget& window)
         if (overlay)
             overlay->attachToMainWindow(&window);
     };
-    connect(this, &PluginManager::pluginActivated, &window, attachOverlay);
-    for (auto* object : enabledPluginObjects())
+    QObject::connect(&manager, &PluginManager::pluginActivated, &window, attachOverlay);
+    for (auto* object : manager.enabledPluginObjects())
         attachOverlay(object);
 }
 
-QList<QAction*> PluginManager::createConversationMenuActions(
-    QObject* parent, const QString& conversationId, const QString& threadRootId)
+QList<QAction*> createConversationMenuActions(
+    PluginManager& pluginManager, QObject* parent,
+    const QString& conversationId, const QString& threadRootId)
 {
     QList<QAction*> result;
-    for (const auto& entry : conversationMenuActions(conversationId, threadRootId)) {
+    for (const auto& entry : pluginManager.conversationMenuActions(conversationId, threadRootId)) {
         const auto& descriptor = entry.descriptor;
         if (descriptor.value(QStringLiteral("separatorBefore"), false).toBool()
             && !result.isEmpty() && !result.back()->isSeparator()) {
@@ -54,8 +50,8 @@ QList<QAction*> PluginManager::createConversationMenuActions(
         if (action->isCheckable())
             action->setChecked(descriptor.value(QStringLiteral("checked"), false).toBool());
 
-        const QPointer<PluginManager> manager(this);
-        connect(action, &QAction::triggered, action,
+        const QPointer<PluginManager> manager(&pluginManager);
+        QObject::connect(action, &QAction::triggered, action,
                 [manager, pluginId = entry.pluginId, actionId = entry.actionId,
                  conversationId, threadRootId](bool checked) {
             if (manager)
@@ -67,4 +63,4 @@ QList<QAction*> PluginManager::createConversationMenuActions(
     return result;
 }
 
-} // namespace Mattermost
+} // namespace Mattermost::DesktopPlugins
