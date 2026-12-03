@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include "backend/Backend.h"
+#include "backend/UserDiscovery.h"
 #include "backend/types/BackendUser.h"
 #include "channel-tree-dialogs/UserListDialog.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
@@ -98,6 +99,24 @@ private slots:
         QCOMPARE(table->rowCount(), 2);
         QVERIFY(!table->isRowHidden(0));
         QVERIFY(!table->isRowHidden(1));
+    }
+
+    void participantMatchingDoesNotOpenSupersetGroup()
+    {
+        const QSet<QString> selected{QStringLiteral("alice"), QStringLiteral("bob")};
+        const auto superset = UserDiscovery::actions(selected, QStringLiteral("gm"),
+            {"alice", "bob", "charlie"}, {});
+        QVERIFY(!superset.open);
+        QVERIFY(superset.canCreate);
+        const auto exact = UserDiscovery::actions(selected, QStringLiteral("gm"),
+            {"bob", "alice"}, {});
+        QVERIFY(exact.open);
+        QVERIFY(!exact.create);
+        const QSet<QString> tooMany{"a", "b", "c", "d", "e", "f", "g", "h"};
+        const auto oversized = UserDiscovery::actions(tooMany, {}, {}, {});
+        QVERIFY(oversized.create);
+        QVERIFY(oversized.tooMany);
+        QVERIFY(!oversized.canCreate);
     }
 
     void usernameMatchSurvivesFourthCharacter()
