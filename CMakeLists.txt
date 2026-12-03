@@ -409,7 +409,14 @@ if(NOT MATTERLEAST_QCA_TARGET)
   FetchContent_Declare(matterleast_qca
     URL https://codeload.github.com/psi-im/qca/tar.gz/${MATTERLEAST_QCA_LOCK_COMMIT}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  # Do not inherit MatterLeast's warnings-as-errors policy in any QCA
+  # target, including internal portable primitives added by new releases.
+  get_directory_property(_matterleast_compile_options COMPILE_OPTIONS)
+  set(_matterleast_qca_compile_options ${_matterleast_compile_options})
+  list(REMOVE_ITEM _matterleast_qca_compile_options -Werror -Wno-error=cpp /WX)
+  set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${_matterleast_qca_compile_options}")
   FetchContent_MakeAvailable(matterleast_qca)
+  set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${_matterleast_compile_options}")
   # Fail if an unexpected upstream QCA provider becomes enabled.
   foreach(_matterleast_qca_provider IN LISTS PLUGINS)
     if(NOT _matterleast_qca_provider STREQUAL _matterleast_qca_plugin)
@@ -429,18 +436,6 @@ if(NOT MATTERLEAST_QCA_TARGET)
     "$<BUILD_INTERFACE:${CMAKE_BINARY_DIR}>")
   if(TARGET qca-${_matterleast_qca_plugin})
     target_include_directories(qca-${_matterleast_qca_plugin} PRIVATE "${matterleast_qca_BINARY_DIR}")
-  endif()
-  # Keep project -Werror separate from our pinned third-party library.
-  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(qca3-qt${QT_VERSION_MAJOR} PRIVATE -Wno-error)
-    if(TARGET qca-${_matterleast_qca_plugin})
-      target_compile_options(qca-${_matterleast_qca_plugin} PRIVATE -Wno-error)
-    endif()
-  elseif(MSVC)
-    target_compile_options(qca3-qt${QT_VERSION_MAJOR} PRIVATE /WX-)
-    if(TARGET qca-${_matterleast_qca_plugin})
-      target_compile_options(qca-${_matterleast_qca_plugin} PRIVATE /WX-)
-    endif()
   endif()
   if(NOT TARGET Qca3::Qca OR NOT TARGET qca-${_matterleast_qca_plugin})
     message(FATAL_ERROR "Bundled QCA must provide qca-${_matterleast_qca_plugin}")
