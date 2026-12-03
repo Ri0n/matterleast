@@ -791,11 +791,13 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("conversation-picker"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         makeChannel(backend);
-        QPointer<UserSearchDialog> picker = UserSearchDialog::showConversationPicker(backend);
+        QPointer<UserSearchDialog> picker = UserSearchDialog::showConversationPicker(account);
+        QVERIFY(picker);
         auto* edit = picker->findChild<QLineEdit*>("filterLineEdit");
         auto* table = picker->findChild<QTableWidget*>("tableWidget");
         auto* create = picker->findChild<QPushButton*>("newConversationButton");
