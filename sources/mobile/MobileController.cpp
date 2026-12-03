@@ -1434,7 +1434,7 @@ QVariantMap MobileController::beginForward(const QString& key, const QString& co
     for (const auto& destination : forwardDestinations(*_account->storage(), source.channelType, source.channelId))
         destinations.append(QVariantMap{{QStringLiteral("id"), destination.id},
             {QStringLiteral("label"), destination.label}, {QStringLiteral("search"), destination.search}});
-    if (destinations.isEmpty())
+    if (destinations.isEmpty() && source.channelType != BackendChannel::publicChannel)
         return {};
     const bool usePermalink = MLOptions::instance()->optionObject<bool>(
         FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)->value().toBool();
@@ -1450,6 +1450,37 @@ QVariantMap MobileController::beginForward(const QString& key, const QString& co
     return result;
 }
 
+void MobileController::searchForwardUsers(const QString& context, const QString& term)
+{
+    ++_forwardSearchGeneration;
+    _forwardUserIds.clear();
+    if (!canSend() || !_forwardSource || _forwardSubmitting || context != _forwardContext
+        || context != postActionContext() || _forwardSession != _account->backend()
+        || _forwardSource->channelType != BackendChannel::publicChannel || term.trimmed().size() < 2)
+        return;
+    UserSearchOptions options;
+    options.term = term.trimmed();
+    options.limit = 25;
+    const auto generation = _forwardSearchGeneration;
+    const QPointer<MobileController> guard(this);
+    UserProfileService::instance(*_forwardSession).searchUsers(options,
+        [guard, generation, context, term](QVector<const BackendUser*> users) {
+            if (!guard || generation != guard->_forwardSearchGeneration || !guard->_forwardSource
+                || guard->_forwardSubmitting || context != guard->_forwardContext
+                || context != guard->postActionContext() || !guard->canSend()
+                || guard->_forwardSession != guard->_account->backend())
+                return;
+            QVariantList rows;
+            for (const auto& row : forwardNewDirectDestinations(*guard->_account->storage(),
+                    guard->_forwardSource->channelType, users)) {
+                guard->_forwardUserIds.insert(row.userId);
+                rows.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("user:") + row.userId},
+                    {QStringLiteral("label"), row.label}, {QStringLiteral("search"), row.search}});
+            }
+            emit guard->forwardUsersFound(context, term, rows);
+        });
+}
+
 bool MobileController::submitForward(const QString& context, const QString& target,
                                      const QString& comment, bool permalink)
 {
@@ -1457,15 +1488,25 @@ bool MobileController::submitForward(const QString& context, const QString& targ
         || context != postActionContext() || _forwardSession != _account->backend())
         return false;
     const auto source = *_forwardSource;
-    const auto* channel = _account->storage()->getChannelById(target);
-    if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(target)
-        || !canForwardPostTo(source.channelType, source.channelId, target)
-        || (permalink && source.teamSlug.isEmpty()) || (!permalink && source.hasAttachments))
+    if ((permalink && source.teamSlug.isEmpty()) || (!permalink && source.hasAttachments))
         return false;
+    const bool newDirect = target.startsWith(QLatin1String("user:"));
+    const auto userId = newDirect ? target.mid(5) : QString();
+    if (newDirect) {
+        const auto* user = _account->storage()->getUserById(userId);
+        if (source.channelType != BackendChannel::publicChannel || !_forwardUserIds.contains(userId)
+            || !user || user->delete_at)
+            return false;
+    } else {
+        const auto* channel = _account->storage()->getChannelById(target);
+        if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(target)
+            || !canForwardPostTo(source.channelType, source.channelId, target))
+            return false;
+    }
     _forwardSubmitting = true;
     const auto generation = ++_forwardGeneration;
     const QPointer<MobileController> guard(this);
-    _forwardSession->postCreator().forwardPost(source, target, {}, comment, permalink,
+    _forwardSession->postCreator().forwardPost(source, newDirect ? QString() : target, userId, comment, permalink,
         [guard, generation, context, source](const QString& destination, const QString& error) {
             if (!guard || guard->_forwardGeneration != generation
                 || guard->postActionContext() != context)
@@ -1486,6 +1527,8 @@ void MobileController::abandonForward(const QString& context)
     if (context != _forwardContext)
         return;
     ++_forwardGeneration;
+    ++_forwardSearchGeneration;
+    _forwardUserIds.clear();
     _forwardSource.reset();
     _forwardSession.clear();
     _forwardContext.clear();

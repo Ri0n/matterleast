@@ -14,6 +14,7 @@ Popup {
     property string error: ""
     property var forwardState: ({})
     property string forwardTarget: ""
+    property var remoteForwardRows: []
     function filteredDestinations(term) {
         const rows = forwardState.destinations || []
         const filtered = []
@@ -22,24 +23,38 @@ Popup {
             if (!needle.length || String(rows[i].search).toLowerCase().indexOf(needle) >= 0)
                 filtered.push(rows[i])
         }
-        return filtered
+        return filtered.concat(remoteForwardRows)
+    }
+    function updateForwardTarget() {
+        const rows = filteredDestinations(forwardFilter.text)
+        if (!rows.some(row => row.id === forwardTarget))
+            forwardTarget = rows.length ? rows[0].id : ""
+    }
+    Timer {
+        id: forwardSearchTimer
+        interval: 250
+        onTriggered: if (popup.opened && popup.mode === "forward" && !popup.submitting)
+            popup.controller.searchForwardUsers(popup.details.context, forwardFilter.text)
     }
     function openForward() {
         const state = controller.beginForward(key, details.context)
-        if (!state.destinations || !state.destinations.length) {
+        if (state.destinations === undefined) {
             error = qsTr("No forwarding destination is available.")
             return
         }
         forwardState = state
         forwardFilter.text = ""
         forwardComment.text = ""
-        forwardTarget = state.destinations[0].id
+        remoteForwardRows = []
+        forwardTarget = state.destinations.length ? state.destinations[0].id : ""
         forwardPermalink.checked = state.canPermalink && state.usePermalink
         error = ""
         mode = "forward"
     }
     onClosed: {
+        forwardSearchTimer.stop()
         controller.abandonForward(details.context || "")
+        remoteForwardRows = []
         forwardState = ({})
     }
     function currentConversation() {
@@ -80,6 +95,13 @@ Popup {
     }
     Connections {
         target: popup.controller
+        function onForwardUsersFound(context, term, rows) {
+            if (!popup.opened || popup.mode !== "forward" || popup.submitting
+                || popup.details.context !== context || forwardFilter.text !== term)
+                return
+            popup.remoteForwardRows = rows
+            popup.updateForwardTarget()
+        }
         function onForwardFinished(context, success, message) {
             if (!popup.opened || popup.mode !== "forward" || popup.details.context !== context)
                 return
@@ -232,9 +254,15 @@ Popup {
                     enabled: !popup.submitting
                     placeholderText: qsTr("Filter conversations")
                     onTextChanged: {
-                        const rows = popup.filteredDestinations(text)
-                        if (!rows.some(row => row.id === popup.forwardTarget))
-                            popup.forwardTarget = rows.length ? rows[0].id : ""
+                        popup.remoteForwardRows = []
+                        popup.updateForwardTarget()
+                        // Immediately invalidate any previous server request, then debounce.
+                        forwardSearchTimer.stop()
+                        if (popup.mode === "forward" && !popup.submitting) {
+                            popup.controller.searchForwardUsers(popup.details.context, "")
+                            if (text.trim().length >= 2)
+                                forwardSearchTimer.restart()
+                        }
                     }
                 }
                 ListView {
@@ -291,7 +319,9 @@ Popup {
                         text: qsTr("Cancel")
                         enabled: !popup.submitting
                         onClicked: {
+                            forwardSearchTimer.stop()
                             popup.controller.abandonForward(popup.details.context)
+                            popup.remoteForwardRows = []
                             popup.mode = "actions"
                         }
                     }

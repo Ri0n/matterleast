@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QCoreApplication>
+#include <QSet>
 #include <algorithm>
 
 #include "backend/types/BackendChannel.h"
@@ -100,6 +102,29 @@ QVector<ForwardDestination> forwardDestinations(const Storage& storage, int sour
         return cmp < 0 || (cmp == 0 && a.id < b.id);
     });
 
+    return rows;
+}
+
+QVector<ForwardDestination> forwardNewDirectDestinations(const Storage& storage,
+    int sourceType, const QVector<const BackendUser*>& users)
+{
+    QVector<ForwardDestination> rows;
+    if (sourceType != BackendChannel::publicChannel || !storage.loginUser)
+        return rows;
+    QSet<QString> seen;
+    for (const auto* user : users) {
+        if (!user || user->id.isEmpty() || user->delete_at || user->id == storage.loginUser->id
+            || storage.getDirectChannelByUserId(user->id) || seen.contains(user->id))
+            continue;
+        seen.insert(user->id);
+        const QString name = user->getDisplayName().isEmpty() ? user->username : user->getDisplayName();
+        ForwardDestination row;
+        row.userId = user->id;
+        row.label = QCoreApplication::translate("Mattermost::ForwardPostDialog", "%1 (@%2) · New direct message")
+            .arg(name, user->username);
+        row.search = name + QLatin1Char(' ') + user->username;
+        rows.append(std::move(row));
+    }
     return rows;
 }
 

@@ -106,6 +106,7 @@ public:
     Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);
     Q_INVOKABLE bool submitForward(const QString& context, const QString& target,
                                    const QString& comment, bool permalink);
+    Q_INVOKABLE void searchForwardUsers(const QString& context, const QString& term);
     Q_INVOKABLE void abandonForward(const QString& context);
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
@@ -148,6 +149,7 @@ signals:
     void queueChanged();
     void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
+    void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
 private:
     void setStatus(const QString& status, bool busy = false);
@@ -213,6 +215,8 @@ private:
     QPointer<Backend> _forwardSession;
     QString _forwardContext;
     quint64 _forwardGeneration = 0;
+    quint64 _forwardSearchGeneration = 0;
+    QSet<QString> _forwardUserIds;
     bool _forwardSubmitting = false;
     bool _creatingPersonal = false;
     QString _status;

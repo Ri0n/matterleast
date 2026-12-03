@@ -10,6 +10,7 @@ namespace Mattermost {
 
 class Storage;
 class BackendChannel;
+class BackendUser;
 
 // Public-channel messages can be forwarded elsewhere; private/DM/GM posts
 // can only be forwarded within their original conversation.
@@ -29,6 +30,10 @@ QString forwardChannelLabel(const BackendChannel& channel);
 QString forwardDestinationLabel(const BackendChannel& channel, const Storage& storage);
 QVector<ForwardDestination> forwardDestinations(const Storage& storage, int sourceType,
                                                const QString& sourceChannelId);
+
+// Search results for people who do not yet have a direct conversation.
+QVector<ForwardDestination> forwardNewDirectDestinations(const Storage& storage,
+    int sourceType, const QVector<const BackendUser*>& users);
 
 // Native server-embeddable canonical permalink. Never use the connection
 // hostname or /_redirect/pl/; Mattermost matches the configured SiteURL.

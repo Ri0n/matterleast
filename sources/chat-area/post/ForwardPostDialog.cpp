@@ -377,21 +377,11 @@ void ForwardPostDialog::showRemoteUsers(
     removeRemoteResults();
 
     const Storage& storage = backend_.getStorage();
-    for (const BackendUser* user : users) {
-        if (!user || user->id.isEmpty() || user->delete_at
-            || user->id == backend_.getLoginUser().id
-            || storage.getDirectChannelByUserId(user->id)) {
-            continue;
-        }
-        const QString name = user->getDisplayName().isEmpty()
-            ? user->username : user->getDisplayName();
-        const QString label = tr("%1 (@%2) · New direct message")
-            .arg(name, user->username);
-        auto* item = new QListWidgetItem(label, destinations_);
-        item->setData(UserIdRole, user->id);
+    for (const auto& row : forwardNewDirectDestinations(storage, source_.channelType, users)) {
+        auto* item = new QListWidgetItem(row.label, destinations_);
+        item->setData(UserIdRole, row.userId);
         item->setData(RemoteUserRole, true);
-        item->setData(Qt::UserRole + 1, name + QLatin1Char(' ')
-            + user->username);
+        item->setData(Qt::UserRole + 1, row.search);
         remoteRows_.push_back(item);
     }
     if (!destinations_->currentItem() || destinations_->currentItem()->isHidden()) {
