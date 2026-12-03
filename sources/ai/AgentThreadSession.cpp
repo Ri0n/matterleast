@@ -31,6 +31,11 @@ AgentThreadSession::AgentThreadSession(AiThreadMcpServer& server, QString channe
     : QObject(parent), _server(&server), _channelId(std::move(channelId)),
       _rootId(std::move(rootId))
 {
+    connect(&server, &AiThreadMcpServer::sessionsRevoked, this, [this] {
+        if (_token.isEmpty()) return;
+        revoke();
+        emit statusChanged(tr("The thread-scoped MCP session was revoked."));
+    });
     connect(&server, &QObject::destroyed, this, [this] {
         revoke();
         emit retired();
@@ -61,7 +66,7 @@ AgentThreadSession::AgentThreadSession(AiThreadMcpServer& server, QString channe
     connect(MLOptions::instance()->optionObject<bool>(AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT),
         &MLOptionObject::changed, this, [this](const QVariant& value) {
         if (value.toBool()) return;
-        revoke();
+        if (!_token.isEmpty()) revoke();
         emit statusChanged(tr("AI integration was disabled in Settings."));
     });
 }
@@ -107,7 +112,7 @@ void AgentThreadSession::initialize()
 
 bool AgentThreadSession::available() const
 {
-    return _server && !_token.isEmpty()
+    return _server && _server->listening() && !_token.isEmpty()
         && MLOptions::instance()->value<bool>(AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT);
 }
 

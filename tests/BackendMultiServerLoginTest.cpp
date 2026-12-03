@@ -626,6 +626,14 @@ private slots:
         options->setValue(AI_AGENT_ENABLED, false);
         QVERIFY(!session.available());
         QVERIFY(!mcp.listening());
+
+        options->setValue(AI_AGENT_ENABLED, true);
+        AgentThreadSession retiring(mcp, channel->id, QStringLiteral("root"));
+        retiring.initialize();
+        QVERIFY(retiring.available());
+        emit backend->sessionEnding();
+        QVERIFY(!retiring.available());
+        QVERIFY(!mcp.listening());
     }
 #endif
 

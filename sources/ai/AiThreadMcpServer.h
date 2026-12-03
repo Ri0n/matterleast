@@ -25,6 +25,9 @@ public:
     QString endpoint() const { return _endpoint; }
     bool listening() const { return _server.isListening(); }
 
+signals:
+    void sessionsRevoked();
+
 private:
     explicit AiThreadMcpServer(Backend& backend, PostRepository& repository);
     struct Cursor {
