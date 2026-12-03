@@ -44,7 +44,7 @@ public:
     ~PostAttachmentList();
 public:
     // Determine the final mode before constructing any preview widgets.
-    // At 4+ files show lightweight rows; the first three are visible.
+    // Multiple images use justified grids; other large sets use compact rows.
     void setFiles(const std::list<BackendFile>& files, const QString& authorName);
     void updateDimensions ();
 
