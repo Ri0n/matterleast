@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 import QtQuick
+import QtQuick.Controls
 
 Item {
     id: root
@@ -9,6 +10,9 @@ Item {
     property string author: ""
     property string timestamp: ""
     property bool pending: false
+    property string delivery: pending ? qsTr("Sending…") : ""
+    property bool failed: false
+    signal retryRequested()
     property bool showAuthor: !outgoing && author.length > 0
     implicitHeight: bubble.implicitHeight + 6
     SystemPalette { id: colors }
@@ -55,15 +59,20 @@ Item {
             }
             Text {
                 id: footer
-                visible: root.timestamp.length > 0 || root.pending
+                visible: root.timestamp.length > 0 || root.delivery.length > 0
                 anchors.right: parent.right
                 width: Math.min(parent.width, implicitWidth)
-                text: root.timestamp + (root.pending ? " · " + qsTr("Sending…") : "")
+                text: root.timestamp + (root.delivery.length > 0 ? " · " + root.delivery : "")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
                 color: colors.text
                 opacity: 0.75
+            }
+            Button {
+                visible: root.failed
+                text: qsTr("Retry")
+                onClicked: root.retryRequested()
             }
         }
     }

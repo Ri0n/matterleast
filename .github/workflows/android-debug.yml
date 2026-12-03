@@ -34,16 +34,23 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build
+          openssl_commit=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["android_openssl"]["commit"])')
+          [[ "$openssl_commit" =~ ^[0-9a-f]{40}$ ]]
+          git clone --filter=blob:none --no-checkout https://github.com/KDAB/android_openssl.git android-openssl
+          git -C android-openssl checkout "$openssl_commit"
           qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
           test -x "$qt_cmake"
           "$qt_cmake" -S . -B build-android -G Ninja \
             -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Debug \
             -DANDROID_PLATFORM=android-28 -DMATTERLEAST_USE_KEYCHAIN=ON \
+            -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
             -DBUILD_TESTING=OFF
           cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
           apk=$(find build-android -type f -name '*.apk' -print -quit)
           test -n "$apk"
           unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libQt6Quick'
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libssl_3.so'
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libcrypto_3.so'
           if unzip -Z1 "$apk" | grep -E 'libQt6Widgets|qca-ossl|seasonal-snow'; then
             echo 'Unexpected desktop dependency in APK'
             exit 1

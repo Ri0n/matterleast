@@ -1,13 +1,25 @@
 # SPDX-License-Identifier: MIT
-qt_add_executable(matterleast-mobile main.cpp)
+qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
+    MobileTimelineModel.cpp MobileTimelineModel.h)
 qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
-    QML_FILES Main.qml MessageBubble.qml BubblePreview.qml)
+    QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml)
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
+
+if(ANDROID)
+    # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
+    set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
+    set(_tls_dir "${MATTERLEAST_ANDROID_OPENSSL_DIR}/ssl_3/${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
+        message(FATAL_ERROR "Provide the locked Android OpenSSL checkout for Qt TLS")
+    endif()
+    set_property(TARGET matterleast-mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+        "${_tls_dir}/libssl_3.so" "${_tls_dir}/libcrypto_3.so")
+endif()

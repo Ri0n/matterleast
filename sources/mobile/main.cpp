@@ -5,6 +5,7 @@
 #include <QVariant>
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
+#include "MobileController.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -17,10 +18,10 @@ int main(int argc, char** argv)
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
     runtime.initialize();
+    Mattermost::MobileController controller(runtime.accounts());
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
-        {QStringLiteral("accounts"), QVariant::fromValue(
-            static_cast<QAbstractItemModel*>(&runtime.accounts().listModel()))}
+        {QStringLiteral("controller"), QVariant::fromValue(&controller)}
     });
     engine.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())

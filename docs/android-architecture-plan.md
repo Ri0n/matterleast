@@ -155,6 +155,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Minimal shell, logging, translations, theme, platform adapter, lifecycle and Android Back. CI build/debug APK and inspect dependency payload; no release publishing yet. Use actual device/emulator smoke as a separate gate. Keep desktop jobs unchanged.
 
 ### B2 — accounts, workspace and navigation
+- Initial text-client slice is implemented on the B1 development branch; see [basic text client](android/b2-basic-text-client.md). APK/real server verification pending.
 - Account setup, login/errors/credential persistence, reconnect and multi-account server/view selection using A models; Android secure storage/Keystore adapter if QtKeychain lacks suitable backend. No plaintext token fallback. App resume/process recreation restore semantic view/account/history without creating another Backend.
 - Phone-first stack navigation: server/workspace selector, Channels/DM/Unread/Following/Attention, conversation/thread pages; no desktop splitter/tabs mandated. Back, deep link, notification open, search, tablet behavior later. Explicit page visibility and application state feed shared controller. UI design reviewed separately.
 
