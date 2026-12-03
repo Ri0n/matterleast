@@ -177,6 +177,14 @@ public:
                         contextPageCookies.append(cookie);
                         body = QByteArrayLiteral(
                             R"({"posts":{},"order":[],"prev_post_id":"","next_post_id":""})");
+                    } else if (requestLine.startsWith("GET /api/v4/channels/channel-")
+                               && requestLine.contains("/members/")) {
+                        ++channelMembershipRequests;
+                        channelMembershipCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject{
+                            {"channel_id", QStringLiteral("channel-") + QString::fromUtf8(id)},
+                            {"user_id", QString::fromUtf8(id)}
+                        }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/channels/channel-")) {
                         ++channelLookupRequests;
                         channelLookupCookies.append(cookie);
@@ -353,6 +361,8 @@ public:
     int clientConfigRequests = 0;
     int postLookupRequests = 0;
     int channelLookupRequests = 0;
+    int channelMembershipRequests = 0;
+    QList<QByteArray> channelMembershipCookies;
     int contextPageRequests = 0;
     QList<QByteArray> contextPageCookies;
     int teamLookupRequests = 0;
@@ -892,6 +902,10 @@ private slots:
         QTRY_COMPARE(serverTwo.postLookupRequests, 2);
         QTRY_COMPARE(serverOne.channelLookupRequests, 1);
         QTRY_COMPARE(serverTwo.channelLookupRequests, 1);
+        QTRY_COMPARE(serverOne.channelMembershipRequests, 1);
+        QTRY_COMPARE(serverTwo.channelMembershipRequests, 1);
+        checkCookies(serverOne.channelMembershipCookies, "token-one", "token-two");
+        checkCookies(serverTwo.channelMembershipCookies, "token-two", "token-one");
         QTRY_COMPARE(serverOne.contextPageRequests, 2);
         QTRY_COMPARE(serverTwo.contextPageRequests, 2);
         QTRY_COMPARE(serverOne.teamLookupRequests, 1);

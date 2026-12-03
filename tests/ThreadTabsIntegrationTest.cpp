@@ -19,6 +19,7 @@
 #include <QScrollBar>
 #include <QScopedPointer>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QStackedWidget>
 #include <QTcpServer>
@@ -45,6 +46,9 @@
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree-dialogs/TeamChannelsListDialog.h"
+#include "channel-tree-dialogs/UserSearchDialog.h"
+#include "widgets/LongListWidget.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/SidebarItem.h"
@@ -147,6 +151,7 @@ public:
     int pollCommands = 0;
     int attachmentUploads = 0;
     bool publicDirectoryFixture = false;
+    int publicJoinRequests = 0;
     bool failPublicPage = false;
     QList<int> publicPageRequests;
     QStringList publicSearchTerms;
@@ -210,6 +215,12 @@ public:
                     if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
                         && url.path() == "/api/v4/posts") {
                         body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && input.startsWith("POST ")
+                               && url.path() == "/api/v4/channels/public-0/members") {
+                        ++publicJoinRequests;
+                        body = R"({"channel_id":"public-0","user_id":"user"})";
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/public-0") {
+                        body = R"({"id":"public-0","team_id":"team","type":"O","name":"public-0","display_name":"public-0"})";
                     } else if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
                         const int page = QUrlQuery(url).queryItemValue("page").toInt();
                         publicPageRequests.append(page);
@@ -3454,6 +3465,7 @@ private slots:
         Server server;
         server.startupChannels = true;
         server.secondChannel = true;
+        server.publicDirectoryFixture = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         SingleAccountTestSession fixture("a");
         auto& [accountManager, account, backendSession, backend] = fixture;
@@ -3503,6 +3515,81 @@ private slots:
                 && tree->getCurrentPage()->height() > 200);
             QCOMPARE(tree->getCurrentPage()->session(), &backend);
         }
+
+        // The actual dialog must deliver the join result to the visible
+        // central surface, not merely populate Storage or the sidebar.
+        auto* tabs = window.findChild<QTabBar*>("navigationTabs");
+        auto* mainStack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
+        QVERIFY(tabs && mainStack);
+        QTRY_COMPARE(tabs->count(), 1);
+        auto* team = backend.getStorage().getTeamById("team");
+        QVERIFY(team);
+        QPointer<TeamChannelsListDialog> directory(
+            TeamChannelsListDialog::showForTeam(account, *team, &window));
+        QVERIFY(directory);
+        auto* list = directory->findChild<LongListWidget*>();
+        QVERIFY(list);
+        QTRY_VERIFY(list->itemWidget(0));
+        QVERIFY(!backend.getStorage().getChannelById("public-0"));
+        QTest::mouseDClick(list->itemWidget(0), Qt::LeftButton);
+        QTRY_COMPARE(server.publicJoinRequests, 1);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "public-0");
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QCOMPARE(surface->currentWidget(), static_cast<QWidget*>(mainStack));
+        QCOMPARE(mainStack->currentWidget(), static_cast<QWidget*>(tree->getCurrentPage()));
+        QTRY_COMPARE(tabs->count(), 1);
+        QTRY_VERIFY(!directory || !directory->isVisible());
+
+        auto* publicPage = tree->getCurrentPage();
+        auto* pin = publicPage->findChild<QAction*>("tabPinAction");
+        QVERIFY(pin);
+        pin->trigger();
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+
+        // An old DM has a valid canonical identity without a sidebar row.
+        // With the only channel tab pinned it must get a new tab.
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* dm = storage.addDirectChannel({
+            {"id", "old-dm"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        QVERIFY(!findRow(dm->id));
+        QPointer<UserSearchDialog> picker(UserSearchDialog::showConversationPicker(account, &window));
+        QVERIFY(picker);
+        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* open = picker->findChild<QPushButton*>("openConversationButton");
+        QVERIFY(table && open);
+        int dmRow = -1;
+        for (int row = 0; row < table->rowCount(); ++row)
+            if (auto* item = table->item(row, 0); item
+                && item->data(Qt::UserRole + 1).toString() == dm->id) {
+                dmRow = row;
+                break;
+            }
+        QVERIFY(dmRow >= 0);
+        table->selectRow(dmRow);
+        QVERIFY(open->isVisible() && open->isEnabled());
+        QTest::mouseClick(open, Qt::LeftButton);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && &tree->getCurrentPage()->getChannel() == dm);
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QTRY_COMPARE(tabs->count(), 2);
+        QVERIFY(!findRow(dm->id));
+        QCOMPARE(tabs->currentIndex(), 1);
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+        QTRY_VERIFY(!picker || !picker->isVisible());
+
+        // A further semantic open reuses the unpinned tab, preserving the
+        // pinned destination. Neither needs a sidebar selection change.
+        account.navigation().openChannel("channel_other");
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "channel_other");
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 1);
+        tabs->setCurrentIndex(0);
+        QTRY_COMPARE(tree->getCurrentPage(), publicPage);
+        QTRY_VERIFY(publicPage->isVisible());
     }
 
     void acceptedGroupPostPromotesExistingAndHiddenConversations()

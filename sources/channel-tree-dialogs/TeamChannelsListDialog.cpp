@@ -26,7 +26,6 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
 #include "channel-tree/ChannelIcons.h"
-#include "channel-tree/ChannelTree.h"
 #include "channel-tree-dialogs/CreateChannelDialog.h"
 #include "info-dialogs/ChannelInfoDialog.h"
 #include "navigation/AppNavigationService.h"

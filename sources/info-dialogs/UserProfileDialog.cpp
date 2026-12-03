@@ -23,7 +23,6 @@
 #include "backend/Account.h"
 #include "ui_UserProfileDialog.h"
 
-#include <memory>
 
 #include <QDialogButtonBox>
 #include <QEvent>
