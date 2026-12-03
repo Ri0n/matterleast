@@ -22,6 +22,7 @@ class MobileController final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* accounts READ accounts CONSTANT)
+    Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
@@ -39,6 +40,7 @@ public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
     QAbstractItemModel* accounts() const;
+    bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
@@ -66,6 +68,7 @@ public:
     Q_INVOKABLE void retryPost(const QString& key);
 
 signals:
+    void accountsChanged();
     void accountChanged();
     void channelChanged();
     void channelsChanged();

@@ -25,8 +25,10 @@ ApplicationWindow {
     palette.mid: MobileTheme.divider
     palette.dark: MobileTheme.divider
     palette.link: MobileTheme.senderText
+    property bool catalogReady: false
     property bool showLogin: false
     property bool showPreview: false
+    readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
     function goBack() {
         if (showPreview)
             showPreview = false
@@ -36,13 +38,14 @@ ApplicationWindow {
             controller.back()
     }
     function backAvailable() {
-        return showPreview || showLogin || controller.accountId.length > 0
+        return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
     }
     header: ToolBar {
-        implicitHeight: 56
+        implicitHeight: Math.max(56, implicitContentHeight + topPadding + bottomPadding)
+        leftPadding: 12
+        rightPadding: 12
         background: Rectangle { color: MobileTheme.headerBackground }
-        RowLayout {
-            anchors.fill: parent
+        contentItem: RowLayout {
             ToolButton {
                 visible: window.backAvailable()
                 text: qsTr("Back")
@@ -53,15 +56,16 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 font.bold: true
                 color: MobileTheme.headerText
-                horizontalAlignment: window.showLogin ? Text.AlignHCenter : Text.AlignLeft
+                horizontalAlignment: window.loginVisible ? Text.AlignHCenter : Text.AlignLeft
                 elide: Text.ElideRight
                 text: window.showPreview ? qsTr("Message preview")
-                    : window.showLogin ? qsTr("Sign in")
+                    : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                    : !window.catalogReady ? qsTr("MatterLeast")
                     : window.controller.channelId.length > 0 ? window.controller.channelTitle
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Accounts")
             }
             ToolButton {
-                visible: !window.backAvailable()
+                visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
                 text: qsTr("Add server")
                 onClicked: window.showLogin = true
             }
@@ -73,10 +77,11 @@ ApplicationWindow {
         onActivated: window.goBack()
     }
     onClosing: function(close) {
-        if (window.backAvailable()) {
+        if (window.controller.busy) {
             close.accepted = false
-            if (!window.controller.busy)
-                window.goBack()
+        } else if (window.backAvailable()) {
+            close.accepted = false
+            window.goBack()
         }
     }
     Connections {
@@ -86,8 +91,9 @@ ApplicationWindow {
     Loader {
         objectName: "mobilePageLoader"
         anchors.fill: parent
-        sourceComponent: window.showPreview ? previewPage
-                       : window.showLogin ? loginPage
+        sourceComponent: !window.catalogReady ? null
+                       : window.showPreview ? previewPage
+                       : window.loginVisible ? loginPage
                        : window.controller.channelId.length > 0 ? conversationPage
                        : window.controller.accountId.length > 0 ? channelPage
                        : accountsPage
@@ -110,19 +116,6 @@ ApplicationWindow {
                     text: displayName + "\n" + server + " — " + status
                     onClicked: window.controller.selectAccount(accountId)
                 }
-                Label {
-                    anchors.centerIn: parent
-                    visible: parent.count === 0
-                    text: qsTr("Add a Mattermost server to get started.")
-                    wrapMode: Text.WordWrap
-                    width: parent.width - 32
-                    horizontalAlignment: Text.AlignHCenter
-                }
-            }
-            Button {
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Message bubble preview")
-                onClicked: window.showPreview = true
             }
         }
     }
@@ -140,6 +133,14 @@ ApplicationWindow {
                 width: loginScroll.availableWidth
                 padding: 16
                 spacing: 12
+                Label {
+                    visible: !window.controller.hasAccounts
+                    width: serverField.width
+                    text: qsTr("Connect to your Mattermost server")
+                    font.pixelSize: 22
+                    font.bold: true
+                    wrapMode: Text.WordWrap
+                }
                 Label { text: qsTr("Server URL") }
                 TextField {
                     id: serverField
@@ -177,8 +178,11 @@ ApplicationWindow {
                     enabled: !window.controller.busy && serverField.length > 0
                              && userField.length > 0 && passwordField.length > 0
                     onClicked: {
-                        window.controller.login(serverField.text, userField.text, passwordField.text)
+                        // Keep the form mounted until the login callback completes.
+                        window.showLogin = true
+                        const password = passwordField.text
                         passwordField.clear()
+                        window.controller.login(serverField.text, userField.text, password)
                     }
                 }
                 BusyIndicator {

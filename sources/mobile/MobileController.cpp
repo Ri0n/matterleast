@@ -80,6 +80,7 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
                 closeChannel(false);
             catalogChanged(id);
         });
+    connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, [this] {
         if (_account && !_account->record())
             bindAccount(nullptr);
@@ -93,6 +94,7 @@ MobileController::~MobileController()
 }
 
 QAbstractItemModel* MobileController::accounts() const { return &_manager.listModel(); }
+bool MobileController::hasAccounts() const { return !_manager.empty(); }
 QString MobileController::accountId() const { return _account ? _account->id() : QString(); }
 QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }
 QString MobileController::channelTitle() const

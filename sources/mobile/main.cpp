@@ -112,14 +112,16 @@ int main(int argc, char** argv)
     engine.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    auto* window = engine.rootObjects().constFirst();
+    QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, window,
+        [window](bool) { window->setProperty("catalogReady", true); });
+    runtime.startup().start();
     if (smokeTest) {
-        // Exercise the actual embedded QML, not an independent mock UI.
-        auto* window = engine.rootObjects().constFirst();
+        // A fresh profile must open the login form without manual navigation.
+        if (controller.hasAccounts() || !window->property("loginVisible").toBool())
+            return 1;
         auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
         if (!loader || !loader->property("item").value<QObject*>())
-            return 1;
-        window->setProperty("showLogin", true);
-        if (!loader->property("item").value<QObject*>())
             return 1;
         auto* server = window->findChild<QQuickItem*>(QStringLiteral("loginServerField"));
         auto* user = window->findChild<QQuickItem*>(QStringLiteral("loginUserField"));
@@ -150,7 +152,6 @@ int main(int argc, char** argv)
         loginEdits.start(50);
         return app.exec();
     }
-    runtime.startup().start();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime] {
         runtime.accounts().persistViewSessions();
     });
