@@ -61,7 +61,7 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: window.loginVisible ? 76 : 64
+        height: window.loginVisible ? 76 : 56
         topPadding: (height - 48) / 2
         bottomPadding: topPadding
         leftPadding: 8
