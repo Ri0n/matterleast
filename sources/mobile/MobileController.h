@@ -8,6 +8,8 @@
 #include <QUrl>
 #include <QAbstractItemModel>
 #include <QSortFilterProxyModel>
+#include <QTimer>
+#include "navigation/NavigationTabsModel.h"
 
 #include "MobileTimelineModel.h"
 #include "backend/Account.h"
@@ -44,6 +46,8 @@ public:
     ~MobileController() override;
     QAbstractItemModel* workspace() const;
     void restoreWorkspaceSelection();
+    void saveViewportBookmark();
+    Q_INVOKABLE void cancelViewportRestore();
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
@@ -97,6 +101,9 @@ private:
     void scheduleChannels();
     void refreshChannels();
     void refreshUnreadEdge();
+    void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
+    void flushReadCheckpoint();
+    void resetReadCheckpoint();
     void clearSidebar();
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
@@ -107,6 +114,12 @@ private:
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
+    QString _channelViewId;
+    QTimer _readCheckpointTimer;
+    quint64 _readCheckpointGeneration = 0;
+    quint64 _readCheckpointSentAt = 0;
+    bool _readCheckpointInFlight = false;
+    quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
     bool _creatingPersonal = false;

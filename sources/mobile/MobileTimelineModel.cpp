@@ -69,6 +69,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _observedReadId.clear();
     _observedReadAt = 0;
     _observedTail = false;
+    _restoreAnchor.reset();
     _manualUnreadGate.clear();
     _residentMeasurements.clear();
     _tail = true;
@@ -175,7 +176,8 @@ void MobileTimelineModel::remapGeometry()
             }
         }
     }
-    publishGeometry(anchor);
+    if (!_restoreAnchor || !tryRestoreViewport())
+        publishGeometry(anchor);
 }
 
 void MobileTimelineModel::publishGeometry(const LongListCore::ViewAnchor& anchor)
@@ -209,7 +211,8 @@ void MobileTimelineModel::setViewport(qreal offset, qreal height, qreal width)
         _height = nextHeight;
         _width = nextWidth;
         _geometry.invalidateViewportSync();
-        publishGeometry(anchor);
+        if (!_restoreAnchor || !tryRestoreViewport())
+            publishGeometry(anchor);
         return;
     }
     _offset = qBound<qint64>(0, qRound64(offset), _geometry.maximumOffset(_height));
@@ -235,12 +238,91 @@ void MobileTimelineModel::measure(const QString& key, qreal height, qreal width)
     const auto anchor = _geometry.captureAnchor(_offset, atEnd());
     if (_geometry.measureHeight(index, measured))
         publishGeometry(anchor);
+    if (_restoreAnchor && key == _restoreAnchor->postId)
+        tryRestoreViewport();
     if (changed)
         emit residentMeasurementChanged();
 }
 
+std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
+{
+    if (!_source || _tail || _restoreAnchor || !_height)
+        return std::nullopt;
+    const int index = _geometry.indexAtPixel(_offset);
+    if (index < 0 || !_source->isAuthoritativeRow(index) || !_geometry.isMeasured(index))
+        return std::nullopt;
+    const QString id = _source->postIdAt(index);
+    if (id.isEmpty() || !_source->isPostPositionAuthoritative(id)
+        || _residentMeasurements.value(id) != _geometry.value(index))
+        return std::nullopt;
+    return NavigationTabsModel::ViewportAnchor{
+        id, false, qreal(_offset - _geometry.prefixHeight(index)) / _geometry.value(index)};
+}
+
+void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
+{
+    if (anchor.isValid())
+        _restoreAnchor = anchor;
+}
+
+bool MobileTimelineModel::tryRestoreViewport()
+{
+    if (!_source || !_restoreAnchor)
+        return false;
+    const int index = _source->indexOfPost(_restoreAnchor->postId);
+    if (index < 0 || index >= _geometry.size())
+        return false;
+    _tail = false;
+    const auto height = _geometry.value(index);
+    const auto within = qRound64(qBound<qreal>(0, _restoreAnchor->fraction, 1) * height);
+    _offset = qBound<qint64>(0, _geometry.prefixHeight(index) + within,
+                            _geometry.maximumOffset(_height));
+    const bool ready = _height > 0 && _geometry.isMeasured(index)
+        && _residentMeasurements.value(_restoreAnchor->postId) == height
+        && _source->isPostPositionAuthoritative(_restoreAnchor->postId);
+    if (ready)
+        _restoreAnchor.reset();
+    publishGeometry(_geometry.captureAnchor(_offset, false));
+    return true;
+}
+
+void MobileTimelineModel::cancelViewportRestore()
+{
+    if (!_restoreAnchor)
+        return;
+    _restoreAnchor.reset();
+    emit edgeChanged();
+}
+
+MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint() const
+{
+    if (!_source || _manualUnreadGate.active() || _restoreAnchor || _observedReadId.isEmpty())
+        return {};
+    const int index = _source->indexOfPost(_observedReadId);
+    if (index < 0 || index + 1 >= _source->authoritativeItemCount()
+        || !_source->isPostPositionAuthoritative(_observedReadId)
+        || !_source->isAuthoritativeRow(index) || !_source->isAuthoritativeRow(index + 1)
+        || !_source->isAvailable(index + 1))
+        return {};
+    const auto* next = _source->postAt(index + 1);
+    if (!next || !_source->isPostPositionAuthoritative(next->id))
+        return {};
+    return {_observedReadAt, next->id};
+}
+
+quint64 MobileTimelineModel::observedAuthoritativeTailAt() const
+{
+    if (!_source || _observedReadId.isEmpty() || _manualUnreadGate.active() || _restoreAnchor)
+        return 0;
+    const int tail = _source->authoritativeItemCount() - 1;
+    return tail >= 0 && _source->isAuthoritativeRow(tail)
+        && _source->postIdAt(tail) == _observedReadId
+        && _source->isPostPositionAuthoritative(_observedReadId) ? _observedReadAt : 0;
+}
+
 void MobileTimelineModel::jumpToEnd()
 {
+    cancelViewportRestore();
     _tail = true;
     publishGeometry({LongListCore::ViewAnchor::Bottom, -1, 0});
 }
@@ -310,7 +392,7 @@ bool MobileTimelineModel::lowerEdgeVisible(const QString& key, int index) const
 
 void MobileTimelineModel::observeVisibleEdges(bool active)
 {
-    if (!active || !_source || _height <= 0)
+    if (!active || !_source || _height <= 0 || _restoreAnchor)
         return;
     QVector<int> indices;
     indices.reserve(_rows.size());

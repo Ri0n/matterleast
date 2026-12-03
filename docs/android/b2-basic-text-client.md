@@ -49,3 +49,5 @@ Baseline (run 47176070437, artifact 15760449095): 309.6 seconds from runner setu
 ## Acceptance of #473
 
 All four workflows passed at 2ed4136; maintainer verified real-device sign-in, conversation navigation, message sending, avatars, Markdown and visual appearance. Accepted as the initial client, not full B2/B3 parity. Native Back, multi-account merged views, reconnect/read parity and long-history performance still require targeted validation.
+
+- Removed the obsolete BubblePreview page, navigation property and compiled QML resource. Host smoke creates the real MessageBubble directly with test text/media and verifies its layout before exercising the real Servers tree. The accepted media viewer integration is preserved. See B3 resume/checkpoint slice for new navigation and suspension behavior.

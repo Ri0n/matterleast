@@ -47,8 +47,9 @@ Flickable {
     onHeightChanged: syncViewport()
     onWidthChanged: syncViewport()
     Component.onCompleted: {
+        // setSource selects the initial position; the frontend must not
+        // overwrite a semantic bookmark when its Loader creates the page.
         syncViewport()
-        timeline.jumpToEnd()
     }
     Connections {
         target: viewport.timeline

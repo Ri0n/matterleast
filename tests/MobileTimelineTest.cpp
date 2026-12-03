@@ -156,6 +156,9 @@ private slots:
         QCOMPARE(observations.last().at(0).toString(), QStringLiteral("980"));
         QCOMPARE(observations.last().at(1).toBool(), false);
         QCOMPARE(model.unreadCount(), quint64(19));
+        QCOMPARE(model.readCheckpoint().nextPostId, QStringLiteral("981"));
+        QVERIFY(model.readCheckpoint().timestamp > 0);
+        QCOMPARE(model.observedAuthoritativeTailAt(), quint64(0));
         model.resetReadObservation();
         QCOMPARE(model.unreadCount(), quint64(20));
         model.jumpToEnd();
@@ -202,6 +205,36 @@ private slots:
         QCoreApplication::processEvents();
         model.observeVisibleEdges(true);
         QCOMPARE(observations.size(), 2);
+    }
+
+    void semanticViewportBookmarkSuppressesIncidentalReads()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.setViewport(500 * 82 + 20, 410, 360);
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        model.measure(QStringLiteral("500"), 100, 360);
+        QCoreApplication::processEvents();
+        const auto bookmark = model.viewportBookmark();
+        QVERIFY(bookmark.has_value());
+        QCOMPARE(bookmark->postId, QStringLiteral("500"));
+        model.setSource(new Source(storage, 1000));
+        QSignalSpy observed(&model, &MobileTimelineModel::visiblePostObserved);
+        model.beginViewportRestore(*bookmark);
+        QVERIFY(model.tryRestoreViewport());
+        QVERIFY(model.restoringViewport());
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        model.observeVisibleEdges(true);
+        QCOMPARE(observed.size(), 0);
+        model.measure(QStringLiteral("500"), 200, 360);
+        QCoreApplication::processEvents();
+        QVERIFY(!model.restoringViewport());
+        const auto restored = model.viewportBookmark();
+        QVERIFY(restored.has_value());
+        QCOMPARE(restored->postId, bookmark->postId);
+        QVERIFY(qAbs(restored->fraction - bookmark->fraction) < 0.01);
     }
 
     void failedDemandDoesNotSpin()

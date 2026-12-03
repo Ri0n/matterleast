@@ -27,9 +27,8 @@ ApplicationWindow {
     palette.link: MobileTheme.senderText
     property bool catalogReady: false
     property bool showLogin: false
-    property bool showPreview: false
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
-    readonly property bool chatVisible: catalogReady && !loginVisible && !showPreview
+    readonly property bool chatVisible: catalogReady && !loginVisible
                                         && controller.channelId.length > 0
     property var activeBackPopup: null
     function handleBack() {
@@ -42,15 +41,13 @@ ApplicationWindow {
         }
     }
     function goBack() {
-        if (showPreview)
-            showPreview = false
-        else if (showLogin)
+        if (showLogin)
             showLogin = false
         else
             controller.back()
     }
     function backAvailable() {
-        return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
+        return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
     MediaGallery {
         id: gallery
@@ -192,8 +189,7 @@ ApplicationWindow {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
-                text: window.showPreview ? qsTr("Message preview")
-                    : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
@@ -234,7 +230,6 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         sourceComponent: !window.catalogReady ? null
-                       : window.showPreview ? previewPage
                        : window.loginVisible ? loginPage
                        : window.controller.channelId.length > 0 ? conversationPage
                        : window.controller.accountId.length > 0 ? channelPage
@@ -807,6 +802,7 @@ ApplicationWindow {
                     observeReads: window.chatVisible && window.active && window.controller.canSend
                                   && Qt.application.state === Qt.ApplicationActive
                                   && window.activeBackPopup === null
+                    onMovementStarted: window.controller.cancelViewportRestore()
                     rowDelegate: MessageBubble {
                         id: messageBubble
                         required property string rowKey
@@ -859,7 +855,10 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    onClicked: history.timeline.jumpToUnreadOrEnd()
+                    onClicked: {
+                        window.controller.cancelViewportRestore()
+                        history.timeline.jumpToUnreadOrEnd()
+                    }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.top
@@ -964,5 +963,4 @@ ApplicationWindow {
             }
         }
     }
-    Component { id: previewPage; BubblePreview {} }
 }

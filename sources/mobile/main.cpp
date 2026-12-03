@@ -7,6 +7,9 @@
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQuickWindow>
+#include <memory>
 #include <QQuickImageProvider>
 #include <QPainter>
 #include <QPainterPath>
@@ -140,16 +143,19 @@ int main(int argc, char** argv)
         QObject::connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
                          &runtime.accounts(), &Mattermost::AccountManager::onNetworkChanged);
     }
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &runtime,
-        [&runtime](Qt::ApplicationState state) {
-            if (state == Qt::ApplicationActive)
-                runtime.accounts().onNetworkChanged();
-            else if (state == Qt::ApplicationSuspended || state == Qt::ApplicationInactive)
-                runtime.accounts().persistViewSessions();
-        });
+
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &runtime,
+        [&runtime, &controller](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive)
+                runtime.accounts().onNetworkChanged();
+            else if (state == Qt::ApplicationSuspended || state == Qt::ApplicationInactive) {
+                controller.saveViewportBookmark();
+                runtime.accounts().persistViewSessions();
+            }
+        });
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
     auto* sidebarIcons = new MobileSidebarIconProvider;
@@ -236,6 +242,7 @@ int main(int argc, char** argv)
         // and viewport height as when an Android keyboard opens/closes.
         QTimer loginEdits;
         int step = 0;
+        std::unique_ptr<QObject> smokeBubble;
         QObject::connect(&loginEdits, &QTimer::timeout, &app, [&] {
             if (step < 12) {
                 auto* field = step < 6 ? server : user;
@@ -254,12 +261,25 @@ int main(int argc, char** argv)
                 app.exit(1);
                 return;
             }
-            window->setProperty("showLogin", false);
-            window->setProperty("showPreview", true);
-            if (!loader->property("item").value<QObject*>()) {
+            // Render the real delegate in the test only. No preview page or
+            // synthetic conversation is shipped in the QML application.
+            QQmlComponent component(&engine);
+            component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("MessageBubble"));
+            smokeBubble.reset(component.createWithInitialProperties({
+                {QStringLiteral("width"), 360},
+                {QStringLiteral("outgoing"), false},
+                {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)")},
+                {QStringLiteral("author"), QStringLiteral("Smoke test")},
+                {QStringLiteral("timestamp"), QStringLiteral("12:00")},
+                {QStringLiteral("media"), media}
+            }));
+            auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
+            auto* quickWindow = qobject_cast<QQuickWindow*>(window);
+            if (!bubble || !quickWindow) {
                 app.exit(1);
                 return;
             }
+            bubble->setParentItem(quickWindow->contentItem());
             QTimer::singleShot(250, &app, [&] {
                 // Use a credential-free catalog, with the second profile active.
                 // Exercise the real shared tree and startup selection, not mocks.
@@ -280,7 +300,11 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
-                window->setProperty("showPreview", false);
+                if (!smokeBubble || smokeBubble->property("implicitHeight").toReal() <= 36) {
+                    app.exit(1);
+                    return;
+                }
+                smokeBubble.reset();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.
                 if (!backShortcut->property("enabled").toBool()
@@ -299,7 +323,8 @@ int main(int argc, char** argv)
         loginEdits.start(50);
         return app.exec();
     }
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime] {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime, &controller] {
+        controller.saveViewportBookmark();
         runtime.accounts().persistViewSessions();
     });
     return app.exec();

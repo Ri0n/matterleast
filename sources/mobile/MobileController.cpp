@@ -11,6 +11,10 @@
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
+#include "backend/PostRepository.h"
+#include "backend/types/BackendPost.h"
+#include "chat-area/ChannelPostSource.h"
+#include "navigation/ViewNavigationSession.h"
 #include "navigation/ConversationReference.h"
 #include <QGuiApplication>
 #include <QClipboard>
@@ -27,12 +31,24 @@ namespace Mattermost {
 
 MobileController::MobileController(AccountManager& manager) : _manager(manager)
 {
+    _readCheckpointTimer.setSingleShot(true);
+    _readCheckpointTimer.setInterval(1000);
+    connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
     if (!_manager.registerRetirementParticipant(*this))
         qFatal("Cannot register mobile session retirement participant");
     connect(&_manager, &AccountManager::sessionRetirementRequested, this,
         [this](Account* account, Backend* backend) {
-            if (_account == account)
-                closeChannel(false);
+            if (_account == account) {
+                resetReadCheckpoint();
+                if (!_manager.retainsAccountData(*account))
+                    closeChannel(false);
+                else {
+                    // Account-owned sources retain their cache and geometry.
+                    // No transport-dependent view is kept across retirement.
+                    saveViewportBookmark();
+                    emit accountChanged();
+                }
+            }
             const QPointer<Account> owner(account);
             const QPointer<Backend> session(backend);
             QTimer::singleShot(0, this, [this, owner, session] {
@@ -314,8 +330,15 @@ void MobileController::bindAccount(Account* account)
             scheduleChannels();
         });
         connect(account, &Account::sessionChanged, _accountContext, [this](Backend* session) {
-            if (session)
+            resetReadCheckpoint();
+            if (session) {
                 _timeline.retryDemand();
+                // New transport may have a different unread snapshot.
+                _timeline.resetReadObservation();
+                refreshUnreadEdge();
+                if (const auto anchor = _timeline.pendingViewportBookmark())
+                    restoreViewportBookmark(*anchor);
+            }
             emit accountChanged();
             scheduleChannels();
         });
@@ -476,6 +499,29 @@ void MobileController::openChannel(const QString& id)
         return;
     closeChannel();
     _channel = channel;
+    _channelViewId = _manager.activeViewId();
+    auto* view = _manager.viewSession(_channelViewId);
+    std::optional<NavigationTabsModel::ViewportAnchor> bookmark;
+    ViewNavigationSession::Location location;
+    location.accountId = accountId();
+    location.channelId = id;
+    if (view) {
+        const auto snapshot = view->snapshot();
+        if (snapshot.current.sameDestination(location))
+            bookmark = snapshot.current.viewportAnchor;
+        if (!bookmark) {
+            for (auto it = snapshot.back.crbegin(); it != snapshot.back.crend(); ++it) {
+                if (it->sameDestination(location)) {
+                    bookmark = it->viewportAnchor;
+                    break;
+                }
+            }
+        }
+        location.viewportAnchor = bookmark;
+        if (bookmark)
+            location.postId = bookmark->postId;
+        view->recordVisit(location);
+    }
     _channelContext = new QObject(this);
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
     connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });
@@ -499,6 +545,10 @@ void MobileController::openChannel(const QString& id)
             // the channel/CRT unread domain can be acknowledged.
             _account->following().observeVisiblePost(_account->conversations(),
                 *_channel, {}, *post, tail && index == source->authoritativeItemCount() - 1, true);
+            if (tail)
+                _readCheckpointTimer.stop();
+            else if (!_readCheckpointInFlight && _timeline.unreadCount())
+                _readCheckpointTimer.start();
         });
     auto& conversations = _account->conversations();
     connect(&conversations, &ConversationsManager::channelActivityChanged, _channelContext,
@@ -508,6 +558,7 @@ void MobileController::openChannel(const QString& id)
     connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
         [this, id](const QString& changed, const QString& postId) {
             if (changed == id) {
+                resetReadCheckpoint();
                 _timeline.resetReadObservation(postId);
                 refreshUnreadEdge();
             }
@@ -518,19 +569,125 @@ void MobileController::openChannel(const QString& id)
         [this] { refreshUnreadEdge(); });
     refreshUnreadEdge();
     setStatus({});
+    if (bookmark)
+        restoreViewportBookmark(*bookmark);
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
 }
 
+void MobileController::saveViewportBookmark()
+{
+    if (!_channel || !_account || _timeline.restoringViewport())
+        return;
+    auto* view = _manager.viewSession(_channelViewId);
+    if (!view)
+        return;
+    auto location = view->currentLocation();
+    if (!location.isChat() || location.accountId != accountId()
+        || location.channelId != channelId() || !location.rootId.isEmpty())
+        return;
+    // An empty bookmark at the real tail intentionally restores sticky end.
+    const auto bookmark = _timeline.viewportBookmark();
+    if (!_timeline.atTail() && !bookmark)
+        return; // Do not overwrite the last valid bookmark with a gap.
+    location.viewportAnchor = bookmark;
+    location.postId = bookmark ? bookmark->postId : QString();
+    view->updateCurrentBookmark(location);
+}
+
+void MobileController::cancelViewportRestore()
+{
+    ++_restoreGeneration;
+    _timeline.cancelViewportRestore();
+}
+
+void MobileController::restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor)
+{
+    if (!_channel || !_account || !anchor.isValid())
+        return;
+    _timeline.beginViewportRestore(anchor);
+    if (_timeline.tryRestoreViewport())
+        return;
+    if (!_account->posts().online()) {
+        // No guessed absolute index while offline. Retain the semantic
+        // bookmark until reconnect or explicit navigation.
+        return;
+    }
+    const auto generation = ++_restoreGeneration;
+    const QPointer<MobileController> guard(this);
+    const QPointer<AbstractPostSource> source(_timeline.source());
+    _account->posts().loadChannelAround(*_channel, anchor.postId,
+        [guard, source, generation, anchor](const PostRepository::Context& context) {
+            if (!guard || !source || guard->_restoreGeneration != generation
+                || guard->_timeline.source() != source.data()
+                || !guard->_timeline.restoringViewport())
+                return;
+            auto* channelSource = qobject_cast<ChannelPostSource*>(source->authoritativeSource());
+            if (context.success && channelSource
+                && channelSource->adoptNavigationContext(anchor.postId, context.postIds,
+                    context.reachedOldest, context.reachedNewest)
+                && guard->_timeline.tryRestoreViewport())
+                return;
+            // Keep the old bookmark and suppress incidental tail reads.
+            guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
+        });
+}
+
+void MobileController::resetReadCheckpoint()
+{
+    _readCheckpointTimer.stop();
+    ++_readCheckpointGeneration;
+    _readCheckpointInFlight = false;
+    _readCheckpointSentAt = 0;
+}
+
+void MobileController::flushReadCheckpoint()
+{
+    if (!canSend() || _readCheckpointInFlight || !_timeline.unreadCount())
+        return;
+    const auto checkpoint = _timeline.readCheckpoint();
+    if (checkpoint.nextPostId.isEmpty() || checkpoint.timestamp <= _readCheckpointSentAt)
+        return;
+    const auto generation = ++_readCheckpointGeneration;
+    _readCheckpointInFlight = true;
+    const QPointer<MobileController> guard(this);
+    const QPointer<QObject> context(_channelContext);
+    const bool started = _account->following().checkpointReadThrough(
+        _account->conversations(), channelId(), {}, checkpoint.timestamp, checkpoint.nextPostId,
+        [guard, context, generation, timestamp = checkpoint.timestamp](bool success) {
+            if (!guard || !context || guard->_readCheckpointGeneration != generation
+                || !guard->_readCheckpointInFlight)
+                return;
+            guard->_readCheckpointInFlight = false;
+            if (!success || !guard->canSend())
+                return; // Retry only on new read evidence, not in a network loop.
+            guard->_readCheckpointSentAt = timestamp;
+            guard->_account->following().reconcileReadCheckpoint(
+                guard->_account->conversations(), *guard->_channel, {},
+                guard->_timeline.observedAuthoritativeTailAt());
+            guard->refreshUnreadEdge();
+            if (guard->_timeline.readCheckpoint().timestamp > timestamp
+                && guard->_timeline.unreadCount())
+                guard->_readCheckpointTimer.start();
+        });
+    if (!started && _readCheckpointGeneration == generation)
+        _readCheckpointInFlight = false;
+}
+
 void MobileController::closeChannel(bool flush)
 {
+    if (flush)
+        saveViewportBookmark();
+    cancelViewportRestore();
+    resetReadCheckpoint();
     ++_navigationGeneration;
     _creatingPersonal = false;
     if (flush && _account && _channel)
         _account->drafts().flushDraft(_channel->id, {});
     _timeline.setSource(nullptr);
     _channel.clear();
+    _channelViewId.clear();
     delete _channelContext;
     _channelContext = nullptr;
     emit channelChanged();
