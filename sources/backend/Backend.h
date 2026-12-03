@@ -407,6 +407,8 @@ signals:
 	 * @param post post
 	 */
 	void onNewPost (BackendChannel& channel, const BackendPost& post);
+    // Successful local REST delivery, independent of incoming notifications.
+    void localPostAccepted(BackendChannel& channel, const BackendPost& post);
     void onAllUsers ();
 
     /**

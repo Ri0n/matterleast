@@ -1,5 +1,7 @@
 #include "PostCreateService.h"
 
+#include <algorithm>
+
 #include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -546,11 +548,16 @@ BackendPost* PostCreateService::ingestCreatedPost(const QJsonObject& postObject)
 
     const bool alreadyKnown = channel->postIdToPost.contains(postId);
     BackendPost* post = channel->addPost(postObject);
-    if (post && !alreadyKnown) {
-        // This is the sender-side local delivery corresponding to the HTTP
-        // acknowledgement. Do not emit Backend::onNewPost here: notification
-        // semantics remain owned by the realtime/fallback incoming path.
-        emit channel->onNewPost(*post);
+    if (post) {
+        channel->last_post_at = std::max(channel->last_post_at, post->create_at);
+        if (post->root_id.isEmpty())
+            channel->last_root_post_at = std::max(channel->last_root_post_at, post->create_at);
+        if (!alreadyKnown)
+            emit channel->onNewPost(*post);
+        // Realtime may already have delivered the body, or may never deliver
+        // onNewPost because this acknowledgement made it resident first.
+        // Activity is idempotent and must not depend on that delivery order.
+        emit backend.localPostAccepted(*channel, *post);
     }
     return post;
 }

@@ -37,7 +37,7 @@ QJsonObject preference(const QString& userId,
 
 } // namespace
 
-void ConversationsManager::admitStoredConversation(BackendChannel& channel)
+void ConversationsManager::admitStoredConversation(BackendChannel& channel, bool refreshExisting)
 {
     if (&channel.storage != &storage_
         || (channel.type != BackendChannel::directChannel
@@ -50,13 +50,20 @@ void ConversationsManager::admitStoredConversation(BackendChannel& channel)
     QStringList changedTeams;
     for (auto team = categoriesByTeam.begin(); team != categoriesByTeam.end(); ++team) {
         bool present = false;
+        bool refresh = false;
         for (const auto& category : team->categories) {
             if (category.channelIds.contains(channel.id)) {
                 present = true;
-                break;
+                // A direct category is limited by recency even with manual
+                // display order. Other categories only need recent sorting.
+                refresh |= category.type == QLatin1String("direct_messages")
+                    || category.sorting == QLatin1String("recent");
             }
         }
-        if (present) continue;
+        if (present) {
+            if (refreshExisting && refresh) changedTeams.append(team.key());
+            continue;
+        }
         auto* direct = team->categoryByType(QStringLiteral("direct_messages"));
         if (direct && promoteSidebarConversation(direct->channelIds, channel.id))
             changedTeams.append(team.key());
@@ -72,7 +79,7 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
         return;
     }
 
-    // A websocket post is newer channel activity even when the separately
+    // A confirmed post is newer channel activity even when the separately
     // fetched channel object still carries an older last_post_at snapshot.
     channel.last_post_at = std::max(channel.last_post_at, activityAt);
 
@@ -115,6 +122,10 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
                 QStringLiteral("true")));
         }
     }
+
+    // Update existing recent categories too: a membership change is not
+    // required for a conversation to move to the top or enter the visible limit.
+    admitStoredConversation(channel, true);
 
     if (preferences.isEmpty() || !backend || !httpConnector) {
         return;

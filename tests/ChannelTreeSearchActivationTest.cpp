@@ -10,6 +10,7 @@
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendPost.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 
@@ -157,9 +158,9 @@ private slots:
 
         // This test deliberately has no ChatArea stack: it checks the real
         // QTreeView selection model without initializing chat/network UI.
-        // Clearing search must admit the selected GM in this standalone sidebar.
+        // Clearing search does not admit an old conversation.
         tree.setConversationSearchTerm(QString());
-        QVERIFY(category->channelIds.contains(groupId));
+        QVERIFY(!category->channelIds.contains(groupId));
     }
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
@@ -252,8 +253,10 @@ private slots:
         // Own outgoing WebSocket activity promotes the selected conversation
         // from the bottom of Recent to the top. Intermediate Qt indices are
         // not a request to navigate to a neighbouring conversation.
-        first->last_post_at = 500;
-        sidebar.applyLocalTeamState(team->id, state);
+        const BackendPost ownPost(QJsonObject{
+            {"id", "sent"}, {"channel_id", first->id}, {"user_id", "self-user"},
+            {"message", "sent"}, {"create_at", 500}}, storage);
+        emit backend.localPostAccepted(*first, ownPost);
         QCOMPARE(selectionNotifications, 0);
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
@@ -265,8 +268,11 @@ private slots:
 
         // Incoming activity promotes a different conversation above the
         // selected one. The active conversation and its selection stay put.
-        third->last_post_at = 600;
-        sidebar.applyLocalTeamState(team->id, state);
+        const BackendPost incoming(QJsonObject{
+            {"id", "incoming"}, {"channel_id", third->id}, {"user_id", "other"},
+            {"message", "incoming"}, {"create_at", 600}}, storage);
+        emit backend.onNewPost(*third, incoming);
+        QCOMPARE(rowFor(third->id)->parentNode()->indexOfChild(rowFor(third->id)), 0);
         QCOMPARE(selectionNotifications, 0);
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);

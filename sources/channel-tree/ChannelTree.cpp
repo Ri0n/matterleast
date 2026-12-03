@@ -556,6 +556,10 @@ void ChannelTree::refreshMergedConversations()
     }
 
     auto* page = getCurrentPage();
+    const auto* selected = currentItem();
+    const bool projectPage = page && (!selected
+        || (selected->data(ItemIdRole).toString() == page->getChannel().id
+            && selected->data(ItemAccountIdRole).toString() == page->account()->id()));
     const QSignalBlocker suppressSelectionSignals(this);
     const QScopedValueRollback<bool> restoring(renderingSidebar, true);
     const auto changes = _sources.reconcileMerged(*_sharedConversationsRoot, _visibleAccountRootIds,
@@ -566,6 +570,8 @@ void ChannelTree::refreshMergedConversations()
                 ? context.storage->getChannelById(row->data(ItemIdRole).toString()) : nullptr)
             decorateChannelItem(*row, *channel);
     }
+    if (projectPage)
+        selectChannelForAccount(page->getChannel().id, page->account()->id());
 }
 
 QSet<QString> ChannelTree::sidebarAccountIds() const

@@ -156,6 +156,7 @@ public:
     int replyCount = 3;
     int returnedReplies = 0;
     bool failPost = false;
+    QJsonObject createdPostResponse;
     bool startupChannels = false;
     bool secondChannel = false;
     bool crtMentionFixture = false;
@@ -204,7 +205,10 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
+                    if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
+                        && url.path() == "/api/v4/posts") {
+                        body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
                         const int page = QUrlQuery(url).queryItemValue("page").toInt();
                         publicPageRequests.append(page);
                         failed = failPublicPage;
@@ -3357,6 +3361,80 @@ private slots:
         }
     }
 
+    void acceptedGroupPostPromotesExistingAndHiddenConversations()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("group-activity"));
+        auto& backend = fixture.backend;
+        auto& account = fixture.account;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        const auto addGroup = [&](const QString& id, int time) {
+            return storage.addGroupChannel({{"id", id}, {"type", "G"},
+                {"display_name", id}, {"last_post_at", time}});
+        };
+        auto* old = addGroup(QStringLiteral("old"), 100);
+        auto* recent = addGroup(QStringLiteral("recent"), 200);
+        auto* hidden = addGroup(QStringLiteral("hidden"), 50);
+        QVERIFY(old && recent && hidden);
+        SidebarCategory category;
+        category.id = QStringLiteral("dm");
+        category.teamId = team->id;
+        category.type = QStringLiteral("direct_messages");
+        category.sorting = QStringLiteral("recent");
+        category.channelIds = QStringList{old->id, recent->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        QStackedWidget stack;
+        ChannelTree tree;
+        tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
+        tree.addTeam(backend, *team);
+        sidebar.applyLocalTeamState(team->id, state);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            const auto rows = tree.sidebarModel()->channelRows().value({account.id(), id});
+            return rows.isEmpty() ? nullptr : rows.front();
+        };
+        auto* oldRow = rowFor(old->id);
+        QVERIFY(oldRow && rowFor(recent->id));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 1);
+        tree.openStoredChannel(hidden->id);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!rowFor(hidden->id));
+        QVERIFY(!tree.currentItem());
+        QSignalSpy incoming(&backend, &Backend::onNewPost);
+        QSignalSpy accepted(&backend, &Backend::localPostAccepted);
+        server.createdPostResponse = {{"id", "sent-old"}, {"channel_id", old->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 500}};
+        PostCreateService::instance(backend).createPost(*old, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 1);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(old->last_post_at, uint64_t(500));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!tree.currentItem());
+
+        server.createdPostResponse = {{"id", "sent-hidden"}, {"channel_id", hidden->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 600}};
+        PostCreateService::instance(backend).createPost(*hidden, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 2);
+        QCOMPARE(incoming.size(), 0);
+        auto* hiddenRow = rowFor(hidden->id);
+        QVERIFY(hiddenRow);
+        QCOMPARE(hiddenRow->parentNode()->indexOfChild(hiddenRow), 0);
+        QCOMPARE(tree.currentItem(), hiddenRow);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+    }
+
     void restoringStoredGroupConversationDoesNotReenterOnCategoryAdmission()
     {
         Server server;
@@ -3396,15 +3474,14 @@ private slots:
         state.categories.insert(direct.id, direct);
         state.order << direct.id;
         // The retained destination is known to Storage but is not in the
-        // category yet. Restoring it emits another categoriesChanged inline.
+        // category. Restoration must not mutate the category.
         sidebar.applyLocalTeamState(direct.teamId, state);
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getChannel(), group);
         QCOMPARE(tree->getCurrentPage()->session(), &backend);
         QCOMPARE(view.tabs().count(), 1);
         QCOMPARE(view.activeTab(), 0);
-        QCOMPARE(sidebar.teamState("team")->category("dm")->channelIds,
-                 (QStringList {group->id}));
+        QVERIFY(sidebar.teamState("team")->category("dm")->channelIds.isEmpty());
     }
 
     void permanentWindowSurvivesAccountDetachAndViewSwitch()

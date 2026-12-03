@@ -102,9 +102,16 @@ void ConversationsManager::setBackend(Backend* session)
     });
     connect(session, &Backend::groupChannelConverted, context,
             [this] { refreshAccountSnapshot(); });
-    connect(session, &Backend::onNewPost, sessionConnections.data(),
+    connect(session, &Backend::onNewPost, context,
             [this](BackendChannel& channel, const BackendPost& post) {
         recordChannelPost(channel, post);
+    });
+    connect(session, &Backend::localPostAccepted, context,
+            [this](BackendChannel& channel, const BackendPost& post) {
+        // The HTTP acknowledgement can win the race with the WS echo. It is
+        // proof of activity, not another unread-count/notification event.
+        resurfaceDirectConversation(channel, post.create_at);
+        emit channelActivityChanged(channel.id);
     });
     connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
             [this] {
@@ -140,14 +147,6 @@ void ConversationsManager::startSessionProjection()
             context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
     connect(&storage_.groupChannels, &BackendDirectChannelsTeam::onNewChannel,
             context, [this](BackendChannel& channel) { admitStoredConversation(channel); });
-    connect(backend.data(), &Backend::onNewPost, context,
-            [this](BackendChannel& channel, const BackendPost& post) {
-        if (channel.type != BackendChannel::directChannel
-            && channel.type != BackendChannel::groupChannel)
-            return;
-        resurfaceDirectConversation(channel, post.create_at);
-        admitStoredConversation(channel);
-    });
     connect(backend.data(), &Backend::onChannelViewed, context,
             [this](const BackendChannel& channel) {
         setChannelMentioned(channel.id, false);
@@ -1179,6 +1178,7 @@ void ConversationsManager::recordChannelPost(BackendChannel& channel, const Back
 
     activityTracker.recordPost(channel.id, post.create_at, post.isOwnPost(),
                                !post.root_id.isEmpty(), post.currentUserMentioned);
+    resurfaceDirectConversation(channel, post.create_at);
     emit channelActivityChanged(channel.id);
 }
 
