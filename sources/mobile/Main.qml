@@ -41,9 +41,9 @@ ApplicationWindow {
         return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
     }
     header: ToolBar {
-        implicitHeight: Math.max(56, implicitContentHeight + topPadding + bottomPadding)
-        leftPadding: 12
-        rightPadding: 12
+        implicitHeight: Math.max(76, implicitContentHeight + topPadding + bottomPadding)
+        leftPadding: 20
+        rightPadding: 20
         background: Rectangle { color: MobileTheme.headerBackground }
         contentItem: RowLayout {
             ToolButton {
@@ -54,7 +54,10 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true
+                Layout.minimumHeight: 36
+                font.pixelSize: 20
                 font.bold: true
+                verticalAlignment: Text.AlignVCenter
                 color: MobileTheme.headerText
                 horizontalAlignment: window.loginVisible ? Text.AlignHCenter : Text.AlignLeft
                 elide: Text.ElideRight
@@ -131,49 +134,63 @@ ApplicationWindow {
             Column {
                 id: loginForm
                 width: loginScroll.availableWidth
-                padding: 16
-                spacing: 12
+                padding: 20
+                spacing: 14
                 Label {
                     visible: !window.controller.hasAccounts
                     width: serverField.width
                     text: qsTr("Connect to your Mattermost server")
-                    font.pixelSize: 22
+                    font.pixelSize: 26
                     font.bold: true
                     wrapMode: Text.WordWrap
                 }
-                Label { text: qsTr("Server URL") }
+                Label {
+                    text: qsTr("Server URL")
+                    font.pixelSize: 16
+                }
                 TextField {
                     id: serverField
                     objectName: "loginServerField"
                     width: loginForm.width - 2 * loginForm.padding
-                    height: 48
+                    height: 52
+                    font.pixelSize: 17
                     Component.onCompleted: text = window.controller.server
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
-                Label { text: qsTr("Username or email") }
+                Label {
+                    text: qsTr("Username or email")
+                    font.pixelSize: 16
+                }
                 TextField {
                     id: userField
                     objectName: "loginUserField"
                     width: serverField.width
-                    height: 48
+                    height: 52
+                    font.pixelSize: 17
                     Component.onCompleted: text = window.controller.loginName
                     inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
-                Label { text: qsTr("Password") }
+                Label {
+                    text: qsTr("Password")
+                    font.pixelSize: 16
+                }
                 PasswordField {
                     id: passwordField
                     width: serverField.width
-                    height: 48
+                    height: 52
+                    font.pixelSize: 17
                     enabled: !window.controller.busy
                 }
                 Button {
-                    anchors.right: parent.right
-                    anchors.rightMargin: loginForm.padding
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(220, serverField.width)
+                    height: 48
+                    font.pixelSize: 17
                     text: qsTr("Sign in")
                     enabled: !window.controller.busy && serverField.length > 0
                              && userField.length > 0 && passwordField.length > 0
