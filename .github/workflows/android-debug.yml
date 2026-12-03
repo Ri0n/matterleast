@@ -14,7 +14,7 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     env:
-      CCACHE_DIR: ${{ runner.temp }}/ccache-android
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-android
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -134,7 +134,7 @@ jobs:
     name: Qt Quick startup / Linux
     runs-on: ubuntu-24.04
     env:
-      CCACHE_DIR: ${{ runner.temp }}/ccache-quick
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-quick
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content
       CCACHE_BASEDIR: ${{ github.workspace }}

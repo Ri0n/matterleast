@@ -273,33 +273,56 @@ ApplicationWindow {
                     required property var userId
                     required property var presence
                     required property var categoryType
+                    required property var channelType
+                    readonly property bool section: kind === 1 || kind === 2
+                    readonly property bool favorite: kind === 2 && categoryType === "favorites"
+                    readonly property string symbol: {
+                        if (section)
+                            return favorite ? "favorite" : ""
+                        if (kind === 5) {
+                            switch (destination) {
+                            case 1: return "member"
+                            case 2: return "saved"
+                            case 3: return "drafts"
+                            case 4: return "mentions"
+                            }
+                        }
+                        if (kind === 4)
+                            return "thread"
+                        switch (channelType) {
+                        case 1:
+                        case 4: return "group"
+                        case 2: return "private"
+                        case 3: return "member"
+                        default: return ""
+                        }
+                    }
                     implicitWidth: tree.width
-                    implicitHeight: kind === 1 || kind === 2 ? 42 : 46
+                    implicitHeight: section ? (kind === 1 ? 56 : 52) : 48
                     // Model roles belong to an Item, not to the control:
                     // AbstractButton has its own FINAL display property.
                     ItemDelegate {
                         anchors.fill: parent
-                        leftPadding: 8 + entry.depth * 14
-                        rightPadding: 8
+                        leftPadding: entry.section ? 16 : 20
+                        rightPadding: 16
                         enabled: entry.kind !== 5 || entry.destination === 1
+                        background: Rectangle {
+                            anchors.fill: parent
+                            anchors.topMargin: entry.section ? 6 : 0
+                            color: parent.down ? MobileTheme.divider
+                                 : entry.section ? MobileTheme.surface : "transparent"
+                            radius: entry.section ? 6 : 0
+                        }
                         contentItem: RowLayout {
-                            spacing: 8
-                            Label {
-                                visible: entry.kind === 1 || entry.kind === 2
-                                text: entry.expanded ? "▾" : "▸"
-                                color: MobileTheme.secondaryText
-                            }
-                            Label {
-                                visible: entry.kind === 2 && entry.categoryType === "favorites"
-                                text: "♥"
-                                color: MobileTheme.senderText
-                            }
+                            spacing: 12
                             Item {
-                                visible: !!entry.userId
-                                Layout.preferredWidth: 30
-                                Layout.preferredHeight: 30
+                                visible: !entry.section || entry.favorite
+                                Layout.preferredWidth: entry.section ? 24 : 32
+                                Layout.minimumWidth: Layout.preferredWidth
+                                Layout.preferredHeight: Layout.preferredWidth
                                 Rectangle {
                                     anchors.fill: parent
+                                    visible: !!entry.userId && !entry.section
                                     radius: width / 2
                                     color: MobileTheme.avatarPlaceholder
                                     Text {
@@ -312,13 +335,25 @@ ApplicationWindow {
                                         id: sidebarAvatar
                                         anchors.fill: parent
                                         asynchronous: false
-                                        sourceSize: Qt.size(64, 64)
+                                        sourceSize: Qt.size(96, 96)
                                         source: entry.userId && entry.visible
                                             ? window.controller.avatarSource(String(entry.userId), "",
                                                                             window.controller.avatarRevision) : ""
                                     }
                                 }
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: entry.section ? 20 : 24
+                                    height: width
+                                    sourceSize: Qt.size(72, 72)
+                                    visible: !entry.userId && entry.symbol.length > 0
+                                    source: visible ? "image://sidebar-icons/" + entry.symbol + "/"
+                                                     + String(entry.favorite ? MobileTheme.senderText
+                                                                             : MobileTheme.secondaryText).substring(1)
+                                                    : ""
+                                }
                                 Rectangle {
+                                    visible: !!entry.userId && !entry.section
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     width: 10
@@ -333,17 +368,28 @@ ApplicationWindow {
                             }
                             Label {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                font.pixelSize: entry.kind === 2 ? 15 : 16
                                 text: String(entry.display || "")
                                 elide: Text.ElideRight
-                                font.bold: entry.kind === 1 || entry.kind === 2 || !!entry.unread
-                                color: entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                                font.bold: entry.section || !!entry.unread
+                                color: !enabled || entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
                             }
                             Rectangle {
                                 visible: !!entry.mentioned
-                                width: 9
-                                height: 9
+                                Layout.preferredWidth: 9
+                                Layout.preferredHeight: 9
                                 radius: 4.5
                                 color: MobileTheme.senderText
+                            }
+                            Image {
+                                visible: entry.section && entry.hasChildren
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                sourceSize: Qt.size(60, 60)
+                                rotation: entry.expanded ? 90 : 0
+                                Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
                         onClicked: {

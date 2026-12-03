@@ -14,6 +14,8 @@
 #include "backend/AccountManager.h"
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
+#include "channel-tree/ChannelIcons.h"
+#include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
@@ -67,6 +69,58 @@ private:
     Mattermost::AccountManager& _accounts;
 };
 
+// Reuse the desktop glyphs and SVG assets; only the tint belongs to QML.
+class MobileSidebarIconProvider final : public QQuickImageProvider
+{
+public:
+    MobileSidebarIconProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
+
+    QPixmap requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) override
+    {
+        const auto parts = id.split(QLatin1Char('/'));
+        if (parts.size() != 2)
+            return {};
+        const QColor color(QStringLiteral("#") + parts.at(1));
+        if (!color.isValid())
+            return {};
+        const auto& name = parts.at(0);
+        QIcon icon;
+        using namespace Mattermost;
+        if (name == QLatin1String("group"))
+            icon = ChannelIcons::conversation(BackendChannel::groupChannel, false);
+        else if (name == QLatin1String("private"))
+            icon = ChannelIcons::conversation(BackendChannel::privateChannel, false);
+        else if (name == QLatin1String("member"))
+            icon = ChannelIcons::member();
+        else if (name == QLatin1String("thread"))
+            icon = ChannelIcons::thread();
+        else if (name == QLatin1String("mentions"))
+            icon = QIcon(recentMentionsPixmap(color));
+        else if (name == QLatin1String("saved"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/bookmark.svg"));
+        else if (name == QLatin1String("drafts"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/edit.svg"));
+        else if (name == QLatin1String("favorite"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/heart-filled.svg"));
+        if (icon.isNull())
+            return {};
+        const int edge = qBound(24, requestedSize.isValid()
+            ? qMax(requestedSize.width(), requestedSize.height()) : 48, 128);
+        auto pixmap = icon.pixmap(QSize(edge, edge));
+        if (pixmap.isNull())
+            return {};
+        if (pixmap.size() != QSize(edge, edge))
+            pixmap = pixmap.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), color);
+        painter.end();
+        if (size)
+            *size = pixmap.size();
+        return pixmap;
+    }
+};
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -95,6 +149,8 @@ int main(int argc, char** argv)
     Mattermost::MobileController controller(runtime.accounts());
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
+    auto* sidebarIcons = new MobileSidebarIconProvider;
+    engine.addImageProvider(QStringLiteral("sidebar-icons"), sidebarIcons);
     engine.setInitialProperties({
         {QStringLiteral("controller"), QVariant::fromValue(&controller)}
     });
@@ -115,6 +171,13 @@ int main(int argc, char** argv)
         [window](bool) { window->setProperty("catalogReady", true); });
     runtime.startup().start();
     if (smokeTest) {
+        // Verify the resource aliases and shared glyphs before exercising QML.
+        for (const auto* name : {"group", "private", "member", "thread",
+                                 "mentions", "saved", "drafts", "favorite"}) {
+            if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
+                                             nullptr, QSize(72, 72)).isNull())
+                return 1;
+        }
         // A fresh profile must open the login form without manual navigation.
         if (controller.hasAccounts() || !window->property("loginVisible").toBool())
             return 1;

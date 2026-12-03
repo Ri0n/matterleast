@@ -14,7 +14,7 @@
 
 #pragma once
 
-#include <QApplication>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QPainter>
 #include <QPainterPath>
@@ -35,8 +35,8 @@ inline QIcon channel()
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(QApplication::palette().color(QPalette::Text));
-    QFont font = QApplication::font();
+    painter.setPen(QGuiApplication::palette().color(QPalette::Text));
+    QFont font = QGuiApplication::font();
     font.setBold(true);
     font.setPixelSize(18);
     painter.setFont(font);
@@ -51,7 +51,7 @@ inline QIcon member()
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    const QColor color = QApplication::palette().color(QPalette::Text);
+    const QColor color = QGuiApplication::palette().color(QPalette::Text);
     QPen pen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
@@ -72,7 +72,7 @@ inline QIcon privateChannel()
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    const QColor color = QApplication::palette().color(QPalette::Text);
+    const QColor color = QGuiApplication::palette().color(QPalette::Text);
     QPen pen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
@@ -91,11 +91,12 @@ inline QIcon privateChannel()
     return QIcon(pixmap);
 }
 
-inline QIcon groupConversation()
+inline QIcon groupConversation(bool useTheme = true)
 {
-    QIcon themed = QIcon::fromTheme(QStringLiteral("system-users"));
-    if (!themed.isNull()) {
-        return themed;
+    if (useTheme) {
+        const QIcon themed = QIcon::fromTheme(QStringLiteral("system-users"));
+        if (!themed.isNull())
+            return themed;
     }
 
     QPixmap pixmap(24, 24);
@@ -103,7 +104,7 @@ inline QIcon groupConversation()
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QApplication::palette().color(QPalette::Text));
+    painter.setBrush(QGuiApplication::palette().color(QPalette::Text));
 
     painter.drawEllipse(QRectF(4.0, 4.0, 7.0, 7.0));
     painter.drawEllipse(QRectF(13.0, 5.0, 6.0, 6.0));
@@ -117,12 +118,12 @@ inline QIcon groupConversation()
 
 // All channel collections must use the same semantic icons, regardless of
 // which sidebar tab renders them. Only DM rows use profile avatars.
-inline QIcon conversation(int channelType)
+inline QIcon conversation(int channelType, bool useTheme = true)
 {
     switch (channelType) {
     case BackendChannel::publicChannel:
     case BackendChannel::groupChannel:
-        return groupConversation();
+        return groupConversation(useTheme);
     case BackendChannel::privateChannel:
         return privateChannel();
     case BackendChannel::directChannel:
