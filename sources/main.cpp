@@ -55,7 +55,7 @@
 #include "backend/Backend.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/AccountManager.h"
-#include "plugins/PluginManager.h"
+#include "plugins/PluginManagerDesktop.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
 #include "platform/desktop/activity/DesktopActivitySource.h"
@@ -266,6 +266,8 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         trayBadges.unwatch(backend);
         accountNotifications.unwatch(backend);
     });
+    if (!runtime.accounts().registerRetirementParticipant(*this))
+        qFatal("Cannot register desktop session retirement participant");
     connect(&runtime.accounts(), &AccountManager::sessionRetirementRequested,
             this, &MattermostApplication::retireAccountPresentation);
 	trayIconMenu->addAction (tr("Quit"), qApp, &QApplication::quit);
@@ -327,7 +329,7 @@ void MattermostApplication::ensureMainWindow()
     else
         mainWindow->resize(1200, 800);
     mainWindow->installServersSidebar(runtime.accounts());
-    runtime.plugins().attachMainWindow(*mainWindow);
+    DesktopPlugins::attachMainWindow(runtime.plugins(), *mainWindow);
 
     // MainWindow saves the active Widgets bookmark first; AccountManager then
     // serializes all View sessions, including those not currently presented.

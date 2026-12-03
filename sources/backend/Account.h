@@ -39,9 +39,6 @@ class Account final : public QObject
 public:
     ~Account() override;
 
-    // Defined by optional graphical support, allocated only on graphical demand.
-    AvatarService* avatars() const;
-
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
@@ -86,6 +83,7 @@ signals:
 private:
     friend class AccountManager;
     friend class AccountTestSession;
+    friend class AvatarService;
     Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
@@ -131,8 +129,8 @@ private:
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
-    // Account owns the optional service but does not compile or link its
-    // graphical implementation. Its concrete type is known only in graphics.
+    // Only the optional graphics library constructs this service. Keep its
+    // destruction ahead of Storage without exposing GUI methods in core.
     mutable std::unique_ptr<QObject> _avatars;
 };
 

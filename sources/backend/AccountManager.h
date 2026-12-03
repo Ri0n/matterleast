@@ -96,8 +96,13 @@ public:
     // Broadcast on the account manager's thread; each Account handles it.
     void onNetworkChanged();
 
-    // Request retirement of a live session. The presentation acknowledges
-    // only after releasing every dependent view of its Storage.
+    // Register the one composition-root participant before starting sessions.
+    // Signal observers alone do not defer retirement. The participant must
+    // outlive all dependent views and acknowledge after releasing them.
+    bool registerRetirementParticipant(QObject& participant);
+
+    // Request retirement of a live session. A registered participant must
+    // acknowledge after releasing dependent views; otherwise completion is queued.
     bool requestLogout(Backend& backend, bool authenticationExpired = false);
     bool isRetiring(const Backend* backend) const;
     bool retainsAccountData(const Account& account) const;
@@ -134,6 +139,8 @@ private:
     void finishProfileSuspension(Account* account, Backend* backend);
     enum class RetirementPhase { Preparing, Suspension, Logout, Expired, Finishing };
     void requestSuspensionAcknowledgement(Account* account, Backend* backend);
+    void notifySessionRetirement(Account* account, Backend* backend);
+    void queueUnclaimedRetirement(Account* account, Backend* backend);
     void reloadSessionAfterReplayGap(const QString& id);
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
@@ -150,6 +157,7 @@ private:
     QString _selectedId;
     QHash<QString, QString> _lastSelectedByView;
     QHash<QString, RetirementPhase> _retirements;
+    QPointer<QObject> _retirementParticipant;
     QSet<QString> _suspendingProfileAccounts;
     bool _invalidCatalog = false;
 };

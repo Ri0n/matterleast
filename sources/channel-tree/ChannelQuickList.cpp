@@ -5,6 +5,7 @@
 
 #include "ChannelQuickList.h"
 #include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
 #include "SidebarQueueRows.h"
 
 #include <utility>
@@ -341,7 +342,10 @@ void ChannelQuickList::refresh()
             user ? QVariant::fromValue(UserStatusEmoji::pixmap(
                 account->emojiRegistry(), *user, 18, font())) : QVariant());
         if (user) {
-            item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
+            const QPixmap pixmap = avatarPixmap(user->avatar);
+            if (!pixmap.isNull() || user->avatar.isNull())
+                item->setData(Qt::DecorationRole, QIcon(pixmap));
         } else if (thread) {
             item->setData(Qt::DecorationRole, type == BackendChannel::privateChannel
                 ? ChannelIcons::privateChannel() : ChannelIcons::channel());
@@ -378,7 +382,9 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
     item->setData(SidebarItem::CustomStatusEmojiRole,
                   UserStatusEmoji::pixmap(
                       account->emojiRegistry(), user, 18, font()));
-    item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user.avatar)));
+    const QPixmap pixmap = avatarPixmap(user.avatar);
+    if (!pixmap.isNull() || user.avatar.isNull())
+        item->setData(Qt::DecorationRole, QIcon(pixmap));
     viewport()->update();
 }
 

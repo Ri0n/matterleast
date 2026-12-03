@@ -26,12 +26,12 @@ jobs:
           - os: ubuntu-22.04
             qt: 5
             qt-package: qtbase5-dev
-            runtime-packages: libqt5websockets5-dev libqt5sql5-sqlite
+            runtime-packages: libqt5websockets5-dev libqt5sql5-sqlite qtkeychain-qt5-dev
             prefer-qt6: "OFF"
           - os: ubuntu-24.04
             qt: 6
             qt-package: qt6-base-dev
-            runtime-packages: qt6-websockets-dev libqt6sql6-sqlite
+            runtime-packages: qt6-websockets-dev libqt6sql6-sqlite qtkeychain-qt6-dev
             prefer-qt6: "ON"
     steps:
       - uses: actions/checkout@v4
@@ -56,12 +56,12 @@ jobs:
           set -euo pipefail
           unset DISPLAY WAYLAND_DISPLAY
           export QT_QPA_PLATFORM=not-a-platform
-          for exe in view-navigation-session workspace-tree-model account-list-model workspace-layout workspace-account-catalog navigation-tabs-model ml-options; do
-            deps=$(ldd "build-headless/tests/$exe-test")
+          for exe in build-headless/tests/*-test; do
+            deps=$(ldd "$exe")
             echo "$deps"
             grep -q "libQt${{ matrix.qt }}Core" <<< "$deps"
             if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
-              echo "::error::GUI dependency in $exe-test"
+              echo "::error::GUI dependency in $exe"
               exit 1
             fi
           done
@@ -96,6 +96,24 @@ jobs:
             fi
           done
           ctest --test-dir build-runtime --output-on-failure -L headless-runtime
+      - name: Verify production runtime with platform keychain linked
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reuse the compiled dependency tree; only the runtime feature flags change.
+          cmake -S . -B build-runtime \
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
+          cmake --build build-runtime --target application-startup-test --parallel 4
+          unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
+          deps=$(ldd build-runtime/tests/runtime/application-startup-test)
+          echo "$deps"
+          grep -qi keychain <<< "$deps"
+          if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
+            echo "::error::GUI dependency in credential-enabled runtime"
+            exit 1
+          fi
+          # This scenario constructs the real runtime without touching a user keyring.
+          build-runtime/tests/runtime/application-startup-test runtimeOwnsServicesAndPreservesPluginLookup
 
   dependency-lock:
     name: QCA and QtKeychain dependency lock
@@ -164,9 +182,16 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON \
             -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
             "-DMATTERLEAST_DEBIAN_EXTRA_DEPENDS=libqt6svg6, qt6-svg-plugins"
           cmake --build build --parallel 4
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
           ctest --test-dir build --output-on-failure
           cpack --config build/CPackConfig.cmake -G DEB -B package
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
@@ -180,6 +205,10 @@ jobs:
           bash scripts/check-linux-package-layout.sh deb "$deb" build
           test "$(dpkg-deb -f "$deb" Version)" = "$version"
           depends=$(dpkg-deb -f "$deb" Depends)
+          if grep -Eqi 'libqt[56](qml|quick)' <<< "$depends"; then
+            echo "::error::Desktop package depends on QML or Quick"
+            exit 1
+          fi
           [[ "$depends" == *"libqt6multimedia6"* ]] || {
             echo "::error::Debian 13 DEB does not depend on Qt 6 Multimedia"
             exit 1
@@ -238,6 +267,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
           -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
           -DBUILD_MULTIMEDIA=ON
           -DBUILD_TESTING=ON
@@ -246,6 +276,17 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
 
       - name: Unit tests
         id: unit_tests
@@ -295,6 +336,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DQT_6=OFF
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Quick=ON
           -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
           -DBUILD_MULTIMEDIA=ON
           -DMATTERLEAST_ENABLE_AI=ON
@@ -303,6 +345,17 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
@@ -363,6 +416,7 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
           -DMATTERLEAST_USE_KEYCHAIN=ON
           -DMATTERLEAST_INSTALL_ID="$env:MATTERLEAST_CI_BUILD_ID"
           -DBUILD_TESTING=ON
@@ -553,6 +607,12 @@ jobs:
           $exe = Join-Path $runtime "bin/matterleast.exe"
           $imports = & dumpbin.exe /DEPENDENTS "$exe" | Out-String
           if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          if ($imports -match '(?im)^\s*Qt6(?:Qml|Quick)[\w.-]*\.dll\s*$') {
+            throw "Desktop executable imports QML or Quick"
+          }
+          if (Get-ChildItem $runtime -Recurse -File | Where-Object { $_.Name -match '^Qt6(?:Qml|Quick).*\.dll$' }) {
+            throw "Desktop deployment includes QML or Quick libraries"
+          }
           if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
             throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
           }

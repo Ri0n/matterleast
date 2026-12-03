@@ -241,8 +241,8 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         }
 
         watchUser(user);
-        if (auto* account = _account.data(); account && account->avatars())
-            account->avatars()->ensureAvatar(*user);
+        if (auto* account = _account.data())
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
 
         auto* avatar = new ClickableLabel(this);
         avatar->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);

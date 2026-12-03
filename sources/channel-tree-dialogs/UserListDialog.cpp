@@ -290,8 +290,9 @@ void UserListDialog::refreshUserVisual(const BackendUser* user)
     }
 
     QTableWidgetItem* nameItem = it.value();
-    nameItem->setIcon(userListIcon(
-        user, ui->tableWidget->palette().color(QPalette::Base)));
+    const QIcon icon = userListIcon(user, ui->tableWidget->palette().color(QPalette::Base));
+    if (!icon.isNull() || user->avatar.isNull())
+        nameItem->setIcon(icon);
 
     const int row = nameItem->row();
     if (row >= 0 && ui->tableWidget->columnCount() > UserListEntry::userStatus) {
@@ -309,7 +310,7 @@ void UserListDialog::ensureVisibleAvatars()
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
-    auto* avatars = profileAccount ? profileAccount->avatars() : nullptr;
+    auto* avatars = profileAccount ? AvatarService::forAccount(*profileAccount) : nullptr;
     if (!avatars) return;
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {

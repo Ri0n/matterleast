@@ -85,10 +85,10 @@ add_test(NAME attachment-save-paths-test COMMAND attachment-save-paths-test)
 # The official forward flow submits a permalink (not copied message data)
 # and restricts private/DM/GM posts to their original conversation.
 add_executable(post-forward-policy-test PostForwardPolicyTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/chat-area/post/PostForwardPolicy.cpp")
+)
 target_include_directories(post-forward-policy-test PRIVATE
     "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(post-forward-policy-test PRIVATE
+target_link_libraries(post-forward-policy-test PRIVATE matterleast-core
     Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
 add_test(NAME post-forward-policy-test COMMAND post-forward-policy-test)
 set_tests_properties(post-forward-policy-test PROPERTIES
@@ -269,9 +269,6 @@ add_test(NAME post-source-decorator-chain-test COMMAND post-source-decorator-cha
 add_executable(message-formatter-test
     MessageFormatterTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/chat-area/post/MessageFormatter.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/emoji/EmojiInfo.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/emoji/EmojiMap.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/emoji/EmojiRegistry.cpp"
 )
 
 target_include_directories(message-formatter-test
@@ -280,7 +277,7 @@ target_include_directories(message-formatter-test
 )
 
 target_link_libraries(message-formatter-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
 )
@@ -343,7 +340,6 @@ set_tests_properties(post-attachment-list-widget-test PROPERTIES ENVIRONMENT "QT
 
 add_executable(channel-activity-tracker-test
     ChannelActivityTrackerTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/ChannelActivityTracker.cpp"
 )
 
 target_include_directories(channel-activity-tracker-test
@@ -352,7 +348,7 @@ target_include_directories(channel-activity-tracker-test
 )
 
 target_link_libraries(channel-activity-tracker-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
 )
@@ -362,10 +358,6 @@ set_tests_properties(channel-activity-tracker-test PROPERTIES ENVIRONMENT "QT_QP
 
 add_executable(backend-user-test
     BackendUserTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/types/BackendUser.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/types/BackendUserProps.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/types/BackendNotifyPreps.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/types/BackendTimeZone.cpp"
 )
 
 target_include_directories(backend-user-test
@@ -374,7 +366,7 @@ target_include_directories(backend-user-test
 )
 
 target_link_libraries(backend-user-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
 )
@@ -383,7 +375,6 @@ add_test(NAME backend-user-test COMMAND backend-user-test)
 
 add_executable(backend-poll-test
     BackendPollTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/types/BackendPoll.cpp"
 )
 
 target_include_directories(backend-poll-test
@@ -392,7 +383,7 @@ target_include_directories(backend-poll-test
 )
 
 target_link_libraries(backend-poll-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
 )
@@ -464,9 +455,9 @@ add_test(NAME navigation-request-gate-test COMMAND navigation-request-gate-test)
 # Canonical root-server URL must map to the same historical QtKeychain key.
 add_executable(session-token-store-key-test
     SessionTokenStoreKeyTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/SessionTokenStore.cpp")
+)
 target_include_directories(session-token-store-key-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(session-token-store-key-test PRIVATE
+target_link_libraries(session-token-store-key-test PRIVATE matterleast-core
     Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
 add_test(NAME session-token-store-key-test COMMAND session-token-store-key-test)
 
@@ -514,7 +505,6 @@ set_tests_properties(message-text-edit-widget-test PROPERTIES ENVIRONMENT "QT_QP
 
 add_executable(quoted-reply-format-test
     QuotedReplyFormatTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/chat-area/QuotedReplyFormat.cpp"
 )
 
 target_include_directories(quoted-reply-format-test
@@ -523,7 +513,7 @@ target_include_directories(quoted-reply-format-test
 )
 
 target_link_libraries(quoted-reply-format-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
 )
@@ -532,8 +522,6 @@ add_test(NAME quoted-reply-format-test COMMAND quoted-reply-format-test)
 
 add_executable(post-cache-store-test
     PostCacheStoreTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/PostCacheStore.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp"
 )
 
 target_include_directories(post-cache-store-test
@@ -542,7 +530,7 @@ target_include_directories(post-cache-store-test
 )
 
 target_link_libraries(post-cache-store-test
-    PRIVATE
+    PRIVATE matterleast-core
         matterleast-crypto
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
@@ -911,17 +899,13 @@ endif()
 
 add_executable(multiple-channels-viewed-event-test
     MultipleChannelsViewedEventTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/events/MultipleChannelsViewedEvent.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/events/ThreadUpdatedEvent.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/events/ThreadFollowChangedEvent.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/events/ThreadReadChangedEvent.cpp"
 )
 target_include_directories(multiple-channels-viewed-event-test
     PRIVATE
         "${CMAKE_SOURCE_DIR}/sources"
 )
 target_link_libraries(multiple-channels-viewed-event-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
 )
@@ -1030,12 +1014,10 @@ endif()
 
 add_executable(draft-store-test
     DraftStoreTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/DraftStore.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp"
 )
 target_include_directories(draft-store-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(draft-store-test
-    PRIVATE
+    PRIVATE matterleast-core
         matterleast-crypto
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Core
@@ -1047,8 +1029,6 @@ add_test(NAME draft-store-test COMMAND draft-store-test)
 
 add_executable(network-request-test
     NetworkRequestTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/NetworkRequest.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/NetworkSessionContext.cpp"
 )
 
 target_include_directories(network-request-test
@@ -1057,7 +1037,7 @@ target_include_directories(network-request-test
 )
 
 target_link_libraries(network-request-test
-    PRIVATE
+    PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Network
 )
@@ -1102,15 +1082,13 @@ endif()
 if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE AND MATTERLEAST_PLUGIN_SIGNING_KEY_FILE)
     add_executable(trusted-plugin-load-test
         TrustedPluginLoadTest.cpp
-        "${CMAKE_SOURCE_DIR}/sources/plugins/PluginSignature.cpp"
-        "${CMAKE_SOURCE_DIR}/sources/crypto/RsaSha256Verifier.cpp"
-        "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp")
+)
     target_include_directories(trusted-plugin-load-test PRIVATE
         "${CMAKE_SOURCE_DIR}/sources"
         "${CMAKE_BINARY_DIR}/generated")
     target_compile_definitions(trusted-plugin-load-test PRIVATE
         MATTERLEAST_TRUSTED_PLUGINS_ONLY)
-    target_link_libraries(trusted-plugin-load-test PRIVATE
+    target_link_libraries(trusted-plugin-load-test PRIVATE matterleast-core
         Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core matterleast-crypto)
     add_dependencies(trusted-plugin-load-test matterleast-seasonal-snow)
     add_test(NAME trusted-plugin-load-test COMMAND trusted-plugin-load-test)
@@ -1121,9 +1099,9 @@ endif()
 # Verifies authenticated envelopes and tamper rejection.
 add_executable(local-message-crypto-test
     LocalMessageCryptoTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp")
+)
 target_include_directories(local-message-crypto-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
-target_link_libraries(local-message-crypto-test PRIVATE matterleast-crypto Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
+target_link_libraries(local-message-crypto-test PRIVATE matterleast-core matterleast-crypto Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME local-message-crypto-test COMMAND local-message-crypto-test)
 
 # Isolated signature-policy tests use the same QCA target and static plugin
@@ -1131,12 +1109,11 @@ add_test(NAME local-message-crypto-test COMMAND local-message-crypto-test)
 add_executable(update-trust-policy-test
     UpdateTrustPolicyTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/update/UpdateTrustPolicy.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/crypto/RsaSha256Verifier.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/backend/LocalMessageCrypto.cpp")
+)
 target_include_directories(update-trust-policy-test PRIVATE
     "${CMAKE_SOURCE_DIR}/sources"
     "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(update-trust-policy-test PRIVATE
+target_link_libraries(update-trust-policy-test PRIVATE matterleast-core
     matterleast-crypto Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
 add_test(NAME update-trust-policy-test COMMAND update-trust-policy-test)
 

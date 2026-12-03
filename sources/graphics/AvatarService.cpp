@@ -4,6 +4,7 @@
  */
 #include "AvatarService.h"
 
+#include <iterator>
 #include <utility>
 #include <QNetworkReply>
 #include <QPointer>
@@ -25,16 +26,16 @@ QString avatarRequestKey(const BackendUser& user, uint64_t pictureVersion)
 }
 } // namespace
 
-AvatarService* Account::avatars() const
+AvatarService* AvatarService::forAccount(const Account& account)
 {
-    if (!_avatars) {
-        auto service = std::make_unique<AvatarService>(*storage());
-        connect(this, &Account::sessionChanged, service.get(), &AvatarService::setBackend);
-        connect(this, &Account::retainedDataClearing, service.get(), &AvatarService::clear);
-        service->setBackend(backend());
-        _avatars = std::move(service);
+    if (!account._avatars) {
+        auto service = std::make_unique<AvatarService>(*account.storage());
+        connect(&account, &Account::sessionChanged, service.get(), &AvatarService::setBackend);
+        connect(&account, &Account::retainedDataClearing, service.get(), &AvatarService::clear);
+        service->setBackend(account.backend());
+        account._avatars = std::move(service);
     }
-    return static_cast<AvatarService*>(_avatars.get());
+    return static_cast<AvatarService*>(account._avatars.get());
 }
 
 AvatarService::AvatarService(Storage& storage)
@@ -46,6 +47,71 @@ AvatarService::AvatarService(Backend& backend)
     : AvatarService(backend.getStorage())
 {
     setBackend(&backend);
+}
+
+AvatarService::~AvatarService()
+{
+    clear();
+}
+
+void AvatarService::setEncodedByteBudget(qint64 bytes)
+{
+    _encodedByteBudget = qMax<qint64>(0, bytes);
+    trimEncodedCache();
+}
+
+void AvatarService::forgetResident(const QString& id, bool discardBytes)
+{
+    const auto it = _residents.find(id);
+    if (it == _residents.end())
+        return;
+    const auto entry = it.value();
+    _residents.erase(it);
+    _residentOrder.erase(entry.position);
+    _residentEncodedBytes -= entry.bytes;
+    disconnect(entry.destroyed);
+    if (discardBytes && entry.user && entry.user->avatar.contentDigest() == entry.digest)
+        entry.user->avatar.discardEncodedBytes();
+}
+
+void AvatarService::trimEncodedCache()
+{
+    while (_residentEncodedBytes > _encodedByteBudget && !_residentOrder.empty()) {
+        const QString oldest = _residentOrder.front();
+        // Eviction is not a picture revision and must not emit onAvatarChanged
+        // or trigger a fetch. Existing views keep their decoded pixmaps.
+        forgetResident(oldest, true);
+    }
+}
+
+void AvatarService::touchResident(BackendUser& user)
+{
+    if (!user.avatar.hasEncodedBytes())
+        return;
+    const qint64 bytes = user.avatar.bytes().size();
+    const auto it = _residents.find(user.id);
+    if (it != _residents.end() && it->user == &user
+        && it->digest == user.avatar.contentDigest() && it->bytes == bytes) {
+        _residentOrder.splice(_residentOrder.end(), _residentOrder, it->position);
+        return;
+    }
+    forgetResident(user.id, false);
+    if (bytes > _encodedByteBudget) {
+        // An oversized payload must not flush every unrelated resident just
+        // to evict itself. Keep any reusable decoded image and its digest.
+        avatarPixmap(user.avatar);
+        user.avatar.discardEncodedBytes();
+        return;
+    }
+    _residentOrder.push_back(user.id);
+    const auto destroyed = connect(&user, &QObject::destroyed, this, [this, id = user.id] {
+        forgetResident(id, false);
+        _pendingUsers.remove(id);
+    });
+    _residents.insert(user.id, ResidentAvatar{&user, user.avatar.contentDigest(), bytes,
+                                            std::prev(_residentOrder.end()), destroyed});
+    _residentEncodedBytes += bytes;
+    trimEncodedCache();
 }
 
 void AvatarService::setBackend(Backend* backend)
@@ -75,6 +141,10 @@ void AvatarService::clear()
 {
     invalidatePendingWork();
     _pendingUsers.clear();
+    while (!_residentOrder.empty()) {
+        const QString oldest = _residentOrder.front();
+        forgetResident(oldest, true);
+    }
 }
 
 void AvatarService::invalidatePendingWork()
@@ -104,9 +174,16 @@ void AvatarService::ensureAvatar(const BackendUser& user)
     connect(storedUser, &BackendUser::onPictureVersionChanged, this,
             &AvatarService::pictureVersionChanged, Qt::UniqueConnection);
     const auto version = storedUser->last_picture_update;
-    if (!storedUser->avatar.isNull() && storedUser->avatar_picture_update == version) {
-        _pendingUsers.remove(storedUser->id);
-        return;
+    if (storedUser->avatar_picture_update == version && !storedUser->avatar.isNull()) {
+        if (storedUser->avatar.hasEncodedBytes()) {
+            touchResident(*storedUser);
+            _pendingUsers.remove(storedUser->id);
+            return;
+        }
+        if (!avatarPixmap(storedUser->avatar).isNull()) {
+            _pendingUsers.remove(storedUser->id);
+            return;
+        }
     }
 
     _pendingUsers.insert(storedUser->id);
@@ -175,6 +252,7 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
             guard->_pendingUsers.remove(currentUser->id);
             currentUser->avatar = std::move(avatar);
             currentUser->avatar_picture_update = pictureVersion;
+            guard->touchResident(*currentUser);
             emit currentUser->onAvatarChanged();
         }));
 }

@@ -17,7 +17,8 @@ inline QPixmap decodeAvatarImage(const QByteArray& data)
 
 // Content identity, rather than a user ID or address, prevents collisions
 // between account domains and revisions. Qt bounds this GUI-thread cache;
-// eviction requires decoding bytes again, never fetching them again.
+// a decoded hit needs no encoded payload. When both caches miss the owning
+// AvatarService reacquires the current revision on explicit graphical demand.
 inline QPixmap avatarPixmap(const AvatarData& avatar)
 {
     if (avatar.isNull())
@@ -28,6 +29,8 @@ inline QPixmap avatarPixmap(const AvatarData& avatar)
     if (QPixmapCache::find(key, &pixmap))
         return pixmap;
 
+    if (!avatar.hasEncodedBytes())
+        return {};
     pixmap = decodeAvatarImage(avatar.bytes());
     if (!pixmap.isNull())
         QPixmapCache::insert(key, pixmap);

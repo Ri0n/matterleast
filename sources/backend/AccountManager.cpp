@@ -471,6 +471,42 @@ bool AccountManager::retainsAccountData(const Account& account) const
     return it != _retirements.cend() && it.value() == RetirementPhase::Suspension;
 }
 
+bool AccountManager::registerRetirementParticipant(QObject& participant)
+{
+    if (_retirementParticipant || hasRetiringSessions() || participant.thread() != thread())
+        return false;
+    _retirementParticipant = &participant;
+    connect(&participant, &QObject::destroyed, this, [this] {
+        // A participant owns its views and must release them before it dies.
+        // Resume pending work on the manager's event loop, not its destructor stack.
+        for (const QString& id : _retirements.keys()) {
+            auto* item = account(id);
+            if (item && item->backend())
+                queueUnclaimedRetirement(item, item->backend());
+        }
+    });
+    return true;
+}
+
+void AccountManager::queueUnclaimedRetirement(Account* item, Backend* backend)
+{
+    const QPointer<Account> owner(item);
+    const QPointer<Backend> session(backend);
+    QMetaObject::invokeMethod(this, [this, owner, session] {
+        if (!_retirementParticipant && owner && session)
+            finishSessionRetirement(owner.data(), session.data());
+    }, Qt::QueuedConnection);
+}
+
+void AccountManager::notifySessionRetirement(Account* item, Backend* backend)
+{
+    const QPointer<Account> owner(item);
+    const QPointer<Backend> session(backend);
+    emit sessionRetirementRequested(item, backend);
+    if (!_retirementParticipant && owner && session)
+        queueUnclaimedRetirement(owner.data(), session.data());
+}
+
 bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
 {
     Account* item = accountForBackend(&backend);
@@ -480,14 +516,14 @@ bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
     prepareStop(item, authenticationExpired);
     _retirements.insert(item->id(), authenticationExpired
         ? RetirementPhase::Expired : RetirementPhase::Logout);
-    emit sessionRetirementRequested(item, &backend);
+    notifySessionRetirement(item, &backend);
     return true;
 }
 
 void AccountManager::requestSuspensionAcknowledgement(Account* item, Backend* backend)
 {
     _retirements.insert(item->id(), RetirementPhase::Suspension);
-    emit sessionRetirementRequested(item, backend);
+    notifySessionRetirement(item, backend);
 }
 
 void AccountManager::finishSessionRetirement(Account* item, Backend* backend)

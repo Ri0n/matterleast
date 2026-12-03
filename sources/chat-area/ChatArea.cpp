@@ -899,14 +899,16 @@ void ChatArea::bindDirectPeer()
         return;
     }
     directPeer_ = user;
+    ui->userAvatar->setPixmap(QPixmap());
     connect(user, &BackendUser::onAvatarChanged, this, [this, user] {
-        setUserAvatar(*user);
+        if (directPeer_ == user)
+            setUserAvatar(*user);
     });
     connect(user, &BackendUser::onStatusChanged, this, &ChatArea::refreshPeerStatus);
     ui->userAvatar->show();
     setUserAvatar(*user);
     refreshPeerStatus();
-    account_.avatars()->ensureAvatar(*user);
+    AvatarService::forAccount(account_)->ensureAvatar(*user);
     if (auto* transport = session(); transport && user->status.isEmpty() && transport->loggedIn()) {
         UserProfileService::instance(*transport).ensureStatuses({user->id});
     }
@@ -921,7 +923,9 @@ void ChatArea::refreshPeerStatus()
 
 void ChatArea::setUserAvatar(const BackendUser& user)
 {
-    ui->userAvatar->setPixmap(avatarPixmap(user.avatar));
+    const QPixmap pixmap = avatarPixmap(user.avatar);
+    if (!pixmap.isNull() || user.avatar.isNull())
+        ui->userAvatar->setPixmap(pixmap);
 }
 
 Ui::ChatArea* ChatArea::getUi()

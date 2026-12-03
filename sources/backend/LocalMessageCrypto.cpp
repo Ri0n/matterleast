@@ -1,20 +1,7 @@
 #include "LocalMessageCrypto.h"
 
 #include <QtCrypto>
-#include <QCoreApplication>
-#include <QDir>
-#include <QFileInfo>
-#include <QFile>
-
-#if defined(MATTERLEAST_STATIC_QCA_OSSL) || defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
-#include <QtPlugin>
-// Every standalone crypto test and the application import the static provider.
-#if defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
-Q_IMPORT_PLUGIN(qca_wincrypto)
-#else
-Q_IMPORT_PLUGIN(qca_ossl)
-#endif
-#endif
+#include "crypto/CryptoInitializer.h"
 
 namespace Mattermost {
 namespace {
@@ -25,39 +12,10 @@ const QByteArray Magic("MLAE1", 5);
 constexpr int NonceBytes = 12;
 constexpr int TagBytes = 16;
 
-QCA::Initializer& cryptoInitializer()
-{
-    // Bundled QCA providers are installed beside the application. QCA does not
-    // automatically discover its private plugin directory when the package is
-    // relocated (especially in AppImage), so add it before QCA initializes.
-    // A developer-provided QCA_PLUGIN_PATH is respected.
-    static QCA::Initializer* initializer = [] {
-#if !defined(MATTERLEAST_STATIC_QCA_OSSL) && !defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
-        if (qEnvironmentVariableIsEmpty("QCA_PLUGIN_PATH")
-            && QCoreApplication::instance()) {
-            const QDir appDir(QCoreApplication::applicationDirPath());
-            const QString suffix = QStringLiteral("qca3-qt%1").arg(QT_VERSION_MAJOR);
-            const QStringList candidatePaths {
-                appDir.filePath(QStringLiteral("lib/") + suffix),
-                appDir.filePath(QStringLiteral("../lib/") + suffix),
-            };
-            for (const QString& candidate : candidatePaths) {
-                const QFileInfo pluginDir(QDir(candidate).filePath(QStringLiteral("crypto")));
-                if (pluginDir.isDir()) {
-                    qputenv("QCA_PLUGIN_PATH", QFile::encodeName(candidate));
-                    break;
-                }
-            }
-        }
-#endif
-        return new QCA::Initializer();
-    }();
-    return *initializer;
-}
 
 bool canEncrypt()
 {
-    (void)cryptoInitializer();
+    initializeCrypto();
     return QCA::isSupported("aes256-gcm");
 }
 

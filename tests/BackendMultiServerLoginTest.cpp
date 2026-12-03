@@ -243,7 +243,7 @@ private slots:
         AccountManager manager;
         auto* account = manager.createAccount();
         auto* storage = account->storage();
-        QPointer<AvatarService> avatars(account->avatars());
+        QPointer<AvatarService> avatars(AvatarService::forAccount(*account));
         QVERIFY(avatars);
         const auto login = credentials(server, QStringLiteral("persistent-token"));
         bool ready = false;
@@ -379,7 +379,7 @@ private slots:
         QTRY_VERIFY(ready);
         QTRY_VERIFY(account->backend()->accountCatalogReady());
         QCOMPARE(account->storage(), storage);
-        QCOMPARE(account->avatars(), avatars.data());
+        QCOMPARE(AvatarService::forAccount(*account), avatars.data());
         QCOMPARE(&account->posts(), repository.data());
         QCOMPARE(&account->following(), following.data());
         QCOMPARE(&account->outbox(), outbox.data());
@@ -531,9 +531,9 @@ private slots:
         secondAccount->login(credentials(server, QStringLiteral("token-two")), QStringLiteral("Second"),
                              [&](bool ok, const QString&) { secondReady = ok; },
                              Account::TokenPersistence::AlreadyStored);
-        QVERIFY(firstAccount->avatars() && secondAccount->avatars());
-        QPointer<AvatarService> firstInitialService(firstAccount->avatars());
-        QPointer<AvatarService> secondInitialService(secondAccount->avatars());
+        QVERIFY(AvatarService::forAccount(*firstAccount) && AvatarService::forAccount(*secondAccount));
+        QPointer<AvatarService> firstInitialService(AvatarService::forAccount(*firstAccount));
+        QPointer<AvatarService> secondInitialService(AvatarService::forAccount(*secondAccount));
         QVERIFY(!firstAccount->backend() && !secondAccount->backend());
         QTRY_VERIFY(firstReady && secondReady);
         auto* first = firstAccount->backend();
@@ -543,12 +543,12 @@ private slots:
             sessions, QStringList({firstAccount->id(), secondAccount->id()})));
         QCOMPARE(first->parent(), static_cast<QObject*>(firstAccount));
         QCOMPARE(second->parent(), static_cast<QObject*>(secondAccount));
-        QVERIFY(firstAccount->avatars() && secondAccount->avatars());
-        QVERIFY(firstAccount->avatars() != secondAccount->avatars());
-        QCOMPARE(firstAccount->avatars(), firstInitialService.data());
-        QCOMPARE(secondAccount->avatars(), secondInitialService.data());
-        QVERIFY(!firstAccount->avatars()->parent());
-        QVERIFY(!secondAccount->avatars()->parent());
+        QVERIFY(AvatarService::forAccount(*firstAccount) && AvatarService::forAccount(*secondAccount));
+        QVERIFY(AvatarService::forAccount(*firstAccount) != AvatarService::forAccount(*secondAccount));
+        QCOMPARE(AvatarService::forAccount(*firstAccount), firstInitialService.data());
+        QCOMPARE(AvatarService::forAccount(*secondAccount), secondInitialService.data());
+        QVERIFY(!AvatarService::forAccount(*firstAccount)->parent());
+        QVERIFY(!AvatarService::forAccount(*secondAccount)->parent());
         const QJsonObject profile {
             {QStringLiteral("id"), QString::fromUtf8(server.avatarCacheUserId)},
             {QStringLiteral("username"), QStringLiteral("avatar-cache-user")},
@@ -557,8 +557,8 @@ private slots:
         auto* firstUser = first->getStorage().addUser(profile);
         auto* secondUser = second->getStorage().addUser(profile);
         QVERIFY(firstUser && secondUser);
-        auto& firstAvatars = *firstAccount->avatars();
-        auto& secondAvatars = *secondAccount->avatars();
+        auto& firstAvatars = *AvatarService::forAccount(*firstAccount);
+        auto& secondAvatars = *AvatarService::forAccount(*secondAccount);
         QSignalSpy firstChanged(firstUser, &BackendUser::onAvatarChanged);
         QSignalSpy secondChanged(secondUser, &BackendUser::onAvatarChanged);
         // Same remote ID, but this user belongs to the other Storage.
@@ -576,10 +576,23 @@ private slots:
         QCOMPARE(avatarPixmap(firstUser->avatar).toImage().pixelColor(0, 0), QColor(Qt::red));
         QCOMPARE(avatarPixmap(secondUser->avatar).toImage().pixelColor(0, 0), QColor(Qt::blue));
 
-        // Remove the resident encoded payloads, not the account disk cache.
-        // This simulates eviction; the production eviction policy comes later.
-        firstUser->avatar = AvatarData();
-        secondUser->avatar = AvatarData();
+        // Real cache eviction must leave the content identity and decoded
+        // image usable. An explicit demand after both caches miss reads the
+        // account disk cache, never another account's response or the network.
+        QCOMPARE(firstAvatars.residentEncodedBytes(), qint64(server.redAvatar.size()));
+        QCOMPARE(secondAvatars.residentEncodedBytes(), qint64(server.blueAvatar.size()));
+        firstAvatars.setEncodedByteBudget(0);
+        QCOMPARE(firstAvatars.residentEncodedBytes(), qint64(0));
+        QVERIFY(!firstUser->avatar.hasEncodedBytes());
+        QVERIFY(secondUser->avatar.hasEncodedBytes());
+        QCOMPARE(firstUser->avatar.contentDigest(), firstDigest);
+        firstAvatars.ensureAvatar(*firstUser);
+        QCOMPARE(firstChanged.count(), 1);
+        secondAvatars.setEncodedByteBudget(0);
+        QVERIFY(!secondUser->avatar.hasEncodedBytes());
+        QPixmapCache::clear();
+        firstAvatars.setEncodedByteBudget(AvatarService::DefaultEncodedByteBudget);
+        secondAvatars.setEncodedByteBudget(AvatarService::DefaultEncodedByteBudget);
         firstAvatars.ensureAvatar(*firstUser);
         secondAvatars.ensureAvatar(*secondUser);
         QTRY_COMPARE(firstChanged.count(), 2);
@@ -590,8 +603,8 @@ private slots:
         QCOMPARE(secondUser->avatar_picture_update, uint64_t(1));
         QCOMPARE(server.avatarCacheRequests, 2);
 
-        QPointer<AvatarService> firstService(firstAccount->avatars());
-        QPointer<AvatarService> secondService(secondAccount->avatars());
+        QPointer<AvatarService> firstService(AvatarService::forAccount(*firstAccount));
+        QPointer<AvatarService> secondService(AvatarService::forAccount(*secondAccount));
         firstAccount->storage()->knownUsers.append(QStringLiteral("known-user"));
         firstAccount->storage()->knownActiveUsers.insert(QStringLiteral("known-user"));
         firstAccount->storage()->knownDeletedUsers.insert(QStringLiteral("deleted-user"));
@@ -600,8 +613,8 @@ private slots:
         QVERIFY(firstService); // Still alive until the presentation acknowledges.
         sessions.finishSessionRetirement(firstAccount, first);
         QVERIFY(firstService);
-        QCOMPARE(firstAccount->avatars(), firstService.data());
-        QCOMPARE(secondAccount->avatars(), secondService.data());
+        QCOMPARE(AvatarService::forAccount(*firstAccount), firstService.data());
+        QCOMPARE(AvatarService::forAccount(*secondAccount), secondService.data());
         QVERIFY(secondService);
         QTRY_VERIFY(!firstAccount->backend());
         QVERIFY(firstAccount->storage());
@@ -893,6 +906,8 @@ private slots:
         QSignalSpy activeViewChanges(&manager, &AccountManager::activeViewChanged);
         QSignalSpy modelResets(manager.workspaceTreeModel(),
                               &QAbstractItemModel::modelReset);
+        QObject presentation;
+        QVERIFY(manager.registerRetirementParticipant(presentation));
         QVector<QPair<Account*, Backend*>> suspensionRequests;
         connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* account, Backend* backend) {
@@ -961,8 +976,16 @@ private slots:
         QCOMPARE(modelResets.count(), 0);
     }
 
+    void incomingProfileWaitsForEveryOutgoingBackend_data()
+    {
+        QTest::addColumn<bool>("withPresentation");
+        QTest::newRow("presentation-acknowledgement") << true;
+        QTest::newRow("autonomous-runtime") << false;
+    }
+
     void incomingProfileWaitsForEveryOutgoingBackend()
     {
+        QFETCH(bool, withPresentation);
         FakeMattermostServer firstServer(QByteArrayLiteral("stop-a"));
         FakeMattermostServer secondServer(QByteArrayLiteral("stop-b"));
         FakeMattermostServer newServer(QByteArrayLiteral("start-c"));
@@ -1011,6 +1034,9 @@ private slots:
         auto* first = firstAccount->backend();
         auto* second = secondAccount->backend();
         QVERIFY(first && second);
+        QObject presentation;
+        if (withPresentation)
+            QVERIFY(manager.registerRetirementParticipant(presentation));
         QVector<QPair<Account*, Backend*>> suspensions;
         connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* item, Backend* backend) {
@@ -1031,13 +1057,19 @@ private slots:
         QCOMPARE(firstServer.logoutRequests, 0);
         QCOMPARE(secondServer.logoutRequests, 0);
 
-        manager.finishSessionRetirement(suspensions.first().first,
-                                         suspensions.first().second);
-        QCOMPARE(suspensions.size(), 2);
-        QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
-
-        manager.finishSessionRetirement(suspensions.last().first,
-                                         suspensions.last().second);
+        if (withPresentation) {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+            QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
+            manager.finishSessionRetirement(suspensions.first().first,
+                                             suspensions.first().second);
+            QCOMPARE(suspensions.size(), 2);
+            QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
+            manager.finishSessionRetirement(suspensions.last().first,
+                                             suspensions.last().second);
+        } else {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+        }
+        QVERIFY(!manager.hasRetiringSessions());
         QVERIFY(manager.account(QStringLiteral("c"))->loginInProgress());
         QVERIFY(!manager.account(QStringLiteral("a"))->backend());
         QVERIFY(!manager.account(QStringLiteral("b"))->backend());
@@ -1052,8 +1084,16 @@ private slots:
         QVERIFY(manager.account(QStringLiteral("b"))->loginInProgress());
     }
 
+    void profileSwitchWaitsForAnAlreadyRequestedLogout_data()
+    {
+        QTest::addColumn<bool>("withPresentation");
+        QTest::newRow("presentation-acknowledgement") << true;
+        QTest::newRow("autonomous-runtime") << false;
+    }
+
     void profileSwitchWaitsForAnAlreadyRequestedLogout()
     {
+        QFETCH(bool, withPresentation);
         FakeMattermostServer oldServer(QByteArrayLiteral("logout-old"));
         FakeMattermostServer newServer(QByteArrayLiteral("logout-new"));
         QVERIFY(oldServer.listen(QHostAddress::LocalHost));
@@ -1091,6 +1131,9 @@ private slots:
         QTRY_VERIFY(ready);
         auto* backend = oldAccount->backend();
         QVERIFY(backend);
+        QObject presentation;
+        if (withPresentation)
+            QVERIFY(manager.registerRetirementParticipant(presentation));
         QSignalSpy requests(&manager, &AccountManager::sessionRetirementRequested);
         QSignalSpy newState(newAccount, &Account::stateChanged);
         QVERIFY(manager.requestLogout(*backend));
@@ -1106,8 +1149,12 @@ private slots:
         QCOMPARE(oldAccount->backend(), backend);
         QVERIFY(backend->getStorage().loginUser);
 
-        manager.finishSessionRetirement(oldAccount, backend);
-        manager.finishSessionRetirement(oldAccount, backend);
+        if (withPresentation) {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+            QCOMPARE(oldServer.logoutRequests, 0);
+            manager.finishSessionRetirement(oldAccount, backend);
+            manager.finishSessionRetirement(oldAccount, backend);
+        }
         QTRY_VERIFY(!oldAccount->backend());
         QCOMPARE(oldServer.logoutRequests, 1);
         QVERIFY(!manager.hasRetiringSessions());

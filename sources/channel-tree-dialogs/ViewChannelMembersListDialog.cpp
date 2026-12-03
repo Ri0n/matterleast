@@ -154,8 +154,7 @@ public:
                     this, [this] { updateText(); });
             connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
                     this, [this](const QString&) { updateText(); });
-            if (account.avatars())
-                account.avatars()->ensureAvatar(*user_);
+            AvatarService::forAccount(account)->ensureAvatar(*user_);
         }
 
         updateText();
@@ -231,8 +230,11 @@ private:
             avatar_->clear();
             return;
         }
+        const QPixmap pixmap = avatarPixmap(user_->avatar);
+        if (pixmap.isNull())
+            return;
         avatar_->setPixmap(AvatarUtils::withStatus(
-            avatarPixmap(user_->avatar),
+            pixmap,
             MemberAvatarSize,
             user_->status,
             MemberPresenceBadgeSize,

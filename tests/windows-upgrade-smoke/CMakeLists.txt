@@ -80,8 +80,9 @@ add_executable(update-signed-probe
     "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/crypto/RsaSha256Verifier.cpp"
+    "${REPO_ROOT}/sources/crypto/CryptoInitializer.cpp"
     "${REPO_ROOT}/sources/options/MLOptions.cpp")
 target_include_directories(update-signed-probe PRIVATE "${REPO_ROOT}/sources")
-target_compile_definitions(update-signed-probe PRIVATE QCA_STATIC)
+target_compile_definitions(update-signed-probe PRIVATE QCA_STATIC MATTERLEAST_STATIC_QCA_WINCRYPTO)
 target_link_libraries(update-signed-probe PRIVATE
     Qt6::Core Qt6::Network matterleast-miniz Qca3::Qca qca-wincrypto)

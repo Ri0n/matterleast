@@ -199,8 +199,8 @@ ChannelTree::ChannelTree (QWidget* parent)
             const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
             if (!channel || !sidebarModel()->channelRows().contains({id, channel->id}))
                 return;
-            if (auto* account = accountForId(id); account && account->avatars())
-                account->avatars()->ensureAvatar(*user);
+            if (auto* account = accountForId(id); account)
+                AvatarService::forAccount(*account)->ensureAvatar(*user);
             updateDirectUserVisuals(id, *user);
             updateDirectCustomStatusForAccount(id, *user);
         });
@@ -702,8 +702,7 @@ void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
             return;
         if (!self->avatar.isNull())
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
-        if (account->avatars())
-            account->avatars()->ensureAvatar(*self);
+        AvatarService::forAccount(*account)->ensureAvatar(*self);
         break;
     }
     case SidebarItem::SavedDestination:
@@ -743,7 +742,9 @@ void ChannelTree::refreshPersonalItems(const QString& accountId)
         SidebarTreeNode* row = personalItemForTeam(it.key().second, it.key().first);
         if (!row)
             continue;
-        row->setData(Qt::DecorationRole, self.avatar.isNull() ? QIcon() : QIcon(avatarPixmap(self.avatar)));
+        const QPixmap pixmap = avatarPixmap(self.avatar);
+        if (!pixmap.isNull() || self.avatar.isNull())
+            row->setData(Qt::DecorationRole, QIcon(pixmap));
     }
 }
 
@@ -765,8 +766,7 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
         return;
     if (channel.type == BackendChannel::directChannel) {
         if (auto* user = account->storage()->getUserById(channel.name)) {
-            if (account->avatars())
-                account->avatars()->ensureAvatar(*user);
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
             row.setData(SidebarItem::CustomStatusEmojiRole,
                         UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
@@ -788,7 +788,10 @@ void ChannelTree::updateDirectUserVisuals(const QString& accountId, const Backen
     const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
-    const QIcon avatar(avatarPixmap(user.avatar));
+    const QPixmap pixmap = avatarPixmap(user.avatar);
+    if (pixmap.isNull() && !user.avatar.isNull())
+        return; // Keep materialized icons on a residency miss.
+    const QIcon avatar(pixmap);
     for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
              {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {

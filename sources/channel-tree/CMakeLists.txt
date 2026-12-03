@@ -1,9 +1,16 @@
 # SPDX-License-Identifier: MIT
 
-target_sources(matterleast-core PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/FollowingNavigation.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SidebarChannelSources.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SidebarQueueSources.cpp")
+target_sources(matterleast-models PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/SidebarTeamProjection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SidebarTeamReconcile.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SidebarTreeModel.cpp")
+
+if(TARGET matterleast-core)
+    target_sources(matterleast-core PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/FollowingNavigation.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/SidebarChannelSources.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/SidebarQueueSources.cpp")
+endif()
 
 if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE
