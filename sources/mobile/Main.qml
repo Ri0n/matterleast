@@ -174,28 +174,69 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 12
-                visible: window.controller.channels.length === 0
+                visible: window.controller.sidebarEmpty
                 text: qsTr("Waiting for conversations. If needed, sign in again.")
                 wrapMode: Text.WordWrap
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Sign in again")
-                visible: window.controller.channels.length === 0
+                visible: window.controller.sidebarEmpty
                 onClicked: window.showLogin = true
             }
-            ListView {
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: text.length > 0
+                text: window.controller.status
+                wrapMode: Text.WordWrap
+            }
+            TreeView {
+                id: tree
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: window.controller.channels
-                delegate: ItemDelegate {
-                    required property var modelData
-                    width: ListView.view.width
-                    text: modelData.name + "\n" + modelData.team
-                    font.bold: modelData.unread
-                    onClicked: window.controller.openChannel(modelData.id)
+                model: window.controller.sidebar
+                columnWidthProvider: function(column) { return width }
+                property var initializedBranches: ({})
+                delegate: TreeViewDelegate {
+                    id: entry
+                    required property var display
+                    required property int kind
+                    required property var channelId
+                    required property var destination
+                    required property var categoryCollapsed
+                    required property var teamId
+                    required property var unread
+                    required property var mentioned
+                    required property var muted
+                    implicitWidth: tree.width
+                    implicitHeight: 48
+                    text: String(display || "") + (mentioned ? "  •" : "")
+                    font.bold: kind === 1 || kind === 2 || !!unread
+                    opacity: muted ? 0.6 : 1.0
+                    enabled: kind !== 5 || destination === 1
+                    onClicked: {
+                        if (hasChildren)
+                            tree.toggleExpanded(row)
+                        else
+                            window.controller.activateSidebar(tree.index(row, 0))
+                    }
+                    function initializeBranch() {
+                        if (!hasChildren || (kind !== 1 && kind !== 2))
+                            return
+                        const key = teamId + "/" + kind + "/" + display
+                        if (tree.initializedBranches[key])
+                            return
+                        tree.initializedBranches[key] = true
+                        if (kind === 1 || !categoryCollapsed)
+                            tree.expand(row)
+                    }
+                    onHasChildrenChanged: Qt.callLater(initializeBranch)
+                    Component.onCompleted: Qt.callLater(initializeBranch)
+                    TableView.onReused: Qt.callLater(initializeBranch)
                 }
+                ScrollBar.vertical: ScrollBar {}
             }
         }
     }

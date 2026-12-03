@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "MobileController.h"
 
-#include <algorithm>
+#include "channel-tree/SidebarItem.h"
 #include <QTimer>
 #include <QUrl>
 
@@ -32,11 +32,14 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
                     _manager.finishSessionRetirement(owner.data(), session.data());
             });
         });
+    _sidebar.bindActivity(_sidebarModel);
     const auto catalogChanged = [this](const QString& accountId) {
         if (_account && _account->id() == accountId)
             scheduleChannels();
     };
     connect(&_sidebar, &SidebarChannelSources::catalogReady, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::categoriesChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::teamMembershipChanged, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
@@ -157,6 +160,7 @@ void MobileController::bindAccount(Account* account)
     if (_account == account)
         return;
     closeChannel();
+    clearSidebar();
     if (_account)
         _sidebar.detach(_account->id(), false);
     delete _accountContext;
@@ -179,15 +183,13 @@ void MobileController::bindAccount(Account* account)
         });
         connect(account, &Account::retainedDataClearing, _accountContext, [this] {
             closeChannel(false);
-            _channels.clear();
-            emit channelsChanged();
+            clearSidebar();
         });
         connect(account, &QObject::destroyed, _accountContext, [this] {
             closeChannel(false);
             _account.clear();
-            _channels.clear();
+            clearSidebar();
             emit accountChanged();
-            emit channelsChanged();
         });
     }
     refreshChannels();
@@ -214,44 +216,96 @@ void MobileController::scheduleChannels()
     });
 }
 
+void MobileController::clearSidebar()
+{
+    auto* root = _sidebarModel.rootNode();
+    while (root->childCount())
+        delete root->takeChild(root->childCount() - 1);
+    emit channelsChanged();
+}
+
 void MobileController::refreshChannels()
 {
-    QVariantList next;
-    if (_account) {
-        auto& storage = *_account->storage();
-        for (auto& entry : storage.teams)
-            _sidebar.observeTeam(_account->id(), entry.second);
-        const auto& conversations = _account->conversations();
-        for (auto* channel : storage.channels) {
-            if (!channel || channel->delete_at || storage.channelMembershipUnconfirmed(channel->id))
-                continue;
-            _sidebar.observeChannel(_account->id(), *channel);
-            QString name = channel->display_name;
-            if (channel->type == BackendChannel::directChannel)
-                name = storage.getUserDisplayNameByUserId(channel->name);
-            if (name.isEmpty())
-                name = channel->name;
-            next.append(QVariantMap{
-                {QStringLiteral("id"), channel->id},
-                {QStringLiteral("name"), name},
-                {QStringLiteral("team"), channel->team ? channel->team->display_name : tr("Direct messages")},
-                {QStringLiteral("unread"), conversations.isChannelUnread(*channel)}
-            });
-        }
-        std::sort(next.begin(), next.end(), [](const QVariant& a, const QVariant& b) {
-            const auto left = a.toMap();
-            const auto right = b.toMap();
-            const int team = QString::localeAwareCompare(left.value("team").toString(), right.value("team").toString());
-            if (team != 0)
-                return team < 0;
-            const int name = QString::localeAwareCompare(left.value("name").toString(), right.value("name").toString());
-            return name == 0 ? left.value("id").toString() < right.value("id").toString() : name < 0;
+    if (!_account) {
+        clearSidebar();
+        return;
+    }
+    auto& storage = *_account->storage();
+    const QString id = _account->id();
+    const auto previous = _sidebarModel.teamRows().keys();
+    for (const auto& key : previous) {
+        if (key.first == id && storage.getTeamById(key.second))
+            continue;
+        auto* node = _sidebarModel.teamRows().value(key);
+        if (node && node->parentNode())
+            delete node->parentNode()->takeChild(node->parentNode()->indexOfChild(node));
+    }
+
+    // Account's shared source and reconciliation own category membership,
+    // recent DM admission, sorting and the virtual destination block.
+    // Never enumerate the raw channel directory as a visible sidebar.
+    const SidebarTeamState emptyState;
+    for (auto& entry : storage.teams) {
+        auto& team = entry.second;
+        auto* row = ensureSidebarTeam(_sidebarModel, id, team.id, team.display_name).first;
+        if (!row)
+            continue;
+        _sidebar.observeTeam(id, team);
+        const auto* state = _account->conversations().teamState(team.id);
+        _sidebar.reconcileTeam(id, *row, state ? *state : emptyState, false, _channel.data(),
+            {{SidebarItem::PersonalDestination, tr("Personal")},
+             {SidebarItem::SavedDestination, tr("Saved")},
+             {SidebarItem::DraftsDestination, tr("Drafts")},
+             {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
+    }
+    emit channelsChanged();
+}
+
+void MobileController::activateSidebar(const QModelIndex& index)
+{
+    const auto* row = _sidebarModel.node(index);
+    if (!_account || !row || row->data(SidebarItem::AccountIdRole).toString() != accountId())
+        return;
+    const int kind = row->data(SidebarItem::KindRole).toInt();
+    if (kind == SidebarItem::Channel) {
+        openChannel(row->data(SidebarItem::ChannelIdRole).toString());
+        return;
+    }
+    if (kind != SidebarItem::VirtualDestination)
+        return;
+    if (row->data(SidebarItem::DestinationRole).toInt() != SidebarItem::PersonalDestination) {
+        setStatus(tr("This destination is not implemented on mobile yet."));
+        return;
+    }
+    auto* self = _account->storage()->loginUser;
+    if (!self)
+        return;
+    if (auto* channel = _account->storage()->getDirectChannelByUserId(self->id)) {
+        openChannel(channel->id);
+        return;
+    }
+    auto* backend = _account->backend();
+    if (!backend || _creatingPersonal)
+        return;
+    _creatingPersonal = true;
+    const auto generation = ++_navigationGeneration;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(backend);
+    setStatus(tr("Opening Personal…"));
+    backend->createDirectChannelDetailed(*self,
+        [guard, owner, session, generation](BackendChannel* channel, const QString& error) {
+            if (!guard || !owner || !session || guard->_navigationGeneration != generation
+                || guard->_account != owner || owner->backend() != session)
+                return;
+            guard->_creatingPersonal = false;
+            if (!channel) {
+                guard->setStatus(error.isEmpty() ? tr("Could not open Personal.") : error);
+                return;
+            }
+            guard->_sidebar.refreshPersonalRows(guard->_sidebarModel, owner->id());
+            guard->openChannel(channel->id);
         });
-    }
-    if (next != _channels) {
-        _channels = std::move(next);
-        emit channelsChanged();
-    }
 }
 
 void MobileController::openChannel(const QString& id)
@@ -280,6 +334,8 @@ void MobileController::openChannel(const QString& id)
 
 void MobileController::closeChannel(bool flush)
 {
+    ++_navigationGeneration;
+    _creatingPersonal = false;
     if (flush && _account && _channel)
         _account->drafts().flushDraft(_channel->id, {});
     _timeline.setSource(nullptr);

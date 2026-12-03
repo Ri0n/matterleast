@@ -4,7 +4,7 @@
 
 #include <QObject>
 #include <QPointer>
-#include <QVariantList>
+#include <QModelIndex>
 #include <QAbstractItemModel>
 
 #include "MobileTimelineModel.h"
@@ -21,7 +21,8 @@ class MobileController final : public QObject
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* accounts READ accounts CONSTANT)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
-    Q_PROPERTY(QVariantList channels READ channels NOTIFY channelsChanged)
+    Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
+    Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
@@ -36,7 +37,8 @@ public:
     ~MobileController() override;
     QAbstractItemModel* accounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
-    QVariantList channels() const { return _channels; }
+    QAbstractItemModel* sidebar() { return &_sidebarModel; }
+    bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
     QString channelTitle() const;
@@ -49,6 +51,7 @@ public:
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openChannel(const QString& id);
+    Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void back();
     Q_INVOKABLE QString draft() const;
     Q_INVOKABLE void saveDraft(const QString& message);
@@ -69,14 +72,17 @@ private:
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
+    void clearSidebar();
     AccountManager& _manager;
+    SidebarTreeModel _sidebarModel;
     SidebarChannelSources _sidebar;
     MobileTimelineModel _timeline;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
-    QVariantList _channels;
+    quint64 _navigationGeneration = 0;
+    bool _creatingPersonal = false;
     QString _status;
     bool _busy = false;
     bool _channelsScheduled = false;
