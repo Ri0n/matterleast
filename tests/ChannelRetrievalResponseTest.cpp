@@ -157,5 +157,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(ChannelRetrievalResponseTest)
+QTEST_GUILESS_MAIN(ChannelRetrievalResponseTest)
 #include "ChannelRetrievalResponseTest.moc"

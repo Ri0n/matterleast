@@ -1043,8 +1043,6 @@ target_link_libraries(draft-store-test
 add_test(NAME draft-store-test COMMAND draft-store-test)
 
 
-if(TARGET matterleast-widgets)
-endif()
 
 
 add_executable(network-request-test
@@ -1238,8 +1236,6 @@ set_tests_properties(thread-pane-width-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # A permissions error is JSON but not a channel. Never create a bogus DM or abort.
-if(TARGET matterleast-widgets)
-endif()
 
 # Channel topics are Markdown channel headers. Verify header-only server
 # mutations, forbidden users, and the editor's input/error behavior.

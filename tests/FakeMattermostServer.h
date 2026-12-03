@@ -1,0 +1,396 @@
+#pragma once
+
+#include <QtTest>
+#include <QDateTime>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <utility>
+
+#include "backend/AccountManager.h"
+#include "backend/types/BackendLoginData.h"
+
+namespace Mattermost::Test {
+
+// Two independent local Mattermost API endpoints. This is a Backend-level
+// integration fixture: no Docker, external network or credentials are needed.
+class FakeMattermostServer final : public QTcpServer
+{
+public:
+    explicit FakeMattermostServer(QByteArray userId)
+        : id(std::move(userId))
+    {
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (hasPendingConnections()) {
+                auto* socket = nextPendingConnection();
+                connect(socket, &QTcpSocket::disconnected,
+                        socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                    QByteArray incoming = socket->property("received").toByteArray();
+                    incoming += socket->readAll();
+                    socket->setProperty("received", incoming);
+                    if (!incoming.contains("\r\n\r\n")
+                        || socket->property("replied").toBool())
+                        return;
+                    const QByteArray requestLine = incoming.left(incoming.indexOf("\r\n"));
+                    if (requestLine.startsWith("POST /api/v4/posts ")) {
+                        const auto headerEnd = incoming.indexOf("\r\n\r\n");
+                        qint64 contentLength = 0;
+                        for (const auto& line : incoming.left(headerEnd).split('\n')) {
+                            if (line.toLower().startsWith("content-length:"))
+                                contentLength = line.mid(15).trimmed().toLongLong();
+                        }
+                        if (incoming.size() - headerEnd - 4 < contentLength)
+                            return;
+                    }
+                    socket->setProperty("replied", true);
+                    QByteArray cookie;
+                    for (const QByteArray& line : incoming.split('\n')) {
+                        if (line.startsWith("Cookie:") || line.startsWith("cookie:"))
+                            cookie = line.mid(7).trimmed();
+                    }
+
+                    if (requestLine.startsWith("GET /api/v4/channels/") && requestLine.contains("/posts?"))
+                        ++historyRequests;
+                    QByteArray body;
+                    QByteArray status = QByteArrayLiteral("200 OK");
+                    const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
+                        && requestLine.startsWith("GET /api/v4/users/"
+                            + avatarCacheUserId + "/image?_=1 ");
+                    if (requestLine.startsWith("POST /api/v4/users/logout ")) {
+                        ++logoutRequests;
+                        body = QByteArrayLiteral("{}");
+                    } else if (requestLine.startsWith("GET /api/v4/users/me ")) {
+                        ++identityRequests;
+                        identityCookies.append(cookie);
+                        if (holdIdentity) return;
+                        if (transientIdentityResponses > 0) {
+                            --transientIdentityResponses;
+                            status = transientIdentityStatus;
+                            body = QByteArrayLiteral(R"({"message":"temporary outage"})");
+                        } else if (rejectIdentity) {
+                            status = QByteArrayLiteral("401 Unauthorized");
+                            body = QByteArrayLiteral(R"({"message":"invalid token"})");
+                        } else {
+                            QString userId = QString::fromUtf8(id);
+                            if (separateIdentitiesByToken) {
+                                userId += cookie.contains("MMAUTHTOKEN=token-two")
+                                    ? QStringLiteral("-two") : QStringLiteral("-one");
+                            }
+                            body = QJsonDocument(QJsonObject{
+                                {QStringLiteral("id"), userId},
+                                {QStringLiteral("username"), QStringLiteral("fixture")}
+                            }).toJson(QJsonDocument::Compact);
+                        }
+                    } else if (requestLine.startsWith("GET /api/v4/config/client?format=old ")) {
+                        ++clientConfigRequests;
+                        clientConfigCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("SiteURL"),
+                             QStringLiteral("https://canonical-%1.example.test")
+                                 .arg(QString::fromUtf8(id))},
+                            {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/posts ")) {
+                        postCreates.append(QJsonDocument::fromJson(
+                            incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
+                        if (createdPostResponse.isEmpty()) {
+                            // A terminal failure lets the test inspect the immutable
+                            // payload on a subsequent explicit retry.
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"fixture rejection"})");
+                        } else {
+                            body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
+                        }
+                    } else if (requestLine.startsWith("GET /api/v4/posts/cached-post ")
+                               || requestLine.startsWith("GET /api/v4/posts/cached-post?")) {
+                        if (cachedPostMissing) {
+                            status = QByteArrayLiteral("404 Not Found");
+                            body = QByteArrayLiteral(R"({"id":"store.sql_post.get.app_error","status_code":404})");
+                        } else {
+                            body = QJsonDocument(cachedPost).toJson(QJsonDocument::Compact);
+                        }
+                    } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")
+                               && requestLine.contains("after=cached-post")) {
+                        body = QByteArrayLiteral("{\"order\":[],\"posts\":{}}");
+                    } else if (requestLine.startsWith("GET /api/v4/channels/persistent-channel/posts?")) {
+                        body = QJsonDocument(QJsonObject{
+                            {QStringLiteral("order"), QJsonArray{cachedPost.value(QStringLiteral("id"))}},
+                            {QStringLiteral("posts"), QJsonObject{
+                                {cachedPost.value(QStringLiteral("id")).toString(), cachedPost}}}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/posts/abcdefghijklmnopqrstuvwxyz ")) {
+                        ++postLookupRequests;
+                        postLookupCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("id"), QStringLiteral("abcdefghijklmnopqrstuvwxyz")},
+                            {QStringLiteral("channel_id"),
+                             QStringLiteral("channel-") + QString::fromUtf8(id)},
+                            {QStringLiteral("user_id"), QString::fromUtf8(id)},
+                            {QStringLiteral("message"), QStringLiteral("origin-") + QString::fromUtf8(id)},
+                            {QStringLiteral("create_at"), 1000.0}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/channels/channel-")
+                               && requestLine.contains("/posts?")) {
+                        // After resolving a cold post, PostRepository fetches
+                        // a before/after slice. Return a valid empty page, not
+                        // a channel record, and track both account-local reads.
+                        ++contextPageRequests;
+                        contextPageCookies.append(cookie);
+                        body = QByteArrayLiteral(
+                            R"({"posts":{},"order":[],"prev_post_id":"","next_post_id":""})");
+                    } else if (requestLine.startsWith("GET /api/v4/channels/channel-")
+                               && requestLine.contains("/members/")) {
+                        ++channelMembershipRequests;
+                        channelMembershipCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject{
+                            {"channel_id", QStringLiteral("channel-") + QString::fromUtf8(id)},
+                            {"user_id", QString::fromUtf8(id)}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/channels/channel-")) {
+                        ++channelLookupRequests;
+                        channelLookupCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("id"), QStringLiteral("channel-") + QString::fromUtf8(id)},
+                            {QStringLiteral("team_id"), QStringLiteral("team-") + QString::fromUtf8(id)},
+                            {QStringLiteral("type"), QStringLiteral("O")},
+                            {QStringLiteral("name"), QStringLiteral("shared-channel")},
+                            {QStringLiteral("display_name"), QStringLiteral("Distinct Channel")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/teams/team-")) {
+                        ++teamLookupRequests;
+                        teamLookupCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("id"), QStringLiteral("team-") + QString::fromUtf8(id)},
+                            {QStringLiteral("name"), QStringLiteral("team-") + QString::fromUtf8(id)},
+                            {QStringLiteral("display_name"), QStringLiteral("Distinct Team")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/files/shared-file ")
+                               || requestLine.startsWith("GET /api/v4/files/legacy-file ")) {
+                        ++fileRequests;
+                        fileCookies.append(cookie);
+                        body = QByteArrayLiteral("bytes-") + id;
+                    } else if (requestLine.startsWith(
+                                   "GET /api/v4/teams/name/shared-team/channels/name/shared-channel ")) {
+                        ++referenceRequests;
+                        referenceCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("id"), QString::fromUtf8(id) + QStringLiteral("-channel")},
+                            {QStringLiteral("display_name"), QString::fromUtf8(id) + QStringLiteral(" Channel")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=")) {
+                        const bool secondPage = requestLine.contains("page=1 ");
+                        ++userPageRequests;
+                        const QString pageId = QString::fromUtf8(id)
+                            + (secondPage ? QStringLiteral("-page-one")
+                                          : QStringLiteral("-page-zero"));
+                        body = QJsonDocument(QJsonArray {QJsonObject {
+                            {QStringLiteral("id"), pageId},
+                            {QStringLiteral("username"), pageId},
+                        }}).toJson(QJsonDocument::Compact);
+                        if (!secondPage)
+                            ++pageZeroResponses;
+                    } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
+                        body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
+                        ++ownChannelRequests;
+                        body = QJsonDocument(ownChannels).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/channel_members?")) {
+                        body = QJsonDocument(ownMemberships).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("GET /api/v4/plugins/webapp ")) {
+                        // Account-owned startup also loads its catalog and sidebar.
+                        // This fixture has no teams, memberships or webapp plugins.
+                        body = QByteArrayLiteral("[]");
+                    } else if (requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/preferences ")) {
+                        ++preferencesRequests;
+                        preferenceCookies.append(cookie);
+                        if (rejectPreferences) {
+                            status = QByteArrayLiteral("401 Unauthorized");
+                            body = QByteArrayLiteral(R"({"message":"unauthorized"})");
+                        } else {
+                            body = QByteArrayLiteral("[]");
+                        }
+                    } else if (cacheableAvatar) {
+                        ++avatarCacheRequests;
+                        avatarCacheCookies.append(cookie);
+                        body = cookie.contains("MMAUTHTOKEN=token-two") ? blueAvatar : redAvatar;
+                    } else if (requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/image?")) {
+                        // Avatar requests are not profile lookups. The fixture
+                        // has no avatar image; use a real missing-image response.
+                        status = QByteArrayLiteral("404 Not Found");
+                        body = QByteArrayLiteral("{}");
+                    } else if (requestLine.startsWith("POST /api/v4/users/status/ids ")) {
+                        body = QByteArrayLiteral("[]");
+                    } else if (requestLine.startsWith("GET /api/v4/users/")) {
+                        ++profileRequests;
+                        profileCookies.append(cookie);
+                        body = QJsonDocument(QJsonObject {
+                            {QStringLiteral("id"),
+                             QString::fromUtf8(id) + QStringLiteral("-profile")},
+                            {QStringLiteral("username"),
+                             QStringLiteral("independent-profile")}
+                        }).toJson(QJsonDocument::Compact);
+                    } else {
+                        status = QByteArrayLiteral("404 Not Found");
+                        body = QByteArrayLiteral("{}");
+                    }
+
+                    // The second and subsequent file requests are streaming
+                    // downloads. Deliberately attempt to poison Qt's automatic
+                    // cookie jar; these cookies must never reach later requests.
+                    const QByteArray setCookie =
+                        requestLine.startsWith("GET /api/v4/files/shared-file ")
+                            && fileRequests >= 2
+                            ? QByteArrayLiteral("Set-Cookie: STREAMONLY=")
+                                + id + QByteArrayLiteral("\r\n")
+                            : QByteArray();
+                    const QByteArray cacheControl =
+                        (cacheableAvatar
+                         || requestLine.startsWith("GET /api/v4/files/legacy-file "))
+                            ? QByteArrayLiteral("Cache-Control: private, max-age=3600\r\n")
+                            : QByteArray();
+                    const QByteArray response = QByteArrayLiteral("HTTP/1.1 ")
+                        + status
+                        + (cacheableAvatar
+                            ? QByteArrayLiteral("\r\nContent-Type: image/png\r\n")
+                            : QByteArrayLiteral("\r\nContent-Type: application/json\r\n"))
+                        + setCookie + cacheControl
+                        + QByteArrayLiteral("Connection: close"
+                                            "\r\nContent-Length: ")
+                        + QByteArray::number(body.size())
+                        + QByteArrayLiteral("\r\n\r\n") + body;
+                    if (holdSecondUserPage
+                        && requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=1 ")) {
+                        heldSecondPages.append(qMakePair(QPointer<QTcpSocket>(socket), response));
+                        return;
+                    }
+                    socket->write(response);
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+    }
+
+    QString origin() const
+    {
+        return QStringLiteral("http://127.0.0.1:%1/").arg(serverPort());
+    }
+
+    void releaseSecondUserPages()
+    {
+        holdSecondUserPage = false;
+        const auto held = std::move(heldSecondPages);
+        heldSecondPages.clear();
+        for (const auto& item : held) {
+            if (!item.first)
+                continue;
+            item.first->write(item.second);
+            item.first->disconnectFromHost();
+        }
+    }
+
+    QByteArray id;
+    QJsonArray ownTeams;
+    QJsonArray ownChannels;
+    int ownChannelRequests = 0;
+    QJsonArray ownMemberships;
+    int historyRequests = 0;
+    QJsonObject cachedPost;
+    bool cachedPostMissing = false;
+    QVector<QJsonObject> postCreates;
+    QJsonObject createdPostResponse;
+    bool holdIdentity = false;
+    bool rejectIdentity = false;
+    int transientIdentityResponses = 0;
+    QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
+    bool rejectPreferences = false;
+    bool separateIdentitiesByToken = false;
+    bool holdSecondUserPage = false;
+    int userPageRequests = 0;
+    int pageZeroResponses = 0;
+    QVector<QPair<QPointer<QTcpSocket>, QByteArray>> heldSecondPages;
+    int identityRequests = 0;
+    int logoutRequests = 0;
+    int preferencesRequests = 0;
+    int profileRequests = 0;
+    QByteArray avatarCacheUserId;
+    QByteArray redAvatar, blueAvatar;
+    int avatarCacheRequests = 0;
+    QList<QByteArray> avatarCacheCookies;
+    int clientConfigRequests = 0;
+    int postLookupRequests = 0;
+    int channelLookupRequests = 0;
+    int channelMembershipRequests = 0;
+    QList<QByteArray> channelMembershipCookies;
+    int contextPageRequests = 0;
+    QList<QByteArray> contextPageCookies;
+    int teamLookupRequests = 0;
+    QList<QByteArray> clientConfigCookies;
+    QList<QByteArray> postLookupCookies;
+    QList<QByteArray> channelLookupCookies;
+    QList<QByteArray> teamLookupCookies;
+    int fileRequests = 0;
+    int referenceRequests = 0;
+    QList<QByteArray> fileCookies;
+    QList<QByteArray> referenceCookies;
+    QList<QByteArray> identityCookies;
+    QList<QByteArray> preferenceCookies;
+    QList<QByteArray> profileCookies;
+};
+
+inline BackendLoginData credentials(const FakeMattermostServer& server,
+                             const QString& token)
+{
+    BackendLoginData data;
+    data.domain = server.origin();
+    data.username = token;
+    data.token = token;
+    return data;
+}
+
+inline void checkCookies(const QList<QByteArray>& cookies,
+                  const QByteArray& ownToken, const QByteArray& otherToken)
+{
+    QVERIFY(!cookies.isEmpty());
+    for (const QByteArray& cookie : cookies) {
+        QVERIFY2(cookie.contains("MMAUTHTOKEN=" + ownToken),
+                 "The API request lacked its own server session token");
+        QVERIFY2(!cookie.contains(otherToken),
+                 "An API request leaked another server's authentication");
+    }
+}
+// Most accounts start in exclusive profiles. This fixture intentionally
+// exercises two simultaneously connected sessions, so opt into a shared
+// profile explicitly rather than relying on implicit grouping at login.
+inline bool activateSimultaneousProfile(AccountManager& manager,
+                                 const QStringList& accountIds)
+{
+    WorkspaceLayout layout = manager.layout();
+    WorkspaceLayout::Profile profile;
+    profile.id = QStringLiteral("test-simultaneous");
+    profile.name = QStringLiteral("Simultaneous");
+    profile.accountIds = accountIds;
+    WorkspaceLayout::View view;
+    view.id = QStringLiteral("test-combined-view");
+    view.profileId = profile.id;
+    view.name = QStringLiteral("Both");
+    view.accountIds = accountIds;
+    layout.profiles.append(profile);
+    layout.views.append(view);
+    layout.activeViewId = view.id;
+    QString error;
+    const bool result = manager.applyLayoutEdits(layout, &error);
+    if (!result)
+        qWarning() << "Could not configure simultaneous test View:" << error;
+    return result;
+}
+
+} // namespace Mattermost::Test
