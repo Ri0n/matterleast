@@ -10,6 +10,7 @@
 #include <QString>
 #include <QVector>
 #include <QWidget>
+#include "backend/PostCollectionPager.h"
 
 
 class QAbstractButton;
@@ -93,7 +94,6 @@ private:
     void resetCollection();
     void loadNextPage();
     void appendPosts(const QVector<QJsonObject>& rawPosts);
-    bool appendBufferedPage();
     bool hasMoreResults() const;
     QWidget* createRow(int index, QWidget* parent);
     int indexOfPost(const QString& postId) const;
@@ -123,21 +123,9 @@ private:
     QHash<QString, QString> draftKeyByPostId;
     QSet<QString> recoveredDraftPostIds;
 
-    // A database-backed Mattermost search can ignore page/per_page and return
-    // a large bounded snapshot. Keep that snapshot off-screen and reveal only
-    // one normal collection page per explicit user scroll.
-    QVector<QJsonObject> bufferedPosts;
-    int bufferedOffset = 0;
-
+    PostCollectionPager _pager;
     QString activeTerms;
     QString activeTeamId;
-    quint64 generation = 0;
-    int nextPage = 0;
-    bool loading = false;
-    bool serverHasMore = false;
-    bool retryPage_ = false;
-
-    static constexpr int PageSize = 10;
 };
 
 } // namespace Mattermost
