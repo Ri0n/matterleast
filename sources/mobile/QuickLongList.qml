@@ -10,6 +10,7 @@ Flickable {
     required property var timeline
     required property Component rowDelegate
     property bool observeReads: false
+    property bool initialized: false
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, timeline.extent)
@@ -17,6 +18,8 @@ Flickable {
     flickableDirection: Flickable.VerticalFlick
 
     function syncViewport() {
+        if (!initialized)
+            return
         timeline.setViewport(contentY, height, width)
         if (observeReads)
             readTimer.restart()
@@ -38,7 +41,7 @@ Flickable {
     // Sources with an unknown oldest boundary need the same automatic
     // demand at the head as the desktop list.
     onAtYBeginningChanged: {
-        if (atYBeginning && timeline.canLoadEarlier)
+        if (initialized && atYBeginning && timeline.canLoadEarlier)
             timeline.loadEarlier()
     }
     onMovementEnded: { if (observeReads) readTimer.restart() }
@@ -49,6 +52,9 @@ Flickable {
     Component.onCompleted: {
         // setSource selects the initial position; the frontend must not
         // overwrite a semantic bookmark when its Loader creates the page.
+        timeline.setViewport(timeline.viewportOffset, height, width)
+        contentY = timeline.viewportOffset
+        initialized = true
         syncViewport()
     }
     Connections {

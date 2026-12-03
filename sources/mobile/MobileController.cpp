@@ -130,6 +130,8 @@ void MobileController::restoreWorkspaceSelection()
 
 void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
 {
+    if (_channel && _channelViewId != viewId)
+        closeChannel();
     if (!_manager.activateView(viewId))
         return;
     if (!accountId.isEmpty() && !_manager.selectAccount(accountId))
@@ -334,7 +336,7 @@ void MobileController::bindAccount(Account* account)
             if (session) {
                 _timeline.retryDemand();
                 // New transport may have a different unread snapshot.
-                _timeline.resetReadObservation();
+                _timeline.resetReadObservation({}, true);
                 refreshUnreadEdge();
                 if (const auto anchor = _timeline.pendingViewportBookmark())
                     restoreViewportBookmark(*anchor);
@@ -507,9 +509,9 @@ void MobileController::openChannel(const QString& id)
     location.channelId = id;
     if (view) {
         const auto snapshot = view->snapshot();
-        if (snapshot.current.sameDestination(location))
+        if (snapshot.current.sameDestination(location)) {
             bookmark = snapshot.current.viewportAnchor;
-        if (!bookmark) {
+        } else {
             for (auto it = snapshot.back.crbegin(); it != snapshot.back.crend(); ++it) {
                 if (it->sameDestination(location)) {
                     bookmark = it->viewportAnchor;
@@ -599,22 +601,26 @@ void MobileController::saveViewportBookmark()
 void MobileController::cancelViewportRestore()
 {
     ++_restoreGeneration;
-    _timeline.cancelViewportRestore();
+    if (_timeline.restoringViewport()) {
+        _timeline.cancelViewportRestore();
+        setStatus({});
+    }
 }
 
 void MobileController::restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor)
 {
     if (!_channel || !_account || !anchor.isValid())
         return;
+    const auto generation = ++_restoreGeneration;
     _timeline.beginViewportRestore(anchor);
-    if (_timeline.tryRestoreViewport())
+    if (_timeline.tryRestoreViewport() && _timeline.source()
+        && _timeline.source()->isPostPositionAuthoritative(anchor.postId))
         return;
     if (!_account->posts().online()) {
         // No guessed absolute index while offline. Retain the semantic
         // bookmark until reconnect or explicit navigation.
         return;
     }
-    const auto generation = ++_restoreGeneration;
     const QPointer<MobileController> guard(this);
     const QPointer<AbstractPostSource> source(_timeline.source());
     _account->posts().loadChannelAround(*_channel, anchor.postId,

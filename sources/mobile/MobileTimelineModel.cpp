@@ -96,7 +96,11 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
                 remapGeometry();
         });
         connect(source, &AbstractPostSource::layoutChanged, this, [this] { remapGeometry(); });
-        connect(source, &AbstractPostSource::rangeAvailable, this, [this] { scheduleRefresh(); });
+        connect(source, &AbstractPostSource::rangeAvailable, this, [this] {
+            if (_restoreAnchor)
+                tryRestoreViewport();
+            scheduleRefresh();
+        });
         connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
         connect(source, &AbstractPostSource::rangeRequestFinished, this, [this] {
             _requestPending = false;
@@ -248,15 +252,35 @@ std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewport
 {
     if (!_source || _tail || _restoreAnchor || !_height)
         return std::nullopt;
-    const int index = _geometry.indexAtPixel(_offset);
-    if (index < 0 || !_source->isAuthoritativeRow(index) || !_geometry.isMeasured(index))
+    const auto visible = _geometry.visibleRange(_offset, _height);
+    if (!visible.isValid())
         return std::nullopt;
-    const QString id = _source->postIdAt(index);
-    if (id.isEmpty() || !_source->isPostPositionAuthoritative(id)
-        || _residentMeasurements.value(id) != _geometry.value(index))
-        return std::nullopt;
-    return NavigationTabsModel::ViewportAnchor{
-        id, false, qreal(_offset - _geometry.prefixHeight(index)) / _geometry.value(index)};
+    // Match the desktop's semantic coordinate system: the row's center
+    // relative to the viewport center, normalized by viewport height.
+    const int center = _geometry.indexAtPixel(_offset + _height / 2);
+    const auto choose = [this, &visible](int index)
+        -> std::optional<NavigationTabsModel::ViewportAnchor> {
+        if (!visible.contains(index) || !_source->isAuthoritativeRow(index)
+            || !_geometry.isMeasured(index))
+            return std::nullopt;
+        const auto id = _source->postIdAt(index);
+        if (id.isEmpty() || !_source->isPostPositionAuthoritative(id)
+            || _residentMeasurements.value(id) != _geometry.value(index))
+            return std::nullopt;
+        qreal fraction = 0;
+        if (!_geometry.captureSemanticAnchorFraction(index, LongListCore::SemanticAnchorPoint::ItemCenter,
+                                                      _offset, _height, fraction))
+            return std::nullopt;
+        return NavigationTabsModel::ViewportAnchor{id, false, fraction};
+    };
+    for (int distance = 0; distance < visible.count(); ++distance) {
+        if (auto result = choose(center - distance))
+            return result;
+        if (distance)
+            if (auto result = choose(center + distance))
+                return result;
+    }
+    return std::nullopt;
 }
 
 void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
@@ -274,8 +298,10 @@ bool MobileTimelineModel::tryRestoreViewport()
         return false;
     _tail = false;
     const auto height = _geometry.value(index);
-    const auto within = qRound64(qBound<qreal>(0, _restoreAnchor->fraction, 1) * height);
-    _offset = qBound<qint64>(0, _geometry.prefixHeight(index) + within,
+    const auto point = _restoreAnchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
+                                               : LongListCore::SemanticAnchorPoint::ItemCenter;
+    _offset = qBound<qint64>(0, _geometry.lockedOffset(index, _height, 0, true,
+                                                      point, _restoreAnchor->fraction),
                             _geometry.maximumOffset(_height));
     const bool ready = _height > 0 && _geometry.isMeasured(index)
         && _residentMeasurements.value(_restoreAnchor->postId) == height
@@ -341,14 +367,16 @@ void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnre
     emit edgeChanged();
 }
 
-void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId)
+void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate)
 {
     _observedReadId.clear();
     _observedReadAt = 0;
     _observedTail = false;
-    const int index = _source ? _source->indexOfPost(manualUnreadPostId) : -1;
-    _manualUnreadGate.markUnread(manualUnreadPostId,
-                                  index >= 0 && lowerEdgeVisible(manualUnreadPostId, index));
+    if (!preserveManualGate) {
+        const int index = _source ? _source->indexOfPost(manualUnreadPostId) : -1;
+        _manualUnreadGate.markUnread(manualUnreadPostId,
+                                    index >= 0 && lowerEdgeVisible(manualUnreadPostId, index));
+    }
     emit edgeChanged();
 }
 

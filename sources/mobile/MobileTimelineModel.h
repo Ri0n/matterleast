@@ -23,6 +23,7 @@ class MobileTimelineModel final : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(qreal extent READ extent NOTIFY extentChanged)
+    Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY offsetRequested)
     Q_PROPERTY(bool canLoadEarlier READ canLoadEarlier NOTIFY extentChanged)
     Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
     Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
@@ -35,11 +36,12 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     qreal extent() const { return qreal(_geometry.totalHeight()); }
+    qreal viewportOffset() const { return qreal(_offset); }
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
     bool atTail() const { return _tail; }
     quint64 unreadCount() const;
     void setUnreadState(quint64 count, const QString& firstUnreadId);
-    void resetReadObservation(const QString& manualUnreadPostId = {});
+    void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
     void contentChanged();

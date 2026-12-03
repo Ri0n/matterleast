@@ -206,10 +206,10 @@ int main(int argc, char** argv)
             return 1;
         Mattermost::MobileImageLayout imageLayout;
         const QVariantList media {
-            QVariantMap{{"width", 800}, {"height", 600}},
-            QVariantMap{{"width", 600}, {"height", 800}},
-            QVariantMap{{"video", true}},
-            QVariantMap{{"width", 1}, {"height", 1000}}
+            QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
+            QVariantMap{{"id", "b"}, {"name", "Portrait"}, {"width", 600}, {"height", 800}, {"video", false}},
+            QVariantMap{{"id", "c"}, {"name", "Video"}, {"video", true}},
+            QVariantMap{{"id", "d"}, {"name", "Panorama"}, {"width", 1}, {"height", 1000}, {"video", false}}
         };
         const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
         if (tiles.size() != media.size())
