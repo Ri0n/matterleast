@@ -27,12 +27,10 @@
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
 
-#include "ChannelMemberPagePolicy.h"
 #include "UserSearchDialog.h"
 
 #include <algorithm>
 #include <functional>
-#include <memory>
 #include <utility>
 
 #include <QComboBox>
@@ -46,13 +44,10 @@
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QSizePolicy>
-#include <QTimer>
 
 #include "backend/Backend.h"
 #include "backend/Storage.h"
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendUser.h"
@@ -64,12 +59,9 @@
 namespace Mattermost {
 namespace {
 
-constexpr int ChannelMemberPageSize = 50;
 constexpr int MemberRowHeight = 38;
 constexpr int MemberAvatarSize = 28;
 constexpr int MemberPresenceBadgeSize = 7;
-constexpr int MemberSearchDelayMs = 200;
-constexpr int MemberSearchLimit = 100;
 
 QString memberDisplayName(const BackendUser* user, const QString& fallback)
 {
@@ -86,46 +78,15 @@ QString memberDisplayName(const BackendUser* user, const QString& fallback)
     return name;
 }
 
-QStringList splitRoleNames(const QString& roles)
+QString roleLabel(ChannelMemberRoleState::Kind kind)
 {
-    // Mattermost role names are whitespace separated; legacy persisted
-    // profile data may also contain commas.
-    return roles.split(QRegularExpression(QStringLiteral("[\\s,]+")),
-                       Qt::SkipEmptyParts);
-}
-
-QString channelMemberRole(const BackendChannelMember* member,
-                          const BackendUser* user)
-{
-    // Never guess a channel role from an unrelated team/user role if the
-    // channel membership record has not been loaded yet.
-    if (!member) {
-        return QObject::tr("Unknown");
+    switch (kind) {
+    case ChannelMemberRoleState::Kind::SystemAdmin: return QObject::tr("System admin");
+    case ChannelMemberRoleState::Kind::ChannelAdmin: return QObject::tr("Channel admin");
+    case ChannelMemberRoleState::Kind::Guest: return QObject::tr("Guest");
+    case ChannelMemberRoleState::Kind::Member: return QObject::tr("Member");
+    default: return QObject::tr("Unknown");
     }
-
-    if (user && splitRoleNames(user->roles.join(QLatin1Char(' ')))
-                    .contains(QStringLiteral("system_admin"))) {
-        return QObject::tr("System admin");
-    }
-    const QStringList roles = splitRoleNames(member->roles);
-    if (member->isAdmin || roles.contains(QStringLiteral("channel_admin"))) {
-        return QObject::tr("Channel admin");
-    }
-    if (roles.contains(QStringLiteral("channel_guest"))
-        || (user && splitRoleNames(user->roles.join(QLatin1Char(' ')))
-                        .contains(QStringLiteral("system_guest")))) {
-        return QObject::tr("Guest");
-    }
-    return QObject::tr("Member");
-}
-
-bool matchesUser(const BackendUser& user, const QString& term)
-{
-    return term.isEmpty()
-        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
-        || user.username.contains(term, Qt::CaseInsensitive)
-        || user.nickname.contains(term, Qt::CaseInsensitive)
-        || user.email.contains(term, Qt::CaseInsensitive);
 }
 
 class ChannelMemberRow final : public QWidget
@@ -320,35 +281,41 @@ ViewChannelMembersListDialog::ViewChannelMembersListDialog(
     : UserListDialog(parent)
     , channel(channel)
     , backend(backend)
+    , directory(backend, channel)
 {
     Q_ASSERT(account.backend() == &backend);
     setProfileBackend(&backend, &account);
-    connect(&backend, &Backend::sessionEnding, this, &QDialog::close);
     setupVirtualList();
-    resetPagedMembers();
-    refreshAddPermission();
-    refreshRolePermission();
-    connect(&channel, &BackendChannel::onUpdated, this, [this] {
-        refreshAddPermission();
-        refreshRolePermission();
+    connect(&directory, &ChannelMemberDirectory::resetting, this, [this] {
+        memberList->setItemCount(0);
+        setItemCountLabel(0);
     });
-
-    connect(&channel, &BackendChannel::onUserRemoved, this,
-            [this](const BackendUser&) {
-                resetPagedMembers();
-                refreshAddPermission();
-                refreshRolePermission();
-            });
-    connect(&channel, &BackendChannel::onUserAdded, this,
-            [this](const BackendUser&) { resetPagedMembers(); });
+    connect(&directory, &ChannelMemberDirectory::itemCountChanged, this, [this](int count) {
+        memberList->setItemCount(count);
+        setItemCountLabel(static_cast<uint32_t>(count));
+    });
+    connect(&directory, &ChannelMemberDirectory::rangeAvailable, this, [this](int first, int last) {
+        memberList->setRangeAvailable(first, last);
+    });
+    connect(&directory, &ChannelMemberDirectory::rangeFinished,
+            memberList, &LongListWidget::finishRangeRequest);
+    connect(&directory, &ChannelMemberDirectory::addPermissionChanged,
+            this, &ViewChannelMembersListDialog::updateAddPermission);
+    connect(&directory, &ChannelMemberDirectory::rolesChanged, this, [this](const QString& userId) {
+        setProperty("channelRolePermissionReady", directory.rolePermissionReady());
+        refreshMemberRoleRows(userId);
+    });
+    connect(&directory, &ChannelMemberDirectory::roleChangeFailed, this, [this](const QString& error) {
+        QMessageBox::warning(this, tr("Change channel role"),
+            error.isEmpty() ? tr("Could not change the member's role.") : error);
+    });
+    connect(&directory, &ChannelMemberDirectory::retired, this, &QDialog::close);
+    directory.start();
 }
 
 ViewChannelMembersListDialog::~ViewChannelMembersListDialog()
 {
-    // Child widgets are deleted by QWidget after our members have been torn
-    // down. Their destroyed callbacks must not touch this derived object then.
     if (memberPicker) disconnect(memberPicker, nullptr, this, nullptr);
-    finishAllRequests();
 }
 
 void ViewChannelMembersListDialog::setupVirtualList()
@@ -386,65 +353,24 @@ void ViewChannelMembersListDialog::setupVirtualList()
                    int last,
                    LongListWidget::RequestReason,
                    quint64) {
-        requestMemberRange(first, last);
+        directory.requestRange(first, last);
     });
 
-    searchTimer = new QTimer(this);
-    searchTimer->setSingleShot(true);
-    searchTimer->setInterval(MemberSearchDelayMs);
-    connect(searchTimer, &QTimer::timeout,
-            this, &ViewChannelMembersListDialog::performSearch);
     connect(ui->filterLineEdit, &QLineEdit::textEdited,
-            this, &ViewChannelMembersListDialog::filterEdited);
+            &directory, &ChannelMemberDirectory::setSearchText);
 }
 
-void ViewChannelMembersListDialog::refreshAddPermission()
+void ViewChannelMembersListDialog::updateAddPermission()
 {
-    const int generation = ++permissionGeneration;
-    addMembersButton->hide();
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    backend.canAddChannelMembers(channel, [guard, generation](bool allowed) {
-        if (!guard || generation != guard->permissionGeneration) return;
-        guard->addMembersButton->setVisible(allowed);
-        guard->addMembersButton->setEnabled(allowed && !guard->memberPicker);
-    });
-}
-
-void ViewChannelMembersListDialog::refreshRolePermission()
-{
-    const int generation = ++rolePermissionGeneration;
-    canEditRoles = false;
-    refreshMemberRoleRows();
-    setProperty("channelRolePermissionReady", false);
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    backend.canManageChannelRoles(channel, [guard, generation](bool allowed) {
-        if (!guard || generation != guard->rolePermissionGeneration) {
-            return;
-        }
-        guard->canEditRoles = allowed;
-        guard->refreshMemberRoleRows();
-        guard->setProperty("channelRolePermissionReady", true);
-    });
+    addMembersButton->setVisible(directory.canAddMembers());
+    addMembersButton->setEnabled(directory.canAddMembers() && !memberPicker);
 }
 
 void ViewChannelMembersListDialog::refreshMemberRoleRow(QWidget* widget)
 {
-    const QString userId = widget->property("memberUserId").toString();
-    const auto it = channel.members.constFind(userId);
-    const BackendChannelMember* member = it == channel.members.cend() ? nullptr : &it.value();
-    const BackendUser* user = backend.getStorage().getUserById(userId);
-    const QStringList roles = member ? splitRoleNames(member->roles) : QStringList();
-    const QStringList systemRoles = user
-        ? splitRoleNames(user->roles.join(QLatin1Char(' '))) : QStringList();
-    const bool admin = member && (member->isAdmin || roles.contains(QStringLiteral("channel_admin")));
-    // System and guest roles are not channel scheme roles. Keep their
-    // existing labels and only offer the two channel roles for normal members.
-    const bool editable = canEditRoles && member && user
-        && !roles.contains(QStringLiteral("channel_guest"))
-        && !systemRoles.contains(QStringLiteral("system_guest"))
-        && !systemRoles.contains(QStringLiteral("system_admin"));
-    static_cast<ChannelMemberRow*>(widget)->setRole(channelMemberRole(member, user),
-        editable, admin, pendingRoleUpdates.contains(userId));
+    const auto state = directory.roleState(widget->property("memberUserId").toString());
+    static_cast<ChannelMemberRow*>(widget)->setRole(roleLabel(state.kind),
+        state.editable, state.admin, state.pending);
 }
 
 void ViewChannelMembersListDialog::refreshMemberRoleRows(const QString& userId)
@@ -455,54 +381,20 @@ void ViewChannelMembersListDialog::refreshMemberRoleRows(const QString& userId)
     }
 }
 
-void ViewChannelMembersListDialog::setMemberRole(const QString& userId, bool admin)
-{
-    const auto member = channel.members.constFind(userId);
-    if (!canEditRoles || pendingRoleUpdates.contains(userId)
-        || member == channel.members.cend()) {
-        refreshMemberRoleRows(userId);
-        return;
-    }
-    const QStringList roles = splitRoleNames(member.value().roles);
-    const bool currentAdmin = member.value().isAdmin || roles.contains(QStringLiteral("channel_admin"));
-    if (currentAdmin == admin) {
-        refreshMemberRoleRows(userId);
-        return;
-    }
-    pendingRoleUpdates.insert(userId);
-    // Do not display an optimistic role. Keep the canonical selection while
-    // the request is pending, including rows materialized during the request.
-    refreshMemberRoleRows(userId);
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    backend.setChannelMemberAdmin(channel, userId, admin,
-        [guard, userId](bool success, const QString& error) {
-        if (!guard) {
-            return;
-        }
-        guard->pendingRoleUpdates.remove(userId);
-        guard->refreshMemberRoleRows(userId);
-        if (!success) {
-            QMessageBox::warning(guard, guard->tr("Change channel role"),
-                error.isEmpty() ? guard->tr("Could not change the member's role.")
-                                : error);
-            return;
-        }
-
-    });
-}
-
 void ViewChannelMembersListDialog::addMembers()
 {
+    if (!directory.active()) return;
     if (memberPicker) {
         memberPicker->raise();
         memberPicker->activateWindow();
         return;
     }
+    if (!directory.canAddMembers()) return;
     memberPicker = UserSearchDialog::showChannelMemberPicker(backend, channel, this, profileAccount.data());
     addMembersButton->setEnabled(false);
     connect(memberPicker, &QObject::destroyed, this, [this] {
         memberPicker.clear();
-        refreshAddPermission();
+        directory.refreshAddPermission();
     });
 }
 
@@ -534,216 +426,17 @@ QWidget* ViewChannelMembersListDialog::createHeaderRow()
     return header;
 }
 
-void ViewChannelMembersListDialog::reloadMemberCount()
-{
-    const int generation = memberGeneration;
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    UserProfileService::instance(backend).queryChannelMemberCount(
-        channel, [guard, generation](int count) {
-            if (!guard || generation != guard->memberGeneration) {
-                return;
-            }
-
-            guard->memberCount = std::max(0, count);
-            guard->memberIds.resize(guard->memberCount);
-            if (!guard->searchMode) {
-                guard->memberList->setItemCount(guard->memberCount);
-                guard->reapplyLoadedPages();
-                guard->setItemCountLabel(
-                    static_cast<uint32_t>(guard->memberCount));
-            }
-        });
-}
-
-void ViewChannelMembersListDialog::resetPagedMembers()
-{
-    ++memberGeneration;
-    finishAllRequests();
-    loadedPages.clear();
-    inFlightPages.clear();
-    memberIds.clear();
-    memberCount = 0;
-
-    if (!searchMode && memberList) {
-        memberList->setItemCount(0);
-        setItemCountLabel(0);
-    }
-    reloadMemberCount();
-}
-
-void ViewChannelMembersListDialog::requestMemberRange(int first, int last)
-{
-    if (!memberList || searchMode || first < 0 || last < first) {
-        if (memberList && first >= 0 && last >= first) {
-            memberList->finishRangeRequest(first, last);
-        }
-        return;
-    }
-
-    pendingRanges.push_back(PendingRange {first, last});
-    const int firstPage = first / ChannelMemberPageSize;
-    const int lastPage = last / ChannelMemberPageSize;
-    for (int page = firstPage; page <= lastPage; ++page) {
-        loadMemberPage(page);
-    }
-    finishSatisfiedRequests();
-}
-
-void ViewChannelMembersListDialog::loadMemberPage(int page)
-{
-    if (page < 0 || loadedPages.contains(page) || inFlightPages.contains(page)) {
-        return;
-    }
-
-    inFlightPages.insert(page);
-    const int generation = memberGeneration;
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    UserProfileService::instance(backend).loadChannelMembersPage(
-        channel, page, ChannelMemberPageSize,
-        [guard, generation, page](QStringList userIds) {
-            if (!guard || generation != guard->memberGeneration) {
-                return;
-            }
-
-            guard->inFlightPages.remove(page);
-            const int pageStart = page * ChannelMemberPageSize;
-            const ChannelMemberPageDecision decision = channelMemberPageDecision(
-                guard->memberCount,
-                pageStart,
-                ChannelMemberPageSize,
-                static_cast<int>(userIds.size()));
-
-            if (!decision.acceptPage) {
-                // /stats owns the logical count. A short random page must not
-                // collapse a 9k-member channel to pageStart (for example 100).
-                // Release LongList's pending suppression so a later user demand
-                // can retry the page instead of caching the bad response.
-                const int pageLast = pageStart + ChannelMemberPageSize - 1;
-                int pendingIndex = 0;
-                while (pendingIndex < guard->pendingRanges.size()) {
-                    const PendingRange range = guard->pendingRanges.at(pendingIndex);
-                    if (range.last < pageStart || range.first > pageLast) {
-                        ++pendingIndex;
-                        continue;
-                    }
-                    guard->memberList->finishRangeRequest(range.first, range.last);
-                    guard->pendingRanges.removeAt(pendingIndex);
-                }
-                return;
-            }
-
-            const int availableCount = decision.availableCount;
-            for (int offset = 0; offset < availableCount; ++offset) {
-                guard->memberIds[pageStart + offset] = userIds.at(offset);
-            }
-            guard->loadedPages.insert(page);
-
-            if (!guard->searchMode && availableCount > 0) {
-                guard->memberList->setRangeAvailable(
-                    pageStart, pageStart + availableCount - 1, true);
-            }
-
-            guard->finishSatisfiedRequests();
-        });
-}
-
-void ViewChannelMembersListDialog::finishSatisfiedRequests()
-{
-    if (!memberList) {
-        pendingRanges.clear();
-        return;
-    }
-
-    int index = 0;
-    while (index < pendingRanges.size()) {
-        const PendingRange range = pendingRanges.at(index);
-        bool ready = true;
-        for (int logical = range.first; logical <= range.last; ++logical) {
-            if (logical >= memberList->itemCount()) {
-                continue;
-            }
-            if (!memberList->isItemAvailable(logical)) {
-                ready = false;
-                break;
-            }
-        }
-
-        if (!ready) {
-            ++index;
-            continue;
-        }
-
-        memberList->finishRangeRequest(range.first, range.last);
-        pendingRanges.removeAt(index);
-    }
-}
-
-void ViewChannelMembersListDialog::finishAllRequests()
-{
-    if (memberList) {
-        for (const PendingRange& range : std::as_const(pendingRanges)) {
-            memberList->finishRangeRequest(range.first, range.last);
-        }
-    }
-    pendingRanges.clear();
-}
-
-void ViewChannelMembersListDialog::reapplyLoadedPages()
-{
-    if (!memberList || searchMode || memberCount <= 0) {
-        return;
-    }
-
-    for (int page : std::as_const(loadedPages)) {
-        const int first = page * ChannelMemberPageSize;
-        if (first >= memberCount) {
-            continue;
-        }
-        int last = first - 1;
-        const int pageEnd = std::min(memberCount, first + ChannelMemberPageSize);
-        for (int index = first; index < pageEnd; ++index) {
-            if (memberIds.at(index).isEmpty()) {
-                break;
-            }
-            last = index;
-        }
-        if (last >= first) {
-            memberList->setRangeAvailable(first, last, true);
-        }
-    }
-}
-
-const BackendUser* ViewChannelMembersListDialog::userAt(int index) const
-{
-    if (searchMode) {
-        return index >= 0 && index < searchUsers.size()
-            ? searchUsers.at(index) : nullptr;
-    }
-    if (index < 0 || index >= memberIds.size() || memberIds.at(index).isEmpty()) {
-        return nullptr;
-    }
-    return backend.getStorage().getUserById(memberIds.at(index));
-}
-
 QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
 {
-    const BackendUser* user = userAt(index);
-    QString userId;
-    if (user) {
-        userId = user->id;
-    } else if (!searchMode && index >= 0 && index < memberIds.size()) {
-        userId = memberIds.at(index);
-    }
-
-    const auto it = channel.members.constFind(userId);
-    const BackendChannelMember* membership = it == channel.members.cend()
-        ? nullptr : &it.value();
+    const BackendUser* user = directory.userAt(index);
+    const QString userId = directory.userIdAt(index);
+    if (userId.isEmpty()) return nullptr;
     if (!profileAccount) return nullptr;
     auto* row = new ChannelMemberRow(
-        *profileAccount, user, userId, channelMemberRole(membership, user),
+        *profileAccount, user, userId, roleLabel(directory.roleState(userId).kind),
         [this](const BackendUser* rowUser, const QPoint& globalPos) {
             showMemberContextMenu(rowUser, globalPos);
-        }, [this, userId](bool admin) { setMemberRole(userId, admin); });
+        }, [this, userId](bool admin) { directory.setMemberRole(userId, admin); });
     refreshMemberRoleRow(row);
     return row;
 }
@@ -763,118 +456,6 @@ void ViewChannelMembersListDialog::showMemberContextMenu(
     }
 }
 
-void ViewChannelMembersListDialog::filterEdited(const QString& text)
-{
-    searchTimer->stop();
-    searchTerm = text.trimmed();
-    ++searchGeneration;
-
-    if (searchTerm.isEmpty()) {
-        searchUsers.clear();
-        searchMode = false;
-        restorePagedMembers();
-        return;
-    }
-
-    QVector<const BackendUser*> localMatches;
-    QSet<QString> seen;
-    QVector<int> pages = loadedPages.values().toVector();
-    std::sort(pages.begin(), pages.end());
-    for (int page : std::as_const(pages)) {
-        const int first = page * ChannelMemberPageSize;
-        const int last = std::min(static_cast<int>(memberIds.size()),
-                                  first + ChannelMemberPageSize);
-        for (int index = first; index < last; ++index) {
-            const QString& userId = memberIds.at(index);
-            if (userId.isEmpty() || seen.contains(userId)) {
-                continue;
-            }
-            const BackendUser* user = backend.getStorage().getUserById(userId);
-            if (user && matchesUser(*user, searchTerm)) {
-                localMatches.push_back(user);
-                seen.insert(userId);
-            }
-        }
-    }
-
-    searchMode = true;
-    showSearchResults(std::move(localMatches));
-    searchTimer->start();
-}
-
-void ViewChannelMembersListDialog::performSearch()
-{
-    if (searchTerm.isEmpty()) {
-        return;
-    }
-
-    UserSearchOptions options;
-    options.term = searchTerm;
-    options.inChannelId = channel.id;
-    options.allowInactive = true;
-    options.limit = MemberSearchLimit;
-
-    const int generation = searchGeneration;
-    QPointer<ViewChannelMembersListDialog> guard(this);
-    UserProfileService::instance(backend).searchUsers(
-        options,
-        [guard, generation](QVector<const BackendUser*> users) mutable {
-            if (!guard || generation != guard->searchGeneration
-                || guard->searchTerm.isEmpty()) {
-                return;
-            }
-
-            QStringList userIds;
-            userIds.reserve(users.size());
-            for (const BackendUser* user : std::as_const(users)) {
-                if (user) {
-                    userIds.push_back(user->id);
-                }
-            }
-
-            // Presence and uncached channel roles are independent requests.
-            // Complete both before displaying results so the role label does
-            // not momentarily show Unknown for otherwise valid members.
-            auto pending = std::make_shared<int>(2);
-            const auto complete =
-                [guard, generation, users = std::move(users), pending]() mutable {
-                    if (--*pending != 0) {
-                        return;
-                    }
-                    if (guard && generation == guard->searchGeneration
-                        && !guard->searchTerm.isEmpty()) {
-                        guard->showSearchResults(std::move(users));
-                    }
-                };
-            auto& profiles = UserProfileService::instance(guard->backend);
-            profiles.ensureStatuses(userIds, complete);
-            profiles.loadChannelMemberRolesByIds(guard->channel, userIds, complete);
-        });
-}
-
-void ViewChannelMembersListDialog::showSearchResults(
-    QVector<const BackendUser*> users)
-{
-    finishAllRequests();
-    memberList->setItemCount(0);
-    searchMode = true;
-    searchUsers = std::move(users);
-    memberList->setItemCount(searchUsers.size());
-    if (!searchUsers.isEmpty()) {
-        memberList->setRangeAvailable(0, searchUsers.size() - 1, true);
-    }
-    setItemCountLabel(static_cast<uint32_t>(searchUsers.size()));
-}
-
-void ViewChannelMembersListDialog::restorePagedMembers()
-{
-    finishAllRequests();
-    memberList->setItemCount(0);
-    memberList->setItemCount(memberCount);
-    reapplyLoadedPages();
-    setItemCountLabel(static_cast<uint32_t>(memberCount));
-}
-
 void ViewChannelMembersListDialog::addContextMenuActions(
     QMenu& menu,
     const QVariant& selectedItemData)
@@ -886,30 +467,20 @@ void ViewChannelMembersListDialog::addContextMenuActions(
 
     UserListDialog::addContextMenuActions(menu, selectedItemData);
 
-    const auto membership = channel.members.constFind(user->id);
-    if (canEditRoles && membership != channel.members.cend()
-        && !pendingRoleUpdates.contains(user->id)) {
-        const QStringList channelRoles = splitRoleNames(membership.value().roles);
-        const QStringList systemRoles = splitRoleNames(
-            user->roles.join(QLatin1Char(' ')));
-        const bool guest = channelRoles.contains(QStringLiteral("channel_guest"))
-            || systemRoles.contains(QStringLiteral("system_guest"));
-        const bool admin = membership.value().isAdmin
-            || channelRoles.contains(QStringLiteral("channel_admin"));
-        if (!guest) {
-            QAction* roleAction = menu.addAction(admin
-                ? tr("Make Channel Member") : tr("Make Channel Admin"));
-            roleAction->setObjectName(admin
-                ? QStringLiteral("makeChannelMemberAction")
-                : QStringLiteral("makeChannelAdminAction"));
-            const QString userId = user->id;
-            connect(roleAction, &QAction::triggered, this,
-                    [this, userId, admin] { setMemberRole(userId, !admin); });
-        }
+    const auto state = directory.roleState(user->id);
+    if (state.contextAction && !state.pending) {
+        QAction* roleAction = menu.addAction(state.admin
+            ? tr("Make Channel Member") : tr("Make Channel Admin"));
+        roleAction->setObjectName(state.admin
+            ? QStringLiteral("makeChannelMemberAction")
+            : QStringLiteral("makeChannelAdminAction"));
+        const QString userId = user->id;
+        connect(roleAction, &QAction::triggered, this,
+                [this, userId, admin = state.admin] { directory.setMemberRole(userId, !admin); });
     }
 
-    menu.addAction(tr("Remove from channel"), [this, user] {
-        backend.removeUserFromChannel(channel, user->id);
+    menu.addAction(tr("Remove from channel"), this, [this, id = user->id] {
+        if (directory.active()) backend.removeUserFromChannel(channel, id);
     });
 }
 

@@ -111,3 +111,5 @@ header menus update their action visibility on opening.
 Creation helpers in `Backend` materialize successful server responses into `Storage` before invoking UI callbacks. Navigation then goes through `AppNavigationService`, so opening a newly created DM/GM/team channel follows the same sidebar admission and semantic-navigation path as every other open operation.
 
 Do not add a second DM-only dialog path. Sidebar + actions, legacy TeamItem context menus, and other "start conversation" affordances should all enter through `UserSearchDialog::showConversationPicker()`.
+
+`ChannelMemberDirectory` is the shared source for member count, page demand, search and role permissions/mutations; it uses the canonical Storage membership and profile records, not a second membership cache. The desktop view maps semantic role kinds to labels and handles only materialization and controls. Session/channel retirement invalidates pending callbacks.
