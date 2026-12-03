@@ -8,14 +8,16 @@ qt_add_qml_module(matterleast-mobile
     RESOURCE_PREFIX /qt/qml
     QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml ChatBackground.qml
-    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg artwork/chat-pattern.svg)
+    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
 set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
 qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
     PREFIX "/sidebar-icons"
     BASE "${_sidebar_icon_dir}"
     FILES "${_sidebar_icon_dir}/bookmark.svg" "${_sidebar_icon_dir}/edit.svg"
-          "${_sidebar_icon_dir}/heart-filled.svg" "${_sidebar_icon_dir}/burger_icon.svg")
+          "${_sidebar_icon_dir}/heart-filled.svg" "${_sidebar_icon_dir}/burger_icon.svg"
+          "${_sidebar_icon_dir}/add.svg" "${_sidebar_icon_dir}/menu-power.svg"
+          "${_sidebar_icon_dir}/menu-settings.svg")
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick)
 set_target_properties(matterleast-mobile PROPERTIES

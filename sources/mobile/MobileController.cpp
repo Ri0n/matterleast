@@ -84,6 +84,11 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
                 closeChannel(false);
             catalogChanged(id);
         });
+    // The catalog can gain its first account during login or migration,
+    // independently of an explicit layout edit.
+    connect(&_manager.listModel(), &QAbstractItemModel::rowsInserted, this, &MobileController::accountsChanged);
+    connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
+    connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, [this] {
         if (_account && !_account->record())
@@ -97,7 +102,53 @@ MobileController::~MobileController()
     delete _accountContext;
 }
 
-QAbstractItemModel* MobileController::accounts() const { return &_manager.listModel(); }
+QAbstractItemModel* MobileController::workspace() const { return _manager.workspaceTreeModel(); }
+
+void MobileController::restoreWorkspaceSelection()
+{
+    // ApplicationStartup owns connection restoration. Binding the view must
+    // not issue a second explicit restore or override the saved active view.
+    bindAccount(_manager.account(_manager.selectedAccountId()));
+}
+
+void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
+{
+    if (!_manager.activateView(viewId))
+        return;
+    if (!accountId.isEmpty() && !_manager.selectAccount(accountId))
+        return;
+    restoreWorkspaceSelection();
+}
+
+void MobileController::toggleServerConnection(const QString& viewId, const QString& accountId)
+{
+    const auto* account = _manager.account(accountId);
+    if (!account)
+        return;
+    if (account->state() == AccountConnectionState::Connected) {
+        _manager.disconnectAccount(accountId);
+    } else if (account->state() == AccountConnectionState::Disconnected
+               || account->state() == AccountConnectionState::Unavailable) {
+        if (_manager.activateView(viewId))
+            _manager.restoreAccount(accountId);
+    }
+}
+
+QVariantMap MobileController::serverDetails(const QString& accountId) const
+{
+    const auto* record = _manager.layout().account(accountId);
+    if (!record)
+        return {};
+    return {{QStringLiteral("alias"), record->name},
+            {QStringLiteral("server"), record->serverBaseUrl},
+            {QStringLiteral("login"), record->loginName}};
+}
+
+void MobileController::saveServerAlias(const QString& accountId, const QString& alias)
+{
+    if (_manager.layout().account(accountId) && !alias.trimmed().isEmpty())
+        _manager.saveAccountAlias(accountId, alias.trimmed());
+}
 bool MobileController::hasAccounts() const { return !_manager.empty(); }
 QString MobileController::accountId() const { return _account ? _account->id() : QString(); }
 QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }

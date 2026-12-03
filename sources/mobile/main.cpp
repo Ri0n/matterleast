@@ -168,7 +168,11 @@ int main(int argc, char** argv)
         return 1;
     auto* window = engine.rootObjects().constFirst();
     QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, window,
-        [window](bool) { window->setProperty("catalogReady", true); });
+        [window, &controller](bool valid) {
+            if (valid)
+                controller.restoreWorkspaceSelection();
+            window->setProperty("catalogReady", true);
+        });
     runtime.startup().start();
     if (smokeTest) {
         // Verify the resource aliases and shared glyphs before exercising QML.

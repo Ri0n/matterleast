@@ -21,7 +21,7 @@ class AccountManager;
 class MobileController final : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(QAbstractItemModel* accounts READ accounts CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
@@ -41,7 +41,8 @@ class MobileController final : public QObject
 public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
-    QAbstractItemModel* accounts() const;
+    QAbstractItemModel* workspace() const;
+    void restoreWorkspaceSelection();
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
@@ -63,6 +64,10 @@ public:
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);
+    Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
+    Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
+    Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
+    Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     Q_INVOKABLE void openChannel(const QString& id);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void setConversationSearch(const QString& term);

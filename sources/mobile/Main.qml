@@ -98,7 +98,13 @@ ApplicationWindow {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
-                text: qsTr("Add server")
+                width: 48
+                height: 48
+                icon.source: "qrc:/sidebar-icons/add.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Add server")
                 onClicked: window.showLogin = true
             }
             Label {
@@ -116,7 +122,7 @@ ApplicationWindow {
                     : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
-                    : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Accounts")
+                    : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
             }
         }
     }
@@ -150,21 +156,203 @@ ApplicationWindow {
 
     Component {
         id: accountsPage
-        ColumnLayout {
-            ListView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                model: window.controller.accounts
+        Item {
+            objectName: "serversPage"
+            TreeView {
+                id: serversTree
+                anchors.fill: parent
+                anchors.topMargin: 6
                 clip: true
-                delegate: ItemDelegate {
-                    required property string accountId
-                    required property string displayName
-                    required property string server
-                    required property string status
-                    width: ListView.view.width
-                    text: displayName + "\n" + server + " — " + status
-                    onClicked: window.controller.selectAccount(accountId)
+                model: window.controller.workspace
+                columnWidthProvider: function(column) { return width }
+                property bool expansionPending: false
+                function expandBranches() {
+                    if (expansionPending)
+                        return
+                    expansionPending = true
+                    Qt.callLater(function() {
+                        expansionPending = false
+                        serversTree.expandRecursively(-1)
+                    })
                 }
+                Component.onCompleted: expandBranches()
+                Connections {
+                    target: window.controller.workspace
+                    function onRowsInserted() { serversTree.expandBranches() }
+                    function onModelReset() { serversTree.expandBranches() }
+                }
+                delegate: Item {
+                    id: serverRow
+                    required property int row
+                    required property int depth
+                    required property bool expanded
+                    required property bool hasChildren
+                    required property var display
+                    required property int nodeKind
+                    required property string accountId
+                    required property string viewId
+                    required property var connectionState
+                    required property var status
+                    required property bool active
+                    readonly property bool isAccount: nodeKind === 2
+                    readonly property bool isProfile: nodeKind === 0
+                    readonly property bool isPending: nodeKind === 3
+                    readonly property bool hasStatus: isAccount || isPending
+                    readonly property int state: isPending ? 1 : Number(connectionState)
+                    readonly property color stateColor: state === 2 ? "#26a566"
+                        : state === 1 || state === 5 ? "#d99621"
+                        : state === 3 || state === 4 ? "#c74f44" : MobileTheme.secondaryText
+                    implicitWidth: serversTree.width
+                    implicitHeight: 56
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        radius: 6
+                        color: serverRow.active ? MobileTheme.headerBackground
+                             : serverRow.isProfile ? MobileTheme.surface : "transparent"
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12 + Math.min(2, serverRow.depth) * 14
+                        anchors.rightMargin: 8
+                        spacing: 4
+                        ItemDelegate {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumWidth: 0
+                            leftPadding: 4
+                            rightPadding: 4
+                            enabled: !serverRow.isPending
+                            contentItem: RowLayout {
+                                spacing: 10
+                                Item {
+                                    visible: serverRow.hasStatus
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 15
+                                        height: 15
+                                        radius: width / 2
+                                        border.width: 1.5
+                                        border.color: serverRow.stateColor
+                                        color: serverRow.state === 0 ? "transparent" : serverRow.stateColor
+                                        Image {
+                                            anchors.centerIn: parent
+                                            width: 12
+                                            height: 12
+                                            source: Qt.resolvedUrl("icons/check.svg")
+                                            visible: serverRow.state === 2
+                                        }
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: String(serverRow.display || "")
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 16
+                                    font.bold: !serverRow.isAccount || serverRow.active
+                                    color: MobileTheme.primaryText
+                                }
+                                Image {
+                                    visible: serverRow.isProfile && serverRow.hasChildren
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                    rotation: serverRow.expanded ? 90 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 120 } }
+                                }
+                            }
+                            Accessible.description: String(serverRow.status || "")
+                            onClicked: {
+                                if (serverRow.isProfile) {
+                                    serversTree.toggleExpanded(serverRow.row)
+                                } else {
+                                    window.controller.openWorkspace(serverRow.viewId,
+                                        serverRow.isAccount ? serverRow.accountId : "")
+                                }
+                            }
+                        }
+                        ToolButton {
+                            visible: serverRow.nodeKind === 1 && serverRow.hasChildren
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
+                            icon.width: 20
+                            icon.height: 20
+                            icon.color: MobileTheme.secondaryText
+                            rotation: serverRow.expanded ? 90 : 0
+                            Behavior on rotation { NumberAnimation { duration: 120 } }
+                            Accessible.name: serverRow.expanded ? qsTr("Collapse") : qsTr("Expand")
+                            onClicked: serversTree.toggleExpanded(serverRow.row)
+                        }
+                        ToolButton {
+                            visible: serverRow.isAccount
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            enabled: serverRow.state === 0 || serverRow.state === 2 || serverRow.state === 3
+                            icon.source: "qrc:/sidebar-icons/menu-power.svg"
+                            icon.width: 22
+                            icon.height: 22
+                            icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+                            Accessible.name: serverRow.state === 2 ? qsTr("Disconnect") : qsTr("Connect")
+                            onClicked: window.controller.toggleServerConnection(serverRow.viewId, serverRow.accountId)
+                        }
+                        ToolButton {
+                            visible: serverRow.isAccount
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                            icon.width: 22
+                            icon.height: 22
+                            icon.color: MobileTheme.secondaryText
+                            Accessible.name: qsTr("Server settings")
+                            onClicked: serverSettings.edit(serverRow.accountId)
+                        }
+                    }
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+            Dialog {
+                id: serverSettings
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 400)
+                title: qsTr("Server settings")
+                modal: true
+                standardButtons: Dialog.Save | Dialog.Cancel
+                property string accountId: ""
+                property var details: ({})
+                function edit(id) {
+                    accountId = id
+                    details = window.controller.serverDetails(id)
+                    aliasField.text = String(details.alias || "")
+                    open()
+                }
+                contentItem: Column {
+                    spacing: 12
+                    Label { text: qsTr("Display name") }
+                    TextField {
+                        id: aliasField
+                        width: parent.width
+                        height: 48
+                        selectByMouse: true
+                    }
+                    Label {
+                        width: parent.width
+                        text: String(serverSettings.details.server || "")
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.secondaryText
+                    }
+                    Label {
+                        width: parent.width
+                        text: String(serverSettings.details.login || "")
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.secondaryText
+                    }
+                }
+                onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
             }
         }
     }
