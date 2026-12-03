@@ -12,6 +12,9 @@
 #include "backend/DraftService.h"
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
+#include "backend/UserProfileService.h"
+#include "graphics/AvatarService.h"
+#include "graphics/AvatarImage.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendTeam.h"
 
@@ -48,11 +51,22 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
         [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this,
+        [this](const QString& id, const QString&) {
+            if (accountId() == id) {
+                ++_avatarRevision;
+                emit avatarsChanged();
+                _timeline.contentChanged();
+            }
+        });
     connect(&_sidebar, &SidebarChannelSources::profileResolved, this,
         [this, catalogChanged](const QString& id, const QString&) {
             catalogChanged(id);
-            if (accountId() == id)
+            if (accountId() == id) {
+                ++_avatarRevision;
+                emit avatarsChanged();
                 _timeline.contentChanged();
+            }
         });
     connect(&_sidebar, &SidebarChannelSources::channelLeft, this,
         [this, catalogChanged](const QString& id, const QString& channel) {
@@ -90,6 +104,26 @@ QString MobileController::server() const
 QString MobileController::loginName() const
 {
     return _account && _account->record() ? _account->record()->loginName : QString();
+}
+
+QUrl MobileController::avatarSource(const QString& userId, const QString& digest, quint64 revision)
+{
+    Q_UNUSED(digest);
+    Q_UNUSED(revision);
+    if (!_account || userId.isEmpty())
+        return {};
+    auto* user = _account->storage()->getUserById(userId);
+    if (!user) {
+        if (auto* backend = _account->backend())
+            UserProfileService::instance(*backend).ensureUser(userId);
+        return {};
+    }
+    _sidebar.observeUser(_account->id(), *user);
+    AvatarService::forAccount(*_account)->ensureAvatar(*user);
+    if (avatarPixmap(user->avatar).isNull())
+        return {};
+    return QUrl(QStringLiteral("image://avatars/") + _account->id() + QLatin1Char('/')
+        + user->id + QLatin1Char('/') + user->avatar.contentDigest());
 }
 
 bool MobileController::canSend() const

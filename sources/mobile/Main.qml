@@ -11,6 +11,20 @@ ApplicationWindow {
     height: 800
     visible: true
     title: qsTr("MatterLeast")
+    color: MobileTheme.windowBackground
+    palette.window: MobileTheme.windowBackground
+    palette.windowText: MobileTheme.primaryText
+    palette.base: MobileTheme.surface
+    palette.alternateBase: MobileTheme.incomingBubble
+    palette.text: MobileTheme.primaryText
+    palette.button: MobileTheme.surface
+    palette.buttonText: MobileTheme.primaryText
+    palette.highlight: MobileTheme.accent
+    palette.highlightedText: MobileTheme.primaryText
+    palette.placeholderText: MobileTheme.secondaryText
+    palette.mid: MobileTheme.divider
+    palette.dark: MobileTheme.divider
+    palette.link: MobileTheme.senderText
     property bool showLogin: false
     property bool showPreview: false
     function goBack() {
@@ -25,6 +39,8 @@ ApplicationWindow {
         return showPreview || showLogin || controller.accountId.length > 0
     }
     header: ToolBar {
+        implicitHeight: 56
+        background: Rectangle { color: MobileTheme.headerBackground }
         RowLayout {
             anchors.fill: parent
             ToolButton {
@@ -36,6 +52,7 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 font.bold: true
+                color: MobileTheme.headerText
                 horizontalAlignment: window.showLogin ? Text.AlignHCenter : Text.AlignLeft
                 elide: Text.ElideRight
                 text: window.showPreview ? qsTr("Message preview")
@@ -261,35 +278,41 @@ ApplicationWindow {
                     onClicked: window.controller.timeline.jumpToEnd()
                 }
             }
-            QuickLongList {
-                id: history
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                timeline: window.controller.timeline
-                rowDelegate: MessageBubble {
-                    id: messageBubble
-                    required property string rowKey
-                    required property real rowTop
-                    required property var rowData
-                    width: history.width
-                    y: rowTop
-                    outgoing: rowData.outgoing
-                    message: rowData.message
-                    author: rowData.author
-                    timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
-                    delivery: rowData.delivery
-                    failed: rowData.failed
-                    onRetryRequested: window.controller.retryPost(rowKey)
-                    function reportHeight() {
-                        Qt.callLater(function() {
-                            if (messageBubble)
-                                history.timeline.measure(rowKey, implicitHeight, width)
-                        })
+                ChatBackground { anchors.fill: parent }
+                QuickLongList {
+                    id: history
+                    anchors.fill: parent
+                    timeline: window.controller.timeline
+                    rowDelegate: MessageBubble {
+                        id: messageBubble
+                        required property string rowKey
+                        required property real rowTop
+                        required property var rowData
+                        width: history.width
+                        y: rowTop
+                        outgoing: rowData.outgoing
+                        message: rowData.message
+                        author: rowData.author
+                        avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
+                                                                     window.controller.avatarRevision)
+                        timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
+                        delivery: rowData.delivery
+                        failed: rowData.failed
+                        onRetryRequested: window.controller.retryPost(rowKey)
+                        function reportHeight() {
+                            Qt.callLater(function() {
+                                if (messageBubble)
+                                    history.timeline.measure(rowKey, implicitHeight, width)
+                            })
+                        }
+                        onImplicitHeightChanged: reportHeight()
+                        onWidthChanged: reportHeight()
+                        onRowKeyChanged: reportHeight()
+                        Component.onCompleted: reportHeight()
                     }
-                    onImplicitHeightChanged: reportHeight()
-                    onWidthChanged: reportHeight()
-                    onRowKeyChanged: reportHeight()
-                    Component.onCompleted: reportHeight()
                 }
             }
             Label {
@@ -338,6 +361,7 @@ ApplicationWindow {
                 }
                 Button {
                     text: qsTr("Send")
+                    palette.button: MobileTheme.outgoingBubble
                     enabled: window.controller.canSend && window.controller.draftSupported
                              && editor.text.trim().length > 0
                     onClicked: {

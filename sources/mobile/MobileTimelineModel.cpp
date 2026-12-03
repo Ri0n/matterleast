@@ -277,6 +277,8 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     }
     return {{QStringLiteral("message"), text},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
+            {QStringLiteral("authorId"), post->user_id},
+            {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
             {QStringLiteral("outgoing"), post->isOwnPost()},
             {QStringLiteral("timestamp"), post->getCreationTime().toLocalTime().toString(QStringLiteral("HH:mm"))},
             {QStringLiteral("delivery"), delivery},

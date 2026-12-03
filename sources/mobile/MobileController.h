@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QModelIndex>
+#include <QUrl>
 #include <QAbstractItemModel>
 
 #include "MobileTimelineModel.h"
@@ -32,6 +33,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
+    Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
 public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
@@ -48,6 +50,8 @@ public:
     bool busy() const { return _busy; }
     bool canSend() const;
     bool draftSupported() const;
+    quint64 avatarRevision() const { return _avatarRevision; }
+    Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openChannel(const QString& id);
@@ -65,6 +69,7 @@ signals:
     void statusChanged();
     void loginSucceeded();
     void draftChanged();
+    void avatarsChanged();
 
 private:
     void setStatus(const QString& status, bool busy = false);
@@ -82,6 +87,7 @@ private:
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
     quint64 _navigationGeneration = 0;
+    quint64 _avatarRevision = 0;
     bool _creatingPersonal = false;
     QString _status;
     bool _busy = false;

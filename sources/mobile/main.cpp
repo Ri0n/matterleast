@@ -4,6 +4,14 @@
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
+#include <QQuickStyle>
+#include <QQuickImageProvider>
+#include <QPainter>
+#include <QPainterPath>
+#include <QThread>
+#include "backend/AccountManager.h"
+#include "backend/Storage.h"
+#include "graphics/AvatarImage.h"
 #include <QVariant>
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
@@ -11,9 +19,58 @@
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
+namespace {
+
+class MobileAvatarProvider final : public QQuickImageProvider
+{
+public:
+    explicit MobileAvatarProvider(Mattermost::AccountManager& accounts)
+        : QQuickImageProvider(QQuickImageProvider::Pixmap), _accounts(accounts) {}
+
+    QPixmap requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) override
+    {
+        // The QML Image explicitly requests synchronous loading. Never read
+        // mutable Account/Storage objects from an image worker thread.
+        if (QThread::currentThread() != _accounts.thread())
+            return {};
+        const auto parts = id.split(QLatin1Char('/'));
+        if (parts.size() != 3)
+            return {};
+        const auto* account = _accounts.account(parts.at(0));
+        const auto* user = account ? account->storage()->getUserById(parts.at(1)) : nullptr;
+        if (!user || user->avatar.contentDigest() != parts.at(2))
+            return {};
+        const QPixmap original = Mattermost::avatarPixmap(user->avatar);
+        if (original.isNull())
+            return {};
+        const int edge = qBound(24, requestedSize.isValid()
+            ? qMax(requestedSize.width(), requestedSize.height()) : 96, 256);
+        const auto scaled = original.scaled(edge, edge, Qt::KeepAspectRatioByExpanding,
+                                            Qt::SmoothTransformation);
+        QPixmap result(edge, edge);
+        result.fill(Qt::transparent);
+        QPainter painter(&result);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath mask;
+        mask.addEllipse(QRectF(0, 0, edge, edge));
+        painter.setClipPath(mask);
+        painter.drawPixmap((edge - scaled.width()) / 2, (edge - scaled.height()) / 2, scaled);
+        painter.end();
+        if (size)
+            *size = result.size();
+        return result;
+    }
+
+private:
+    Mattermost::AccountManager& _accounts;
+};
+
+} // namespace
+
 int main(int argc, char** argv)
 {
     QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
     app.setApplicationDisplayName(QStringLiteral("MatterLeast"));
@@ -36,6 +93,7 @@ int main(int argc, char** argv)
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
     engine.setInitialProperties({
         {QStringLiteral("controller"), QVariant::fromValue(&controller)}
     });

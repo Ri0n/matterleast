@@ -6,6 +6,7 @@ import QtQuick.Controls
 ScrollView {
     id: page
     contentWidth: availableWidth
+    background: ChatBackground {}
     Column {
         width: page.availableWidth
         spacing: 4
