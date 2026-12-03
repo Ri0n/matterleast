@@ -893,6 +893,8 @@ private slots:
         QSignalSpy activeViewChanges(&manager, &AccountManager::activeViewChanged);
         QSignalSpy modelResets(manager.workspaceTreeModel(),
                               &QAbstractItemModel::modelReset);
+        QObject presentation;
+        QVERIFY(manager.registerRetirementParticipant(presentation));
         QVector<QPair<Account*, Backend*>> suspensionRequests;
         connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* account, Backend* backend) {
@@ -961,8 +963,16 @@ private slots:
         QCOMPARE(modelResets.count(), 0);
     }
 
+    void incomingProfileWaitsForEveryOutgoingBackend_data()
+    {
+        QTest::addColumn<bool>("withPresentation");
+        QTest::newRow("presentation-acknowledgement") << true;
+        QTest::newRow("autonomous-runtime") << false;
+    }
+
     void incomingProfileWaitsForEveryOutgoingBackend()
     {
+        QFETCH(bool, withPresentation);
         FakeMattermostServer firstServer(QByteArrayLiteral("stop-a"));
         FakeMattermostServer secondServer(QByteArrayLiteral("stop-b"));
         FakeMattermostServer newServer(QByteArrayLiteral("start-c"));
@@ -1011,6 +1021,9 @@ private slots:
         auto* first = firstAccount->backend();
         auto* second = secondAccount->backend();
         QVERIFY(first && second);
+        QObject presentation;
+        if (withPresentation)
+            QVERIFY(manager.registerRetirementParticipant(presentation));
         QVector<QPair<Account*, Backend*>> suspensions;
         connect(&manager, &AccountManager::sessionRetirementRequested, this,
                 [&](Account* item, Backend* backend) {
@@ -1031,13 +1044,19 @@ private slots:
         QCOMPARE(firstServer.logoutRequests, 0);
         QCOMPARE(secondServer.logoutRequests, 0);
 
-        manager.finishSessionRetirement(suspensions.first().first,
-                                         suspensions.first().second);
-        QCOMPARE(suspensions.size(), 2);
-        QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
-
-        manager.finishSessionRetirement(suspensions.last().first,
-                                         suspensions.last().second);
+        if (withPresentation) {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+            QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
+            manager.finishSessionRetirement(suspensions.first().first,
+                                             suspensions.first().second);
+            QCOMPARE(suspensions.size(), 2);
+            QVERIFY(!manager.account(QStringLiteral("c"))->loginInProgress());
+            manager.finishSessionRetirement(suspensions.last().first,
+                                             suspensions.last().second);
+        } else {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+        }
+        QVERIFY(!manager.hasRetiringSessions());
         QVERIFY(manager.account(QStringLiteral("c"))->loginInProgress());
         QVERIFY(!manager.account(QStringLiteral("a"))->backend());
         QVERIFY(!manager.account(QStringLiteral("b"))->backend());
@@ -1052,8 +1071,16 @@ private slots:
         QVERIFY(manager.account(QStringLiteral("b"))->loginInProgress());
     }
 
+    void profileSwitchWaitsForAnAlreadyRequestedLogout_data()
+    {
+        QTest::addColumn<bool>("withPresentation");
+        QTest::newRow("presentation-acknowledgement") << true;
+        QTest::newRow("autonomous-runtime") << false;
+    }
+
     void profileSwitchWaitsForAnAlreadyRequestedLogout()
     {
+        QFETCH(bool, withPresentation);
         FakeMattermostServer oldServer(QByteArrayLiteral("logout-old"));
         FakeMattermostServer newServer(QByteArrayLiteral("logout-new"));
         QVERIFY(oldServer.listen(QHostAddress::LocalHost));
@@ -1091,6 +1118,9 @@ private slots:
         QTRY_VERIFY(ready);
         auto* backend = oldAccount->backend();
         QVERIFY(backend);
+        QObject presentation;
+        if (withPresentation)
+            QVERIFY(manager.registerRetirementParticipant(presentation));
         QSignalSpy requests(&manager, &AccountManager::sessionRetirementRequested);
         QSignalSpy newState(newAccount, &Account::stateChanged);
         QVERIFY(manager.requestLogout(*backend));
@@ -1106,8 +1136,12 @@ private slots:
         QCOMPARE(oldAccount->backend(), backend);
         QVERIFY(backend->getStorage().loginUser);
 
-        manager.finishSessionRetirement(oldAccount, backend);
-        manager.finishSessionRetirement(oldAccount, backend);
+        if (withPresentation) {
+            QCoreApplication::sendPostedEvents(&manager, QEvent::MetaCall);
+            QCOMPARE(oldServer.logoutRequests, 0);
+            manager.finishSessionRetirement(oldAccount, backend);
+            manager.finishSessionRetirement(oldAccount, backend);
+        }
         QTRY_VERIFY(!oldAccount->backend());
         QCOMPARE(oldServer.logoutRequests, 1);
         QVERIFY(!manager.hasRetiringSessions());

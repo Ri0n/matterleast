@@ -573,9 +573,10 @@ private slots:
         QCOMPARE(accountOne->backend(), backendOne);
         QVERIFY(backendOne->getStorage().loginUser);
         QVERIFY(!sessions.requestLogout(*backendOne, true));
-        sessions.finishSessionRetirement(accountOne, backendOne);
-        sessions.finishSessionRetirement(accountOne, backendOne);
+        // A signal observer is not a presentation participant. The manager
+        // must finish expiry without any external acknowledgement.
         QTRY_VERIFY(!accountOne->backend());
+        QVERIFY(!sessions.hasRetiringSessions());
         QTRY_VERIFY(firstGuard.isNull());
         sessions.onNetworkChanged();
         QCOMPARE(accountOne->state(), AccountConnectionState::AuthenticationRequired);
@@ -698,6 +699,16 @@ private slots:
         handler.handleEvent(PostEvent(data(received), broadcast));
         QCOMPARE(incoming, 1);
         QVERIFY(oldChannel->postIdToPost.contains(QStringLiteral("incoming-post")));
+
+        // A terminal continuity failure must release the session even in a
+        // runtime that has never registered a presentation participant.
+        QPointer<Backend> failedSession(session);
+        emit session->realtimeRecoveryFailed();
+        QVERIFY(manager.hasRetiringSessions());
+        QTRY_VERIFY(failedSession.isNull());
+        QVERIFY(!manager.hasRetiringSessions());
+        QVERIFY(oldChannel);
+        QCOMPARE(account->storage()->getChannelById(QStringLiteral("gap-channel")), oldChannel.data());
     }
 
     void explicitDisconnectSuspendsSessionWithoutLogoutOrAutoReconnect()
@@ -775,7 +786,10 @@ private slots:
         QVERIFY(threadSource->typingUsers().isEmpty());
         QVERIFY(!sessions.disconnectAccount(account->id()));
         QCOMPARE(server.logoutRequests, logoutBaseline);
-        sessions.finishSessionRetirement(account, backend);
+        // Deliver the queued autonomous completion without processing the
+        // old Backend's DeferredDelete yet.
+        QCoreApplication::sendPostedEvents(&sessions, QEvent::MetaCall);
+        QVERIFY(!sessions.hasRetiringSessions());
         QCOMPARE(sessions.registeredBackends().size(), 0);
         QVERIFY(!account->backend());
         // Connect immediately creates a replacement. Disconnect cancels it

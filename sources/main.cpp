@@ -266,6 +266,8 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         trayBadges.unwatch(backend);
         accountNotifications.unwatch(backend);
     });
+    if (!runtime.accounts().registerRetirementParticipant(*this))
+        qFatal("Cannot register desktop session retirement participant");
     connect(&runtime.accounts(), &AccountManager::sessionRetirementRequested,
             this, &MattermostApplication::retireAccountPresentation);
 	trayIconMenu->addAction (tr("Quit"), qApp, &QApplication::quit);

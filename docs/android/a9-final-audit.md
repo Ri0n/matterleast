@@ -29,3 +29,12 @@ Audited revision: `ab861595529d95825d73f7312b27e46b2a89abb4` (squash merge of #4
 ## Limits
 
 No local Qt build, ASan/UBSan run, device test, full include/call-site inventory, desktop package closure measurement, memory/scroll benchmark or macOS acceptance was performed during this review. Existing CI results are evidence for the reviewed production tree, not new execution by the auditor. The audit adds documentation only, leaving the maintainer's current manual test revision unchanged.
+
+## Implementation sequence (maintainer approved)
+
+- [ ] A9.1 Explicit retirement participation and autonomous runtime completion. Implementation in #469; register one lifetime-bound composition-root participant, observers do not count, and use queued completion for absent/destroyed participants. Extend existing integration scenarios rather than create another fixture. CI pending.
+- [ ] A9.2 Desktop/optional graphics API cleanup (PluginManager, Account avatars).
+- [ ] A9.3 Build gates: credential-enabled headless, desktop no-QML/Quick discovery and link/package audit; local model source ownership and nonduplicated production test linkage.
+- [ ] A9.4 Encoded avatar byte budget, eviction/reacquisition and tests.
+- [ ] A9.5 Separate #462 post lifetime contract and targeted regression/sanitizer coverage; no duplicate canonical post store.
+- [ ] A9.6 Record CI results, #460 desktop acceptance and outstanding platform/performance limitations before B1. AI feature extraction and further sidebar orchestration are deferred until a second consumer needs them.
