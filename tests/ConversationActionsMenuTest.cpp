@@ -10,6 +10,7 @@
 #include <QMenu>
 
 #include "backend/Backend.h"
+#include "backend/ChannelNamePolicy.h"
 #include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
@@ -97,6 +98,22 @@ class ConversationActionsMenuTest : public QObject
     Q_OBJECT
 
 private slots:
+    void channelNamesAreSharedAcrossCreationAndConversion()
+    {
+        QCOMPARE(generatedChannelName(QStringLiteral(" Private Project 2026 ")),
+                 QStringLiteral("private-project-2026"));
+        QVERIFY(validChannelUrlName(generatedChannelName(QStringLiteral("Проект"))));
+        QVERIFY(generatedChannelName(QStringLiteral("   ")).isEmpty());
+        QVERIFY(validChannelDisplayName(QStringLiteral("Проект")));
+        QVERIFY(!validChannelDisplayName(QStringLiteral("   ")));
+        QVERIFY(validChannelUrlName(QStringLiteral("a_b-2")));
+        QVERIFY(validChannelUrlName(QString(64, QLatin1Char('a'))));
+        QVERIFY(!validChannelUrlName(QString(65, QLatin1Char('a'))));
+        QVERIFY(!validChannelUrlName(QStringLiteral("-channel")));
+        QVERIFY(!validChannelUrlName(QStringLiteral("UPPER")));
+        QVERIFY(!validChannelUrlName(QStringLiteral("a\n")));
+    }
+
     void channelCopyLinksUseOwningBackend()
     {
         Backend first;

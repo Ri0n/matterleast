@@ -11,7 +11,6 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QDialogButtonBox>
 #include <QInputDialog>
@@ -29,7 +28,7 @@
 #include "backend/types/BackendUser.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
 #include "channel-tree-dialogs/EditChannelPropertiesDialog.h"
-#include "channel-tree-dialogs/CreateChannelDialog.h"
+#include "backend/ChannelNamePolicy.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
 #include "chat-area/ChannelTopicEditDialog.h"
@@ -130,15 +129,14 @@ void openGroupConversionDialog(Account& account, Backend& backend, const QString
     const QPointer<Backend> backendGuard(&backend);
     const QPointer<Account> owner(&account);
     const auto validate = [teams, displayName, urlName, convert] {
-        static const QRegularExpression validName(QStringLiteral("^[a-z0-9][a-z0-9_-]{0,63}$"));
         convert->setEnabled(teams->currentIndex() >= 0 && teams->isEnabled()
-            && !displayName->text().trimmed().isEmpty()
-            && validName.match(urlName->text().trimmed()).hasMatch());
+            && validChannelDisplayName(displayName->text())
+            && validChannelUrlName(urlName->text().trimmed()));
     };
     teams->setEnabled(false);
     QObject::connect(displayName, &QLineEdit::textChanged, dialog, [urlName, validate](const QString& text) {
         if (!urlName->isModified())
-            urlName->setText(CreateChannelDialog::generatedChannelName(text));
+            urlName->setText(generatedChannelName(text));
         validate();
     });
     QObject::connect(urlName, &QLineEdit::textChanged, dialog, validate);

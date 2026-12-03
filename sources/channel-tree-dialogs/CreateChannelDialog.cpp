@@ -1,18 +1,15 @@
 #include "CreateChannelDialog.h"
 
-#include <algorithm>
-
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QRegularExpression>
 #include <QTextEdit>
-#include <QUuid>
 #include <QVBoxLayout>
 
+#include "backend/ChannelNamePolicy.h"
 #include "backend/types/BackendTeam.h"
 
 namespace Mattermost {
@@ -68,41 +65,6 @@ CreateChannelDialog::CreateChannelDialog(const BackendTeam& team, QWidget* paren
     });
 }
 
-QString CreateChannelDialog::generatedChannelName(const QString& displayName)
-{
-    QString result;
-    bool pendingSeparator = false;
-    const QString lower = displayName.toLower();
-
-    for (const QChar ch : lower) {
-        const ushort u = ch.unicode();
-        const bool asciiLetter = u >= 'a' && u <= 'z';
-        const bool digit = u >= '0' && u <= '9';
-        if (asciiLetter || digit) {
-            if (pendingSeparator && !result.isEmpty()
-                && !result.endsWith(QLatin1Char('-'))) {
-                result += QLatin1Char('-');
-            }
-            pendingSeparator = false;
-            result += ch;
-        } else if (!result.isEmpty()) {
-            pendingSeparator = true;
-        }
-        if (result.size() >= 64) {
-            break;
-        }
-    }
-
-    while (result.endsWith(QLatin1Char('-'))) {
-        result.chop(1);
-    }
-    if (result.isEmpty() && !displayName.trimmed().isEmpty()) {
-        result = QStringLiteral("channel-")
-            + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
-    }
-    return result.left(64);
-}
-
 void CreateChannelDialog::updateGeneratedName()
 {
     channelNameEdit->setText(generatedChannelName(displayNameEdit->text()));
@@ -130,16 +92,14 @@ bool CreateChannelDialog::isPrivateChannel() const
 
 void CreateChannelDialog::accept()
 {
-    if (displayName().isEmpty()) {
+    if (!validChannelDisplayName(displayName())) {
         QMessageBox::warning(this, tr("Create channel"),
                              tr("Display name cannot be empty."));
         displayNameEdit->setFocus();
         return;
     }
 
-    static const QRegularExpression validName(
-        QStringLiteral("^[a-z0-9][a-z0-9_-]{0,63}$"));
-    if (!validName.match(channelName()).hasMatch()) {
+    if (!validChannelUrlName(channelName())) {
         QMessageBox::warning(
             this, tr("Create channel"),
             tr("URL name must contain only lowercase letters, numbers, '-' "

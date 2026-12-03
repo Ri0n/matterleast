@@ -115,3 +115,5 @@ Do not add a second DM-only dialog path. Sidebar + actions, legacy TeamItem cont
 `ChannelMemberDirectory` is the shared source for member count, page demand, search and role permissions/mutations; it uses the canonical Storage membership and profile records, not a second membership cache. The desktop view maps semantic role kinds to labels and handles only materialization and controls. Session/channel retirement invalidates pending callbacks.
 
 `UserDiscovery` owns the reusable picker projection, remote search generations and GM hydration, exact/superset matching and DM/GM creation dispatch. The Widgets picker owns selection, participant chips, presentation and navigation; all channel/user identity remains in the canonical Storage catalog.
+
+Creation and GM conversion use the same QtCore `ChannelNamePolicy` for URL name generation and validation in both the form and the submitting Backend. Existing display-name metadata editing remains separate from URL name generation.

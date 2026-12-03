@@ -61,6 +61,7 @@
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
+#include "ChannelNamePolicy.h"
 #include "types/BackendPoll.h"
 #include "types/BackendNewPollData.h"
 #include "log.h"
@@ -1979,6 +1980,10 @@ void Backend::createChannel(BackendTeam& team,
                             bool privateChannel,
                             std::function<void(BackendChannel&)> callback)
 {
+    if (!validChannelUrlName(name) || !validChannelDisplayName(displayName)) {
+        qWarning("Cannot create a channel with an invalid name");
+        return;
+    }
     QJsonObject payload {
         {QStringLiteral("team_id"), team.id},
         {QStringLiteral("name"), name},
@@ -2170,7 +2175,8 @@ void Backend::convertGroupMessageToChannel(const QString& channelId, const QStri
 {
     QPointer<BackendChannel> channel(storage.getChannelById(channelId));
     if (!channel || channel->type != BackendChannel::groupChannel
-        || !storage.getTeamById(teamId) || name.isEmpty() || displayName.isEmpty()) {
+        || !storage.getTeamById(teamId) || !validChannelUrlName(name)
+        || !validChannelDisplayName(displayName)) {
         if (callback) callback(false, tr("Invalid group message or destination channel."));
         return;
     }
