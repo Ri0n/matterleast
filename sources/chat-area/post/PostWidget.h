@@ -64,7 +64,6 @@ class BackendUser;
 class Storage;
 class EmojiRegistry;
 class BusyIndicatorWidget;
-class PostQuoteFrame;
 class QuotedPostPreview;
 class PostAttachmentList;
 class PostReactionList;
@@ -89,7 +88,7 @@ public:
 
     explicit PostWidget(
         Account& account, BackendPost& post, QWidget* parent,
-        ChatArea* chatArea, BackendPost* lastRootPost,
+        ChatArea* chatArea,
         PresentationMode presentationMode = PresentationMode::Interactive,
         std::shared_ptr<BackendPost> postLease = {});
     ~PostWidget();
@@ -254,7 +253,6 @@ private:
     std::shared_ptr<BackendPost>       postLease_;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;
-    std::unique_ptr<PostQuoteFrame>		quoteFrame;
     std::unique_ptr<QuotedPostPreview>    quotedReplyPreview;
     std::vector<std::unique_ptr<QuotedPostPreview>> permalinkPreviews;
     std::unique_ptr<PostAttachmentList>	attachments;

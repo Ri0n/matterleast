@@ -70,7 +70,6 @@
 #include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
-#include "PostQuoteFrame.h"
 #include "PostTimestampPresentation.h"
 #include "PostDateBoundaryPresentation.h"
 #include "ReactionChipStyle.h"
@@ -172,7 +171,6 @@ PostWidget::PostWidget(Account& account,
                        BackendPost& post,
                        QWidget* parent,
                        ChatArea* chatArea,
-                       BackendPost* lastRootPost,
                        PresentationMode presentationMode,
                        std::shared_ptr<BackendPost> postLease)
     : QWidget(parent)
@@ -589,15 +587,6 @@ PostWidget::PostWidget(Account& account,
                     emit guard->dimensionsChanged();
                 });
         }
-	} else if (!post.isDeleted && post.rootPost && post.rootPost != lastRootPost) {
-		quoteFrame = std::make_unique<PostQuoteFrame>(*post.rootPost,
-		                                              storage(), this);
-		ui->verticalLayout->insertWidget(1, quoteFrame.get(), 0, Qt::AlignLeft);
-        const QString rootPostId = post.rootPost->id;
-		connect(quoteFrame.get(), &PostQuoteFrame::postClicked, this,
-                [this, rootPostId] {
-            if (_account) _account->navigation().openPost(rootPostId);
-        });
 	}
 
 	if (!post.isDeleted && !post.files.empty()) {
@@ -2427,7 +2416,6 @@ void PostWidget::markAsDeleted()
         engagementLayout_->removeWidget(reactions.get());
     }
     updateEngagementRow();
-	quoteFrame.reset();
 	quotedReplyPreview.reset();
 	permalinkPreviews.clear();
 	attachments.reset();

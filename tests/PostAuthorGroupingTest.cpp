@@ -186,7 +186,7 @@ private slots:
         const qint64 timestamp = localMs(QDate(2026, 11, 4), QTime(9, 45));
         auto post = makePost(backend.getStorage(), QStringLiteral("tttttttttttttttttttttttttt"),
                              QStringLiteral("user"), timestamp);
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* label = widget.findChild<QLabel*>(QStringLiteral("time"));
         QVERIFY(label);
         const QLocale locale = QLocale::system();
@@ -211,7 +211,7 @@ private slots:
         auto post = makePost(backend.getStorage(), QStringLiteral("dddddddddddddddddddddddddd"),
                              QStringLiteral("user"),
                              localMs(QDate(2026, 11, 4), QTime(12, 0)));
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         // Ordinary rows must not eagerly allocate hidden separator widgets.
         QVERIFY(!widget.findChild<QWidget*>(
             QStringLiteral("postDayBoundary")));
@@ -245,7 +245,7 @@ private slots:
             QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 11, 4), QTime(13, 0)));
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
 
         // A dark theme can define Mid as black even though its text is light.
         QPalette dark = widget.palette();
@@ -321,7 +321,7 @@ private slots:
             QStringLiteral("pppppppppppppppppppppppppp"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 0)));
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* author = widget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(author);
 
@@ -346,9 +346,9 @@ private slots:
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 5)));
 
-        PostWidget pending(account, post, nullptr, nullptr, nullptr,
+        PostWidget pending(account, post, nullptr, nullptr,
                            PostWidget::PresentationMode::Pending);
-        PostWidget delivered(account, post, nullptr, nullptr, nullptr);
+        PostWidget delivered(account, post, nullptr, nullptr);
         auto* indicator = pending.findChild<QWidget*>(
             QStringLiteral("pendingDeliveryIndicator"));
         auto* header = pending.findChild<QHBoxLayout*>(
@@ -387,7 +387,7 @@ private slots:
             QStringLiteral("avatarspacingtestpost000001"),
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 11, 4), QTime(12, 0)));
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* row = widget.findChild<QHBoxLayout*>(
             QStringLiteral("horizontalLayout_2"));
         auto* avatar = widget.findChild<QWidget*>(
@@ -434,7 +434,7 @@ private slots:
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 0)));
 
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* avatar = widget.findChild<QWidget*>(
             QStringLiteral("authorAvatar"));
         auto* authorName = widget.findChild<QLabel*>(
@@ -512,7 +512,7 @@ private slots:
             QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu"),
             localMs(QDate(2026, 9, 29), QTime(12, 15)));
 
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(640, 180);
         widget.show();
         widget.setHovered(true, true);
@@ -606,7 +606,7 @@ private slots:
         std::weak_ptr<BackendPost> weakSnapshot = snapshot;
 
         auto* widget = new PostWidget(
-            account, *snapshot, nullptr, nullptr, nullptr,
+            account, *snapshot, nullptr, nullptr,
             PostWidget::PresentationMode::Interactive, snapshot);
         widget->deleteLater();
         snapshot.reset();

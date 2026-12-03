@@ -97,7 +97,6 @@ public:
 	QString						parent_id;
 	QString						original_id;
 #endif
-	BackendPost*				rootPost;
 	QString						message;
 	QString						type;
 	QJsonValue					props;

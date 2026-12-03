@@ -101,6 +101,30 @@ private slots:
         QCOMPARE(root->reply_count, int64_t(4));
     }
 
+    void rootBodyCanBeEvictedWhileReplyRemainsResident()
+    {
+        Backend backend;
+        BackendChannel channel(backend.getStorage(),
+                               QJsonObject {{"id", "channel"}, {"type", "O"}});
+        QVERIFY(channel.addPost(rootSnapshot(1, 1)));
+        BackendPost* residentReply = channel.addPost(reply(1));
+        QVERIFY(residentReply);
+        QSignalSpy availability(&channel, &BackendChannel::onPostBodyAvailabilityChanged);
+        QVERIFY(channel.evictPostBody(QStringLiteral("root")));
+        QCOMPARE(availability.count(), 1);
+        QCOMPARE(availability.first().first().toString(), QStringLiteral("root"));
+        QCOMPARE(availability.first().at(1).toBool(), false);
+        QCOMPARE(channel.postIdToPost.value(replyId(1)), residentReply);
+        QCOMPARE(residentReply->root_id, QStringLiteral("root"));
+        QVERIFY(!channel.postIdToPost.contains(QStringLiteral("root")));
+        // A partial hydration must still recognize the known thread.
+        auto snapshot = rootSnapshot(1, 1);
+        snapshot.remove("reply_count");
+        auto* restored = channel.addPost(snapshot);
+        QVERIFY(restored && restored->has_thread);
+        QCOMPARE(channel.postIdToPost.value(replyId(1)), residentReply);
+    }
+
     void missingSnapshotBoundaryKeepsConservativeLocalCounting()
     {
         Backend backend;

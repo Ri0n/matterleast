@@ -58,7 +58,7 @@ private slots:
         HoverTestList list;
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(account, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr);
         row->resize(400, 140);
         row->move(0, 10);
         row->show();
@@ -109,8 +109,8 @@ private slots:
         HoverTestList list;
         list.resize(450, 360);
         list.show();
-        auto* one = new PostWidget(account, first, list.viewport(), nullptr, nullptr);
-        auto* two = new PostWidget(account, second, list.viewport(), nullptr, nullptr);
+        auto* one = new PostWidget(account, first, list.viewport(), nullptr);
+        auto* two = new PostWidget(account, second, list.viewport(), nullptr);
         one->resize(400, 100);
         two->resize(400, 100);
         two->move(0, 120);
@@ -179,7 +179,7 @@ private slots:
         list.viewport()->setBackgroundRole(QPalette::Base);
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(account, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr);
         row->resize(400, 140);
         row->show();
         QApplication::processEvents();
@@ -361,7 +361,7 @@ private slots:
         QVERIFY(post.hasReaction(userId, wireName));
         QVERIFY(!post.hasReaction(userId, presentation->name));
 
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* chip = widget.findChild<PostReaction*>();
         QVERIFY(chip);
         QVERIFY2(chip->toolTip().startsWith(wireName + QStringLiteral("  ")),
@@ -421,8 +421,8 @@ private slots:
         QCOMPARE(customReaction->second, BackendPostReaction {userId});
         QVERIFY(post.hasReaction(userId, customName));
 
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
-        PostWidget secondWidget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
+        PostWidget secondWidget(account, post, nullptr, nullptr);
         auto* list = widget.findChild<PostReactionList*>();
         auto* secondList = secondWidget.findChild<PostReactionList*>();
         QVERIFY2(list,
@@ -586,7 +586,7 @@ private slots:
             },
             storage);
 
-        PostWidget widget(account, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(480, widget.sizeHint().height());
         widget.show();
         QApplication::processEvents();

@@ -46,7 +46,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/post/MessageContentWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/MessageFormatter.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/PostContextMenuRouter.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/post/PostQuoteFrame.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/PostStructuredContent.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/PostWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/PostWidgetPermalinks.cpp"

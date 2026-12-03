@@ -470,23 +470,7 @@ void BackendChannel::addMember (const Storage& channelStorage, const QJsonObject
 
 bool BackendChannel::canEvictPostBody(const QString& postId) const
 {
-	BackendPost* target = postIdToPost.value(postId, nullptr);
-	if (!target) {
-		return false;
-	}
-
-	// Legacy thread presentation still carries a raw rootPost pointer. Root IDs
-	// are the durable relationship, but until that pointer is removed a resident
-	// reply conservatively pins its root body as well.
-	for (const BackendPost& candidate : posts) {
-		if (&candidate == target) {
-			continue;
-		}
-		if (candidate.rootPost == target || candidate.root_id == postId) {
-			return false;
-		}
-	}
-	return true;
+	return postIdToPost.contains(postId);
 }
 
 bool BackendChannel::evictPostBody(QString postId)
@@ -504,6 +488,10 @@ bool BackendChannel::evictPostBody(QString postId)
 		return false;
 	}
 
+	// Preserve known thread topology even when the root body is evicted.
+	// A later partial root snapshot need not contain reply_count.
+	if (body->root_id.isEmpty() && body->has_thread)
+		missingRootPostIds.insert(postId);
 	postIdToPost.remove(postId);
 	posts.erase(body);
 	emit onPostBodyAvailabilityChanged(postId, false);

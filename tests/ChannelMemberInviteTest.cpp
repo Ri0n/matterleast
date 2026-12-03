@@ -912,7 +912,7 @@ private slots:
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area);
         widget.show();
         widget.setEphemeralMentionNotice(ephemeral);
         // Replayed websocket data must not duplicate the attached banner.
@@ -1113,7 +1113,7 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area);
         const QJsonObject ephemeral {
             {QStringLiteral("id"), QStringLiteral("dddddddddddddddddddddddddd")},
             {QStringLiteral("type"), QStringLiteral("system_ephemeral")},
@@ -1167,7 +1167,7 @@ private slots:
         ChatArea area(&account, *channel, QString(), false);
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
-        PostWidget widget(account, *original, list->viewport(), &area, nullptr);
+        PostWidget widget(account, *original, list->viewport(), &area);
         widget.setEphemeralMentionNotice(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("ffffffffffffffffffffffffff")},
             {QStringLiteral("type"), QStringLiteral("system_ephemeral")},

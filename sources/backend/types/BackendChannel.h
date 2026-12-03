@@ -82,7 +82,7 @@ public:
 
 	BackendPost* addPost (const QJsonObject& postObject);
 
-	/** Whether removing this resident body would leave no raw root dependency dangling. */
+	/** Whether this post has a resident body; thread relationships are ID-based. */
 	bool canEvictPostBody(const QString& postId) const;
 	/** Remove one resident body while preserving all external logical source identities. */
 	bool evictPostBody(QString postId);
