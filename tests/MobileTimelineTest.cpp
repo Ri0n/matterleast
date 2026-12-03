@@ -119,6 +119,9 @@ private slots:
         QCOMPARE(source->requestedLast, 9999);
         const auto last = model.index(model.rowCount() - 1, 0);
         QCOMPARE(model.data(last, MobileTimelineModel::KeyRole).toString(), QStringLiteral("9999"));
+        const auto payload = model.data(last, MobileTimelineModel::PayloadRole).toMap();
+        QVERIFY(payload.value(QStringLiteral("threadAvailable")).toBool());
+        QCOMPARE(payload.value(QStringLiteral("replyCount")).toInt(), 0);
         model.measure(QStringLiteral("9999"), 180, 360);
         QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
         source->append();
@@ -157,6 +160,8 @@ private slots:
         QCOMPARE(observations.last().at(1).toBool(), false);
         QCOMPARE(model.unreadCount(), quint64(19));
         QCOMPARE(model.readCheckpoint().nextPostId, QStringLiteral("981"));
+        QCOMPARE(model.readCheckpoint(false).timestamp, model.readCheckpoint().timestamp);
+        QVERIFY(model.readCheckpoint(false).nextPostId.isEmpty());
         QVERIFY(model.readCheckpoint().timestamp > 0);
         QCOMPARE(model.observedAuthoritativeTailAt(), quint64(0));
         model.resetReadObservation();

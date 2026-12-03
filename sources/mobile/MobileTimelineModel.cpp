@@ -320,15 +320,18 @@ void MobileTimelineModel::cancelViewportRestore()
     emit edgeChanged();
 }
 
-MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint() const
+MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool requireNextPost) const
 {
     if (!_source || _manualUnreadGate.active() || _restoreAnchor || _observedReadId.isEmpty())
         return {};
     const int index = _source->indexOfPost(_observedReadId);
     if (index < 0 || index + 1 >= _source->authoritativeItemCount()
         || !_source->isPostPositionAuthoritative(_observedReadId)
-        || !_source->isAuthoritativeRow(index) || !_source->isAuthoritativeRow(index + 1)
-        || !_source->isAvailable(index + 1))
+        || !_source->isAuthoritativeRow(index))
+        return {};
+    if (!requireNextPost)
+        return {_observedReadAt, {}};
+    if (!_source->isAuthoritativeRow(index + 1) || !_source->isAvailable(index + 1))
         return {};
     const auto* next = _source->postAt(index + 1);
     if (!next || !_source->isPostPositionAuthoritative(next->id))
@@ -550,6 +553,9 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     }
     return {{QStringLiteral("message"), text},
             {QStringLiteral("media"), media},
+            {QStringLiteral("threadAvailable"), _source->isAuthoritativeRow(index)
+                && !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
+            {QStringLiteral("replyCount"), int(qBound<qint64>(0, post->reply_count, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
@@ -617,7 +623,9 @@ void MobileTimelineModel::refresh()
         const auto missing = _geometry.takeMissingRange(desired);
         if (missing.isValid()) {
             _requestPending = true;
-            _source->requestRange(missing.first, missing.last, AbstractPostSource::RequestReason::Scroll, 0);
+            _source->requestRange(missing.first, missing.last,
+                _restoreAnchor ? AbstractPostSource::RequestReason::EnsureVisible
+                               : AbstractPostSource::RequestReason::Scroll, 0);
         }
     }
 }

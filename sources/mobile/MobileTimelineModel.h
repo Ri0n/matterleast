@@ -56,7 +56,7 @@ public:
         quint64 timestamp = 0;
         QString nextPostId;
     };
-    ReadCheckpoint readCheckpoint() const;
+    ReadCheckpoint readCheckpoint(bool requireNextPost = true) const;
     quint64 observedAuthoritativeTailAt() const;
     Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
     Q_INVOKABLE void measure(const QString& key, qreal height, qreal width);

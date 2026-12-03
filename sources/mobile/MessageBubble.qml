@@ -11,6 +11,9 @@ Item {
     property var media: []
     property var attachmentService: null
     signal mediaActivated(int index)
+    property bool threadAvailable: false
+    property int replyCount: 0
+    signal threadRequested()
     property url avatarSource: ""
     readonly property real avatarSize: 36
     readonly property real sideMargin: 3
@@ -57,7 +60,7 @@ Item {
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
-                                 footer.implicitWidth + 2 * inset,
+                                 footerRow.implicitWidth + 2 * inset,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -102,16 +105,45 @@ Item {
                 visible: root.media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(index) }
             }
-            Text {
-                id: footer
-                visible: root.timestamp.length > 0 || root.delivery.length > 0
-                anchors.right: parent.right
-                width: Math.min(parent.width, implicitWidth)
-                text: root.timestamp + (root.delivery.length > 0 ? " · " + root.delivery : "")
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
-                color: MobileTheme.secondaryText
+            Item {
+                id: footerRow
+                visible: threadButton.visible || footer.visible
+                width: parent.width
+                implicitWidth: (threadButton.visible ? threadButton.implicitWidth + 8 : 0)
+                               + footer.implicitWidth
+                implicitHeight: Math.max(threadButton.visible ? threadButton.height : 0,
+                                         footer.visible ? footer.implicitHeight : 0)
+                height: implicitHeight
+                ToolButton {
+                    id: threadButton
+                    visible: root.threadAvailable
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 36
+                    width: Math.min(parent.width, Math.max(40, implicitWidth))
+                    icon.source: "image://sidebar-icons/thread/b7ced9"
+                    icon.width: 18
+                    icon.height: 18
+                    icon.color: MobileTheme.secondaryText
+                    text: root.replyCount > 0 ? String(root.replyCount) : ""
+                    Accessible.name: root.replyCount > 0
+                        ? qsTr("Open thread (%1 replies)").arg(root.replyCount)
+                        : qsTr("Reply in thread")
+                    onClicked: root.threadRequested()
+                }
+                Text {
+                    id: footer
+                    visible: root.timestamp.length > 0 || root.delivery.length > 0
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth,
+                                    Math.max(0, parent.width - (threadButton.visible ? threadButton.width + 8 : 0)))
+                    text: root.timestamp + (root.delivery.length > 0 ? " · " + root.delivery : "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
+                    color: MobileTheme.secondaryText
+                }
             }
             Button {
                 visible: root.failed

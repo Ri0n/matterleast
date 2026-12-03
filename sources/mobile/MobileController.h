@@ -30,6 +30,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
+    Q_PROPERTY(QString rootId READ rootId NOTIFY channelChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
@@ -54,6 +55,7 @@ public:
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
+    QString rootId() const { return _rootId; }
     QString channelTitle() const;
     bool channelMuted() const;
     bool canCopyChannelReference() const;
@@ -75,6 +77,7 @@ public:
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     Q_INVOKABLE void openChannel(const QString& id);
+    Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
@@ -97,6 +100,7 @@ signals:
 private:
     void setStatus(const QString& status, bool busy = false);
     void bindAccount(Account* account);
+    void openConversation(const QString& channelId, const QString& rootId);
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
@@ -115,6 +119,7 @@ private:
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
     QString _channelViewId;
+    QString _rootId;
     QTimer _readCheckpointTimer;
     quint64 _readCheckpointGeneration = 0;
     quint64 _readCheckpointSentAt = 0;

@@ -271,6 +271,8 @@ int main(int argc, char** argv)
                 {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)")},
                 {QStringLiteral("author"), QStringLiteral("Smoke test")},
                 {QStringLiteral("timestamp"), QStringLiteral("12:00")},
+                {QStringLiteral("threadAvailable"), true},
+                {QStringLiteral("replyCount"), 3},
                 {QStringLiteral("media"), media}
             }));
             auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());

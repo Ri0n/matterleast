@@ -815,6 +815,9 @@ ApplicationWindow {
                         media: rowData.media || []
                         attachmentService: window.controller.attachmentService
                         onMediaActivated: function(index) { gallery.showMedia(media, index) }
+                        threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
+                        replyCount: rowData.replyCount || 0
+                        onThreadRequested: window.controller.openThread(rowKey)
                         author: rowData.author
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
@@ -903,17 +906,26 @@ ApplicationWindow {
                         id: editor
                         property bool initialized: false
                         property bool editedLocally: false
+                        readonly property string destination: window.controller.accountId + "/"
+                            + window.controller.channelId + "/" + window.controller.rootId
+                        property string loadedDestination: ""
+                        function reloadDraft() {
+                            initialized = false
+                            loadedDestination = destination
+                            text = window.controller.draft()
+                            editedLocally = false
+                            initialized = true
+                        }
                         Connections {
                             target: window.controller
                             function onDraftChanged() {
-                                if (!editor.initialized || editor.editedLocally)
+                                if (!editor.initialized || (editor.editedLocally
+                                    && editor.loadedDestination === editor.destination))
                                     return
-                                editor.initialized = false
-                                editor.text = window.controller.draft()
-                                editor.initialized = true
+                                editor.reloadDraft()
                             }
                         }
-                        placeholderText: qsTr("Message")
+                        placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font.pixelSize: 16
                         topPadding: 12
@@ -923,12 +935,10 @@ ApplicationWindow {
                         verticalAlignment: TextEdit.AlignVCenter
                         wrapMode: TextEdit.Wrap
                         enabled: window.controller.draftSupported
-                        Component.onCompleted: {
-                            text = window.controller.draft()
-                            initialized = true
-                        }
+                        Component.onCompleted: reloadDraft()
                         onTextChanged: {
-                            if (initialized) {
+                            if (initialized && loadedDestination === destination
+                                && window.controller.channelId.length > 0) {
                                 editedLocally = true
                                 window.controller.saveDraft(text)
                             }

@@ -175,9 +175,10 @@ QString MobileController::channelTitle() const
 {
     if (!_channel || !_account)
         return {};
-    if (_channel->type == BackendChannel::directChannel)
-        return _account->storage()->getUserDisplayNameByUserId(_channel->name);
-    return _channel->display_name.isEmpty() ? _channel->name : _channel->display_name;
+    const QString title = _channel->type == BackendChannel::directChannel
+        ? _account->storage()->getUserDisplayNameByUserId(_channel->name)
+        : (_channel->display_name.isEmpty() ? _channel->name : _channel->display_name);
+    return _rootId.isEmpty() ? title : tr("Thread · %1").arg(title);
 }
 bool MobileController::channelMuted() const
 {
@@ -207,9 +208,11 @@ void MobileController::refreshUnreadEdge()
 {
     if (!_account || !_channel)
         return;
-    const auto* entry = _account->following().findEntry(_channel->id);
-    _timeline.setUnreadState(_account->conversations().channelUnreadMessageCount(*_channel, true),
-                             entry ? entry->firstUnreadPostId : QString());
+    const auto* entry = _account->following().findEntry(_channel->id, _rootId);
+    const quint64 count = _rootId.isEmpty()
+        ? _account->conversations().channelUnreadMessageCount(*_channel, true)
+        : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
+    _timeline.setUnreadState(count, entry ? entry->firstUnreadPostId : QString());
 }
 
 QString MobileController::server() const
@@ -492,21 +495,43 @@ void MobileController::activateSidebar(const QModelIndex& index)
 
 void MobileController::openChannel(const QString& id)
 {
+    openConversation(id, {});
+}
+
+void MobileController::openThread(const QString& rootId)
+{
+    if (_channel && _rootId.isEmpty() && !rootId.isEmpty())
+        openConversation(channelId(), rootId);
+}
+
+void MobileController::openConversation(const QString& id, const QString& rootId)
+{
     if (!_account || id.isEmpty())
         return;
     auto* channel = _account->storage()->getChannelById(id);
     if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(id))
         return;
-    if (_channel == channel)
+    if (_channel == channel && _rootId == rootId)
         return;
+    PostResidencyLease rootLease;
+    if (!rootId.isEmpty()) {
+        const auto* root = channel->postIdToPost.value(rootId, nullptr);
+        if (!root || !root->root_id.isEmpty() || root->isDeleted || root->hidden)
+            return;
+        // The old channel projection may hold the root's last residency lease.
+        // Bridge ownership until ThreadPostSource acquires its own root lease.
+        rootLease = _account->posts().leasePost(*root);
+    }
     closeChannel();
     _channel = channel;
+    _rootId = rootId;
     _channelViewId = _manager.activeViewId();
     auto* view = _manager.viewSession(_channelViewId);
     std::optional<NavigationTabsModel::ViewportAnchor> bookmark;
     ViewNavigationSession::Location location;
     location.accountId = accountId();
     location.channelId = id;
+    location.rootId = _rootId;
     if (view) {
         const auto snapshot = view->snapshot();
         if (snapshot.current.sameDestination(location)) {
@@ -530,7 +555,9 @@ void MobileController::openChannel(const QString& id)
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
     connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
     connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
-    auto* source = _account->createPostSource(*channel, {}, _timeline);
+    connect(channel, &BackendChannel::onThreadSummaryChanged, _channelContext,
+        [this] { _timeline.contentChanged(); });
+    auto* source = _account->createPostSource(*channel, _rootId, _timeline);
     _timeline.setSource(source, &_account->posts());
     connect(&_timeline, &MobileTimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
@@ -546,7 +573,7 @@ void MobileController::openChannel(const QString& id)
             // The shared account model, not the Quick view, decides whether
             // the channel/CRT unread domain can be acknowledged.
             _account->following().observeVisiblePost(_account->conversations(),
-                *_channel, {}, *post, tail && index == source->authoritativeItemCount() - 1, true);
+                *_channel, _rootId, *post, tail && index == source->authoritativeItemCount() - 1, true);
             if (tail)
                 _readCheckpointTimer.stop();
             else if (!_readCheckpointInFlight && _timeline.unreadCount())
@@ -559,7 +586,7 @@ void MobileController::openChannel(const QString& id)
         [this] { refreshUnreadEdge(); });
     connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
         [this, id](const QString& changed, const QString& postId) {
-            if (changed == id) {
+            if (changed == id && _rootId.isEmpty()) {
                 resetReadCheckpoint();
                 _timeline.resetReadObservation(postId);
                 refreshUnreadEdge();
@@ -587,7 +614,7 @@ void MobileController::saveViewportBookmark()
         return;
     auto location = view->currentLocation();
     if (!location.isChat() || location.accountId != accountId()
-        || location.channelId != channelId() || !location.rootId.isEmpty())
+        || location.channelId != channelId() || location.rootId != _rootId)
         return;
     // An empty bookmark at the real tail intentionally restores sticky end.
     const auto bookmark = _timeline.viewportBookmark();
@@ -623,6 +650,24 @@ void MobileController::restoreViewportBookmark(const NavigationTabsModel::Viewpo
     }
     const QPointer<MobileController> guard(this);
     const QPointer<AbstractPostSource> source(_timeline.source());
+    if (!_rootId.isEmpty()) {
+        const auto channel = channelId();
+        const auto root = _rootId;
+        _account->posts().loadPost(anchor.postId,
+            [guard, source, generation, anchor, channel, root](const PostRepository::PostResult& result) {
+                if (!guard || !source || guard->_restoreGeneration != generation
+                    || guard->_timeline.source() != source.data()
+                    || !guard->_timeline.restoringViewport())
+                    return;
+                if (result.success && result.channelId == channel
+                    && (result.postId == root || result.rootId == root)
+                    && source->ensurePostIndex(anchor.postId) >= 0
+                    && guard->_timeline.tryRestoreViewport())
+                    return;
+                guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
+            });
+        return;
+    }
     _account->posts().loadChannelAround(*_channel, anchor.postId,
         [guard, source, generation, anchor](const PostRepository::Context& context) {
             if (!guard || !source || guard->_restoreGeneration != generation
@@ -652,15 +697,15 @@ void MobileController::flushReadCheckpoint()
 {
     if (!canSend() || _readCheckpointInFlight || !_timeline.unreadCount())
         return;
-    const auto checkpoint = _timeline.readCheckpoint();
-    if (checkpoint.nextPostId.isEmpty() || checkpoint.timestamp <= _readCheckpointSentAt)
+    const auto checkpoint = _timeline.readCheckpoint(_rootId.isEmpty());
+    if (!checkpoint.timestamp || checkpoint.timestamp <= _readCheckpointSentAt)
         return;
     const auto generation = ++_readCheckpointGeneration;
     _readCheckpointInFlight = true;
     const QPointer<MobileController> guard(this);
     const QPointer<QObject> context(_channelContext);
     const bool started = _account->following().checkpointReadThrough(
-        _account->conversations(), channelId(), {}, checkpoint.timestamp, checkpoint.nextPostId,
+        _account->conversations(), channelId(), _rootId, checkpoint.timestamp, checkpoint.nextPostId,
         [guard, context, generation, timestamp = checkpoint.timestamp](bool success) {
             if (!guard || !context || guard->_readCheckpointGeneration != generation
                 || !guard->_readCheckpointInFlight)
@@ -670,10 +715,10 @@ void MobileController::flushReadCheckpoint()
                 return; // Retry only on new read evidence, not in a network loop.
             guard->_readCheckpointSentAt = timestamp;
             guard->_account->following().reconcileReadCheckpoint(
-                guard->_account->conversations(), *guard->_channel, {},
+                guard->_account->conversations(), *guard->_channel, guard->_rootId,
                 guard->_timeline.observedAuthoritativeTailAt());
             guard->refreshUnreadEdge();
-            if (guard->_timeline.readCheckpoint().timestamp > timestamp
+            if (guard->_timeline.readCheckpoint(guard->_rootId.isEmpty()).timestamp > timestamp
                 && guard->_timeline.unreadCount())
                 guard->_readCheckpointTimer.start();
         });
@@ -690,9 +735,10 @@ void MobileController::closeChannel(bool flush)
     ++_navigationGeneration;
     _creatingPersonal = false;
     if (flush && _account && _channel)
-        _account->drafts().flushDraft(_channel->id, {});
+        _account->drafts().flushDraft(_channel->id, _rootId);
     _timeline.setSource(nullptr);
     _channel.clear();
+    _rootId.clear();
     _channelViewId.clear();
     delete _channelContext;
     _channelContext = nullptr;
@@ -704,7 +750,9 @@ void MobileController::closeChannel(bool flush)
 void MobileController::back()
 {
     setStatus({});
-    if (_channelContext)
+    if (_channel && !_rootId.isEmpty())
+        openChannel(channelId());
+    else if (_channelContext)
         closeChannel();
     else
         bindAccount(nullptr);
@@ -713,7 +761,7 @@ void MobileController::back()
 QString MobileController::draft() const
 {
     DraftEntry entry;
-    if (_account && _channel && _account->drafts().findDraft(_channel->id, {}, entry))
+    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
         return entry.message;
     return {};
 }
@@ -721,14 +769,14 @@ QString MobileController::draft() const
 bool MobileController::draftSupported() const
 {
     DraftEntry entry;
-    return !_account || !_channel || !_account->drafts().findDraft(_channel->id, {}, entry)
+    return !_account || !_channel || !_account->drafts().findDraft(_channel->id, _rootId, entry)
         || (entry.attachmentPaths.isEmpty() && entry.replyToPostId.isEmpty());
 }
 
 void MobileController::saveDraft(const QString& message)
 {
     if (_account && _channel && draftSupported())
-        _account->drafts().updateDraft(_channel->id, {}, message, {});
+        _account->drafts().updateDraft(_channel->id, _rootId, message, {});
 }
 
 bool MobileController::send(const QString& message)
@@ -736,11 +784,11 @@ bool MobileController::send(const QString& message)
     if (!canSend() || message.trimmed().isEmpty() || !draftSupported())
         return false;
     auto& outbox = _account->outbox();
-    if (outbox.enqueueMessage(*_channel, message, {}, {}, {}, outbox.newPendingPostId()).isEmpty()) {
+    if (outbox.enqueueMessage(*_channel, message, {}, _rootId, {}, outbox.newPendingPostId()).isEmpty()) {
         setStatus(tr("Message could not be queued. Draft retained."));
         return false;
     }
-    _account->drafts().removeDraft(_channel->id, {});
+    _account->drafts().removeDraft(_channel->id, _rootId);
     _timeline.jumpToEnd();
     setStatus({});
     return true;
@@ -750,7 +798,7 @@ void MobileController::retryPost(const QString& key)
 {
     if (_account && _channel && canSend()) {
         const auto* post = _account->outbox().pendingPost(key);
-        if (post && post->channelId == _channel->id && post->rootId.isEmpty())
+        if (post && post->channelId == _channel->id && post->rootId == _rootId)
             _account->outbox().retry(key);
     }
 }
