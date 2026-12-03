@@ -35,7 +35,7 @@ ColumnLayout {
         clip: true
         reuseItems: true
         model: page.controller.queue
-        delegate: ItemDelegate {
+        delegate: Item {
             id: queueRow
             required property var display
             required property var channelId
@@ -48,61 +48,64 @@ ColumnLayout {
             required property var urgent
             width: queueView.width
             height: 56
-            leftPadding: 16
-            rightPadding: 16
-            contentItem: RowLayout {
-                spacing: 12
-                Item {
-                    Layout.preferredWidth: 32
-                    Layout.preferredHeight: 32
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: width / 2
-                        visible: !!queueRow.userId
-                        color: MobileTheme.avatarPlaceholder
-                        Text {
-                            anchors.centerIn: parent
-                            text: String(queueRow.display || "?").charAt(0).toUpperCase()
-                            color: MobileTheme.primaryText
-                            visible: queueAvatar.status !== Image.Ready
+            ItemDelegate {
+                anchors.fill: parent
+                leftPadding: 16
+                rightPadding: 16
+                contentItem: RowLayout {
+                    spacing: 12
+                    Item {
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 32
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            visible: !!queueRow.userId
+                            color: MobileTheme.avatarPlaceholder
+                            Text {
+                                anchors.centerIn: parent
+                                text: String(queueRow.display || "?").charAt(0).toUpperCase()
+                                color: MobileTheme.primaryText
+                                visible: queueAvatar.status !== Image.Ready
+                            }
+                            Image {
+                                id: queueAvatar
+                                anchors.fill: parent
+                                sourceSize: Qt.size(96, 96)
+                                source: queueRow.userId ? page.controller.avatarSource(
+                                    String(queueRow.userId), "", page.controller.avatarRevision) : ""
+                            }
                         }
                         Image {
-                            id: queueAvatar
-                            anchors.fill: parent
-                            sourceSize: Qt.size(96, 96)
-                            source: queueRow.userId ? page.controller.avatarSource(
-                                String(queueRow.userId), "", page.controller.avatarRevision) : ""
+                            visible: !queueRow.userId
+                            anchors.centerIn: parent
+                            width: 24
+                            height: 24
+                            sourceSize: Qt.size(72, 72)
+                            source: "image://sidebar-icons/" + (queueRow.threadId ? "thread"
+                                : queueRow.channelType === 2 ? "private" : "group") + "/b7ced9"
                         }
                     }
-                    Image {
-                        visible: !queueRow.userId
-                        anchors.centerIn: parent
-                        width: 24
-                        height: 24
-                        sourceSize: Qt.size(72, 72)
-                        source: "image://sidebar-icons/" + (queueRow.threadId ? "thread"
-                            : queueRow.channelType === 2 ? "private" : "group") + "/b7ced9"
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: String(queueRow.display || "")
+                        font.pixelSize: 16
+                        font.bold: !!queueRow.unread
+                        font.underline: !!queueRow.urgent
+                        elide: Text.ElideRight
+                        color: queueRow.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                    }
+                    Rectangle {
+                        visible: !!queueRow.mentioned
+                        Layout.preferredWidth: 9
+                        Layout.preferredHeight: 9
+                        radius: 4.5
+                        color: MobileTheme.senderText
                     }
                 }
-                Label {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: String(queueRow.display || "")
-                    font.pixelSize: 16
-                    font.bold: !!queueRow.unread
-                    font.underline: !!queueRow.urgent
-                    elide: Text.ElideRight
-                    color: queueRow.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
-                }
-                Rectangle {
-                    visible: !!queueRow.mentioned
-                    Layout.preferredWidth: 9
-                    Layout.preferredHeight: 9
-                    radius: 4.5
-                    color: MobileTheme.senderText
-                }
+                onClicked: page.controller.activateQueueEntry(String(queueRow.channelId || ""), String(queueRow.threadId || ""))
             }
-            onClicked: page.controller.activateQueueEntry(String(channelId || ""), String(threadId || ""))
         }
         Label {
             anchors.centerIn: parent
