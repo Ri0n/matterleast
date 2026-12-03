@@ -4,6 +4,8 @@
 
 #include <QTimer>
 #include <QtMath>
+#include <QSet>
+#include "backend/PostRepository.h"
 
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendPost.h"
@@ -15,6 +17,7 @@ MobileTimelineModel::MobileTimelineModel(QObject* parent) : QAbstractListModel(p
 
 MobileTimelineModel::~MobileTimelineModel()
 {
+    _leases.clear();
     // Tear down callbacks while the geometry and model are still alive.
     if (_source) {
         disconnect(_source, nullptr, this, nullptr);
@@ -45,10 +48,11 @@ QHash<int, QByteArray> MobileTimelineModel::roleNames() const
     return {{KeyRole, "rowKey"}, {TopRole, "rowTop"}, {PayloadRole, "rowData"}};
 }
 
-void MobileTimelineModel::setSource(AbstractPostSource* source)
+void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository)
 {
-    if (_source == source)
+    if (_source == source && _repository == repository)
         return;
+    _leases.clear();
     if (_source) {
         disconnect(_source, nullptr, this, nullptr);
         delete _source.data();
@@ -56,6 +60,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source)
     beginResetModel();
     _rows.clear();
     _source = source;
+    _repository = repository;
     _requestPending = false;
     _tail = true;
     _offset = 0;
@@ -282,6 +287,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
 void MobileTimelineModel::refresh()
 {
     if (!_source || !_height || !_width) {
+        _leases.clear();
         reconcile({});
         return;
     }
@@ -306,6 +312,26 @@ void MobileTimelineModel::refresh()
             if (!id.isEmpty() && !payload.isEmpty())
                 next.append({id, _geometry.prefixHeight(i), std::move(payload)});
         }
+    }
+    // Keep only bodies represented by resident delegates leased. This lets
+    // the shared cache evict cold history and revalidate visible bodies.
+    QSet<QString> resident;
+    for (const auto& row : next) {
+        resident.insert(row.key);
+        if (!_repository)
+            continue;
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
+        if (!body)
+            continue;
+        auto lease = _leases.find(row.key);
+        if (lease == _leases.end() || lease->second.get() != body)
+            _leases.insert_or_assign(row.key, _repository->leasePost(*body));
+    }
+    for (auto it = _leases.begin(); it != _leases.end();) {
+        if (!resident.contains(it->first))
+            it = _leases.erase(it);
+        else
+            ++it;
     }
     reconcile(next);
     if (availabilityChanged)

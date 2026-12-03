@@ -268,6 +268,17 @@ ApplicationWindow {
                     TextArea {
                         id: editor
                         property bool initialized: false
+                        property bool editedLocally: false
+                        Connections {
+                            target: window.controller
+                            function onDraftChanged() {
+                                if (!editor.initialized || editor.editedLocally)
+                                    return
+                                editor.initialized = false
+                                editor.text = window.controller.draft()
+                                editor.initialized = true
+                            }
+                        }
                         placeholderText: qsTr("Message")
                         wrapMode: TextEdit.Wrap
                         enabled: window.controller.draftSupported
@@ -276,8 +287,10 @@ ApplicationWindow {
                             initialized = true
                         }
                         onTextChanged: {
-                            if (initialized)
+                            if (initialized) {
+                                editedLocally = true
                                 window.controller.saveDraft(text)
+                            }
                         }
                     }
                 }
@@ -289,6 +302,7 @@ ApplicationWindow {
                         if (window.controller.send(editor.text)) {
                             editor.initialized = false
                             editor.clear()
+                            editor.editedLocally = false
                             editor.initialized = true
                         }
                     }

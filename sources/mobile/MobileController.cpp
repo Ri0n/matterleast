@@ -19,7 +19,8 @@ namespace Mattermost {
 
 MobileController::MobileController(AccountManager& manager) : _manager(manager)
 {
-    _manager.registerRetirementParticipant(*this);
+    if (!_manager.registerRetirementParticipant(*this))
+        qFatal("Cannot register mobile session retirement participant");
     connect(&_manager, &AccountManager::sessionRetirementRequested, this,
         [this](Account* account, Backend* backend) {
             if (_account == account)
@@ -36,6 +37,10 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
             scheduleChannels();
     };
     connect(&_sidebar, &SidebarChannelSources::catalogReady, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::teamMembershipChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
@@ -67,7 +72,14 @@ MobileController::~MobileController()
 QAbstractItemModel* MobileController::accounts() const { return &_manager.listModel(); }
 QString MobileController::accountId() const { return _account ? _account->id() : QString(); }
 QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }
-QString MobileController::channelTitle() const { return _channel ? _channel->display_name : QString(); }
+QString MobileController::channelTitle() const
+{
+    if (!_channel || !_account)
+        return {};
+    if (_channel->type == BackendChannel::directChannel)
+        return _account->storage()->getUserDisplayNameByUserId(_channel->name);
+    return _channel->display_name.isEmpty() ? _channel->name : _channel->display_name;
+}
 QString MobileController::server() const
 {
     return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
@@ -95,8 +107,12 @@ void MobileController::setStatus(const QString& status, bool busy)
 
 void MobileController::login(const QString& address, const QString& user, const QString& password)
 {
-    if (_busy || _manager.invalidCatalog())
+    if (_busy)
         return;
+    if (_manager.invalidCatalog()) {
+        setStatus(tr("Account configuration could not be loaded."));
+        return;
+    }
     BackendLoginData credentials;
     credentials.domain = address.trimmed();
     if (!credentials.domain.contains(QStringLiteral("://")))
@@ -149,6 +165,8 @@ void MobileController::bindAccount(Account* account)
     if (account) {
         _accountContext = new QObject(this);
         _sidebar.watchAccount(*account);
+        connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
+                &MobileController::draftChanged);
         connect(account, &Account::stateChanged, _accountContext, [this] {
             emit accountChanged();
             scheduleChannels();
@@ -201,6 +219,8 @@ void MobileController::refreshChannels()
     QVariantList next;
     if (_account) {
         auto& storage = *_account->storage();
+        for (auto& entry : storage.teams)
+            _sidebar.observeTeam(_account->id(), entry.second);
         const auto& conversations = _account->conversations();
         for (auto* channel : storage.channels) {
             if (!channel || channel->delete_at || storage.channelMembershipUnconfirmed(channel->id))
@@ -239,7 +259,7 @@ void MobileController::openChannel(const QString& id)
     if (!_account || id.isEmpty())
         return;
     auto* channel = _account->storage()->getChannelById(id);
-    if (!channel || _account->storage()->channelMembershipUnconfirmed(id))
+    if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(id))
         return;
     if (_channel == channel)
         return;
@@ -251,9 +271,10 @@ void MobileController::openChannel(const QString& id)
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
     connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
     connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
-    _timeline.setSource(_account->createPostSource(*channel, {}, _timeline));
+    _timeline.setSource(_account->createPostSource(*channel, {}, _timeline), &_account->posts());
     setStatus({});
     emit channelChanged();
+    emit draftChanged();
     emit accountChanged();
 }
 
@@ -266,6 +287,7 @@ void MobileController::closeChannel(bool flush)
     delete _channelContext;
     _channelContext = nullptr;
     emit channelChanged();
+    emit draftChanged();
     emit accountChanged();
 }
 

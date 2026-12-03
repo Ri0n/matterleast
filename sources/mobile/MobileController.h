@@ -30,7 +30,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
-    Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY channelChanged)
+    Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
 public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
@@ -61,6 +61,7 @@ signals:
     void channelsChanged();
     void statusChanged();
     void loginSucceeded();
+    void draftChanged();
 
 private:
     void setStatus(const QString& status, bool busy = false);

@@ -1,0 +1,122 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#include <QtTest>
+#include <QSignalSpy>
+#include <memory>
+#include <vector>
+
+#include "backend/Storage.h"
+#include "backend/types/BackendPost.h"
+#include "mobile/MobileTimelineModel.h"
+
+using namespace Mattermost;
+
+namespace {
+
+class Source final : public AbstractPostSource
+{
+public:
+    Source(Storage& storage, int count, bool respond = true)
+        : storage_(storage), bodies_(count), respond_(respond) {}
+    int itemCount() const override { return int(bodies_.size()); }
+    bool isAvailable(int index) const override
+    {
+        return index >= 0 && index < itemCount() && bool(bodies_[index]);
+    }
+    BackendPost* postAt(int index) const override
+    {
+        return isAvailable(index) ? bodies_[index].get() : nullptr;
+    }
+    QString postIdAt(int index) const override
+    {
+        return index >= 0 && index < itemCount() ? QString::number(index) : QString();
+    }
+    int indexOfPost(const QString& id) const override
+    {
+        bool ok = false;
+        const int index = id.toInt(&ok);
+        return ok && index >= 0 && index < itemCount() ? index : -1;
+    }
+    void requestRange(int first, int last, RequestReason, quint64) override
+    {
+        ++requests;
+        requestedFirst = first;
+        requestedLast = last;
+        if (respond_) {
+            for (int index = first; index <= last; ++index) {
+                if (!isAvailable(index))
+                    bodies_[index] = std::make_shared<BackendPost>(QJsonObject{
+                        {"id", postIdAt(index)}, {"channel_id", "channel"},
+                        {"user_id", "other"}, {"message", postIdAt(index)},
+                        {"create_at", 1000 + index}}, storage_);
+            }
+            emit rangeAvailable(first, last);
+        }
+        emit rangeRequestFinished(first, last);
+    }
+    void append()
+    {
+        const int old = itemCount();
+        bodies_.push_back(nullptr);
+        emit itemsInserted(old, 1);
+    }
+    int requests = 0;
+    int requestedFirst = -1;
+    int requestedLast = -1;
+
+private:
+    Storage& storage_;
+    std::vector<std::shared_ptr<BackendPost>> bodies_;
+    bool respond_;
+};
+
+} // namespace
+
+class MobileTimelineTest final : public QObject
+{
+    Q_OBJECT
+private slots:
+    void boundedTailAndStickyMeasurement()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 10000);
+        QSignalSpy offset(&model, &MobileTimelineModel::offsetRequested);
+        model.setSource(source);
+        model.setViewport(0, 640, 360);
+        QTRY_VERIFY(model.rowCount() > 0);
+        QVERIFY(model.rowCount() <= 96);
+        QVERIFY(source->requestedFirst > 9900);
+        QCOMPARE(source->requestedLast, 9999);
+        const auto last = model.index(model.rowCount() - 1, 0);
+        QCOMPARE(model.data(last, MobileTimelineModel::KeyRole).toString(), QStringLiteral("9999"));
+        model.measure(QStringLiteral("9999"), 180, 360);
+        QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
+        source->append();
+        QTRY_COMPARE(model.data(model.index(model.rowCount()-1, 0),
+                                MobileTimelineModel::KeyRole).toString(), QStringLiteral("10000"));
+        QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
+        model.setSource(nullptr);
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(model.extent(), qreal(0));
+    }
+
+    void failedDemandDoesNotSpin()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1000, false);
+        model.setSource(source);
+        model.setViewport(0, 600, 360);
+        QTRY_COMPARE(source->requests, 1);
+        QTest::qWait(100);
+        QCOMPARE(source->requests, 1);
+        model.retryDemand();
+        QTRY_COMPARE(source->requests, 2);
+        QTest::qWait(100);
+        QCOMPARE(source->requests, 2);
+    }
+};
+
+QTEST_GUILESS_MAIN(MobileTimelineTest)
+#include "MobileTimelineTest.moc"

@@ -11,15 +11,23 @@ target_link_libraries(matterleast-mobile PRIVATE
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
+    QT_ANDROID_APP_NAME "MatterLeast"
     QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
 
 if(ANDROID)
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
-    set(_tls_dir "${MATTERLEAST_ANDROID_OPENSSL_DIR}/ssl_3/${CMAKE_ANDROID_ARCH_ABI}")
+    set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT _tls_abi)
+        set(_tls_abi "${ANDROID_ABI}")
+    endif()
+    set(_tls_dir "${MATTERLEAST_ANDROID_OPENSSL_DIR}/ssl_3/${_tls_abi}")
     if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
         message(FATAL_ERROR "Provide the locked Android OpenSSL checkout for Qt TLS")
     endif()
     set_property(TARGET matterleast-mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
-        "${_tls_dir}/libssl_3.so" "${_tls_dir}/libcrypto_3.so")
+        "${_tls_dir}/libcrypto_3.so" "${_tls_dir}/libssl_3.so")
+    set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
 endif()

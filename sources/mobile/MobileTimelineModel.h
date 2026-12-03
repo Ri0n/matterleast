@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QVariantMap>
 #include <QVector>
+#include <map>
+#include "backend/PostResidencyLease.h"
 
 #include "chat-area/AbstractPostSource.h"
 #include "long-list/LongListCore.h"
@@ -30,7 +32,7 @@ public:
     qreal extent() const { return qreal(_geometry.totalHeight()); }
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
     // Takes ownership of the view's source chain.
-    void setSource(AbstractPostSource* source);
+    void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
     void contentChanged();
     Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
     Q_INVOKABLE void measure(const QString& key, qreal height, qreal width);
@@ -61,6 +63,8 @@ private:
     QVariantMap payloadAt(int index) const;
 
     QPointer<AbstractPostSource> _source;
+    QPointer<PostRepository> _repository;
+    std::map<QString, PostResidencyLease> _leases;
     LongListCore _geometry;
     QVector<Row> _rows;
     qint64 _offset = 0;
