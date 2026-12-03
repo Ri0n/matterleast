@@ -80,8 +80,8 @@ void PublicChannelDirectory::openChannel(BackendChannel& channel,
 
 void PublicChannelDirectory::requestRange(int first, int last)
 {
-    if (!active_ || first < 0 || last < first) return;
-    if (searchMode_ || first >= pagedItemCount_) {
+    if (first < 0 || last < first) return;
+    if (!active_ || searchMode_ || first >= pagedItemCount_) {
         emit rangeFinished(first, last);
         return;
     }
@@ -124,6 +124,7 @@ void PublicChannelDirectory::loadPage(int page)
             for (const auto& value : values) {
                 const auto object = value.toObject();
                 if (BackendChannel::getChannelType(object) != BackendChannel::publicChannel
+                    || object.value(QStringLiteral("team_id")).toString() != self.team_->id
                     || object.value(QStringLiteral("id")).toString().isEmpty()
                     || offset >= PublicChannelsPerPage) continue;
                 self.pageStorage_.emplace_back(self.backend_.getStorage(), object);
@@ -248,6 +249,7 @@ void PublicChannelDirectory::enterSearchResults(const QJsonArray& results, quint
     for (const auto& value : results) {
         const auto object = value.toObject();
         if (BackendChannel::getChannelType(object) != BackendChannel::publicChannel
+            || !team_ || object.value(QStringLiteral("team_id")).toString() != team_->id
             || object.value(QStringLiteral("id")).toString().isEmpty()) continue;
         searchStorage_.emplace_back(backend_.getStorage(), object);
         searchChannels_.push_back(&searchStorage_.back());

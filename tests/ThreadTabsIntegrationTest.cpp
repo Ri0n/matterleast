@@ -40,6 +40,7 @@
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include "backend/AttachmentUploadService.h"
+#include "backend/PublicChannelDirectory.h"
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendChannel.h"
@@ -145,6 +146,11 @@ public:
     int delayMs = 0;
     int pollCommands = 0;
     int attachmentUploads = 0;
+    bool publicDirectoryFixture = false;
+    bool failPublicPage = false;
+    QList<int> publicPageRequests;
+    QStringList publicSearchTerms;
+    int publicSearchResponses = 0;
     QStringList postActionRequests;
     bool rejectPin = false;
     int replyCount = 3;
@@ -175,7 +181,9 @@ public:
                     const bool sidebarPut = !sidebarMutationSnapshot.isEmpty()
                         && input.startsWith("PUT ") && url.path().contains("/channels/categories");
                     QJsonDocument sidebarPayload;
-                    if (sidebarPut || url.path() == "/api/v4/files"
+                    const bool publicSearch = publicDirectoryFixture
+                        && url.path() == "/api/v4/teams/team/channels/search";
+                    if (sidebarPut || publicSearch || url.path() == "/api/v4/files"
                         || url.path() == "/api/v4/commands/execute") {
                         const int end = input.indexOf("\r\n\r\n");
                         int length = 0;
@@ -184,7 +192,7 @@ public:
                                 length = line.mid(line.indexOf(':') + 1).trimmed().toInt();
                         }
                         if (input.size() < end + 4 + length) return;
-                        if (sidebarPut) {
+                        if (sidebarPut || publicSearch) {
                             sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
                         }
                     }
@@ -196,7 +204,27 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
+                    if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
+                        const int page = QUrlQuery(url).queryItemValue("page").toInt();
+                        publicPageRequests.append(page);
+                        failed = failPublicPage;
+                        QJsonArray rows;
+                        const int count = page == 0 ? PublicChannelsPerPage : (page == 1 ? 3 : 0);
+                        for (int i = 0; i < count; ++i) {
+                            const auto id = QStringLiteral("public-%1").arg(page * PublicChannelsPerPage + i);
+                            rows.append(QJsonObject{{"id", id}, {"type", "O"},
+                                {"team_id", "team"}, {"display_name", id}});
+                        }
+                        body = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+                    } else if (publicSearch) {
+                        const auto term = sidebarPayload.object().value("term").toString();
+                        publicSearchTerms.append(term);
+                        body = QJsonDocument(QJsonArray{QJsonObject{
+                            {"id", term}, {"type", "O"}, {"team_id", "team"},
+                            {"display_name", term}}}).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/stats/member_count") {
+                        body = R"({"public-0":42,"fresh":17})";
+                    } else if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
                         body = R"({"trigger":"poll"})";
                     } else if (url.path() == "/api/v4/commands/execute") {
                         ++pollCommands;
@@ -365,10 +393,11 @@ public:
                     const QByteArray response = "HTTP/1.1 " + QByteArray(failed ? "500 Failed" : "200 OK")
                         + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
                         + QByteArray::number(body.size()) + "\r\n\r\n" + body;
-                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels] {
+                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels, publicSearch] {
                         socket->write(response);
                         socket->disconnectFromHost();
                         if (accountChannels) ++accountChannelResponses;
+                        if (publicSearch) ++publicSearchResponses;
                     });
                 });
             }
@@ -423,6 +452,71 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void publicChannelDirectoryOwnsRangeAndSearchWithoutWidgets()
+    {
+        Server server;
+        server.publicDirectoryFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("public-directory"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        backend.getStorage().addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* team = backend.getStorage().addTeam(
+            QJsonObject{{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        PublicChannelDirectory directory(backend, *team);
+        QSignalSpy completed(&directory, &PublicChannelDirectory::rangeFinished);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = true;
+        directory.requestRange(0, 20);
+        QTRY_COMPARE(completed.size(), 1);
+        QVERIFY(directory.failed());
+        QVERIFY(directory.hasMore());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = false;
+        directory.requestRange(0, 20);
+        directory.requestRange(15, 50);
+        QTRY_COMPARE(completed.size(), 3);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+        QCOMPARE(directory.itemCount(), 2 * PublicChannelsPerPage);
+        QVERIFY(!directory.failed());
+        QVERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 42);
+
+        directory.requestRange(PublicChannelsPerPage, 2 * PublicChannelsPerPage - 1);
+        QTRY_COMPARE(completed.size(), 4);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QVERIFY(!directory.hasMore());
+        QVERIFY(!directory.channelAt(PublicChannelsPerPage + 3));
+
+        server.delayMs = 750;
+        directory.setSearchText(QStringLiteral("stale"));
+        QTRY_COMPARE(server.publicSearchTerms.size(), 1);
+        server.delayMs = 0;
+        directory.setSearchText(QStringLiteral("fresh"));
+        QTRY_COMPARE(server.publicSearchResponses, 2);
+        QTRY_VERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("fresh"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 17);
+        QPointer<BackendChannel> oldSearchRow(directory.channelAt(0));
+
+        directory.setSearchText({});
+        QVERIFY(oldSearchRow.isNull());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        directory.requestRange(0, 20);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+
+        emit backend.sessionEnding();
+        QVERIFY(!directory.active());
+        QVERIFY(!directory.channelAt(0));
+    }
+
     void sharedPostActionsUseAccountStateAndWireIdentity()
     {
         Server server;
