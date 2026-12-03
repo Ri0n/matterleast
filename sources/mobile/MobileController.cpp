@@ -881,7 +881,6 @@ void MobileController::closeChannel(bool flush)
     _rootId.clear();
     _channelViewId.clear();
     _autocomplete = nullptr;
-    _completionTrigger.clear();
     delete _channelContext;
     _channelContext = nullptr;
     emit channelChanged();
@@ -1142,6 +1141,8 @@ void MobileController::activateRecoveredDraft(const QString& key)
         return;
     if (_importThread)
         _importThread->requestInterruption();
+    if (_autocomplete)
+        _autocomplete->clear();
     _recoveryId = entry.recoveryId;
     _emptyDraftQuote.clear();
     ++_composerRevision;
@@ -1156,6 +1157,8 @@ void MobileController::finishRecoveredDraft(const QString& context)
         return;
     if (_importThread)
         _importThread->requestInterruption();
+    if (_autocomplete)
+        _autocomplete->clear();
     _recoveryId.clear();
     _emptyDraftQuote.clear();
     ++_composerRevision;
@@ -1205,17 +1208,11 @@ QVariantMap MobileController::composerCompletion(const QString& text, int cursor
         cancelComposerCompletion(context);
         return {};
     }
-    _completionTrigger = triggers.at(range.ruleIndex);
-    _autocomplete->setQuery(_completionTrigger, range.query);
+    const auto trigger = triggers.at(range.ruleIndex);
+    _autocomplete->setQuery(trigger, range.query);
     QVariantList rows;
-    for (const auto& candidate : _autocomplete->candidates(_completionTrigger)) {
-        // Same case-insensitive contains filter as InteractiveTextEdit.
-        bool matches = range.query.isEmpty();
-        const QStringList keys = QStringList{candidate.displayText, candidate.insertText, candidate.detailText}
-            + candidate.filterKeys;
-        for (const auto& key : keys)
-            matches = matches || key.contains(range.query, Qt::CaseInsensitive);
-        if (matches)
+    for (const auto& candidate : _autocomplete->candidates(trigger)) {
+        if (textCompletionMatches(candidate.displayText, candidate.detailText, candidate.filterKeys, range.query))
             rows.append(QVariantMap{{QStringLiteral("label"), candidate.displayText},
                 {QStringLiteral("token"), candidate.insertText}, {QStringLiteral("detail"), candidate.detailText}});
     }
@@ -1227,7 +1224,6 @@ void MobileController::cancelComposerCompletion(const QString& context)
 {
     if (!_autocomplete || context != composerContext())
         return;
-    _completionTrigger.clear();
     _autocomplete->clear();
 }
 

@@ -204,7 +204,6 @@ private:
     QString _rootId;
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
-    QString _completionTrigger;
     QString _recoveryId;
     QString _emptyDraftQuote;
     QString _quoteLoadId;

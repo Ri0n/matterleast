@@ -378,6 +378,35 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                // Exercise the shared completion and Markdown commands in
+                // the actual Quick editor, without a mock data provider.
+                if (!editor()->setProperty("text", QStringLiteral("@ch"))
+                    || !editor()->setProperty("cursorPosition", 3)) {
+                    qWarning("Composer smoke: could not set completion prefix");
+                    app.exit(1);
+                    return;
+                }
+                const auto completion = controller.composerCompletion(QStringLiteral("@ch"), 3,
+                    controller.composerDraft().value("context").toString());
+                const auto rows = completion.value("rows").toList();
+                if (rows.isEmpty() || rows.first().toMap().value("token").toString() != QStringLiteral("channel")) {
+                    qWarning() << "Composer smoke: missing special mention" << completion;
+                    app.exit(1);
+                    return;
+                }
+                if (!QMetaObject::invokeMethod(editor(), "acceptCompletion", Q_ARG(QVariant, QVariant(QStringLiteral("channel"))))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("@channel "))) {
+                    app.exit(1);
+                    return;
+                }
+                if (!editor()->setProperty("text", QStringLiteral("bold"))
+                    || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 0), Q_ARG(int, 4))
+                    || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("bold"))))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
+                    qWarning("Composer smoke: Markdown formatting failed");
+                    app.exit(1);
+                    return;
+                }
                 controller.back();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.

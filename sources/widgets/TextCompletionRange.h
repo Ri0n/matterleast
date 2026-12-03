@@ -36,4 +36,16 @@ inline TextCompletionRange textCompletionRange(const QString& text, int cursor,
     }
     return {};
 }
+inline bool textCompletionMatches(const QString& label, const QString& detail,
+                                  const QStringList& filterKeys, const QString& query)
+{
+    if (query.isEmpty() || label.contains(query, Qt::CaseInsensitive)
+        || detail.contains(query, Qt::CaseInsensitive))
+        return true;
+    for (const auto& key : filterKeys) {
+        if (key.contains(query, Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+}
 } // namespace Mattermost

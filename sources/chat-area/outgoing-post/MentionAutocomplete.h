@@ -49,6 +49,7 @@ private:
         QString displayName;
         QString purpose;
     };
+    void bindSession();
     QString teamContextId() const;
     Backend* session() const;
     QVector<ComposerCompletionCandidate> mentionCandidates(const QString& query) const;
@@ -59,6 +60,7 @@ private:
     QString _trigger;
     QString _query;
     quint64 _generation = 0;
+    QMetaObject::Connection _groupsConnection;
     QVector<UserAutocompleteProfile> _remoteInChannel;
     QVector<UserAutocompleteProfile> _remoteOutOfChannel;
     QVector<MentionGroup> _remoteGroups;

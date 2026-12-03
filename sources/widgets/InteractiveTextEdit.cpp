@@ -24,27 +24,6 @@ constexpr int CompletionPopupDelayMs = 300;
 constexpr int CompletionMaximumVisibleItems = 8;
 constexpr int CompletionMinimumWidth = 280;
 
-bool completionCandidateMatches(
-    const InteractiveTextEdit::CompletionCandidate& candidate,
-    const QString& query)
-{
-    if (query.isEmpty()) {
-        return true;
-    }
-
-    if (candidate.displayText.contains(query, Qt::CaseInsensitive)
-        || candidate.detailText.contains(query, Qt::CaseInsensitive)) {
-        return true;
-    }
-
-    for (const QString& key : candidate.filterKeys) {
-        if (key.contains(query, Qt::CaseInsensitive)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool isModifierKey(int key)
 {
     switch (key) {
@@ -255,7 +234,7 @@ void InteractiveTextEdit::rebuildCompletionModel(
         const QString insertText = candidate.insertText.isEmpty()
             ? candidate.displayText : candidate.insertText;
         if (candidate.displayText.isEmpty() || insertText.isEmpty()
-            || !completionCandidateMatches(candidate, query)) {
+            || !textCompletionMatches(candidate.displayText, candidate.detailText, candidate.filterKeys, query)) {
             continue;
         }
 

@@ -99,14 +99,36 @@ ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& cha
       _changed(std::move(changed))
 {
     connect(&account, &Account::sessionChanged, this, [this](Backend*) {
-        ++_generation;
-        _remoteInChannel.clear();
-        _remoteOutOfChannel.clear();
-        _remoteGroups.clear();
-        _remoteChannels.clear();
+        const auto trigger = _trigger;
+        const auto query = _query;
+        clear();
+        bindSession();
+        setQuery(trigger, query);
         if (_changed)
             _changed();
     });
+    bindSession();
+}
+
+void ComposerAutocomplete::bindSession()
+{
+    disconnect(_groupsConnection);
+    const auto team = teamContextId();
+    const QPointer<Backend> transport(session());
+    if (!transport || team.isEmpty())
+        return;
+    auto& service = MentionGroupService::instance(*transport);
+    const QPointer<ComposerAutocomplete> guard(this);
+    const auto refresh = [guard, transport] {
+        if (guard && transport && guard->session() == transport.data() && guard->_changed)
+            guard->_changed();
+    };
+    _groupsConnection = connect(&service, &MentionGroupService::groupsChanged, this,
+        [guard, transport, refresh, team](const QString& changedTeam) {
+            if (changedTeam == team && guard && transport && guard->session() == transport.data())
+                MentionGroupService::instance(*transport).ensureTeamGroups(team, refresh);
+        });
+    service.ensureTeamGroups(team, refresh);
 }
 
 Backend* ComposerAutocomplete::session() const

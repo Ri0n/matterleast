@@ -51,9 +51,7 @@
 #include "outgoing-post/MentionAutocomplete.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
-#include "backend/MentionGroupService.h"
 #include "backend/Storage.h"
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
@@ -398,23 +396,7 @@ void ChatArea::bindComposerSession(QObject& context)
         });
     }
 
-    auto& groups = MentionGroupService::instance(*transport);
-    const QPointer<OutgoingPostCreator> editor(ui->outgoingPostCreator);
-    const QPointer<Backend> requestSession(transport);
-    const QPointer<ChatArea> guard(this);
-    connect(&groups, &MentionGroupService::groupsChanged, &context,
-        [guard, requestSession, editor](const QString& changedTeamId) {
-            if (!guard || !requestSession || guard->session() != requestSession.data()
-                || changedTeamId != guard->teamContextId()) return;
-            MentionGroupService::instance(*requestSession).ensureTeamGroups(changedTeamId,
-                [guard, requestSession, editor] {
-                    if (guard && requestSession && guard->session() == requestSession.data() && editor)
-                        editor->refreshCompletions();
-                });
-        });
-    const QString teamId = teamContextId();
-    if (!teamId.isEmpty()) groups.ensureTeamGroups(teamId);
-    if (editor) editor->refreshCompletions();
+
 }
 
 } // namespace Mattermost
