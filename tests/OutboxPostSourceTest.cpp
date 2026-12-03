@@ -2,13 +2,20 @@
 #include <vector>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtTest>
 
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/DraftService.h"
+#include "backend/PostProps.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -94,6 +101,12 @@ public:
         emit rangeAvailable(itemCount() - 1, itemCount() - 1);
     }
 
+    void appendGap()
+    {
+        posts_.push_back(nullptr);
+        emit itemCountChanged(itemCount());
+    }
+
     void removeFirstByRemap()
     {
         const int previousCount = itemCount();
@@ -141,6 +154,122 @@ private slots:
             QStringLiteral("Uploading attachment…"));
     }
 
+    void messageSubmissionSnapshotsQuoteAndMetadata()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("quote-test-user")},
+            {QStringLiteral("username"), QStringLiteral("quote-test-user")}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        auto* quoted = channel.addPost(postJson(QStringLiteral("quoted"), 1000));
+        QVERIFY(quoted);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        outbox.setBackend(&backend);
+        QJsonObject metadata{{QStringLiteral("priority"), QJsonObject{
+            {QStringLiteral("priority"), QStringLiteral("important")}}}};
+        const QString id = QStringLiteral("pending-quoted-metadata");
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("reply"), {}, {},
+                                      quoted->id, id, metadata), id);
+        const auto* pending = outbox.pendingPost(id);
+        QVERIFY(pending);
+        QCOMPARE(pending->metadata, metadata);
+        QCOMPARE(pending->props.value(QString::fromLatin1(PostProps::ReplyToPostId)).toString(), quoted->id);
+        QVERIFY(pending->wireMessage.startsWith(QLatin1Char('>')));
+        QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
+        metadata = QJsonObject{};
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("changed"), {}, {}, {}, id, metadata), id);
+        QVERIFY(!pending->metadata.isEmpty());
+        QVERIFY(pending->wireMessage.endsWith(QStringLiteral("reply")));
+        QVERIFY(outbox.cancel(id));
+    }
+
+    void generatedFilesSurviveHandoffAndAreRemovedOnDurableCancellation()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {"id", "managed-file-user"}, {"username", "managed-file-user"}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        outbox.setBackend(&backend);
+
+        const QString managed = AttachmentUploadService::newClipboardFilePath();
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(managed));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString external = directory.filePath(QFileInfo(managed).fileName());
+        QVERIFY(!AttachmentUploadService::isManagedLocalFile(external));
+        for (const auto& path : {managed, external}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("image"), qint64(5));
+        }
+
+        const QString id = outbox.newPendingPostId();
+        QVERIFY(!id.isEmpty());
+        QVERIFY(id != outbox.newPendingPostId());
+        QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
+            {{QString(), managed, QStringLiteral("file-1")},
+             {QString(), external, QStringLiteral("file-2")}}, {}, {}, id), id);
+        QVERIFY(QFile::exists(managed));
+        QVERIFY(outbox.cancel(id));
+        QVERIFY(!QFile::exists(managed));
+        QVERIFY(QFile::exists(external));
+    }
+
+    void startupPruningPreservesEveryDurableReferenceAndUnknownFiles()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QDir root(temporary.path());
+        QVERIFY(root.mkpath(QStringLiteral("drafts")));
+        QVERIFY(root.mkpath(QStringLiteral("outbox")));
+        QVERIFY(root.mkpath(QStringLiteral("clipboard-attachments")));
+        QVERIFY(root.mkpath(QStringLiteral("voice-recordings")));
+        const QString draftFile = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-11111111-1111-1111-1111-111111111111.png"));
+        const QString pendingFile = root.filePath(QStringLiteral("voice-recordings/voice-22222222-2222-2222-2222-222222222222.ogg"));
+        const QString orphan = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-33333333-3333-3333-3333-333333333333.png"));
+        const QString recent = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-44444444-4444-4444-4444-444444444444.png"));
+        const QString external = root.filePath(QStringLiteral("clipboard-attachments/user-document.png"));
+        const auto cutoff = QDateTime::currentDateTimeUtc().addDays(-7);
+        for (const auto& path : {draftFile, pendingFile, orphan, recent, external}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("x"), qint64(1));
+            QVERIFY(file.flush());
+            if (path != recent)
+                QVERIFY(file.setFileTime(cutoff.addDays(-1), QFileDevice::FileModificationTime));
+        }
+
+        auto writeStore = [&](const QString& path, const QString& collection, const QString& reference) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const QJsonObject record{{"attachment_paths", QJsonArray{reference}}};
+            QVERIFY(file.write(QJsonDocument(QJsonObject{{"version", 2},
+                {collection, QJsonArray{record}}}).toJson()) > 0);
+        };
+        writeStore(root.filePath(QStringLiteral("drafts/account-one.json")), QStringLiteral("drafts"), draftFile);
+        writeStore(root.filePath(QStringLiteral("outbox/account-two.json")), QStringLiteral("posts"), pendingFile);
+        const QString broken = root.filePath(QStringLiteral("drafts/other-account.json"));
+        {
+            QFile file(broken);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("{broken") > 0);
+        }
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 0);
+        QVERIFY(QFile::exists(orphan));
+        QVERIFY(QFile::remove(broken));
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 1);
+        QVERIFY(!QFile::exists(orphan));
+        QVERIFY(QFile::exists(draftFile));
+        QVERIFY(QFile::exists(pendingFile));
+        QVERIFY(QFile::exists(recent));
+        QVERIFY(QFile::exists(external));
+    }
+
     void authoritativeRowsInsertBeforePendingTail()
     {
         Backend backend;
@@ -155,7 +284,10 @@ private slots:
         FakePostSource raw(backend.getStorage());
         raw.appendCoarse(QStringLiteral("server-a"), 1000);
 
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         OutboxPostSource source(
             raw, service, channel.id, QString(), &backend);
 
@@ -201,6 +333,64 @@ private slots:
         QCOMPARE(source.indexOfPost(pendingId), -1);
     }
 
+    void sharedTimelineQueriesExcludeOptimisticRowsAndSparseBodies()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("me-timeline-query")},
+            {QStringLiteral("username"), QStringLiteral("me-timeline-query")}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        FakePostSource raw(backend.getStorage());
+        raw.appendCoarse(QStringLiteral("server-a"), 1000);
+        raw.appendGap();
+        raw.appendCoarse(QStringLiteral("server-z"), 2000);
+        raw.appendCoarse(QStringLiteral("server-b"), 2000);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
+        const QString pending = service.enqueue(channel, QStringLiteral("pending"), {}, {}, {},
+                                                QStringLiteral("pending-timeline-query"));
+        QVERIFY(!pending.isEmpty());
+        OutboxPostSource source(raw, service, channel.id, QString());
+
+        QCOMPARE(source.authoritativeItemCount(), 4);
+        QCOMPARE(source.unreadCountAfter(10, QStringLiteral("server-a")), quint64(3));
+        QCOMPARE(source.unreadCountAfter(10, pending), quint64(10));
+        QCOMPARE(source.unreadCountAfter(10, QStringLiteral("server-b")), quint64(0));
+        QCOMPARE(source.firstUnreadIndex(3, QStringLiteral("server-a"), {}), 1);
+        QCOMPARE(source.firstUnreadIndex(3, {}, QStringLiteral("server-z")), 2);
+        QCOMPARE(source.firstUnreadIndex(2, {}, pending), 2);
+        QCOMPARE(source.firstUnreadIndex(0, {}, {}), -1);
+        QVERIFY(!source.previousAvailablePost(2));
+        QVERIFY(source.previousAvailablePost(3));
+        QCOMPARE(source.previousAvailablePost(3)->id, QStringLiteral("server-z"));
+
+        int index = -1;
+        auto* newest = source.newestAuthoritativePost({0, 1, 2, 3, 4},
+            [](int) { return true; }, index);
+        QVERIFY(newest);
+        QCOMPARE(newest->id, QStringLiteral("server-z"));
+        QCOMPARE(index, 2);
+        newest = source.newestAuthoritativePost({0, 1, 2, 3, 4},
+            [](int row) { return row != 2; }, index);
+        QVERIFY(newest);
+        QCOMPARE(newest->id, QStringLiteral("server-b"));
+        QCOMPARE(index, 3);
+        QVERIFY(!source.newestAuthoritativePost({1, 4}, [](int) { return true; }, index));
+        QCOMPARE(index, -1);
+
+        const auto first = source.nextAvailableRun(0, 4);
+        QCOMPARE(first.first, 0);
+        QCOMPARE(first.second, 0);
+        const auto rest = source.nextAvailableRun(1, 4, [](int row) { return row < 4; });
+        QCOMPARE(rest.first, 2);
+        QCOMPARE(rest.second, 3);
+        const auto none = source.nextAvailableRun(0, 4, [](int) { return false; });
+        QCOMPARE(none.first, -1);
+        QVERIFY(service.cancel(pending));
+    }
+
     void remapMovesPendingTailWithTheAuthoritativeCount()
     {
         Backend backend;
@@ -212,7 +402,10 @@ private slots:
         FakePostSource raw(backend.getStorage());
         raw.appendCoarse(QStringLiteral("server-a"), 1000);
         raw.appendCoarse(QStringLiteral("server-b"), 2000);
-        auto& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         const QString pending = service.enqueue(channel, QStringLiteral("pending"), {}, {}, {},
                                                 QStringLiteral("pending-remap"));
         OutboxPostSource source(raw, service, channel.id, QString());
@@ -246,7 +439,10 @@ private slots:
         FakePostSource raw(backend.getStorage());
         raw.appendCoarse(QStringLiteral("server-a"), 1000);
 
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         OutboxPostSource source(
             raw, service, channel.id, QString(), &backend);
 
@@ -296,7 +492,10 @@ private slots:
             true);
         BackendChannel channel(backend.getStorage(), channelJson());
 
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         service.setVisibilityPredicate(
             channel.id,
             QString(),
@@ -349,7 +548,10 @@ private slots:
             true);
         BackendChannel channel(backend.getStorage(), channelJson());
 
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         const QString first = service.enqueue(
             channel, QStringLiteral("first"), {}, {}, {},
             QStringLiteral("pending-first"));
@@ -400,7 +602,10 @@ private slots:
         attachment.path = QStringLiteral("/tmp/example.png");
         attachment.fileId = QStringLiteral("file-id");
 
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         const QString pendingId = service.enqueue(
             channel,
             QStringLiteral("text with upload"),
@@ -433,7 +638,10 @@ private slots:
         BackendChannel channel(backend.getStorage(), channelJson());
 
         FakePostSource raw(backend.getStorage());
-        PendingPostService& service = PendingPostService::instance(backend);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService service(backend.getStorage(), drafts);
+        service.setBackend(&backend);
         OutboxPostSource source(
             raw, service, channel.id, QString(), &backend);
 
@@ -468,5 +676,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(OutboxPostSourceTest)
+QTEST_GUILESS_MAIN(OutboxPostSourceTest)
 #include "OutboxPostSourceTest.moc"

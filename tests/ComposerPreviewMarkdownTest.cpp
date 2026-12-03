@@ -26,6 +26,25 @@ private slots:
         QCOMPARE(prepared.markdown.count(QStringLiteral("![")), 1);
     }
 
+    void restoredInlineReferencesUseNewUploadIdsAndOriginalOrder()
+    {
+        const OutgoingAttachmentItem first{QStringLiteral("aabb-1234"), QStringLiteral("/tmp/a.png")};
+        const OutgoingAttachmentItem second{QStringLiteral("bbcc-1234"), QStringLiteral("/tmp/b.png")};
+        const QString stored = LocalAttachmentMarkdown::image(QStringLiteral("second"),
+                QStringLiteral("dead-1234"), 1) + QLatin1Char('\n')
+            + LocalAttachmentMarkdown::image(QStringLiteral("first"), QStringLiteral("beef-1234"), 0);
+        const auto rebound = LocalAttachmentMarkdown::rebindForEditor(stored, {first.id, second.id});
+        const auto prepared = ComposerPreviewMarkdown::prepare(rebound, {first, second});
+        QCOMPARE(prepared.imagePaths.value(first.id), first.path);
+        QCOMPARE(prepared.imagePaths.value(second.id), second.path);
+        QVERIFY(prepared.markdown.startsWith(QStringLiteral("![second](/api/v4/files/bbcc-1234)")));
+        QString wire, error;
+        QVERIFY(LocalAttachmentMarkdown::resolveForDelivery(rebound,
+            {QStringLiteral("file-a"), QStringLiteral("file-b")}, wire, error));
+        QCOMPARE(wire, QStringLiteral("![second](/api/v4/files/file-b)\n![first](/api/v4/files/file-a)"));
+        QVERIFY(!LocalAttachmentMarkdown::resolveForDelivery(rebound, {QStringLiteral("file-a")}, wire, error));
+    }
+
     void pastedClipboardImagesAppearWithoutInlineMarkdown()
     {
         const OutgoingAttachmentItem image {

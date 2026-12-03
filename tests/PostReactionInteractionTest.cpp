@@ -18,8 +18,10 @@
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/PostListWidget.h"
 #include "chat-area/post/ReactionChipStyle.h"
 #include "chat-area/post/reactions/PostReaction.h"
@@ -42,20 +44,22 @@ class PostReactionInteractionTest : public QObject
 private slots:
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("hello")},
             }, storage);
+        auto& post = *postOwner;
 
         HoverTestList list;
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(backend, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr);
         row->resize(400, 140);
         row->move(0, 10);
         row->show();
@@ -85,28 +89,31 @@ private slots:
 
     void oneFloatingToolbarFollowsTheHoveredPost()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost first(
+        auto firstOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("first")},
             }, storage);
-        BackendPost second(
+        auto& first = *firstOwner;
+        auto secondOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("fffffggggghhhhhiiiiijjjjj")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 2},
                 {QStringLiteral("message"), QStringLiteral("second")},
             }, storage);
+        auto& second = *secondOwner;
 
         HoverTestList list;
         list.resize(450, 360);
         list.show();
-        auto* one = new PostWidget(backend, first, list.viewport(), nullptr, nullptr);
-        auto* two = new PostWidget(backend, second, list.viewport(), nullptr, nullptr);
+        auto* one = new PostWidget(account, first, list.viewport(), nullptr);
+        auto* two = new PostWidget(account, second, list.viewport(), nullptr);
         one->resize(400, 100);
         two->resize(400, 100);
         two->move(0, 120);
@@ -154,15 +161,17 @@ private slots:
             ~PaletteRestore() { qApp->setPalette(original); }
         } restore {qApp->palette()};
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("aaaaabbbbbcccccdddddeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
                 {QStringLiteral("create_at"), 1},
                 {QStringLiteral("message"), QStringLiteral("hello")},
             }, storage);
+        auto& post = *postOwner;
 
         QPalette first = restore.original;
         first.setColor(QPalette::WindowText, Qt::white);
@@ -174,7 +183,7 @@ private slots:
         list.viewport()->setBackgroundRole(QPalette::Base);
         list.resize(450, 350);
         list.show();
-        auto* row = new PostWidget(backend, post, list.viewport(), nullptr, nullptr);
+        auto* row = new PostWidget(account, post, list.viewport(), nullptr);
         row->resize(400, 140);
         row->show();
         QApplication::processEvents();
@@ -225,8 +234,9 @@ private slots:
 
     void reactionCountTracksInheritedChatFont()
     {
-        Backend backend;
-        PostReactionList list(backend);
+        Storage storage;
+        EmojiRegistry registry;
+        PostReactionList list(storage, registry);
         list.addReaction(QStringLiteral("eyes"), QString::fromUtf8("👀"),
                          BackendPostReaction {QStringLiteral("Alice")});
 
@@ -305,7 +315,8 @@ private slots:
 
     void serverEmojiNameRemainsReactionIdentity()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("zzzzzzzzzzzzzzzzzzzzzzzzzz");
@@ -323,12 +334,12 @@ private slots:
         // reaction identity being replaced by EmojiInfo's canonical name.
         const QString wireName = QStringLiteral("thumbsup");
         const auto presentation =
-            backend.emojiRegistry().resolveByName(wireName);
+            account.emojiRegistry().resolveByName(wireName);
         QVERIFY(presentation);
         QCOMPARE(presentation->name, QStringLiteral("+1"));
         QVERIFY(presentation->name != wireName);
 
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("yyyyyyyyyyyyyyyyyyyyyyyyyy")},
                 {QStringLiteral("channel_id"), QStringLiteral("xxxxxxxxxxxxxxxxxxxxxxxxxx")},
@@ -347,6 +358,7 @@ private slots:
                  }},
             },
             storage);
+        auto& post = *postOwner;
 
         auto reaction = post.reactions.find(wireName);
         QVERIFY(reaction != post.reactions.end());
@@ -354,7 +366,7 @@ private slots:
         QVERIFY(post.hasReaction(userId, wireName));
         QVERIFY(!post.hasReaction(userId, presentation->name));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         auto* chip = widget.findChild<PostReaction*>();
         QVERIFY(chip);
         QVERIFY2(chip->toolTip().startsWith(wireName + QStringLiteral("  ")),
@@ -367,7 +379,8 @@ private slots:
 
     void customReactionSurvivesUntilEmojiRegistration()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("dddddddddddddddddddddddddd");
@@ -383,7 +396,7 @@ private slots:
 
         const QString customName =
             QStringLiteral("matterleast_pending_reaction_regression");
-        QVERIFY(!backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(!account.emojiRegistry().resolveByName(customName));
 
         QJsonArray reactionArray {
             QJsonObject {
@@ -395,7 +408,7 @@ private slots:
                 {QStringLiteral("emoji_name"), customName},
             },
         };
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("eeeeeeeeeeeeeeeeeeeeeeeeee")},
                 {QStringLiteral("channel_id"), QStringLiteral("ffffffffffffffffffffffffff")},
@@ -406,6 +419,7 @@ private slots:
                  QJsonObject {{QStringLiteral("reactions"), reactionArray}}},
             },
             storage);
+        auto& post = *postOwner;
 
         QCOMPARE(static_cast<int>(post.reactions.size()), 2);
         auto customReaction = post.reactions.find(customName);
@@ -413,8 +427,8 @@ private slots:
         QCOMPARE(customReaction->second, BackendPostReaction {userId});
         QVERIFY(post.hasReaction(userId, customName));
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
-        PostWidget secondWidget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
+        PostWidget secondWidget(account, post, nullptr, nullptr);
         auto* list = widget.findChild<PostReactionList*>();
         auto* secondList = secondWidget.findChild<PostReactionList*>();
         QVERIFY2(list,
@@ -447,9 +461,9 @@ private slots:
 
         // Registration can happen later through either the eager /emoji load or
         // CustomEmojiService. The existing post/widget must adopt it in place.
-        backend.emojiRegistry().addCustomEmoji(customName, imagePath);
+        account.emojiRegistry().addCustomEmoji(customName, imagePath);
 
-        QVERIFY(backend.emojiRegistry().resolveByName(customName));
+        QVERIFY(account.emojiRegistry().resolveByName(customName));
         customReaction = post.reactions.find(customName);
         QVERIFY(customReaction != post.reactions.end());
         QCOMPARE(customReaction->second, BackendPostReaction {userId});
@@ -486,7 +500,8 @@ private slots:
 
     void largeCustomReactionUsesSmoothedImageSource()
     {
-        Backend backend;
+        Storage storage;
+        EmojiRegistry registry;
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         QImage image(64, 64, QImage::Format_ARGB32);
@@ -499,11 +514,11 @@ private slots:
         const QString source = directory.filePath(QStringLiteral("jagged.png"));
         QVERIFY(image.save(source, "PNG"));
         const QString name = QStringLiteral("smoothed_reaction_test");
-        backend.emojiRegistry().addCustomEmoji(name, source);
-        const auto presentation = backend.emojiRegistry().resolveByName(name);
+        registry.addCustomEmoji(name, source);
+        const auto presentation = registry.resolveByName(name);
         QVERIFY(presentation);
 
-        PostReaction chip(backend, name, presentation->unicodeString,
+        PostReaction chip(storage, registry, name, presentation->unicodeString,
                           BackendPostReaction {}, nullptr);
         const QLabel* label = chip.findChild<QLabel*>(QStringLiteral("emoji"));
         QVERIFY(label);
@@ -552,7 +567,8 @@ private slots:
 
     void liveReactionUpdateCommitsPostGeometry()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         Storage& storage = backend.getStorage();
 
         const QString userId = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -566,7 +582,7 @@ private slots:
         QVERIFY(user);
         user->isLoginUser = true;
 
-        BackendPost post(
+        auto postOwner = std::make_shared<BackendPost>(
             QJsonObject {
                 {QStringLiteral("id"), QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbb")},
                 {QStringLiteral("channel_id"), QStringLiteral("cccccccccccccccccccccccccc")},
@@ -575,8 +591,9 @@ private slots:
                 {QStringLiteral("message"), QStringLiteral("hello")},
             },
             storage);
+        auto& post = *postOwner;
 
-        PostWidget widget(backend, post, nullptr, nullptr, nullptr);
+        PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(480, widget.sizeHint().height());
         widget.show();
         QApplication::processEvents();
@@ -604,8 +621,9 @@ private slots:
 
     void secondChipIsOneClickableHitTarget()
     {
-        Backend backend;
-        PostReactionList list(backend);
+        Storage storage;
+        EmojiRegistry registry;
+        PostReactionList list(storage, registry);
         list.addReaction(QStringLiteral("thumbsup"), QString::fromUtf8("👍"),
                          BackendPostReaction {QStringLiteral("Alice")});
         list.addReaction(QStringLiteral("eyes"), QString::fromUtf8("👀"),

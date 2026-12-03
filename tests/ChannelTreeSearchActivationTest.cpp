@@ -2,13 +2,15 @@
 
 #include <QItemSelectionModel>
 #include <QJsonObject>
-#include <QPixmap>
 #include <QStackedWidget>
 
+#include "AvatarTestData.h"
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "AccountTestSession.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendPost.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 
@@ -21,7 +23,8 @@ class ChannelTreeSearchActivationTest : public QObject
 private slots:
     void filteredDmAndGmKeepSelectionUntilFilterClears()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("search"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         const QString selfId = QStringLiteral("self-user");
         const QString peerId = QStringLiteral("remote-user");
@@ -37,8 +40,8 @@ private slots:
             {QStringLiteral("last_name"), QStringLiteral("Person")},
         });
         QVERIFY(peer);
-        QPixmap avatar(4, 4);
-        avatar.fill(Qt::transparent);
+        const auto avatar = makeAvatarTestData(Qt::transparent, 4);
+        QVERIFY(!avatar.isNull());
         self->avatar = avatar;
         peer->avatar = avatar;
 
@@ -75,21 +78,23 @@ private slots:
         SidebarTeamState state;
         state.order.append(dm.id);
         state.categories.insert(dm.id, dm);
-        SidebarService& sidebar = SidebarService::instance(backend);
+        ConversationsManager& sidebar = account.conversations();
         sidebar.applyLocalTeamState(teamId, state);
 
         ChannelTree tree;
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         tree.setConversationSearchTerm(QStringLiteral("searchable"));
 
-        const auto findRow = [&tree](const QString& id) -> QTreeWidgetItem* {
+        const auto findRow = [&tree](const QString& id) -> SidebarTreeNode* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                QTreeWidgetItem* teamRow = tree.topLevelItem(i);
+                SidebarTreeNode* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    QTreeWidgetItem* categoryRow = teamRow->child(j);
+                    SidebarTreeNode* categoryRow = teamRow->childNode(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        QTreeWidgetItem* row = categoryRow->child(k);
-                        if (row->data(0, ChannelTree::ItemIdRole).toString() == id) {
+                        SidebarTreeNode* row = categoryRow->childNode(k);
+                        if (row->data(ChannelTree::ItemIdRole).toString() == id) {
                             return row;
                         }
                     }
@@ -97,21 +102,21 @@ private slots:
             }
             return nullptr;
         };
-        QTreeWidgetItem* dmRow = findRow(channelId);
-        QTreeWidgetItem* gmRow = findRow(groupId);
+        SidebarTreeNode* dmRow = findRow(channelId);
+        SidebarTreeNode* gmRow = findRow(groupId);
         QVERIFY(dmRow);
         QVERIFY(gmRow);
         const auto visibleSearchIds = [&tree] {
             QStringList ids;
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
-                QTreeWidgetItem* teamRow = tree.topLevelItem(i);
+                SidebarTreeNode* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    QTreeWidgetItem* categoryRow = teamRow->child(j);
+                    SidebarTreeNode* categoryRow = teamRow->childNode(j);
                     for (int k = 0; k < categoryRow->childCount(); ++k) {
-                        QTreeWidgetItem* row = categoryRow->child(k);
-                        if (row->data(0, ChannelTree::ItemKindRole).toInt()
-                                == ChannelTree::ChannelItemKind && !row->isHidden()) {
-                            ids.push_back(row->data(0, ChannelTree::ItemIdRole)
+                        SidebarTreeNode* row = categoryRow->childNode(k);
+                        if (row->data(ChannelTree::ItemKindRole).toInt()
+                                == ChannelTree::ChannelItemKind && !tree.isNodeHidden(row)) {
+                            ids.push_back(row->data(ChannelTree::ItemIdRole)
                                               .toString());
                         }
                     }
@@ -136,7 +141,7 @@ private slots:
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), dmRow);
         QVERIFY(!category->channelIds.contains(channelId));
-        QVERIFY(dmRow->treeWidget() == &tree);
+        QVERIFY(dmRow->ownerModel() == tree.sidebarModel());
         QCOMPARE(visibleSearchIds(), initialRows);
 
         tree.setCurrentItem(gmRow, 0, QItemSelectionModel::ClearAndSelect);
@@ -145,24 +150,23 @@ private slots:
         QCOMPARE(tree.currentItem(), gmRow);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), gmRow);
-        QCOMPARE(tree.currentItem()->data(0, ChannelTree::ItemIdRole).toString(),
+        QCOMPARE(tree.currentItem()->data(ChannelTree::ItemIdRole).toString(),
                  groupId);
         QVERIFY(!category->channelIds.contains(groupId));
-        QVERIFY(gmRow->treeWidget() == &tree);
+        QVERIFY(gmRow->ownerModel() == tree.sidebarModel());
         QCOMPARE(visibleSearchIds(), initialRows);
 
         // This test deliberately has no ChatArea stack: it checks the real
-        // QTreeWidget selection model without initializing chat/network UI.
-        // Simulate ChatArea::onActivate() setting the backend's active channel
-        // before clearing search, which must admit the currently opened GM.
-        backend.setCurrentChannel(*group);
+        // QTreeView selection model without initializing chat/network UI.
+        // Clearing search does not admit an old conversation.
         tree.setConversationSearchTerm(QString());
-        QVERIFY(category->channelIds.contains(groupId));
+        QVERIFY(!category->channelIds.contains(groupId));
     }
 
     void sendingOrReceivingInRecentCategoryCannotActivateAnotherRow()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         Storage& storage = backend.getStorage();
         QVERIFY(storage.addUser(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("self-user")},
@@ -199,27 +203,29 @@ private slots:
         SidebarTeamState state;
         state.order = QStringList {directs.id};
         state.categories.insert(directs.id, directs);
-        SidebarService& sidebar = SidebarService::instance(backend);
+        ConversationsManager& sidebar = account.conversations();
         sidebar.applyLocalTeamState(team->id, state);
 
         QStackedWidget stack;
         ChannelTree tree;
         tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
         tree.addTeam(backend, *team);
         // In the real window this is part of startup: it subscribes to
-        // SidebarService::categoriesChanged. Without it the test's local
+        // ConversationsManager::categoriesChanged. Without it the test's local
         // category updates never reach the tree.
         tree.populateSidebars(backend);
         sidebar.applyLocalTeamState(team->id, state);
 
-        const auto rowFor = [&tree](const QString& id) -> QTreeWidgetItem* {
+        const auto rowFor = [&tree](const QString& id) -> SidebarTreeNode* {
             for (int i = 0; i < tree.topLevelItemCount(); ++i) {
                 auto* teamRow = tree.topLevelItem(i);
                 for (int j = 0; j < teamRow->childCount(); ++j) {
-                    auto* category = teamRow->child(j);
+                    auto* category = teamRow->childNode(j);
                     for (int k = 0; k < category->childCount(); ++k) {
-                        auto* item = category->child(k);
-                        if (item->data(0, ChannelTree::ItemIdRole).toString() == id)
+                        auto* item = category->childNode(k);
+                        if (item->data(ChannelTree::ItemIdRole).toString() == id)
                             return item;
                     }
                 }
@@ -227,44 +233,52 @@ private slots:
             return nullptr;
         };
 
-        QTreeWidgetItem* selected = rowFor(first->id);
+        SidebarTreeNode* selected = rowFor(first->id);
         QVERIFY(selected);
         QVERIFY(rowFor(second->id));
         QVERIFY(rowFor(third->id));
         tree.setCurrentItem(selected, 0, QItemSelectionModel::ClearAndSelect);
         QPointer<ChatArea> activePage = tree.getCurrentPage();
         QVERIFY(activePage);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.currentItem(), selected);
-        QVERIFY(selected->isSelected());
+        QVERIFY(tree.isNodeSelected(selected));
 
         QSignalSpy activations(&tree, &ChannelTree::channelActivated);
         int selectionNotifications = 0;
-        connect(&tree, &QTreeWidget::currentItemChanged, &tree,
-                [&](QTreeWidgetItem*, QTreeWidgetItem*) { ++selectionNotifications; });
+        connect(&tree, &ChannelTree::currentItemChanged, &tree,
+                [&](SidebarTreeNode*, SidebarTreeNode*) { ++selectionNotifications; });
 
-        // Own outgoing WebSocket activity promotes the selected conversation
+        // A locally acknowledged outgoing post promotes the selected conversation
         // from the bottom of Recent to the top. Intermediate Qt indices are
         // not a request to navigate to a neighbouring conversation.
-        first->last_post_at = 500;
-        sidebar.applyLocalTeamState(team->id, state);
+        const BackendPost ownPost(QJsonObject{
+            {"id", "sent"}, {"channel_id", first->id}, {"user_id", "self-user"},
+            {"message", "sent"}, {"create_at", 500}}, storage);
+        emit backend.localPostAccepted(*first, ownPost);
         QCOMPARE(selectionNotifications, 0);
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(selected->parent()->indexOfChild(selected), 0);
+        QCOMPARE(selected->parentNode()->indexOfChild(selected), 0);
 
         // Incoming activity promotes a different conversation above the
         // selected one. The active conversation and its selection stay put.
-        third->last_post_at = 600;
-        sidebar.applyLocalTeamState(team->id, state);
+        const BackendPost incoming(QJsonObject{
+            {"id", "incoming"}, {"channel_id", third->id}, {"user_id", "other"},
+            {"message", "incoming"}, {"create_at", 600}}, storage);
+        emit backend.onNewPost(*third, incoming);
+        QCOMPARE(rowFor(third->id)->parentNode()->indexOfChild(rowFor(third->id)), 0);
         QCOMPARE(selectionNotifications, 0);
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
 
         // Server-side category moves can reparent the selected item; they
         // are equally non-navigational and must retain its identity.
@@ -282,11 +296,11 @@ private slots:
         QCOMPARE(tree.currentItem(), selected);
         QCOMPARE(tree.selectedItems().size(), 1);
         QCOMPARE(tree.selectedItems().first(), selected);
-        QCOMPARE(selected->parent()->data(0, ChannelTree::ItemIdRole).toString(),
+        QCOMPARE(selected->parentNode()->data(ChannelTree::ItemIdRole).toString(),
                  favorites.id);
 
         // Explicit user navigation must still work after all reconciliations.
-        QTreeWidgetItem* other = rowFor(second->id);
+        SidebarTreeNode* other = rowFor(second->id);
         QVERIFY(other);
         tree.setCurrentItem(other, 0, QItemSelectionModel::ClearAndSelect);
         QCOMPARE(selectionNotifications, 1);
@@ -296,7 +310,8 @@ private slots:
         QCOMPARE(selectionNotifications, 1);
         QCOMPARE(tree.currentItem(), other);
         QCOMPARE(activations.count(), 1);
-        QCOMPARE(backend.getCurrentChannel(), second);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), second);
 
         // A DM/GM row is a projection. Keep it across search when it belongs
         // to the ordinary sidebar, and keep the live chat even if the server
@@ -305,19 +320,19 @@ private slots:
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         state.categories[directs.id].sorting = QStringLiteral("manual");
         sidebar.applyLocalTeamState(team->id, state);
-        QCOMPARE(selected->parent()->indexOfChild(selected), 0);
+        QCOMPARE(selected->parentNode()->indexOfChild(selected), 0);
 
         activations.clear();
         tree.setConversationSearchTerm(QStringLiteral("gm-second"));
         QCOMPARE(rowFor(first->id), selected);
         QCOMPARE(rowFor(second->id), other);
-        QVERIFY(selected->isHidden());
-        QVERIFY(!other->isHidden());
+        QVERIFY(tree.isNodeHidden(selected));
+        QVERIFY(!tree.isNodeHidden(other));
         QCOMPARE(tree.getCurrentPage(), activePage.data());
         tree.setConversationSearchTerm(QString());
         QCOMPARE(rowFor(first->id), selected);
         QCOMPARE(rowFor(second->id), other);
-        QVERIFY(!selected->isHidden());
+        QVERIFY(!tree.isNodeHidden(selected));
 
         SidebarTeamState withoutFirst = state;
         withoutFirst.categories[directs.id].channelIds.removeAll(first->id);
@@ -326,15 +341,18 @@ private slots:
         QVERIFY(!tree.currentItem());
         QVERIFY(activePage);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(activePage->teamContextId(), team->id);
         QCOMPARE(activations.count(), 0);
 
         tree.openStoredChannel(second->id);
-        QCOMPARE(backend.getCurrentChannel(), second);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), second);
         tree.openStoredChannel(first->id);
         QCOMPARE(tree.getCurrentPage(), activePage.data());
-        QCOMPARE(backend.getCurrentChannel(), first);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), first);
         QCOMPARE(activations.count(), 2);
 
         sidebar.applyLocalTeamState(team->id, state);
@@ -349,6 +367,8 @@ private slots:
         {
             ChannelTree replacement;
             replacement.setChatAreaStackedWidget(&stack);
+            QVERIFY(replacement.setVisibleAccountRoots({account.id()}));
+            QVERIFY(replacement.registerAccount(account));
             replacement.addTeam(backend, *team);
             const int pagesBefore = stack.count();
             replacement.openStoredChannel(first->id);

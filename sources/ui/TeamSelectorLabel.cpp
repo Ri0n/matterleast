@@ -23,9 +23,9 @@
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QTimer>
-#include <QTreeWidgetItem>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
 #include "channel-tree/ChannelTree.h"
@@ -234,9 +234,11 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     auto* chats = menu->addAction(tr("Direct or group messages…"));
     chats->setObjectName(QStringLiteral("teamToolbarStartConversationAction"));
     connect(chats, &QAction::triggered, this, [this] {
-        if (tree_ && tree_->backendInstance()) {
-            UserSearchDialog::showConversationPicker(*tree_->backendInstance(), tree_);
-        }
+        auto* backend = tree_ ? tree_->backendInstance() : nullptr;
+        if (!backend) return;
+        auto* account = tree_->accountForId(tree_->accountIdForBackend(backend));
+        if (account && account->backend() == backend)
+            UserSearchDialog::showConversationPicker(*account, tree_);
     });
     auto* channels = menu->addAction(tr("Browse public channels…"));
     channels->setObjectName(QStringLiteral("teamToolbarBrowseChannelsAction"));
@@ -503,6 +505,8 @@ void TeamSelectorLabel::attachTree()
             this, [refreshLater] { refreshLater(); });
     connect(tree_->model(), &QAbstractItemModel::rowsRemoved,
             this, [refreshLater] { refreshLater(); });
+    connect(tree_->model(), &QAbstractItemModel::rowsMoved,
+            this, [refreshLater] { refreshLater(); });
     connect(tree_->model(), &QAbstractItemModel::modelReset,
             this, [refreshLater] { refreshLater(); });
     connect(tree_, &QObject::destroyed, this, [this] { tree_ = nullptr; });
@@ -516,12 +520,12 @@ bool TeamSelectorLabel::hasTeamRoot(const QString& teamId) const
         return false;
     }
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeNode* item = tree_->topLevelItem(i);
         if (item
-            && item->data(0, ChannelTree::ItemKindRole).toInt()
+            && item->data(ChannelTree::ItemKindRole).toInt()
                 == ChannelTree::TeamItemKind
-            && tree_->accountVisible(item->data(0, SidebarItem::AccountIdRole).toString())
-            && item->data(0, ChannelTree::ItemTeamIdRole).toString() == teamId) {
+            && tree_->accountVisible(item->data(SidebarItem::AccountIdRole).toString())
+            && item->data(ChannelTree::ItemTeamIdRole).toString() == teamId) {
             return true;
         }
     }
@@ -549,20 +553,20 @@ void TeamSelectorLabel::refreshTeams()
 
     QString firstRootId;
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeNode* item = tree_->topLevelItem(i);
         if (!item
-            || item->data(0, ChannelTree::ItemKindRole).toInt()
+            || item->data(ChannelTree::ItemKindRole).toInt()
                 != ChannelTree::TeamItemKind) {
             continue;
         }
-        if (!tree_->accountVisible(item->data(0, SidebarItem::AccountIdRole).toString()))
+        if (!tree_->accountVisible(item->data(SidebarItem::AccountIdRole).toString()))
             continue;
         item->setFlags(item->flags() & ~Qt::ItemIsSelectable);
         // Older selector code hid inactive top-level roots. rootIndex now scopes
         // the view instead, so every logical team root must remain addressable.
-        item->setHidden(false);
+        tree_->setNodeHidden(item, false);
         if (firstRootId.isEmpty()) {
-            firstRootId = item->data(0, ChannelTree::ItemTeamIdRole).toString();
+            firstRootId = item->data(ChannelTree::ItemTeamIdRole).toString();
         }
     }
 
@@ -610,16 +614,16 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
 
     QModelIndex rootIndex;
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = tree_->topLevelItem(i);
+        SidebarTreeNode* item = tree_->topLevelItem(i);
         if (!item
-            || item->data(0, ChannelTree::ItemKindRole).toInt()
+            || item->data(ChannelTree::ItemKindRole).toInt()
                 != ChannelTree::TeamItemKind) {
             continue;
         }
-        if (!tree_->accountVisible(item->data(0, SidebarItem::AccountIdRole).toString()))
+        if (!tree_->accountVisible(item->data(SidebarItem::AccountIdRole).toString()))
             continue;
-        item->setHidden(false);
-        if (item->data(0, ChannelTree::ItemTeamIdRole).toString() == teamId) {
+        tree_->setNodeHidden(item, false);
+        if (item->data(ChannelTree::ItemTeamIdRole).toString() == teamId) {
             rootIndex = tree_->model()->index(i, 0, QModelIndex());
         }
     }
@@ -627,20 +631,19 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
         return false;
     }
 
-    QTreeWidgetItem* current = tree_->currentItem();
+    SidebarTreeNode* current = tree_->currentItem();
     if (current
-        && current->data(0, ChannelTree::ItemTeamIdRole).toString() != teamId) {
+        && current->data(ChannelTree::ItemTeamIdRole).toString() != teamId) {
         tree_->setCurrentItem(nullptr);
     }
 
     activeTeamId_ = teamId;
     preferredTeamId_.clear();
     tree_->setProperty("_mmqt_active_team_id", teamId);
-    backend->setCurrentTeamContextId(teamId);
 
-    // Make the TeamItem the QTreeView root instead of trying to paint it away.
+    // Make the team node the QTreeView root instead of trying to paint it away.
     // Its category children become the visual top level while all existing
-    // TeamItem parentage remains intact for sidebar state, DnD and factories.
+    // Team node parentage remains intact for sidebar state and DnD.
     tree_->setRootIndex(rootIndex);
 
     setText(teamLabel(*team));
@@ -666,7 +669,9 @@ void TeamSelectorLabel::showPublicChannels()
         return;
     }
 
-    TeamChannelsListDialog::showForTeam(backend, *team, tree_);
+    auto* account = tree_->accountForId(tree_->accountIdForBackend(&backend));
+    if (account && account->backend() == &backend)
+        TeamChannelsListDialog::showForTeam(*account, *team, tree_);
 }
 
 void TeamSelectorLabel::addAnotherTeam()

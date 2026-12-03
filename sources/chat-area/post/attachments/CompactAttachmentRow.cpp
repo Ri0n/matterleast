@@ -33,9 +33,9 @@
 namespace Mattermost {
 
 CompactAttachmentRow::CompactAttachmentRow(
-    Backend& backend, const BackendFile& file, QWidget* parent)
+    AttachmentService& attachments, const BackendFile& file, QWidget* parent)
     : QWidget(parent)
-    , _backend(backend)
+    , _attachments(attachments)
     , _fileId(file.id)
     , _fileName(file.name)
     , _fileSize(static_cast<qint64>(file.size))
@@ -119,13 +119,17 @@ CompactAttachmentRow::CompactAttachmentRow(
         if (_downloadReply) {
             return;
         }
-        const QString localPath = AttachmentService::instance(_backend)
+        const QString localPath = _attachments
             .localFilePath(_fileId, _fileSize);
         if (!localPath.isEmpty()) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(localPath));
             return;
         }
 
+        if (!_attachments.online()) {
+            QMessageBox::warning(this, tr("Open file"), tr("Account is offline"));
+            return;
+        }
         QString name = AttachmentSavePaths::safeName(_fileName);
         const int dot = name.lastIndexOf(QLatin1Char('.'));
         name.insert(dot < 0 ? name.size() : dot, QStringLiteral("-XXXXXX"));
@@ -139,6 +143,16 @@ CompactAttachmentRow::CompactAttachmentRow(
         beginDownload(target, true);
     });
 
+    const auto updateSession = [this] {
+        if (!_attachments.online()) {
+            _downloadReply.clear();
+            _cancelButton->hide();
+        }
+        _saveButton->setEnabled(_attachments.online() && !_downloadReply);
+        _openButton->setEnabled(!_downloadReply);
+    };
+    connect(&_attachments, &AttachmentService::sessionChanged, this, updateSession);
+    updateSession();
     refreshName();
 }
 
@@ -190,7 +204,7 @@ void CompactAttachmentRow::beginDownload(const QString& destination, bool openAf
     _cancelButton->show();
 
     QPointer<CompactAttachmentRow> self(this);
-    _downloadReply = AttachmentService::instance(_backend).downloadToFile(
+    _downloadReply = _attachments.downloadToFile(
         _fileId, destination,
         [self](qint64 received, qint64 total) {
             if (self && total > 0) {
@@ -216,7 +230,7 @@ void CompactAttachmentRow::beginDownload(const QString& destination, bool openAf
             if (openAfter) {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(destination));
             } else {
-                AttachmentService::instance(self->_backend).rememberLocalFile(
+                self->_attachments.rememberLocalFile(
                     self->_fileId, destination);
                 self->_saveButton->setToolTip(self->tr("Download again"));
                 self->_openButton->setToolTip(self->tr("Open saved file"));

@@ -23,7 +23,7 @@ bool PostRepository::ingestFetchedPost(const QJsonObject& postObject)
         return false;
     }
 
-    BackendChannel* channel = backend.getStorage().getChannelById(channelId);
+    BackendChannel* channel = storage.getChannelById(channelId);
     if (!channel) {
         return false;
     }

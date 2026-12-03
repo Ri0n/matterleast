@@ -4,7 +4,7 @@
 
 ## Request demand policy
 
-Pixel motion is not source demand. `LongListWidget` caches the last synchronized logical viewport
+Pixel motion is not source demand. `LongListCore` caches the last synchronized logical viewport
 window and ordinary scrollbar movement schedules synchronization only when the newly computed desired
 window differs.
 
@@ -22,7 +22,7 @@ Random seek remains deliberately bounded. A disconnected thumb jump asks for a s
 target before real geometry is known, rather than turning an estimated screen-wide range into a large
 speculative request.
 
-`LongListWidget` deduplicates logical items already requested but not yet reported available. Every
+`LongListCore` deduplicates logical items already requested but not yet reported available. Every
 `rangeRequested(first,last,...)` must eventually be paired with
 `finishRangeRequest(first,last)`, including failures and differently aligned server responses. A
 failure releases suppression but does not immediately reschedule itself, avoiding a tight retry
@@ -31,7 +31,7 @@ loop.
 Concrete post sources may additionally attach fully covered logical waiters to an exact
 in-flight edge/cursor request through `PostSourceRequestGate`. That gate does not expand the expected
 coverage or create a FIFO prefetch queue; adjacent or partially uncovered demand is free to start
-independently. See [projection and boundary requests](../post-sources/projection-and-boundaries.md). Physical-equivalent HTTP coalescing remains in `PostTimelineService`.
+independently. See [projection and boundary requests](../post-sources/projection-and-boundaries.md). Physical-equivalent HTTP coalescing remains in `PostRepository`.
 
 The widget must not know whether a result came from an already materialized model object, RAM cache,
 SQLite or HTTP.
@@ -46,7 +46,7 @@ while the total remains within that budget. Consequently a short chat with, for 
 remain fully materialized after the user has visited all of it instead of continually destroying and
 recreating rows just outside the current buffer.
 
-When materialization would exceed the budget, `LongListWidget` first protects the current desired
+When materialization would exceed the budget, `LongListCore::evictionPlan` first protects the current desired
 viewport/buffer and evicts the farthest widgets outside that window until the count is back at the
 budget. The retained set is therefore allowed to be larger than the current viewport window and does
 not have to be one contiguous range.
@@ -122,3 +122,5 @@ Availability follows the same identity rule. `itemsChanged(first,last)` can mean
 slot became empty even if no QWidget was ever materialized there, so `ChatLogWidget` synchronizes
 `LongListWidget` availability bits with `PostSource::isAvailable()` for the whole changed range, not
 only for concrete widgets.
+
+The core owns one row count and the three compact bit arrays previously in the adapter. Reservation (`takeMissingRange`) occurs immediately before each request signal, not eagerly for all gaps: synchronous availability can satisfy another run before it is dispatched. Completion clears pending bits and consumes the progress latch; unchanged missing rows never trigger polling on a failed completion alone. Structural insert/remove invalidates old request coordinates but carries measured heights and availability with surviving rows. A tail-only resize preserves outstanding coordinates. Eviction planning receives the adapter's existing resident indices, so no second resident map exists and no widget/delegate is created or destroyed by the core.

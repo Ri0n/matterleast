@@ -24,7 +24,11 @@ namespace Mattermost {
 
 class Backend;
 class BackendPost;
+class FollowingModel;
+class ConversationsManager;
+class PendingPostService;
 class AttentionFlashLifetime;
+class Account;
 class ChatArea;
 class PostWidget;
 struct PendingPost;
@@ -37,7 +41,7 @@ public:
     explicit ChatLogWidget(QWidget* parent = nullptr);
     ~ChatLogWidget() override;
 
-    void configure(Backend& backend, ChatArea& chatArea);
+    void configure(Account& account, ChatArea& chatArea);
     void setSource(AbstractPostSource* source);
     AbstractPostSource* source() const { return postSource; }
 
@@ -132,10 +136,9 @@ private:
     int firstUnreadEdgeIndex() const;
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();
+    void reconcileUnreadTarget(bool remapped = false);
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
-    void acknowledgeVisibleLiveThreadPost(const BackendPost& post);
-    bool shouldContinueAuthorRun(int index) const;
     void applyAuthorRunPresentation(int index, PostWidget& widget);
     void refreshMaterializedAuthorRuns();
     void scheduleAuthorRunRefresh();
@@ -156,7 +159,13 @@ private:
     void applyPendingPresentation(PostWidget& widget,
                                   const PendingPost& pending);
 
-    Backend* backend = nullptr;
+    void bindSession(Backend* session);
+    QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection_;
+    QMetaObject::Connection sessionDestroyedConnection_;
+    QPointer<FollowingModel> following_;
+    QPointer<ConversationsManager> conversations_;
+    QPointer<PendingPostService> outbox_;
     ChatArea* chatArea = nullptr;
     QPointer<AbstractPostSource> postSource;
     QPointer<PostWidget> editedPostWidget;
@@ -179,9 +188,6 @@ private:
     bool authorRunRefreshPending_ = false;
     bool _initialScrollBarPulsePending = true;
     ManualUnreadVisibilityGate manualUnreadGate_;
-    QString manualUnreadHighWaterPostId_;
-    uint64_t manualUnreadHighWaterCreateAt_ = 0;
-    bool manualUnreadExitedViewport_ = false;
 
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
@@ -189,13 +195,15 @@ private:
     bool manualUnreadTail_ = false;
     int previousScrollValue_ = 0;
     int pendingUnreadIndex_ = -1;
+    QString pendingUnreadPostId_;
+    quint64 sourceRevision_ = 0;
+    bool navigationFinalizePending_ = false;
     uint64_t observedReadAt_ = 0;
-    uint64_t lastServerBoundarySeen_ = 0;
     QString observedReadPostId_;
     QTimer* readProgressTimer_ = nullptr;
     bool readProgressInFlight_ = false;
     uint64_t readProgressSentAt_ = 0;
-    int readProgressGeneration_ = 0;
+    quint64 readProgressGeneration_ = 0;
 
     bool messageSelectionMode_ = false;
     bool messageSelectionDragActive_ = false;

@@ -109,9 +109,9 @@ private:
 
 } // namespace
 
-PostAttachmentList::PostAttachmentList (Backend& backend, QWidget *parent)
+PostAttachmentList::PostAttachmentList (AttachmentService& attachments, QWidget *parent)
 :QWidget(parent)
-,backend (backend)
+,attachments (attachments)
 ,ui (new Ui::PostAttachmentList)
 {
     ui->setupUi(this);
@@ -170,13 +170,13 @@ void PostAttachmentList::setFiles(
         if (_compact) {
             // Images/video are represented by their real file metadata;
             // never request image thumbnails or create media previews.
-            fileWidget = new CompactAttachmentRow(backend, *file, this);
+            fileWidget = new CompactAttachmentRow(attachments, *file, this);
         } else {
 #if BUILD_MULTIMEDIA
             if (const MediaKind kind = mediaKind(*file);
                 kind != MediaKind::None) {
                 auto* mediaWidget = new AttachedVideoFile(
-                    backend, *file, kind == MediaKind::Audio, this);
+                    attachments, *file, kind == MediaKind::Audio, this);
                 fileWidget = mediaWidget;
                 connect(mediaWidget, &AttachedVideoFile::dimensionsChanged,
                         this, [this] {
@@ -186,7 +186,7 @@ void PostAttachmentList::setFiles(
             } else
 #endif
             if (!file->mimeType.startsWith("image")) {
-                auto* binaryWidget = new AttachedBinaryFile(backend, *file, this);
+                auto* binaryWidget = new AttachedBinaryFile(attachments, *file, this);
                 fileWidget = binaryWidget;
                 connect(binaryWidget, &AttachedBinaryFile::dimensionsChanged,
                         this, [this] {
@@ -195,7 +195,7 @@ void PostAttachmentList::setFiles(
                 });
             } else {
                 auto* imageWidget = new AttachedImageFile(
-                    backend, *file, authorName, this);
+                    attachments, *file, authorName, this);
                 fileWidget = imageWidget;
                 connect(imageWidget, &AttachedImageFile::dimensionsChanged,
                         this, [this, item, fileWidget] {

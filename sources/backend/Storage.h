@@ -42,6 +42,9 @@ class Storage {
 public:
     explicit Storage(const NetworkSessionContext* session = nullptr);
     QString serverEndpoint() const;
+    // Preserve the server identity after the transport session is retired.
+    void attachSession(const NetworkSessionContext* session);
+    void detachSession(const NetworkSessionContext* session);
 	virtual ~Storage ();
 public:
 	void reset ();
@@ -67,6 +70,8 @@ public:
 	QString getUserDisplayNameByUserId (const QString& userID, bool explainLoginUser = false) const;
 
 	BackendTeam* addTeam (const QJsonObject& json);
+    void reconcileOwnTeams(const QJsonArray& snapshot);
+    void reconcileOwnChannels(const QJsonArray& snapshot);
 
     // Materialize one channel from the account-wide catalog, never replacing
     // an existing BackendChannel referenced by a live conversation.
@@ -74,7 +79,11 @@ public:
     // Move a converted GM to its destination team without replacing the QObject.
     BackendChannel* applyConvertedGroupChannel(const QJsonObject& json);
 	BackendChannel* addChannel (BackendTeam& team, const QJsonObject& json);
-	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json);
+	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json,
+                                    bool membershipKnown = true);
+    // Metadata discovered through a permalink is not evidence of membership.
+    bool channelMembershipUnconfirmed(const QString& id) const { return lookupOnlyTeamChannels_.contains(id); }
+    bool confirmChannelMembership(const QString& id) { return lookupOnlyTeamChannels_.remove(id); }
 	BackendChannel* addDirectChannel (const QJsonObject& json);
 	BackendChannel* addGroupChannel (const QJsonObject& json);
 
@@ -106,6 +115,9 @@ public:
 	uint32_t							knownActiveUsersCount;
 private:
     const NetworkSessionContext* session_;
+    QString detachedEndpoint_;
+    QSet<QString> ownChannelIds_;
+    QSet<QString> lookupOnlyTeamChannels_;
 };
 
 } /* namespace Mattermost */

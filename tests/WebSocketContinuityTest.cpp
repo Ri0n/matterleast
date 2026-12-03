@@ -216,5 +216,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(WebSocketContinuityTest)
+QTEST_GUILESS_MAIN(WebSocketContinuityTest)
 #include "WebSocketContinuityTest.moc"

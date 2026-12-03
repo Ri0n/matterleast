@@ -113,9 +113,9 @@ second client-side mention model:
   the fallback when the profile timezone is unavailable or invalid;
 - preserve the search endpoint's result order and paging authority.
 
-`RecentMentionsService` owns only the feature policy (deriving the current user's query). The actual
-`posts/search` transport and collection-response normalization remain under `PostRepository`, preserving
-its repository-wide ownership of post REST retrieval.
+The collection derives the query from the account's cached user via `RecentMentionsPolicy` and calls
+`Account::posts().searchRecentMentions()`. Transport and collection-response normalization remain
+under `PostRepository`; no separate Backend-owned wrapper is needed.
 
 Mattermost commonly serializes notification booleans in `notify_props` as the strings `"true"` and
 `"false"`. `BackendNotifyPreps` therefore accepts both those strings and JSON booleans. Recent Mentions

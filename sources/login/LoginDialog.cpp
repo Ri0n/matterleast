@@ -23,37 +23,18 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QUrl>
 #include "LoginDialog.h"
 #include "ui_LoginDialog.h"
 
-#include "backend/Backend.h"
-#include "log.h"
-#include <QPointer>
+#include "backend/Account.h"
 #include "ui/IconUtils.h"
 
 namespace Mattermost {
 
-LoginDialog::LoginDialog(QWidget* parent, Backend& backend,
-                         const QString& server,
-                         const QString& login,
-                         bool lockIdentity)
-    : LoginDialog(parent, &backend, server, login, lockIdentity)
-{
-}
-
 LoginDialog::LoginDialog(QWidget* parent, const QString& server,
-                         const QString& login)
-    : LoginDialog(parent, nullptr, server, login, false)
-{
-}
-
-LoginDialog::LoginDialog(QWidget* parent, Backend* backend,
-                         const QString& server,
-                         const QString& login,
-                         bool lockIdentity)
+                         const QString& login, Account* account)
     : QDialog(parent)
-    , backend(backend)
+    , _account(account)
     , ui(new Ui::LoginDialog)
 {
     setAttribute(Qt::WA_DeleteOnClose);
@@ -62,11 +43,17 @@ LoginDialog::LoginDialog(QWidget* parent, Backend* backend,
             this, &QDialog::reject);
     ui->loginInProgressLabel->setText(tr("Signing in…"));
 
-    if (backend) {
-        connect(backend, &Backend::onNetworkError,
-                this, &LoginDialog::onNetworkError);
-        connect(backend, &Backend::onHttpError,
-                this, &LoginDialog::onHttpError);
+    if (account) {
+        connect(account, &Account::loginNetworkError, this, &LoginDialog::onNetworkError);
+        connect(account, &Account::loginHttpError, this, &LoginDialog::onHttpError);
+        connect(account, &Account::stateChanged, this, [this] {
+            if (_signingIn && _account->state() == AccountConnectionState::Disconnected) {
+                _signingIn = false;
+                setError(tr("Sign-in cancelled."));
+                ui->loginInProgressLabel->hide();
+            }
+        });
+        connect(this, &QDialog::rejected, this, &LoginDialog::cancelLogin);
     }
 
     ui->domain_lineEdit->setText(server.isEmpty()
@@ -86,12 +73,6 @@ LoginDialog::LoginDialog(QWidget* parent, Backend* backend,
     _serverUserInfo->setWordWrap(true);
     _serverUserInfo->hide();
     ui->gridLayout->addWidget(_serverUserInfo, 5, 0, 1, 2);
-
-    if (lockIdentity) {
-        ui->domain_lineEdit->setReadOnly(true);
-        ui->username_lineEdit->setReadOnly(true);
-        ui->titleLabel->setText(tr("Sign in to this account"));
-    }
 
     _tokenMode = new QCheckBox(tr("Use personal access token"), this);
     _tokenMode->setObjectName(QStringLiteral("personalAccessTokenCheck"));
@@ -139,12 +120,22 @@ QString LoginDialog::displayName() const
 
 LoginDialog::~LoginDialog()
 {
+    cancelLogin();
     delete ui;
+}
+
+void LoginDialog::cancelLogin()
+{
+    if (!_signingIn)
+        return;
+    _signingIn = false;
+    if (_account)
+        _account->cancelLogin();
 }
 
 void LoginDialog::on_login_pushButton_clicked()
 {
-    if (_attemptInProgress)
+    if (_signingIn)
         return;
     BackendLoginData credentials;
     credentials.domain = ui->domain_lineEdit->text().trimmed();
@@ -160,36 +151,45 @@ void LoginDialog::on_login_pushButton_clicked()
         credentials.token = ui->password_lineEdit->text();
     else
         credentials.password = ui->password_lineEdit->text();
-    const QUrl endpoint(credentials.domain);
-    if (!endpoint.isValid() || endpoint.host().isEmpty()
-        || (endpoint.scheme() != QLatin1String("https")
-            && endpoint.scheme() != QLatin1String("http"))) {
+    switch (Account::validateCredentials(credentials)) {
+    case Account::CredentialError::InvalidServer:
         setError(tr("Enter a valid http:// or https:// server URL."));
         return;
-    }
-    if (credentials.username.isEmpty()
-        || (credentials.password.isEmpty() && credentials.token.isEmpty())) {
+    case Account::CredentialError::MissingCredentials:
         setError(tr("Enter your username and password or access token."));
         return;
+    case Account::CredentialError::None:
+        break;
     }
-    if (!backend) {
+    if (!_account) {
         // New server setup: never perform a login while the modal form is
         // open. AccountManager now owns connection progress and failures.
         _submittedCredentials = credentials;
         _credentialsSubmitted = true;
-        _authenticatedLoginName = credentials.username;
         accept();
         return;
     }
-    loginToServer(credentials);
+    _signingIn = true;
+    showLoginProgress();
+    const QPointer<LoginDialog> guard(this);
+    _account->login(credentials, displayName(), [guard](bool accepted, const QString& duplicateId) {
+        if (!guard || !guard->_signingIn)
+            return;
+        guard->_signingIn = false;
+        if (accepted) {
+            guard->_credentialsSubmitted = true;
+            guard->accept();
+        } else {
+            guard->setError(duplicateId.isEmpty()
+                ? tr("Login failed. Check your credentials or network connection.")
+                : tr("These credentials belong to another configured account."));
+            guard->ui->loginInProgressLabel->hide();
+        }
+    });
 }
 
-void LoginDialog::loginToServer(const BackendLoginData& credentials)
+void LoginDialog::showLoginProgress()
 {
-    if (_attemptInProgress)
-        return;
-    _attemptInProgress = true;
-    const quint64 generation = ++_loginAttemptGeneration;
     ui->domain_lineEdit->setEnabled(false);
     ui->username_lineEdit->setEnabled(false);
     ui->password_lineEdit->setEnabled(false);
@@ -197,30 +197,13 @@ void LoginDialog::loginToServer(const BackendLoginData& credentials)
     _tokenMode->setEnabled(false);
     ui->error_label->clear();
     ui->loginInProgressLabel->show();
-
-    QPointer<LoginDialog> guard(this);
-    backend->login(credentials,
-                  [this, guard, credentials, generation](const QString& token) {
-        if (!guard || generation != _loginAttemptGeneration)
-            return;
-        _attemptInProgress = false;
-        if (!token.isEmpty()) {
-            _credentialsSubmitted = true;
-            _authenticatedLoginName = credentials.username;
-            // Authentication / keyring persistence belongs to AccountManager.
-            // Versioned legacy fallback belongs to migrations/.
-            accept();
-        } else {
-            setError(tr("Login failed. Check your credentials or network connection."));
-            ui->loginInProgressLabel->hide();
-        }
-    });
 }
 
 void LoginDialog::onNetworkError(uint32_t errorNumber,
                                  const QString& errorText)
 {
-    qWarning() << "Net error:" << errorNumber << errorText;
+    Q_UNUSED(errorNumber);
+    if (!_signingIn) return;
     setError(tr("Network error: %1").arg(errorText));
     ui->loginInProgressLabel->hide();
 }
@@ -228,6 +211,7 @@ void LoginDialog::onNetworkError(uint32_t errorNumber,
 void LoginDialog::onHttpError(uint32_t errorNumber,
                               const QString& errorText)
 {
+    if (!_signingIn) return;
     setError(tr("HTTP error %1: %2").arg(errorNumber).arg(errorText));
     ui->loginInProgressLabel->hide();
 }

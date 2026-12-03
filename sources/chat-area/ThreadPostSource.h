@@ -16,13 +16,14 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class PostRepository;
 
 /** Thread root + replies mapped onto stable oldest->newest logical indices. */
 class ThreadPostSource : public IndexedPostSource
 {
     Q_OBJECT
 public:
-    explicit ThreadPostSource(Backend& backend,
+    explicit ThreadPostSource(PostRepository& repository,
                               BackendChannel& channel,
                               QString rootId,
                               QObject* parent = nullptr);
@@ -47,8 +48,12 @@ public:
     /** A bounded, renderable context is sufficient to present a permalink. */
     bool isPostReadyForNavigation(const QString& postId) const;
 
+    // A new presentation starts its own seek generations. Never recycle a
+    // source whose old presentation still owns an unresolved demand.
+    bool prepareForReuse();
+
     /** Reconcile the server tail without reconstructing the thread. */
-    void resyncAfterReconnect();
+    void resyncAfterReconnect() override;
 
 signals:
     /** A failed demand is explicit; a new user request can retry it. */
@@ -65,6 +70,8 @@ private:
     void seedCachedPosts();
     void hydrateCachedTail();
     void validateCachedTail();
+    void requestRangeImpl(int first, int last, RequestReason reason,
+                          quint64 generation, bool notifyPresentation);
     bool isAuthoritativeIndex(int index) const;
     bool isCursorReadyIndex(int index) const;
     uint64_t cursorCreateAt(int index) const;
@@ -95,12 +102,11 @@ private:
     void seedSeekIsland(const std::shared_ptr<Demand>& demand);
     std::shared_ptr<IslandLoad> islandLoad;
     quint64 islandEpoch = 0;
-    void placeInitial(const QStringList& ids);
     void placeTail(const QStringList& ids);
     int estimatedIndexForPost(const BackendPost& post) const;
     void appendLiveReply(BackendPost& post);
 
-    Backend& backend;
+    PostRepository& repository_;
     QString rootId;
     PostResidencyLease rootResidencyLease;
     std::vector<PostResidencyLease> tombstoneResidencyLeases;
@@ -115,6 +121,7 @@ private:
     // A confirmed newest-boundary overlap may prove that reply_count includes
     // unavailable replies. Preserve that proven delta across later root updates.
     int _unavailableReplyCount = 0;
+    bool _cacheHydrationPending = true;
     bool _recoveryInFlight = false;
     bool _recoveryPending = false;
     quint64 latestGeneration = 0;

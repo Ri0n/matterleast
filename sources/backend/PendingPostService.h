@@ -8,17 +8,21 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
 #include "types/BackendPost.h"
+#include "AttachmentUploadService.h"
 
 namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class DraftService;
+class Storage;
 
 enum class PendingPostState {
     Uploading,
@@ -29,13 +33,6 @@ enum class PendingPostState {
     Blocked,
 };
 
-struct PendingAttachment
-{
-    QString uploadId;
-    QString path;
-    QString fileId;
-};
-
 struct PendingPost
 {
     QString pendingPostId;
@@ -43,6 +40,7 @@ struct PendingPost
     QString rootId;
     QString wireMessage;
     QJsonObject props;
+    QJsonObject metadata;
     QList<PendingAttachment> attachments;
 
     qint64 createdAt = 0;
@@ -59,12 +57,13 @@ struct PendingPost
 };
 
 /**
- * Session outbox for optimistic posts.
+ * Account outbox for optimistic posts.
  *
  * Pending posts are deliberately not inserted into BackendChannel or
  * PostRepository. They are client-side presentation data until Mattermost
  * confirms them with a real post carrying the same pending_post_id.
  *
+ * Each accepted operation owns its wire message, props and top-level metadata.
  * Attachment-bearing operations are accepted before their uploads finish.
  * Backend-scoped upload ownership lets the composer release immediately while
  * this service waits for file IDs, preserves FIFO ordering, and then creates
@@ -81,8 +80,12 @@ class PendingPostService final : public QObject
 public:
     using VisibilityPredicate = std::function<bool(const BackendPost&)>;
 
-    static PendingPostService& instance(Backend& backend);
+    explicit PendingPostService(Storage& storage, DraftService& drafts,
+                                QObject* parent = nullptr);
     ~PendingPostService() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     void setVisibilityPredicate(const QString& channelId,
                                 const QString& rootId,
@@ -93,7 +96,16 @@ public:
                     const QList<PendingAttachment>& attachments,
                     const QString& rootId,
                     const QJsonObject& props,
-                    const QString& pendingPostId);
+                    const QString& pendingPostId,
+                    const QJsonObject& metadata = {});
+
+    // Submit editor text, preparing the interoperable quote once before
+    // ownership passes to the durable outbox.
+    QString enqueueMessage(BackendChannel& channel, const QString& message,
+                           const QList<PendingAttachment>& attachments,
+                           const QString& rootId, const QString& replyToPostId,
+                           const QString& pendingPostId,
+                           const QJsonObject& metadata = {});
 
     QVector<QString> pendingIds(const QString& channelId,
                                 const QString& rootId) const;
@@ -111,6 +123,9 @@ public:
                              int interveningPostCount,
                              const QString& failureText,
                              int uploadPercent = -1);
+
+    // Generate the existing Mattermost user:milliseconds token centrally.
+    QString newPendingPostId();
 
     static constexpr int MaxAttempts = 6;
     static constexpr int MaxInterveningPosts = 3;
@@ -130,8 +145,6 @@ signals:
                        const QString& serverPostId);
 
 private:
-    explicit PendingPostService(Backend& backend);
-
     PendingPost* mutablePost(const QString& pendingPostId);
     QString firstPendingId(const QString& channelId,
                            const QString& rootId) const;
@@ -158,12 +171,17 @@ private:
     void ensureStorePath();
     void loadStore();
     bool persist() const;
-    void persistBestEffort();
+    bool persistBestEffort();
     bool isVisibleAuthoritativePost(const QString& channelId,
                                     const QString& rootId,
                                     const BackendPost& post) const;
 
-    Backend& backend;
+    Storage& storage;
+    DraftService& drafts_;
+    QPointer<Backend> backend;
+    QPointer<QObject> sessionConnections;
+    bool storeLoaded = false;
+    qint64 lastPendingPostTime_ = 0;
     std::vector<std::unique_ptr<PendingPost>> posts;
     QHash<QString, PendingPost*> postsById;
     QVector<QString> order;

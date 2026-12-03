@@ -22,6 +22,12 @@ This file is the entry point for automated coding agents working in this reposit
 - Merge ordinary code changes to `master` with GitHub squash merge. The requirement for one meaningful commit applies only to the resulting squash-merge commit on `master`, not to the commits inside the PR branch. Its title/body must describe the implemented behavior, not merely the issue number or a generic "fix".
 - Do not merge code changes until required CI is green for the code state being merged.
 
+## Android integration branch
+
+- On `feat/android` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
+- All Android/refactor PRs target `feat/android`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
+- Follow [cross-project licensing plan](docs/android/licensing.md); new independently authored project-owned files should use MIT after policy approval; never infer relicensing authority from commit author or overwrite third-party notices.
+
 ## Remote release control
 
 MatterLeast releases can be created or retargeted without a local checkout through `.github/workflows/release-control.yml`.

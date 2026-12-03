@@ -11,14 +11,14 @@ class QToolButton;
 
 namespace Mattermost {
 
-class Backend;
+class AttachmentService;
 class BackendFile;
 
 // No previews or embedded media controls: one predictable-height file row.
 class CompactAttachmentRow final : public QWidget
 {
 public:
-    CompactAttachmentRow(Backend& backend, const BackendFile& file,
+    CompactAttachmentRow(AttachmentService& attachments, const BackendFile& file,
                          QWidget* parent = nullptr);
     ~CompactAttachmentRow() override;
 
@@ -30,7 +30,7 @@ private:
     void beginDownload(const QString& destination, bool openAfter);
     void refreshName();
 
-    Backend& _backend;
+    AttachmentService& _attachments;
     QString _fileId;
     QString _fileName;
     qint64 _fileSize = 0;

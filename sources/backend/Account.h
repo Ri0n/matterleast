@@ -1,15 +1,33 @@
 #pragma once
 
+#include <memory>
+#include <functional>
+
 #include <QObject>
 #include <QPointer>
+#include <QList>
 #include <QString>
+#include <QTimer>
 
+#include "backend/emoji/EmojiRegistry.h"
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
 namespace Mattermost {
 class Backend;
+class BackendLoginData;
+class Storage;
+class PostRepository;
+class FollowingModel;
+class ConversationsManager;
+class PendingPostService;
+class DraftService;
+class AppNavigationService;
+class AttachmentService;
 class AccountManager;
+class BackendChannel;
+class AbstractPostSource;
+class AvatarService;
 
 // Durable account identity with an optional network session. Account remains
 // alive when its Backend is absent, disconnected or being authenticated.
@@ -19,31 +37,101 @@ class Account final : public QObject
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(int connectionState READ connectionStateInt NOTIFY stateChanged)
 public:
-    Account(const QString& id, AccountManager* manager);
+    ~Account() override;
 
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
-    Backend* pendingBackend() const;
+    // The same data store is retained across every network session.
+    Storage* storage() const { return _storage.get(); }
+    PostRepository& posts();
+    FollowingModel& following();
+    ConversationsManager& conversations();
+    PendingPostService& outbox();
+    DraftService& drafts();
+    AppNavigationService& navigation();
+    AttachmentService& attachments();
+    EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
+    const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
+    // One source chain per live presentation. A retired thread can transfer
+    // its confirmed logical history to the bounded account-local idle cache.
+    AbstractPostSource* createPostSource(BackendChannel& channel, const QString& rootId,
+                                         QObject& owner);
+    void retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source);
+    bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
+    // Login is a transition of an existing Account, not a registration.
+    enum class CredentialError { None, InvalidServer, MissingCredentials };
+    static CredentialError validateCredentials(const BackendLoginData& credentials);
+    void cancelLogin();
+    enum class TokenPersistence { BestEffort, AlreadyStored, Required };
+    void login(BackendLoginData credentials, QString displayName,
+               std::function<void(bool, QString)> done = {},
+               TokenPersistence persistence = TokenPersistence::BestEffort);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
 
 signals:
     void stateChanged();
+    // Published only for authenticated sessions, and cleared on retirement.
+    void sessionChanged(Backend* session);
+    // Optional frontend services invalidate account-bound data before retirement.
+    void retainedDataClearing();
+    void typingReset();
+    void loginNetworkError(uint32_t number, const QString& text);
+    void loginHttpError(uint32_t number, const QString& text);
 
 private:
     friend class AccountManager;
+    friend class AccountTestSession;
+    friend class AvatarService;
+    Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
+    Backend* pendingBackend() const;
     Backend* createPendingBackend();
+    bool finishLogin(QString loginName, QString displayName, bool persistToken);
+    void restoreSavedSession();
+    void restoreFailed(bool retryable);
+    // Credential-store availability is not a network retry. Backend owns
+    // all retries after saved credentials have been obtained.
+    void scheduleRetry();
+    void cancelRetry(bool resetFailures = true);
+    void retryNow();
+    void onNetworkChanged();
+    void bindSessionServices(Backend* session);
+    void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
-    bool adoptBackend(Backend* backend);
+    void suspendBackend();
     void releaseBackend();
+    void retireSession();
+    void clearSessionServices();
+    void clearIdleThreadSources();
+    struct IdleThreadSource {
+        QPointer<BackendChannel> channel;
+        QString rootId;
+        QPointer<AbstractPostSource> source;
+    };
+    QList<IdleThreadSource> _idleThreadSources;
 
     const QString _accountId;
-    AccountManager* const _manager;
+    AccountManager& _manager;
     AccountConnectionState _state = AccountConnectionState::Disconnected;
-    QPointer<Backend> _pending;
-    QPointer<Backend> _backend;
+    const std::shared_ptr<Storage> _storage;
+    EmojiRegistry _emojiRegistry;
+    std::unique_ptr<PostRepository> _posts;
+    std::unique_ptr<ConversationsManager> _conversations;
+    std::unique_ptr<FollowingModel> _following;
+    std::unique_ptr<DraftService> _drafts;
+    std::unique_ptr<PendingPostService> _outbox;
+    std::unique_ptr<AppNavigationService> _navigation;
+    std::unique_ptr<AttachmentService> _attachments;
+    // The only owned session. Connecting hides its unverified identity.
+    QPointer<Backend> _session;
+    QTimer _retryTimer;
+    int _retryFailures = 0;
+    bool _manuallyDisconnected = false;
+    // Only the optional graphics library constructs this service. Keep its
+    // destruction ahead of Storage without exposing GUI methods in core.
+    mutable std::unique_ptr<QObject> _avatars;
 };
 
 } // namespace Mattermost

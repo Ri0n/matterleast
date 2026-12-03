@@ -87,14 +87,14 @@ QJsonObject toolCatalog()
 }
 }
 
-AiThreadMcpServer& AiThreadMcpServer::instance(Backend& backend)
+AiThreadMcpServer& AiThreadMcpServer::instance(Backend& backend, PostRepository& repository)
 {
     // MCP credentials are tied to exactly one Backend. A process singleton
     // would silently expose the first account's socket to another account.
     auto* server = backend.findChild<AiThreadMcpServer*>(
         QString(), Qt::FindDirectChildrenOnly);
     if (!server) {
-        server = new AiThreadMcpServer(backend);
+        server = new AiThreadMcpServer(backend, repository);
     }
     // Backend::reset() disconnects its QObject signals. Reconnect on the
     // next access without duplicate handlers after the next login.
@@ -103,12 +103,13 @@ AiThreadMcpServer& AiThreadMcpServer::instance(Backend& backend)
     return *server;
 }
 
-AiThreadMcpServer::AiThreadMcpServer(Backend& backend)
-    : QObject(&backend), _backend(backend)
+AiThreadMcpServer::AiThreadMcpServer(Backend& backend, PostRepository& repository)
+    : QObject(&backend), _backend(backend), _repository(&repository)
 {
     // Never listen as a side effect of constructing the UI. The endpoint is
     // created lazily, only after explicit user opt-in and opening an AI chat.
     _server.setSocketOptions(QLocalServer::UserAccessOption);
+    connect(&repository, &QObject::destroyed, this, &AiThreadMcpServer::revokeAllSessions);
     auto* enableOption = MLOptions::instance()->optionObject<bool>(
         AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT);
     connect(enableOption, &MLOptionObject::changed, this,
@@ -149,7 +150,7 @@ QString AiThreadMcpServer::createSession(const QString& channelId, const QString
 {
     if (!MLOptions::instance()->value<bool>(
             AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT)
-        || !_backend.loggedIn() || channelId.isEmpty() || rootId.isEmpty()
+        || !_repository || !_backend.loggedIn() || channelId.isEmpty() || rootId.isEmpty()
         || !_backend.getStorage().getChannelById(channelId)) {
         return {};
     }
@@ -172,7 +173,7 @@ bool AiThreadMcpServer::authorized(const QString& token) const
     const auto it = _sessions.constFind(token);
     return MLOptions::instance()->value<bool>(
                AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT)
-        && _server.isListening() && _backend.loggedIn()
+        && _repository && _server.isListening() && _backend.loggedIn()
         && it != _sessions.cend()
         && it->loginUserId == _backend.getLoginUser().id
         && it->serverHost == _backend.networkSession().host();
@@ -186,8 +187,10 @@ void AiThreadMcpServer::revokeSession(const QString& token)
 
 void AiThreadMcpServer::revokeAllSessions()
 {
+    const bool hadSessions = !_sessions.isEmpty();
     _sessions.clear();
     stopListening();
+    if (hadSessions) emit sessionsRevoked();
 }
 
 void AiThreadMcpServer::stopListening()
@@ -361,10 +364,11 @@ void AiThreadMcpServer::readThread(QLocalSocket* socket, const QJsonValue& id,
     const QString root = session->rootId;
     const QString channelId = session->channelId;
     QPointer<QLocalSocket> peer(socket);
-    PostRepository::instance(_backend).loadThreadPage(
+    const QPointer<AiThreadMcpServer> guard(this);
+    _repository->loadThreadPage(
         *channel, root, limit, cursor.postId, cursor.createAt,
-        [this, peer, token, id, root, channelId](const PostRepository::Page& page) {
-        if (!peer || !authorized(token)
+        [this, guard, peer, token, id, root, channelId](const PostRepository::Page& page) {
+        if (!guard || !peer || !authorized(token)
             || !_backend.loggedIn()) return;
         BackendChannel* valid = _backend.getStorage().getChannelById(channelId);
         if (!page.success || !valid) {
@@ -406,9 +410,10 @@ void AiThreadMcpServer::readPost(QLocalSocket* socket, const QJsonValue& id,
         return;
     }
     QPointer<QLocalSocket> peer(socket);
-    PostRepository::instance(_backend).loadPost(
-        postId, [this, peer, id, token, session](const PostRepository::PostResult& result) {
-        if (!peer || !authorized(token)) return;
+    const QPointer<AiThreadMcpServer> guard(this);
+    _repository->loadPost(
+        postId, [this, guard, peer, id, token, session](const PostRepository::PostResult& result) {
+        if (!guard || !peer || !authorized(token)) return;
         BackendChannel* channel = _backend.getStorage().getChannelById(session.channelId);
         BackendPost* post = channel ? channel->postIdToPost.value(result.postId, nullptr) : nullptr;
         if (!result.success || !post ||
@@ -443,9 +448,10 @@ void AiThreadMcpServer::postReply(QLocalSocket* socket, const QJsonValue& id,
     const QString rootId = session->rootId;
     const QString channelId = session->channelId;
     QPointer<QLocalSocket> peer(socket);
-    const auto create = [this, peer, id, token, channelId, rootId, message](
+    const QPointer<AiThreadMcpServer> guard(this);
+    const auto create = [this, guard, peer, id, token, channelId, rootId, message](
                             const BackendPost* quoted) {
-        if (!peer || !authorized(token) || !_sessions[token].writeEnabled)
+        if (!guard || !peer || !authorized(token) || !_sessions[token].writeEnabled)
             return;
         BackendChannel* target = _backend.getStorage().getChannelById(channelId);
         if (!target) return;
@@ -465,8 +471,8 @@ void AiThreadMcpServer::postReply(QLocalSocket* socket, const QJsonValue& id,
             + QString::number(QDateTime::currentMSecsSinceEpoch());
         PostCreateService::instance(_backend).createPostDetailed(
             *target, wireMessage, {}, rootId, props, pending,
-            [this, peer, id, token](PostCreateService::CreatePostResult result) {
-                if (!peer || !authorized(token)) return;
+            [this, guard, peer, id, token](PostCreateService::CreatePostResult result) {
+                if (!guard || !peer || !authorized(token)) return;
                 if (!result.success()) {
                     sendToolResult(peer, id, {
                         {QStringLiteral("error"),
@@ -489,10 +495,10 @@ void AiThreadMcpServer::postReply(QLocalSocket* socket, const QJsonValue& id,
     }
     // Only targets in this thread can be quoted; do not allow a model to quote
     // an unrelated channel even when its id is valid on this account.
-    PostRepository::instance(_backend).loadPost(
-        quoteId, [this, peer, token, id, rootId, channelId, create](
+    _repository->loadPost(
+        quoteId, [this, guard, peer, token, id, rootId, channelId, create](
                      const PostRepository::PostResult& result) {
-        if (!peer || !authorized(token)) return;
+        if (!guard || !peer || !authorized(token)) return;
         BackendChannel* channel = _backend.getStorage().getChannelById(channelId);
         BackendPost* quoted = channel
             ? channel->postIdToPost.value(result.postId, nullptr) : nullptr;

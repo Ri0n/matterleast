@@ -12,8 +12,11 @@
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ThreadPostSource.h"
+#include "chat-area/ThreadTimelineSizing.h"
 #include "widgets/LongListWidget.h"
 
 using namespace Mattermost;
@@ -195,7 +198,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 2;
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(),
@@ -207,13 +211,16 @@ private slots:
         channel.addPost(oldRoot);
         channel.addPost(post(1));
         channel.addPost(post(2));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QCOMPARE(source.itemCount(), 3);
 
         // The server got three more replies while the websocket was down.
         // Recovered threads must resolve their new logical tail in place.
         server.replyCount = 5;
+        source.setRecoveryDemand(false);
         emit backend.onRealtimeRecovered();
+        QCOMPARE(source.itemCount(), 3);
+        source.setRecoveryDemand(true);
         QTRY_VERIFY(server.requests.size() >= 1);
         QTRY_COMPARE(source.itemCount(), 6);
         QTRY_COMPARE(source.indexOfPost(id(5)), 5);
@@ -231,12 +238,13 @@ private slots:
         QFETCH(int, target);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         source.requestRange(436, 731, AbstractPostSource::RequestReason::Scroll, 1);
         QTRY_COMPARE(finished.size(), 1);
@@ -291,12 +299,13 @@ private slots:
         QFETCH(bool, transportError);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         server.failNext = transportError;
@@ -318,12 +327,13 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         source.requestRange(382, 391, AbstractPostSource::RequestReason::Seek, 1);
@@ -347,7 +357,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 669;
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -362,7 +373,7 @@ private slots:
         // its actual ordinal, near the newest boundary of this 670-item thread.
         channel.mergePostContext(
             QJsonArray {id(667)}, QJsonObject {{id(667), post(667)}});
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         const int estimate = source.ensurePostIndex(id(667));
         QVERIFY(estimate >= source.itemCount() - 10);
         QVERIFY(estimate != 667);
@@ -406,7 +417,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = replies;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -415,7 +427,7 @@ private slots:
         root.insert("last_reply_at", timestamp(replies));
         channel.addPost(root);
         channel.mergePostContext(QJsonArray {id(target)}, QJsonObject {{id(target), post(target)}});
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         const int estimate = source.ensurePostIndex(id(target));
         QVERIFY(estimate != target);
         QVERIFY(!source.isAvailable(estimate));
@@ -464,13 +476,14 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
         channel.mergePostContext(QJsonArray {id(500)}, QJsonObject {{id(500), post(500)}});
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         const int estimate = source.ensurePostIndex(id(500));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
@@ -512,13 +525,14 @@ private slots:
         QFETCH(int, target);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
         channel.mergePostContext(QJsonArray {id(target)}, QJsonObject {{id(target), post(target)}});
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         const int estimate = source.ensurePostIndex(id(target));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         source.requestRange(estimate, estimate, AbstractPostSource::RequestReason::EnsureVisible, 0);
@@ -530,6 +544,17 @@ private slots:
         QVERIFY(source.isPostPositionAuthoritative(id(target)));
         QVERIFY(source.isAvailable(target));
     }
+    void threadTombstoneDoesNotConsumeFollowingReplySlot()
+    {
+        // root + two live replies = 3 visible rows. After deleting one reply,
+        // Mattermost's reply_count drops to one, but the client keeps the
+        // deleted reply as a tombstone. The visible thread must therefore still
+        // have three rows rather than truncating the surviving last reply.
+        QCOMPARE(Mattermost::threadLogicalItemCount(2, 0), 3);
+        QCOMPARE(Mattermost::threadLogicalItemCount(1, 1), 3);
+        QCOMPARE(Mattermost::threadLogicalItemCount(0, 2), 3);
+    }
+
     void unplacedCachedTombstoneDoesNotReservePhantomSlot()
     {
         ThreadServer server;
@@ -537,7 +562,8 @@ private slots:
         server.replyCount = 5;
         server.deletedReplies.insert(3);
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -558,7 +584,7 @@ private slots:
             QJsonArray {id(3)},
             QJsonObject {{id(3), deleted}});
 
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QCOMPARE(source.itemCount(), 5); // root + four live replies
 
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
@@ -590,7 +616,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 3;
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -601,7 +628,7 @@ private slots:
         root.insert(QStringLiteral("last_reply_at"), timestamp(3));
         channel.addPost(root);
 
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         source.requestRange(
@@ -635,12 +662,13 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 500;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         source.requestRange(700, 709, AbstractPostSource::RequestReason::Seek, 1);
@@ -656,7 +684,8 @@ private slots:
         server.replyCount = 541;
         server.reportedReplyCount = 569; // 28 replies are not in /thread
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -666,7 +695,7 @@ private slots:
         root.insert("last_reply_at", timestamp(541));
         channel.addPost(root);
 
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         QCOMPARE(source.itemCount(), 570);
@@ -716,7 +745,8 @@ private slots:
         server.replyCount = 10;
         server.reportedReplyCount = 10;
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -725,7 +755,7 @@ private slots:
         root.insert("reply_count", 10);
         root.insert("last_reply_at", timestamp(10));
         channel.addPost(root);
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
 
         // The root REST snapshot already counted reply 7, but its body
         // arrives as a newly resident WebSocket post much later.
@@ -754,7 +784,8 @@ private slots:
         server.replyCount = 267;
         server.reportedReplyCount = 269; // two unavailable/phantom replies
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -764,7 +795,7 @@ private slots:
         root.insert("last_reply_at", timestamp(267));
         channel.addPost(root);
 
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         QCOMPARE(source.itemCount(), 270);
@@ -833,7 +864,8 @@ private slots:
         server.replyCount = 267;
         server.reportedReplyCount = 269;
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(
@@ -842,7 +874,7 @@ private slots:
         root.insert("reply_count", 269);
         root.insert("last_reply_at", timestamp(267));
         channel.addPost(root);
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
 
@@ -902,7 +934,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.omitLastReplyAt = true;
         server.omitHasNext = missingHasNext;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -910,7 +943,7 @@ private slots:
         if (missingTimestamp) root.remove("last_reply_at");
         else root.insert("last_reply_at", timestamp(400));
         channel.addPost(root);
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         source.requestRange(715, 731, AbstractPostSource::RequestReason::EnsureVisible, 0);
@@ -938,12 +971,13 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.emptyAtBoundary = true;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
         source.requestRange(first, first + 9, AbstractPostSource::RequestReason::Scroll, 0);
@@ -987,12 +1021,13 @@ private slots:
         QFETCH(int, replyCount);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         if (knownSuffix) {
             source.requestRange(436, 731, AbstractPostSource::RequestReason::Seek, 1);
@@ -1035,12 +1070,13 @@ private slots:
         QFETCH(int, expectedReplies);
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         source.requestRange(1, 99, AbstractPostSource::RequestReason::Scroll, 0);
         QTRY_COMPARE(finished.size(), 1);
@@ -1069,12 +1105,13 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         source.requestRange(1, 99, AbstractPostSource::RequestReason::Scroll, 0);
         QTRY_COMPARE(finished.size(), 1);
@@ -1096,8 +1133,8 @@ private slots:
     }
     void evictionOwnsIdAcrossBodyDestruction()
     {
-        Backend backend;
-        BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
+        Storage storage;
+        BackendChannel channel(storage, QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
         BackendPost* reply = channel.addPost(post(1));
         QSignalSpy availability(&channel, &BackendChannel::onPostBodyAvailabilityChanged);
@@ -1111,7 +1148,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 10000;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1120,7 +1158,7 @@ private slots:
         root.insert("last_reply_at", timestamp(10000));
         channel.addPost(root);
         channel.mergePostContext(QJsonArray {id(5000)}, QJsonObject {{id(5000), post(5000)}});
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         source.ensurePostIndex(id(5000));
         SourceList list(source, true);
         list.resize(480, 360);
@@ -1145,7 +1183,8 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.replyCount = 10000;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
@@ -1153,7 +1192,7 @@ private slots:
         root.insert("reply_count", server.replyCount);
         root.insert("last_reply_at", timestamp(server.replyCount));
         channel.addPost(root);
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy resolved(&source, &AbstractPostSource::seekTargetResolved);
         source.requestRange(4995, 5004, AbstractPostSource::RequestReason::Seek, 1);
@@ -1183,12 +1222,13 @@ private slots:
     {
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         QSignalSpy finished(&source, &AbstractPostSource::rangeRequestFinished);
         QSignalSpy failed(&source, &ThreadPostSource::rangeRequestFailed);
         source.requestRange(295, 304, AbstractPostSource::RequestReason::Seek, 1);
@@ -1249,12 +1289,13 @@ private slots:
         ThreadServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         server.pageLimit = 13;
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("thread-source"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
-        ThreadPostSource source(backend, channel, id(0));
+        ThreadPostSource source(account.posts(), channel, id(0));
         SourceList list(source);
         list.resize(480, 360);
         list.show();

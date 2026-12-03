@@ -17,6 +17,7 @@
 
 #include "MessageContentWidget.h"
 #include "PostWidget.h"
+#include "backend/Account.h"
 #include "navigation/AppNavigationService.h"
 
 namespace Mattermost {
@@ -163,9 +164,8 @@ void wireLinks(MessageContentWidget& content, PostWidget& postWidget)
         browser->setOpenExternalLinks(false);
         QObject::connect(browser, &QTextBrowser::anchorClicked,
                          browser, [guard](const QUrl& url) {
-            if (guard) {
-                AppNavigationService::instance(guard->getBackend()).openUrl(url);
-            }
+            if (guard && guard->account())
+                guard->account()->navigation().openUrl(url);
         });
     }
 }

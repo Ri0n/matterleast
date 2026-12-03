@@ -75,15 +75,20 @@ private slots:
             source, QStringLiteral("void AccountNotifications::notify("),
             QStringLiteral("} // namespace Mattermost"));
         QVERIFY2(!delivery.isEmpty(), "Cannot locate notification implementation");
-        QVERIFY(delivery.contains(QStringLiteral("notifications_.show(")));
-        QVERIFY(delivery.contains(
-            QStringLiteral("notifications_.requestTaskbarAttention(*window)")));
+        QVERIFY(delivery.contains(QStringLiteral("emit notificationRequested(")));
+        const QString application = readSource(QStringLiteral("sources/main.cpp"));
+        const QString adapter = functionSection(application,
+            QStringLiteral("connect(&accountNotifications, &AccountNotifications::notificationRequested,"),
+            QStringLiteral("connect(&accountNotifications, &AccountNotifications::sessionCleared,"));
+        QVERIFY(!adapter.isEmpty());
+        QVERIFY(adapter.contains(QStringLiteral("notificationDelivery.show(")));
+        QVERIFY(adapter.contains(QStringLiteral("notificationDelivery.requestTaskbarAttention(*mainWindow)")));
 
         // Match calls at the beginning of a statement. Only the platform
         // policy tested above may route a notification to QApplication::alert.
         const QRegularExpression unwanted(QStringLiteral(
             R"((?:^|\n)\s*(?:QApplication::alert|(?:this->)?(?:raise|activateWindow|showNormal))\s*\()"));
-        QVERIFY2(!delivery.contains(unwanted),
+        QVERIFY2(!delivery.contains(unwanted) && !adapter.contains(unwanted),
                  "Passive message delivery may not request window focus");
     }
 

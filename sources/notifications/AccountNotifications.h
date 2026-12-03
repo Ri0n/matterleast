@@ -4,56 +4,54 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
-#include <QTimer>
-
-class QWidget;
-class QSoundEffect;
+#include "NotificationTarget.h"
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
-class NotificationManager;
 class PluginManager;
 struct IncomingCall;
 
 // Observe account notifications independently of any window or active View.
-// The frontend supplies only exact-destination visibility and the current
-// top-level urgency target; it does not own the notification subscription.
+// Frontends supply exact-destination visibility and consume semantic delivery
+// requests; no window, native notification or audio object is needed here.
 class AccountNotifications final : public QObject
 {
+    Q_OBJECT
 public:
     using Visibility = std::function<bool(Backend&, const QString&, const QString&)>;
-    using Window = std::function<QWidget*()>;
-
-    AccountNotifications(NotificationManager& notifications, PluginManager& plugins,
-                         Visibility visible, Window window, QObject* parent = nullptr);
+    explicit AccountNotifications(PluginManager& plugins,
+                                  Visibility visible = {}, QObject* parent = nullptr);
     ~AccountNotifications() override;
 
-    void watch(Backend& source);
+    void watch(Account& owner);
     void unwatch(const Backend* source);
+    void answerIncomingCall(const NotificationTarget& target, bool accept);
+
+signals:
+    void notificationRequested(const QString& title, const QString& body,
+                               const NotificationTarget& target, bool taskbarAttention);
+    void sessionCleared(QObject& session);
+    void callClosed(QObject& session, const QString& callId);
+    void ringingChanged(bool ringing);
 
 private:
-    void notify(Backend& source, BackendChannel& channel, const BackendPost& post);
+    void notify(Account& owner, Backend& source, BackendChannel& channel, const BackendPost& post);
     Backend* sourceForAccount(const QString& accountId) const;
     void incomingCall(const IncomingCall& call);
     void stopRinging(const Backend* source, const QString& callId, quint64 generation = 0);
-    void playRingtone();
-    void stopRingtoneIfIdle();
-
-    NotificationManager& notifications_;
     PluginManager& plugins_;
     Visibility visible_;
-    Window window_;
     struct Subscription {
+        QPointer<Account> owner;
         QPointer<Backend> source;
         QObject* context = nullptr;
     };
     QHash<const Backend*, Subscription> subscriptions_;
     QHash<const Backend*, QHash<QString, quint64>> ringing_;
-    QTimer ringTimer_;
-    QSoundEffect* ringtone_ = nullptr;
     quint64 callGeneration_ = 0;
 };
 

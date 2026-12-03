@@ -10,17 +10,19 @@
 #include "ChannelTree.h"
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
 
 void ChannelTree::admitStoredConversation(BackendChannel& channel)
 {
-    if (auto* owner = backendForStorage(channel.storage)) {
-        auto& sidebar = SidebarService::instance(*owner);
-        observeSidebarSignals(*owner, sidebar);
-        sidebar.admitStoredConversation(channel);
+    for (const QString& id : sidebarAccountIds()) {
+        const auto context = sidebarContext(id);
+        if (context.storage != &channel.storage || !context.model)
+            continue;
+        context.model->admitStoredConversation(channel);
+        return;
     }
 }
 

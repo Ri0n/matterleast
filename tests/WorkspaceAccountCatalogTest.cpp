@@ -164,5 +164,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(WorkspaceAccountCatalogTest)
+QTEST_GUILESS_MAIN(WorkspaceAccountCatalogTest)
 #include "WorkspaceAccountCatalogTest.moc"

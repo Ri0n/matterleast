@@ -1,4 +1,5 @@
 #include "PostRepository.h"
+#include "RealtimeFallbackService.h"
 
 #include <algorithm>
 
@@ -6,7 +7,7 @@
 
 #include "Backend.h"
 #include "Settings.h"
-#include "SidebarService.h"
+#include "ConversationsManager.h"
 #include "options/MLOptions.h"
 #include "types/BackendChannel.h"
 
@@ -97,11 +98,9 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend.getCurrentChannel();
-    if (currentChannel && currentChannel->id == channelId) {
-        // setCurrentChannel() happens before the active ChatArea starts loading
-        // its source. Any cache-policy decision for that channel is therefore a
-        // reliable local reading gesture even before the server echoes viewed.
+    if (realtimeFallback && realtimeFallback->hasDemand(channelId)) {
+        // Explicit timely-data demand also keeps this channel's cache horizon
+        // fresh, independently of the actual transport delivering updates.
         self->recordChannelOpened(channelId);
     }
 
@@ -111,7 +110,7 @@ bool PostRepository::shouldRetainChannelInMemory(const QString& channelId) const
         // Mattermost persists channel_open_time as a user preference. Use it as
         // a lazy startup seed so we do not need to cache every joined channel
         // merely to reconstruct yesterday's working set.
-        const quint64 serverOpenTime = SidebarService::instance(backend).channelOpenTime(channelId);
+        const quint64 serverOpenTime = conversations ? conversations->channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }
@@ -137,15 +136,14 @@ bool PostRepository::shouldCacheChannelOnDisk(const QString& channelId) const
     }
 
     auto* self = const_cast<PostRepository*>(this);
-    BackendChannel* const currentChannel = backend.getCurrentChannel();
-    if (currentChannel && currentChannel->id == channelId) {
+    if (realtimeFallback && realtimeFallback->hasDemand(channelId)) {
         self->recordChannelOpened(channelId);
     }
 
     const QString key = channelInterestKey(account.server, account.userId, channelId);
     auto it = channelOpenedAtByAccount.constFind(key);
     if (it == channelOpenedAtByAccount.cend()) {
-        const quint64 serverOpenTime = SidebarService::instance(backend).channelOpenTime(channelId);
+        const quint64 serverOpenTime = conversations ? conversations->channelOpenTime(channelId) : 0;
         if (serverOpenTime == 0) {
             return false;
         }

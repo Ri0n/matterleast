@@ -13,6 +13,7 @@
 
 #include <QCache>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 
@@ -21,6 +22,7 @@
 namespace Mattermost {
 
 class Backend;
+class EmojiRegistry;
 
 /** Lazily resolves custom emoji names encountered by message rendering. */
 class CustomEmojiService final : public QObject
@@ -31,6 +33,7 @@ public:
 
     void ensureEmoji(const QString& name);
     void resetSession();
+    void setRegistry(EmojiRegistry* registry);
     /** Search the server-side custom-emoji catalog and cache matching images. */
     void searchEmojis(const QString& term);
 
@@ -54,6 +57,7 @@ private:
     QSet<QString> _inFlightNames;
     QCache<QString, char> _missingNames;
     QSet<QString> _searchesInFlight;
+    QPointer<EmojiRegistry> _registry;
     bool _flushScheduled = false;
     bool _batchLookupSupported = true;
     bool _browsePageRequested = false;

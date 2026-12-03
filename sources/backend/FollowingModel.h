@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QTimer>
@@ -15,6 +16,8 @@
 namespace Mattermost {
 
 class Backend;
+class ConversationsManager;
+class Storage;
 class BackendChannel;
 class BackendPost;
 
@@ -81,7 +84,11 @@ public:
         bool hasLocalProgress() const { return !readThroughPostId.isEmpty(); }
     };
 
-    static FollowingModel& instance(Backend& backend);
+    explicit FollowingModel(Storage& storage, ConversationsManager& conversations,
+                            QObject* parent = nullptr);
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    void clear();
 
     const QVector<Entry>& entries() const { return entries_; }
     const Entry* findEntry(const QString& channelId,
@@ -107,6 +114,24 @@ public:
      * For a parent conversation using CRT root counters, rootOnlyConversation
      * excludes cached thread replies from the parent resume sequence.
      */
+    // The frontend has already established lower-edge visibility and applied
+    // its view-local manual-unread gate.
+    void observeVisiblePost(ConversationsManager& conversations, BackendChannel& channel,
+                            const QString& rootId, const BackendPost& post,
+                            bool sourceTailRead, bool positionAuthoritative);
+    // A partial channel checkpoint requires a concrete next unread post;
+    // threads use their dedicated timestamp API.
+    bool checkpointReadThrough(ConversationsManager& conversations, const QString& channelId,
+                               const QString& rootId, quint64 timestamp,
+                               const QString& nextUnreadPostId,
+                               const std::function<void(bool)>& completed);
+    void reconcileReadCheckpoint(ConversationsManager& conversations, BackendChannel& channel,
+                                 const QString& rootId, quint64 observedAuthoritativeTailAt);
+    void requestMarkUnread(ConversationsManager& conversations, BackendChannel& channel,
+                           const QString& rootId, const QString& postId, quint64 createAt,
+                           const QString& teamContextId,
+                           const std::function<void(bool)>& completed);
+
     void observeReadThrough(const QString& channelId,
                             const QString& threadId,
                             const BackendPost& post,
@@ -130,7 +155,8 @@ signals:
     void changed();
 
 private:
-    explicit FollowingModel(Backend& backend);
+    void reconcileCatalog();
+    void seedCachedMentions();
 
     Entry* findEntryMutable(const QString& channelId, const QString& threadId);
     Entry* findThreadMutable(const QString& threadId);
@@ -161,7 +187,13 @@ private:
         uint64_t createAt = 0;
     };
 
-    Backend& backend_;
+    Storage& storage_;
+    ConversationsManager& conversations_;
+    QPointer<Backend> backend_;
+    QPointer<QObject> sessionConnections_;
+    quint64 sessionGeneration_ = 0;
+    bool catalogReady_ = false;
+    bool initialized_ = false;
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;

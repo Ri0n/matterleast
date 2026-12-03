@@ -2,12 +2,12 @@
 
 #include <functional>
 
-#include <QHash>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QSet>
 
 #include "HTTPConnector.h"
 
@@ -54,14 +54,6 @@ public:
 
     static PostCreateService& instance(Backend& backend);
 
-    /**
-     * Attach top-level Mattermost post metadata to the next/retried create
-     * request identified by pending_post_id. Metadata survives retryable
-     * transport failures and is discarded after success/terminal failure.
-     */
-    void stagePendingPostMetadata(const QString& pendingPostId,
-                                  const QJsonObject& metadata);
-
     void createPost(BackendChannel& channel,
                     const QString& message,
                     const QList<QString>& attachments,
@@ -76,26 +68,66 @@ public:
                             const QString& rootId,
                             const QJsonObject& props,
                             const QString& pendingPostId,
-                            CreatePostCallback callback);
+                            CreatePostCallback callback,
+                            const QJsonObject& metadata = {});
 
     void editPost(const QString& postId,
                   const QString& message,
                   const QList<QString>& attachments,
                   PostCallback callback = {});
 
+    // Editor text excludes the interoperability fallback; preserve the
+    // existing quoted prefix when saving an edit.
+    void editPost(const BackendPost& post, const QString& message,
+                  const QList<QString>& attachments, PostCallback callback = {});
+
+    struct ForwardSource {
+        QString channelId;
+        QString postId;
+        QString teamSlug;
+        QString teamId;
+        QString executionTeamId;
+        QString message;
+        QString authorId;
+        bool hasAttachments = false;
+        int channelType = 0;
+    };
+    using ForwardCallback = std::function<void(const QString& destinationId, const QString& error)>;
+
+    // Capture immutable source and command context when opening a frontend.
+    ForwardSource forwardSource(const BackendPost& post, const QString& teamContextId);
+    // A nonempty newDirectUserId requests an existing/new DM instead of
+    // targetChannelId. Privacy and source/target validity are checked here,
+    // not only by the destination picker. Completion means REST acknowledged.
+    void forwardPost(const ForwardSource& source, const QString& targetChannelId,
+                     const QString& newDirectUserId, const QString& comment,
+                     bool usePermalink, ForwardCallback callback);
+
+    static BackendNewPollData parsePollCommand(const QString& command,
+                                              const QString& rootId,
+                                              const QString& teamId);
+    // Completion is the correlated realtime bot post, or failure/timeout.
     void submitPoll(BackendChannel& channel,
                     const BackendNewPollData& pollData,
                     ResultCallback callback = {});
 
 private:
+    friend class Backend;
     explicit PostCreateService(Backend& backend);
+
+    void deliverForward(const ForwardSource& source, const QString& targetChannelId,
+                        const QString& newDirectUserId, const QString& comment,
+                        bool usePermalink, const QString& permalink, ForwardCallback callback);
+    void sendForward(const ForwardSource& source, const QString& targetChannelId,
+                     const QString& comment, bool usePermalink, const QString& permalink,
+                     ForwardCallback callback);
 
     BackendPost* ingestCreatedPost(const QJsonObject& postObject);
     BackendPost* ingestEditedPost(const QJsonObject& postObject);
 
     Backend& backend;
     HTTPConnector& httpConnector;
-    QHash<QString, QJsonObject> pendingPostMetadata;
+    QSet<QString> activePolls_;
 };
 
 } // namespace Mattermost

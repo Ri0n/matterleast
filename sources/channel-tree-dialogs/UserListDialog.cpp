@@ -23,6 +23,9 @@
  */
 
 #include "UserListDialog.h"
+#include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
+#include "backend/Account.h"
 
 #include <set>
 
@@ -35,7 +38,6 @@
 #include <QScrollBar>
 #include <QTimer>
 
-#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendTeamMember.h"
 #include "backend/types/BackendUser.h"
@@ -54,7 +56,7 @@ QIcon userListIcon(const BackendUser* user, const QColor& background)
     if (!user || user->avatar.isNull()) {
         return {};
     }
-    return QIcon(AvatarUtils::withStatus(user->avatar,
+    return QIcon(AvatarUtils::withStatus(avatarPixmap(user->avatar),
                                          UserListAvatarSize,
                                          user->status,
                                          UserListPresenceBadgeSize,
@@ -77,7 +79,6 @@ UserListEntry::UserListEntry (const BackendUser* user, bool disabledItem)
 		fields[userName] += " (" + user->nickname + ")";
 	}
 
-	userAvatar = &user->avatar;
 	fields[userStatus] = user->status;
 	dataPointer = user;
 }
@@ -159,9 +160,10 @@ const BackendUser* UserListDialog::getSelectedUser ()
 	return selection.first()->data(Qt::UserRole).value<BackendUser*>();
 }
 
-void UserListDialog::setProfileBackend(Backend* backend)
+void UserListDialog::setProfileBackend(Backend* backend, Account* account)
 {
     profileBackend = backend;
+    profileAccount = account;
     if (!profileBackend || avatarViewportTrackingInstalled) {
         return;
     }
@@ -196,6 +198,7 @@ void UserListDialog::create (const FilterListDialogConfig& cfg, const std::set<U
 {
 	FilterListDialog::create (cfg);
     clearVisualConnections();
+    dataToItemMap.clear();
 
     // A QTableWidget keeps per-row hidden state even after clearContents().
     // Server-backed user search rebuilds this table asynchronously, so carrying
@@ -287,8 +290,9 @@ void UserListDialog::refreshUserVisual(const BackendUser* user)
     }
 
     QTableWidgetItem* nameItem = it.value();
-    nameItem->setIcon(userListIcon(
-        user, ui->tableWidget->palette().color(QPalette::Base)));
+    const QIcon icon = userListIcon(user, ui->tableWidget->palette().color(QPalette::Base));
+    if (!icon.isNull() || user->avatar.isNull())
+        nameItem->setIcon(icon);
 
     const int row = nameItem->row();
     if (row >= 0 && ui->tableWidget->columnCount() > UserListEntry::userStatus) {
@@ -306,7 +310,8 @@ void UserListDialog::ensureVisibleAvatars()
     }
 
     const QRect viewportRect = ui->tableWidget->viewport()->rect();
-    auto& profiles = UserProfileService::instance(*profileBackend);
+    auto* avatars = profileAccount ? AvatarService::forAccount(*profileAccount) : nullptr;
+    if (!avatars) return;
     for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
         if (ui->tableWidget->isRowHidden(row)) {
             continue;
@@ -319,7 +324,7 @@ void UserListDialog::ensureVisibleAvatars()
 
         BackendUser* user = item->data(Qt::UserRole).value<BackendUser*>();
         if (user) {
-            profiles.ensureAvatar(*user);
+            avatars->ensureAvatar(*user);
         }
     }
 }
@@ -339,8 +344,8 @@ void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selecte
 	}
 
 	menu.addAction ("View Profile", [this, user] {
-        if (profileBackend) {
-            UserProfileDialog::showTransient(*profileBackend, *user, ui->tableWidget);
+        if (profileAccount) {
+            UserProfileDialog::showTransient(*profileAccount, *user, ui->tableWidget);
         } else {
             UserProfileDialog::showTransient(*user, ui->tableWidget);
         }

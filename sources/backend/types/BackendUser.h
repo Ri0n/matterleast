@@ -24,7 +24,9 @@
 
 #pragma once
 
-#include <QPixmap>
+#include <QObject>
+#include <QStringList>
+#include "AvatarData.h"
 #include "BackendTimeZone.h"
 #include "BackendNotifyPreps.h"
 #include "BackendUserProps.h"
@@ -55,6 +57,7 @@ signals:
 	 * or when the user changes it's avatar
 	 */
 	void onAvatarChanged ();
+    void onPictureVersionChanged();
 
 	void onStatusChanged ();
     void onCustomStatusChanged();
@@ -63,7 +66,7 @@ public:
 	void updateFrom (const BackendUser& other, QString& resultString);
 public:
 	QString 			id;
-	QPixmap				avatar;
+	AvatarData			avatar;
 	uint64_t			avatar_picture_update = 0;
 	uint64_t 			create_at;
 	uint64_t			update_at;

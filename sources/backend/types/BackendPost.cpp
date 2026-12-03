@@ -32,8 +32,7 @@
 namespace Mattermost {
 
 BackendPost::BackendPost (const QJsonObject& jsonObject, const Storage& storage)
-:rootPost (nullptr)
-,isDeleted (false)
+:isDeleted (false)
 ,currentUserMentioned(jsonObject.value(QStringLiteral("_mmqt_current_user_mentioned")).toBool())
 ,has_thread(false)
 {

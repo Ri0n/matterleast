@@ -16,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
 #include "chat-area/ChatArea.h"
@@ -157,6 +158,8 @@ bool hasPixmap(const QLabel* label)
 
 struct Thread {
     std::unique_ptr<Server> server;
+    std::unique_ptr<AccountManager> manager;
+    Account* account = nullptr;
     std::unique_ptr<Backend> backend;
     std::unique_ptr<ChatArea> area;
     ChatLogWidget* log = nullptr;
@@ -170,7 +173,9 @@ void openThread(Thread& thread, const QString& secondMessage, bool secondHasImag
     thread.server->secondMessage = secondMessage;
     thread.server->secondHasImage = secondHasImage;
     QVERIFY(thread.server->listen(QHostAddress::LocalHost));
-    thread.backend = std::make_unique<Backend>();
+    thread.manager = std::make_unique<AccountManager>();
+    thread.account = &AccountTestSession::createAccount(*thread.manager, QStringLiteral("fixture-account"));
+    thread.backend = AccountTestSession::create(*thread.account);
     thread.backend->networkSession().setHost(
         QStringLiteral("http://127.0.0.1:%1/").arg(thread.server->serverPort()));
     Storage& storage = thread.backend->getStorage();
@@ -183,7 +188,7 @@ void openThread(Thread& thread, const QString& secondMessage, bool secondHasImag
         {"display_name", "Chan"}, {"team_id", "team"}});
     QVERIFY(channel);
 
-    thread.area = std::make_unique<ChatArea>(*thread.backend, *channel, RootId, nullptr);
+    thread.area = std::make_unique<ChatArea>(thread.account, *channel, RootId, nullptr);
     thread.area->resize(900, 700);
     thread.area->show();
     QVERIFY(QTest::qWaitForWindowExposed(thread.area.get()));
@@ -391,7 +396,7 @@ private slots:
         QVERIFY(user);
 
         // A profile is a separate window even though it is parented to a post.
-        UserProfileDialog profile(*thread.backend, *user, thread.rootPost);
+        UserProfileDialog profile(*thread.account, *user, thread.rootPost);
         profile.show();
         QVERIFY(QTest::qWaitForWindowExposed(&profile));
         auto* buttons = profile.findChild<QDialogButtonBox*>();
@@ -454,8 +459,8 @@ private slots:
         // opening a thread directly. Exercise the same real window dispatch.
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
-        auto* row = new PostWidget(*thread.backend, thread.rootPost->post,
-                                   &window, nullptr, nullptr);
+        auto* row = new PostWidget(*thread.account, thread.rootPost->post,
+                                   &window, nullptr);
         layout->addWidget(row);
         auto* button = new QPushButton(QStringLiteral("Control"), row);
         button->setGeometry(0, 0, 70, 22);

@@ -48,7 +48,7 @@
 
 namespace Mattermost {
 
-AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file, QWidget* parent)
+AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const BackendFile& file, QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::AttachedBinaryFile)
 {
@@ -121,12 +121,12 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
     const QString fileId = file.id;
     const QString fileName = file.name;
     const uint64_t fileSize = file.size;
-    const auto detectExistingDownload = [this, &backend, fileId, fileName, fileSize, revealButton] {
+    const auto detectExistingDownload = [this, &attachments, fileId, fileName, fileSize, revealButton] {
         const QString defaultDir =
             QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
         const QString configuredDir = MLOptions::instance()
             ->optionObject<QString>(DOWNLOAD_LOCATION, defaultDir)->value().toString();
-        const QString known = AttachmentService::instance(backend).localFilePath(
+        const QString known = attachments.localFilePath(
             fileId, static_cast<qint64>(fileSize));
         const QFileInfo candidate(known.isEmpty()
             ? QDir(configuredDir).filePath(fileName) : known);
@@ -142,9 +142,21 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
         emit dimensionsChanged();
     };
     detectExistingDownload();
+    const auto updateSession = [this, &attachments, cancelButton] {
+        if (!attachments.online() && !cancelButton->isHidden()) {
+            _downloadReply.clear();
+            cancelButton->hide();
+            ui->downloadedLabel->setText(tr("Download interrupted"));
+            emit dimensionsChanged();
+        }
+        ui->downloadButton->setEnabled(attachments.online() && !_downloadReply);
+        ui->openButton->setEnabled(!_downloadReply);
+    };
+    connect(&attachments, &AttachmentService::sessionChanged, this, updateSession);
+    updateSession();
 
     connect(ui->downloadButton, &QPushButton::clicked, this,
-            [this, &backend, fileId, fileName, fileSize, cancelButton, revealButton] {
+            [this, &attachments, fileId, fileName, fileSize, cancelButton, revealButton] {
         auto* options = MLOptions::instance();
         const QString defaultDownloadDir =
             QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
@@ -204,7 +216,7 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
         ui->downloadedLabel->setText(tr("Downloading…"));
         ui->downloadedLabel->show();
         QPointer<AttachedBinaryFile> self(this);
-        _downloadReply = AttachmentService::instance(backend).downloadToFile(
+        _downloadReply = attachments.downloadToFile(
             fileId, fileDestination,
             [self](qint64 received, qint64 total) {
                 if (!self) return;
@@ -214,7 +226,7 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
                             .arg(QLocale::system().formattedDataSize(received))
                             .arg(QLocale::system().formattedDataSize(total)));
             },
-            [self, &backend, fileId, fileDestination, cancelButton, revealButton](const QString& error) {
+            [self, &attachments, fileId, fileDestination, cancelButton, revealButton](const QString& error) {
                 if (!self) return;
                 self->_downloadReply = nullptr;
                 self->ui->downloadButton->setEnabled(true);
@@ -225,7 +237,7 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
                     emit self->dimensionsChanged();
                     return;
                 }
-                AttachmentService::instance(backend).rememberLocalFile(
+                attachments.rememberLocalFile(
                     fileId, fileDestination);
                 self->downloadedPath = QFileInfo(fileDestination).absoluteFilePath();
                 self->ui->downloadedLabel->setText(self->downloadedPath);
@@ -236,7 +248,7 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
     });
 
     connect(ui->openButton, &QPushButton::clicked, this,
-            [this, &backend, fileId, fileName, fileSize, cancelButton, detectExistingDownload] {
+            [this, &attachments, fileId, fileName, fileSize, cancelButton, detectExistingDownload] {
         // A batch save can finish after this card was constructed.
         detectExistingDownload();
         if (!downloadedPath.isEmpty()) {
@@ -249,6 +261,12 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
         }
 
         if (_downloadReply) return;
+        if (!attachments.online()) {
+            ui->downloadedLabel->setText(tr("Account is offline"));
+            ui->downloadedLabel->show();
+            emit dimensionsChanged();
+            return;
+        }
         QString tmpName(fileName);
         const int dot = tmpName.lastIndexOf(QLatin1Char('.'));
         tmpName.insert(dot < 0 ? tmpName.size() : dot, QStringLiteral("XXXXXX"));
@@ -262,7 +280,7 @@ AttachedBinaryFile::AttachedBinaryFile(Backend& backend, const BackendFile& file
         cancelButton->show();
         ui->downloadedLabel->show();
         QPointer<AttachedBinaryFile> self(this);
-        _downloadReply = AttachmentService::instance(backend).downloadToFile(
+        _downloadReply = attachments.downloadToFile(
             fileId, tempFile.fileName(),
             [self](qint64 received, qint64 total) {
                 if (self && total > 0)

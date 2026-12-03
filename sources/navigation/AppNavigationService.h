@@ -14,7 +14,8 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
-class MainWindow;
+class Storage;
+class PostRepository;
 
 /** Semantic application navigation. Post retrieval belongs to PostRepository. */
 class AppNavigationService final : public QObject
@@ -23,10 +24,14 @@ class AppNavigationService final : public QObject
 public:
     using NavigationCallback = std::function<void(bool)>;
 
-    static AppNavigationService& instance(Backend& backend);
-    // Bind this account's navigation service to the permanent application window.
-    void bindMainWindow(MainWindow& window);
-    void unbindMainWindow(MainWindow& window);
+    AppNavigationService(Storage& storage, PostRepository& repository, QObject* parent = nullptr);
+    void setBackend(Backend* session);
+    void detachBackend(Backend& session);
+    using ExistingDestinationActivator =
+        std::function<bool(const QString&, const QString&, bool)>;
+    // One optional frontend binding per account; the owner is weakly held.
+    bool bindPresentation(QObject& owner, ExistingDestinationActivator activate);
+    void unbindPresentation(QObject& owner);
     void cancelPendingNavigation() { navigationRequests.begin(); }
     quint64 beginNavigation();
     bool isNavigationCurrent(quint64 generation) const { return navigationRequests.isCurrent(generation); }
@@ -49,6 +54,7 @@ public:
 signals:
     /** Emitted synchronously whenever a newer semantic navigation supersedes pending work. */
     void navigationStarted();
+    void externalUrlRequested(const QUrl& url);
 
     void channelRequested(const QString& channelId,
                           const QString& postId,
@@ -65,8 +71,6 @@ signals:
                       bool reachedNewest);
 
 private:
-    explicit AppNavigationService(Backend& backend);
-
     void openUrlImpl(const QUrl& url, bool inTab);
     void openPostImpl(const QString& postId, bool inTab);
     bool activateExistingDestination(const QString& channelId,
@@ -85,8 +89,13 @@ private:
                      bool reachedNewest,
                      bool inTab);
 
-    Backend& backend;
-    QPointer<MainWindow> presentationWindow;
+    Storage& storage;
+    PostRepository& repository;
+    QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection;
+    QPointer<QObject> presentationOwner;
+    ExistingDestinationActivator existingDestinationActivator;
+    QMetaObject::Connection presentationDestroyed;
     NavigationRequestGate navigationRequests;
 };
 

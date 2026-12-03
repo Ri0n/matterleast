@@ -238,9 +238,6 @@
       <property name="indentation">
        <number>8</number>
       </property>
-      <property name="columnCount">
-       <number>1</number>
-      </property>
       <attribute name="headerVisible">
        <bool>false</bool>
       </attribute>
@@ -253,11 +250,6 @@
       <attribute name="headerStretchLastSection">
        <bool>false</bool>
       </attribute>
-      <column>
-       <property name="text">
-        <string notr="true">1</string>
-       </property>
-      </column>
      </widget>
     </item>
    </layout>
@@ -281,7 +273,7 @@
  <customwidgets>
   <customwidget>
    <class>Mattermost::ChannelTree</class>
-   <extends>QTreeWidget</extends>
+   <extends>QTreeView</extends>
    <header>sources/channel-tree/ChannelTree.h</header>
   </customwidget>
   <customwidget>

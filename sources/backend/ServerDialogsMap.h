@@ -26,11 +26,12 @@
 #pragma once
 
 #include <QMap>
+#include <QObject>
+#include <optional>
+#include "events/OpenDialogEvent.h"
 #include "fwd.h"
 
 namespace Mattermost {
-
-class OpenDialogEvent;
 
 /**
  * Some Mattermost actions - for example, deleting a poll are represented by dialog events as follows:
@@ -43,18 +44,27 @@ class OpenDialogEvent;
  * if 2b is received, without 2a, nothing should be performed. This happens when the event is sent from another Mattermost client
  *
  */
-class ServerDialogsMap {
+class ServerDialogsMap : public QObject {
 public:
-	ServerDialogsMap (Backend& backend);
-	virtual ~ServerDialogsMap ();
-public:
-	void addEvent (const OpenDialogEvent& event);
-	void addEvent (const QString& eventByTriggerID);
+    explicit ServerDialogsMap(Backend& backend);
+    ~ServerDialogsMap() override;
+    void addEvent(const OpenDialogEvent& event);
+    void addEvent(const QString& triggerID, const QString& channelId, const QString& teamId);
+    void clear();
 private:
-	void sendEvent (const OpenDialogEvent& event);
-private:
-	QMap<QString, OpenDialogEvent> 	events;
-	Backend&						backend;
+    struct Pending {
+        quint64 generation = 0;
+        std::optional<OpenDialogEvent> event;
+        QString channelId;
+        QString teamId;
+        bool completed = false;
+    };
+    Pending& pending(const QString& triggerID);
+    void complete(Pending& entry);
+
+    QMap<QString, Pending> events;
+    Backend& backend;
+    quint64 nextGeneration = 0;
 };
 
 } /* namespace Mattermost */

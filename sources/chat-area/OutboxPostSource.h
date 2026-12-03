@@ -13,6 +13,8 @@ namespace Mattermost {
 
 struct PendingPost;
 class PendingPostService;
+class PostRepository;
+class BackendChannel;
 
 /**
  * Additive presentation projection over an authoritative post source.
@@ -26,12 +28,18 @@ class OutboxPostSource final : public AbstractPostSource
 {
     Q_OBJECT
 public:
+    // Compose the existing channel/thread, visibility and outbox layers.
+    static OutboxPostSource* create(PostRepository& repository, PendingPostService& outbox,
+                                    BackendChannel& channel, const QString& rootId, QObject& owner);
+
     OutboxPostSource(AbstractPostSource& source,
                      PendingPostService& outbox,
                      QString channelId,
                      QString rootId,
                      QObject* parent = nullptr);
 
+    const QString& rootPostId() const { return rootId; }
+    const QString& conversationChannelId() const { return channelId; }
     int itemCount() const override;
     bool isAvailable(int index) const override;
     BackendPost* postAt(int index) const override;

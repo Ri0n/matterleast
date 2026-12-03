@@ -25,6 +25,7 @@ class QVBoxLayout;
 namespace Mattermost {
 
 class Backend;
+class EmojiRegistry;
 
 /**
  * Reusable emoji selector body used by both the standalone chooser dialog and
@@ -36,8 +37,7 @@ class EmojiPickerWidget final : public QWidget
 
 public:
     explicit EmojiPickerWidget(QWidget* parent = nullptr);
-    explicit EmojiPickerWidget(Backend& backend, QWidget* parent = nullptr);
-    void setBackend(Backend* backend);
+    void setContext(EmojiRegistry* registry, Backend* session);
 
     void prepare();
     void resetSearch();
@@ -72,6 +72,9 @@ private:
     void syncCurrentTabButton(int index);
 
     QPointer<Backend> backend_;
+    QPointer<EmojiRegistry> registry_;
+    QMetaObject::Connection registryDestroyedConnection_;
+    QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection customEmojiConnection_;
     QMetaObject::Connection backendDestroyedConnection_;
     QVector<Emoji> renderedCustomEmojis_;

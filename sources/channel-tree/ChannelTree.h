@@ -31,11 +31,12 @@
 #include <QPersistentModelIndex>
 #include <QSet>
 #include <QStringList>
-#include <QTreeWidget>
 #include <QVector>
 
-#include "ChannelTreeItem.h"
+#include "SidebarTreeView.h"
 #include "SidebarItem.h"
+#include "SidebarChannelSources.h"
+#include "SidebarDeferredChanges.h"
 
 class QDragLeaveEvent;
 class QDragMoveEvent;
@@ -46,25 +47,25 @@ class QLabel;
 class QTimer;
 class QPainter;
 class QStackedWidget;
-class QTreeWidgetItem;
 class QVariantAnimation;
 class ChannelTreeAccountIdentityTest;
 
 namespace Mattermost {
 
+class Account;
+class AccountManager;
 class Backend;
 class BackendChannel;
 class BackendTeam;
 class BackendUser;
 class ChatArea;
 class ChannelPageHost;
-class TeamItem;
-class ChannelItem;
+class ChannelItemDelegate;
 class Storage;
-class SidebarService;
+class ConversationsManager;
 struct SidebarTeamState;
 
-class ChannelTree: public QTreeWidget {
+class ChannelTree: public SidebarTreeView {
 	Q_OBJECT
 public:
     using ItemKind = SidebarItem::Kind;
@@ -96,12 +97,8 @@ public:
 	ChannelTree (QWidget* parent = nullptr);
 	virtual ~ChannelTree ();
 public:
-    // The existing QWidget tree belongs to one Backend. Stamp its existing
-    // model rows with that Backend's durable local account ID; never rebind
-    // it to a different account (that requires a separate presentation).
-    bool bindSingleAccount(const QString& accountId);
-    QString boundAccountId() const { return _visibleAccountRootIds.size() == 1
-        ? _visibleAccountRootIds.front() : _boundAccountId; }
+    // Unqualified operations are valid only in a single-account view.
+    QString boundAccountId() const;
     QStringList visibleAccountRoots() const { return _visibleAccountRootIds; }
     bool accountVisible(const QString& id) const { return _visibleAccountRootIds.isEmpty()
         || _visibleAccountRootIds.contains(id); }
@@ -111,30 +108,26 @@ public:
     bool setVisibleAccountRoots(const QStringList& accountIds,
                                 const QHash<QString, QString>& labels = {});
     // The AccountManager owns Backend lifetimes; this tree only observes them.
+    bool registerAccount(Account& account);
     bool registerAccountBackend(const QString& accountId, Backend& backend);
     // Populate this same tree from an already loaded account snapshot.
     // Must not cause another fetch of the server's sidebar categories.
     void synchronizeAccountSidebar(const QString& accountId);
     bool setMergedConversationSorting(const QString& sorting);
     void refreshMergedConversations();
-    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr);
+    void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr,
+                                  bool retainAccountData = false);
+    void setAccountManager(AccountManager& manager);
+    Account* accountForId(const QString& accountId) const;
     Backend* backendForAccount(const QString& accountId) const;
-    Backend* backendForRow(const QTreeWidgetItem* row) const;
+    Backend* backendForRow(const SidebarTreeNode* row) const;
     QString accountIdForBackend(const Backend* backend) const;
 	bool isChannelActive (const BackendChannel& channel);
 	Backend* backendInstance() const;
 
-    // ChannelItemDelegate requests this lazily when a group-DM row becomes
-    // visible. Keeping the request on the tree side avoids backend/network work
-    // inside paint() and keeps the delegate independently testable.
-    Q_INVOKABLE void ensureGroupChannelDisplayName(const QString& channelId);
-    Q_INVOKABLE void ensureGroupChannelDisplayName(const QString& accountId,
-                                                 const QString& channelId);
-
 	void addTeam (Backend& backend, BackendTeam& team);
 	void populateSidebars(Backend& backend);
     /** Re-fetch read state, preferences and server categories after reconnect. */
-    void observeAccountSidebar(Backend& owner);
     void refreshServerSnapshot();
     void refreshServerSnapshotForAccount(const QString& accountId);
     // Reconcile a temporary, non-persistent view of older conversations while
@@ -143,31 +136,29 @@ public:
 
 	void setChatAreaStackedWidget (QStackedWidget* chatAreaStackedWidget);
 	ChatArea* getCurrentPage ();
+    const BackendChannel* currentChannelFor(const Storage& storage);
+    QString teamContextFor(const BackendChannel& channel, const QString& preferred = {}) const;
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
-	// Programmatic navigation may target a valid channel that is currently
-	// outside the visible DM/GM sidebar limit. Materialize its server-category
-	// row first, then activate it through the same path as an ordinary click.
+    QString selectChannelForAccount(const QString& channelId, const QString& accountId);
+    // Stored conversations can be opened without a corresponding sidebar row.
 	void openStoredChannel(QString channelID);
     void openStoredChannelForAccount(QString channelID, const QString& accountId);
     // A realtime direct/group channel can reach Storage before the server-backed
     // sidebar category is refreshed. Admit it into every loaded Direct Messages
     // category without opening the conversation or issuing a category reload.
     void admitStoredConversation(BackendChannel& channel);
-    void updateDirectCustomStatus(const BackendUser& user);
-	void addChannelToItem (QString channelID, QTreeWidgetItem* item);
-	void removeChannelToItem (QString channelID, QTreeWidgetItem* item = nullptr);
 
 	// Recent and Attention are alternate views over the same channel objects.
-	// Route their context-menu requests back through the real ChannelItem so all
+	// Route their context-menu requests through the same controller so all
 	// actions and handlers stay identical to the Channels tab.
 	void showChannelContextMenu(const QString& channelID, const QPoint& globalPos)
     {
         if (_visibleAccountRootIds.size() > 1)
             return;
         // Old Recent/Attention widgets belong to a single-account window.
-        showChannelContextMenuForAccount(channelID, _boundAccountId, globalPos);
+        showChannelContextMenuForAccount(channelID, boundAccountId(), globalPos);
     }
 
     // Merged projections must supply the originating account: remote
@@ -178,19 +169,19 @@ public:
     {
         if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
             return;
-        const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId,
+        const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId,
                             channelID};
         Backend* owner = backendForAccount(key.first);
         if (!owner)
             return;
-        const auto it = channelToItemMap.constFind(key);
-        if (it == channelToItemMap.cend())
+        const auto it = sidebarModel()->channelRows().constFind(key);
+        if (it == sidebarModel()->channelRows().cend())
             return;
-        for (QTreeWidgetItem* item : it.value()) {
-            if (!item || item->data(0, ItemKindRole).toInt() != ChannelItemKind
+        for (SidebarTreeNode* item : it.value()) {
+            if (!item || item->data(ItemKindRole).toInt() != ChannelItemKind
                 || backendForRow(item) != owner)
                 continue;
-            static_cast<ChannelTreeItem*>(item)->showContextMenu(globalPos);
+            showConversationContextMenu(*item, globalPos);
             return;
         }
     }
@@ -202,7 +193,6 @@ signals:
     // navigation to the owning account workspace instead of cloning chats.
     void conversationOpenRequested(const QString& accountId, const QString& channelId);
     void teamSidebarPopulated(const QString& teamId);
-    void virtualDestinationRequested(int destination, const QString& teamId);
     void virtualDestinationRequestedForAccount(const QString& accountId,
                                                int destination, const QString& teamId);
     /** Completion of a stored-channel open that required asynchronous admission/join. */
@@ -224,69 +214,52 @@ protected:
                       const QModelIndex& index) const override;
 
 private:
-    static void tagAccount(QTreeWidgetItem* item, const QString& accountId);
-    void attachTeamToAccountRoot(QTreeWidgetItem* team);
-    void observeSidebarSignals(Backend& backend, SidebarService& sidebar);
+    void attachTeamToAccountRoot(SidebarTreeNode* team);
     using ScopedId = QPair<QString, QString>;
     // Keep the remote identifier local to its owning account. The row role
     // takes priority for retained/moved items; before login it is unbound.
     ScopedId scopedId(const QString& remoteId) const
     {
-        return {_boundAccountId, remoteId};
+        return {boundAccountId(), remoteId};
     }
-    ScopedId scopedId(const QString& remoteId, const QTreeWidgetItem* item) const
+    ScopedId scopedId(const QString& remoteId, const SidebarTreeNode* item) const
     {
         const QString account = item
-            ? item->data(0, ItemAccountIdRole).toString() : QString();
-        return {account.isEmpty() ? _boundAccountId : account, remoteId};
+            ? item->data(ItemAccountIdRole).toString() : QString();
+        return {account.isEmpty() ? boundAccountId() : account, remoteId};
     }
     friend class ChannelTreeDragScrollTest;
     friend class ::ChannelTreeAccountIdentityTest;
-	void refreshCurrentChannelReadState(QTreeWidgetItem* item);
+	void refreshCurrentChannelReadState(SidebarTreeNode* item);
 	void showContextMenu (const QPoint& pos);
-	void handleChannelLeave();
+    void showConversationContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
+    void showTeamContextMenu(const SidebarTreeNode& row, const QPoint& globalPos);
     void handleChannelLeaveForAccount(const QString& accountId, const QString& channelId);
-    void handleChannelUpdated();
-    void onDirectCustomStatusChanged();
-    void bindDirectUser(Backend& backend, BackendUser& user);
-    void updateDirectUserVisuals(const BackendUser& user);
-	void refreshTeamSidebar(Backend& backend, BackendTeam& team);
-	void renderTeamSidebar(Backend& backend, TeamItem& teamItem,
-	                       const SidebarTeamState& state);
-    void reconcileTeamSidebar(Backend& backend, TeamItem& teamItem,
+    void handleChannelUpdated(const QString& accountId, const QString& channelId);
+    void updateDirectUserVisuals(const QString& accountId, const BackendUser& user);
+    void updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user);
+    void reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
                               const SidebarTeamState& state);
-    void destroySidebarRow(QTreeWidgetItem* item);
+    void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,
+                              SidebarTreeNode& teamItem, const SidebarTeamState& state);
     void removeTeamSidebar(const ScopedId& teamKey);
-	QTreeWidgetItem* createCategoryItem(TeamItem& teamItem, const QString& categoryId,
-	                                    const QString& displayName, bool collapsed);
-	ChannelItem* createChannelItem(Backend& backend, TeamItem* teamItem,
-	                               QTreeWidgetItem& categoryItem, BackendChannel& channel);
-    ChannelItem* createPersonalItem(Backend& backend, TeamItem& teamItem,
-                                    QTreeWidgetItem& parentItem);
-    ChannelItem* createSavedItem(Backend& backend, TeamItem& teamItem,
-                                 QTreeWidgetItem& parentItem);
-    ChannelItem* createDraftsItem(Backend& backend, TeamItem& teamItem,
-                                  QTreeWidgetItem& parentItem);
-    ChannelItem* createRecentMentionsItem(Backend& backend, TeamItem& teamItem,
-                                          QTreeWidgetItem& parentItem);
-    QTreeWidgetItem* personalItemForTeam(const QString& teamId,
+    SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
+                                       SidebarTreeNode& categoryItem, BackendChannel& channel);
+    void decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel);
+    void decorateVirtualDestination(SidebarTreeNode& row);
+    SidebarTreeNode* personalItemForTeam(const QString& teamId,
                                         const QString& accountId = {}) const;
-    void refreshPersonalItems();
+    void refreshPersonalItems(const QString& accountId = {});
     bool hasChannelPage(const QString& accountId, const QString& channelId) const;
     void activateConversation(const QString& channelId, const QString& teamId = {},
                               const QString& accountId = {});
-	void activateChannelItem(QTreeWidgetItem* item);
-    void activateVirtualDestination(QTreeWidgetItem* item);
-	void setCategoryCollapsed(QTreeWidgetItem* item, bool collapsed);
+	void activateChannelItem(SidebarTreeNode* item);
+    void activateVirtualDestination(SidebarTreeNode* item);
+	void setCategoryCollapsed(SidebarTreeNode* item, bool collapsed);
     void showCategoryMenu(const QString& accountId, const QString& teamId,
                           const QString& categoryId);
-	void setChannelMutedVisual(const QString& channelId, bool muted);
-    void refreshChannelUnreadVisual(const QString& channelId);
-    void refreshAllChannelActivityVisuals();
-	void setChannelUnreadVisual(const QString& channelId, bool unread);
-	void setChannelMentionedVisual(const QString& channelId, bool mentioned);
-	bool resolveChannelDropTarget(QTreeWidgetItem* source, const QPoint& pos,
-	                              QTreeWidgetItem*& targetCategoryItem,
+	bool resolveChannelDropTarget(SidebarTreeNode* source, const QPoint& pos,
+	                              SidebarTreeNode*& targetCategoryItem,
 	                              QString& targetChannelId, bool& afterTarget) const;
     struct CategoryDragBoundary {
         int position = 0;
@@ -294,71 +267,65 @@ private:
         bool afterTarget = false;
     };
 
-    bool resolveCategoryDropTarget(QTreeWidgetItem* source, const QPoint& pos,
-                                   QTreeWidgetItem*& targetCategoryItem,
+    bool resolveCategoryDropTarget(SidebarTreeNode* source, const QPoint& pos,
+                                   SidebarTreeNode*& targetCategoryItem,
                                    bool& afterTarget) const;
-    void prepareCategoryDragBoundaries(QTreeWidgetItem* source);
+    void prepareCategoryDragBoundaries(SidebarTreeNode* source);
     bool updateDragTargetAt(const QPoint& viewportPos);
     void tickDragAutoScroll();
     void updateInternalDragPointer(const QPoint& viewportPos);
     void finishInternalDrag(const QPoint& viewportPos, bool commit);
     void scrollDuringDrag(int scrollUnits, const QPoint& viewportPos);
     const CategoryDragBoundary* nearestCategoryDragBoundary(int probe) const;
-    void updateDragVisuals(QTreeWidgetItem* source, QTreeWidgetItem* gapAnchor,
+    void updateDragVisuals(SidebarTreeNode* source, SidebarTreeNode* gapAnchor,
                            bool gapAfter);
     void restoreSourceDropGap(bool animate);
     void clearDropGap(bool animate);
     void resetDragVisuals(bool animate);
-    void ensureDragSourceVisuals(QTreeWidgetItem* source);
-    QTreeWidgetItem* sourceDropGapAnchor(QTreeWidgetItem* source, bool& gapAfter) const;
+    void ensureDragSourceVisuals(SidebarTreeNode* source);
+    SidebarTreeNode* sourceDropGapAnchor(SidebarTreeNode* source, bool& gapAfter) const;
     void animateSourceCollapse(qreal target);
     void animateDropGap(const QPersistentModelIndex& target, bool after, int extent);
-    QTreeWidgetItem* channelDropGapAnchor(QTreeWidgetItem* source,
-                                            QTreeWidgetItem* targetCategoryItem,
+    SidebarTreeNode* channelDropGapAnchor(SidebarTreeNode* source,
+                                            SidebarTreeNode* targetCategoryItem,
                                             const QString& targetChannelId,
                                             bool afterTarget, bool& gapAfter) const;
-    QTreeWidgetItem* categoryDropGapAnchor(QTreeWidgetItem* targetCategoryItem,
+    SidebarTreeNode* categoryDropGapAnchor(SidebarTreeNode* targetCategoryItem,
                                              bool afterTarget, bool& gapAfter) const;
-	void moveChannel(ChannelItem* item, const QString& targetCategoryId,
+	bool moveChannel(SidebarTreeNode* item, const QString& targetCategoryId,
 	                 const QString& targetChannelId, bool afterTarget,
 	                 bool explicitPosition);
-    void moveCategory(QTreeWidgetItem* item, const QString& targetCategoryId,
+    bool moveCategory(SidebarTreeNode* item, const QString& targetCategoryId,
                       bool afterTarget);
 	void refreshSidebarTeam(const ScopedId& teamKey);
-    void verifySidebarTeam(const ScopedId& teamKey, quint64 mutation);
     void flushDeferredSidebarReconciles();
-    Backend* backendForSidebarSignal() const;
-    Backend* backendForStorage(const Storage& storage) const;
-    Backend* backendForUser(const BackendUser& user) const;
-    void onSidebarCategoriesChanged(const QString& teamId);
+    struct SidebarContext {
+        QString accountId;
+        Storage* storage = nullptr;
+        ConversationsManager* model = nullptr;
+    };
+    SidebarContext sidebarContext(const QString& accountId) const;
+    QSet<QString> sidebarAccountIds() const;
+    void onSidebarCategoriesChanged(const QString& accountId, const QString& teamId);
+    void onTeamMembershipChanged(const QString& accountId, const QString& teamId);
+    void onTeamLeft(const QString& accountId, const QString& teamId);
     void refreshPaletteDependentIcons();
 
     QPointer<ChannelPageHost>          _channelPages;
-    QMap<ScopedId, QList<QTreeWidgetItem*>> channelToItemMap;
-    QMap<ScopedId, TeamItem*>            teamToItemMap;
-    QSet<ScopedId>                      connectedSidebarUsers;
-    QSet<Backend*>                      profileSourcesConnected;
-    QSet<ScopedId>                        pendingChannelAdmissions;
-    QPointer<Backend>                   backendForSidebar;
-    QString                             _boundAccountId;
-    QMap<QString, QPointer<Backend>>     _accountBackends;
-    QMap<ScopedId, QPointer<BackendTeam>> _observedTeams;
-    QTreeWidgetItem* _sharedConversationsRoot = nullptr;
+    QPointer<AccountManager>            _accountManager;
+    QMap<QString, QPointer<Account>>     _attachedAccounts;
+    SidebarChannelSources _sources;
+    SidebarTreeNode* _sharedConversationsRoot = nullptr;
     QString _mergedConversationSorting = QStringLiteral("recent");
     QStringList                         _visibleAccountRootIds;
-    QHash<QString, QString>             _accountRootLabels;
-    QHash<QString, QTreeWidgetItem*>    _accountRootItems;
 	bool							renderingSidebar;
-    bool                                personalUserConnected = false;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;
     QPointer<QLabel>                    dragPreview;
     QTimer*                             dragScrollTimer = nullptr;
     QPoint                             dragPreviewHotSpot;
-    QPersistentModelIndex               categoryActionHoverIndex;
-    bool                                categoryActionHovered = false;
-    bool                                categoryMenuHovered = false;
+    ChannelItemDelegate*                _channelDelegate = nullptr;
     QVariantAnimation*                  sourceCollapseAnimation = nullptr;
     QVariantAnimation*                  dropGapAnimation = nullptr;
     QVector<QPersistentModelIndex>      dragSourceIndexes;
@@ -376,10 +343,7 @@ private:
     int                                 dragViewportScrollPixels = 0;
     int                                 draggedBlockStartLogicalY = 0;
     QVector<CategoryDragBoundary>       categoryDragBoundaries;
-    QSet<ScopedId>                       pendingSidebarReconcileTeams;
-    QSet<ScopedId>                       pendingSidebarRefreshTeams;
-    QSet<ScopedId>                       pendingStoredChannelOpens;
-    QMap<ScopedId, quint64>              sidebarMutationGeneration;
+    SidebarDeferredChanges              deferredChanges;
 };
 
 } /* namespace Mattermost */

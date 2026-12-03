@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QPointer>
 
 class QCheckBox;
 class QLineEdit;
@@ -32,27 +33,20 @@ class LoginDialog;
 
 namespace Mattermost {
 
-class Backend;
+class Account;
 
 class LoginDialog: public QDialog {
 	Q_OBJECT
 public:
-    // This dialog is a credential editor only. No legacy settings, keyring
-    // restore or migration code belongs in Widgets.
-    LoginDialog(QWidget* parent, Backend& backend,
-                const QString& server = {},
-                const QString& login = {},
-                bool lockIdentity = false);
-    // New server: credentials only. Accept closes the form; AccountManager
-    // performs the asynchronous connection in the visible Servers tree.
-    LoginDialog(QWidget* parent, const QString& server,
-                const QString& login);
+    // New-server forms collect credentials; existing accounts authenticate
+    // directly through Account without exposing their network session.
+    LoginDialog(QWidget* parent, const QString& server = {},
+                const QString& login = {}, Account* account = nullptr);
     BackendLoginData submittedCredentials() const { return _submittedCredentials; }
     void configureExistingAccount(const QString& name, const QString& userId,
                                   bool connected);
     QString displayName() const;
     bool submittedNewCredentials() const { return _credentialsSubmitted; }
-    QString authenticatedLoginName() const { return _authenticatedLoginName; }
 	~LoginDialog ();
 private slots:
 	void on_login_pushButton_clicked();
@@ -61,12 +55,11 @@ private slots:
 	void onHttpError (uint32_t errorNumber, const QString& errorText);
 
 private:
-    LoginDialog(QWidget* parent, Backend* backend,
-                const QString& server, const QString& login, bool lockIdentity);
 	void setError (const QString& errorStr);
-	void loginToServer (const BackendLoginData& loginData);
+    void showLoginProgress();
 
-	Backend*			backend = nullptr;
+    void cancelLogin();
+    QPointer<Account> _account;
     BackendLoginData _submittedCredentials;
 	Ui::LoginDialog*	ui;
     QCheckBox* _tokenMode = nullptr;
@@ -75,9 +68,7 @@ private:
     bool _editingExisting = false;
     bool _editingConnected = false;
     bool _credentialsSubmitted = false;
-    QString _authenticatedLoginName;
-    bool _attemptInProgress = false;
-    quint64 _loginAttemptGeneration = 0;
+    bool _signingIn = false;
 };
 
 } /* namespace Mattermost */

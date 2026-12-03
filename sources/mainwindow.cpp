@@ -20,6 +20,7 @@
 #include "mainwindow.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QAction>
 #include <QApplication>
@@ -28,6 +29,7 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QKeySequence>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -47,8 +49,6 @@
 #include "ui/SidebarTabWidget.h"
 #include <QTimer>
 #include <QToolButton>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -65,12 +65,13 @@
 #include "backend/PendingPostService.h"
 #include "backend/FollowingModel.h"
 #include "navigation/NavigationUiController.h"
+#include "navigation/ChannelPageHost.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "ui/ServersSidebarPage.h"
 #include "navigation/ConversationReference.h"
-#include "backend/SidebarService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
@@ -91,31 +92,11 @@
 #include "post-collection/PostCollectionView.h"
 #include "ui/IconUtils.h"
 #include "ui/EmojiPresentation.h"
+#include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
 #include "ui/ThinSplitter.h"
 
 namespace Mattermost {
-namespace {
-
-bool filterTreeItem(QTreeWidgetItem* item, const QString& term)
-{
-	if (!item) {
-		return false;
-	}
-
-	bool childMatches = false;
-	for (int i = 0; i < item->childCount(); ++i) {
-		childMatches = filterTreeItem(item->child(i), term) || childMatches;
-	}
-
-	const bool ownMatch = term.isEmpty()
-		|| item->text(0).contains(term, Qt::CaseInsensitive);
-	const bool visible = ownMatch || childMatches;
-	item->setHidden(!visible);
-	return visible;
-}
-
-} // namespace
 
 MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     : QMainWindow(parent)
@@ -135,10 +116,11 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
             this, &MainWindow::openMessageSearch);
     connect(ui->channelList, &ChannelTree::virtualDestinationRequestedForAccount,
             this, [this](const QString& accountId, int destination, const QString& teamId) {
-        auto* source = navigationBackend(accountId);
-        if (!source) return;
-        if (backendOrNull() != source) emit serverOpenRequested(accountId);
-        if (backendOrNull() == source) openAccountDestination(destination, teamId);
+        auto* account = navigationAccount(accountId);
+        if (!account) return;
+        if (auto* source = navigationBackend(accountId); source && backendOrNull() != source)
+            emit serverOpenRequested(accountId);
+        openAccountDestination(*account, destination, teamId);
     });
     if (auto* delegate = qobject_cast<ChannelItemDelegate*>(
             ui->channelList->itemDelegate())) {
@@ -146,19 +128,18 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 this, [this](const QString& accountId, const QString& teamId,
                              const QString& categoryId) {
             auto* owner = ui->channelList->backendForAccount(accountId);
-            if (!owner) return;
-            const SidebarTeamState* state =
-                SidebarService::instance(*owner).teamState(teamId);
+            auto* account = navigationAccount(accountId);
+            if (!owner || !account) return;
+            const SidebarTeamState* state = account->conversations().teamState(teamId);
             const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
             if (!category) {
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this);
+                UserSearchDialog::showConversationPicker(*account, this);
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
-                    TeamChannelsListDialog::showForTeam(
-                        *owner, *team, ui->channelList);
+                    TeamChannelsListDialog::showForTeam(*account, *team, ui->channelList);
                 }
             }
         });
@@ -169,20 +150,20 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 
 	createMenu();
 
-	connect(ui->channelList, &QTreeWidget::currentItemChanged, this,
-	        [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+	connect(ui->channelList, &ChannelTree::currentItemChanged, this,
+	        [this](SidebarTreeNode* current, SidebarTreeNode*) {
         if (current
-            && current->data(0, SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
-            emit serverOpenRequested(current->data(0, SidebarItem::AccountIdRole).toString());
+            && current->data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot) {
+            emit serverOpenRequested(current->data(SidebarItem::AccountIdRole).toString());
             return;
         }
 		if (!current
-			|| current->data(0, ChannelTree::ItemKindRole).toInt()
+			|| current->data(ChannelTree::ItemKindRole).toInt()
 				!= ChannelTree::ChannelItemKind) {
 			return;
 		}
 
-		const QString channelId = current->data(0, ChannelTree::ItemIdRole).toString();
+		const QString channelId = current->data(ChannelTree::ItemIdRole).toString();
 		if (channelId.isEmpty()) {
 			return;
 		}
@@ -191,7 +172,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 			&& channelTabs->currentWidget() == channelsPage;
 		if (channelsTabVisible && unreadFilterButton && unreadFilterButton->isChecked()) {
 			retainedUnreadFilterChannelId = channelId;
-            retainedUnreadFilterAccountId = current->data(0, SidebarItem::AccountIdRole).toString();
+            retainedUnreadFilterAccountId = current->data(SidebarItem::AccountIdRole).toString();
 			QTimer::singleShot(0, this, &MainWindow::refreshChannelUnreadFilter);
 		} else if (channelsTabVisible) {
 			retainedUnreadFilterChannelId.clear();
@@ -239,69 +220,170 @@ Backend& MainWindow::backendInstance() const
     return *_backend.data();
 }
 
+Account* MainWindow::navigationAccount(const QString& accountId) const
+{
+    // Presentation ownership is independent of the sidebar's registered rows
+    // and of its temporarily selected account/team root.
+    if (accountId.isEmpty())
+        return _accountPresentations.size() == 1 ? _accountPresentations.constBegin().key() : nullptr;
+    for (auto it = _accountPresentations.cbegin(); it != _accountPresentations.cend(); ++it)
+        if (it.key()->id() == accountId)
+            return it.key();
+    return nullptr;
+}
+
+Account* MainWindow::navigationAccountForBackend(const Backend& source) const
+{
+    for (auto it = _accountPresentations.cbegin(); it != _accountPresentations.cend(); ++it)
+        if (it->session == &source && it.key()->backend() == &source)
+            return it.key();
+    return nullptr;
+}
+
 Backend* MainWindow::navigationBackend(const QString& accountId) const
 {
-    return ui->channelList->backendForAccount(accountId);
+    auto* account = navigationAccount(accountId);
+    return account ? account->backend() : nullptr;
+}
+
+QList<Account*> MainWindow::navigationAccounts() const
+{
+    return _accountPresentations.keys();
 }
 
 bool MainWindow::admitsNavigationBackend(const Backend& source) const
 {
-    const auto* account = qobject_cast<const Account*>(source.parent());
-    return account && navigationBackend(account->id()) == &source;
+    return navigationAccountForBackend(source) != nullptr;
 }
 
-bool MainWindow::attachNavigationBackend(Backend& source)
+void MainWindow::observeAccount(Account& account)
 {
-    const auto* account = qobject_cast<const Account*>(source.parent());
-    if (!account || !source.getStorage().loginUser) return false;
-    if (!ui->channelList->registerAccountBackend(account->id(), source)) return false;
+    if (_accountPresentations.contains(&account))
+        return;
+
+    auto* context = new QObject(this);
+    _accountPresentations.insert(&account, {context, {}, nullptr});
+    ui->channelList->registerAccount(account);
+    connect(&account, &QObject::destroyed, context, [this, key = &account] {
+        delete _accountPresentations.take(key).subscriptions;
+    });
     auto& navigation = NavigationUiController::instance(*this);
-    navigation.attachBackend(source);
-    AppNavigationService::instance(source).bindMainWindow(*this);
-    if (!_navigationSubscriptions.contains(&source)) {
-        auto* context = new QObject(this);
-        _navigationSubscriptions.insert(&source, context);
-        const QString accountId = account->id();
-        connect(&source, &QObject::destroyed, context, [this, key = &source] {
-            delete _navigationSubscriptions.take(key);
+    navigation.observeAccount(account, *context);
+    auto& service = account.navigation();
+    const QPointer<Account> owner(&account);
+    service.bindPresentation(*context,
+        [this, owner](const QString& channelId, const QString& rootId, bool restoreBookmark) {
+            return owner && NavigationUiController::instance(*this).activateExistingTab(
+                *owner, channelId, rootId, restoreBookmark);
         });
-        auto& sidebar = SidebarService::instance(source);
-        connect(&sidebar, &SidebarService::channelActivityChanged, context,
-                [this] { refreshSidebarViews(); });
-        connect(&sidebar, &SidebarService::channelActivityReset, context,
-                [this] { refreshSidebarViews(); });
-        connect(&sidebar, &SidebarService::categoriesChanged, context,
-                [this, &source, accountId] {
-            if (ui->channelList->backendForAccount(accountId) != &source) return;
-            refreshSidebarViews();
-            NavigationUiController::instance(*this).refreshAttachedDestination(source);
-        });
-        connect(&source, &Backend::ownTeamDiscovered, context,
-                [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
-        connect(&source, &Backend::onAddedToTeam, context,
-                [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
-        connect(&source, &Backend::onAllTeamChannelsPopulated, context,
-                [this, &source, accountId] {
-            ui->channelList->synchronizeAccountSidebar(accountId);
-            NavigationUiController::instance(*this).refreshAttachedDestination(source);
-        });
-        installRealtimeUiSync(source, context);
+    connect(&service, &AppNavigationService::navigationStarted, context,
+            [this, owner] {
+        if (!owner || !NavigationUiController::instance(*this).canPresentAccount(*owner))
+            return;
+        if (owner->backend())
+            beginSemanticNavigationFrom(owner->backend());
+        else {
+            // Cancel other accounts' pending requests without invalidating
+            // the offline account's own semantic navigation generation.
+            for (auto* other : navigationAccounts())
+                if (other != owner.data())
+                    other->navigation().cancelPendingNavigation();
+            if (++semanticNavigationGeneration == 0)
+                ++semanticNavigationGeneration;
+        }
+    });
+    connect(&service, &AppNavigationService::channelRequested, context,
+            [this, owner](const QString& channelId, const QString& postId,
+                           const QString& rootId, const QStringList& contextPostIds,
+                           bool reachedOldest, bool reachedNewest, bool preserveIfOpen) {
+        auto* session = owner ? owner->backend() : nullptr;
+        if (session && admitsNavigationBackend(*session))
+            openChannelPostForBackend(*session, channelId, postId, rootId,
+                contextPostIds, reachedOldest, reachedNewest, preserveIfOpen);
+        else if (owner && !session)
+            NavigationUiController::instance(*this).openCachedConversation(
+                *owner, channelId, rootId, postId);
+    });
+    connect(&service, &AppNavigationService::tabRequested, context,
+            [this, owner](const QString& channelId, const QString& rootId,
+                           const QString& postId, const QStringList& contextPostIds,
+                           bool reachedOldest, bool reachedNewest) {
+        auto* session = owner ? owner->backend() : nullptr;
+        if (owner && (!session || admitsNavigationBackend(*session)))
+            NavigationUiController::instance(*this).openInTab(
+                *owner, channelId, rootId, postId, contextPostIds,
+                reachedOldest, reachedNewest);
+    });
+    connect(&service, &AppNavigationService::externalUrlRequested, context,
+            [](const QUrl& url) { QDesktopServices::openUrl(url); });
+
+    auto& sidebar = account.conversations();
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
+            [this] { refreshSidebarViews(); });
+    connect(&sidebar, &ConversationsManager::channelActivityReset, context,
+            [this] { refreshSidebarViews(); });
+    connect(&sidebar, &ConversationsManager::categoriesChanged, context,
+            [this, owner] {
+        refreshSidebarViews();
+        auto* session = owner ? owner->backend() : nullptr;
+        if (session && admitsNavigationBackend(*session))
+            NavigationUiController::instance(*this).refreshAttachedDestination(*session);
+    });
+}
+
+bool MainWindow::synchronizeAccountSession(Account& account)
+{
+    observeAccount(account);
+    auto& presentation = _accountPresentations[&account];
+    auto* session = account.backend();
+    if (!session || !account.storage()->loginUser)
+        return false;
+    if (presentation.session == session)
+        return true;
+    // AccountManager retires the old session before publishing a replacement.
+    if (presentation.session || presentation.sessionSubscriptions)
+        return false;
+    if (!ui->channelList->registerAccountBackend(account.id(), *session))
+        return false;
+    presentation.session = session;
+    // Only an admitted graphical presentation needs this reaction working set.
+    for (const QString& name : ReactionUsageTracker::instance(session->networkSession().host()).topNames(10))
+        (void)account.emojiRegistry().resolveByName(name);
+    auto* context = new QObject(presentation.subscriptions);
+    presentation.sessionSubscriptions = context;
+    Backend& source = *session;
+    const QString accountId = account.id();
+    connect(&source, &Backend::ownTeamDiscovered, context,
+            [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
+    connect(&source, &Backend::onAddedToTeam, context,
+            [this, &source](BackendTeam& team) { ui->channelList->addTeam(source, team); });
+    connect(&source, &Backend::onAllTeamChannelsPopulated, context,
+            [this, &source, accountId] {
         ui->channelList->synchronizeAccountSidebar(accountId);
-        ui->channelList->observeAccountSidebar(source);
-    }
+        NavigationUiController::instance(*this).refreshAttachedDestination(source);
+    });
+    installRealtimeUiSync(source, context);
+    ui->channelList->synchronizeAccountSidebar(accountId);
+    // The active View may have restored its tabs before this session was
+    // admitted. Its cached catalog may already be complete, so no further
+    // categoriesChanged or onAllTeamChannelsPopulated signal is guaranteed.
+    NavigationUiController::instance(*this).refreshAttachedDestination(source);
     refreshQueueAccounts();
     return true;
 }
 
-void MainWindow::detachNavigationBackend(Backend& source)
+void MainWindow::releaseSessionViews(Account& account, Backend& source, bool retainAccountData)
 {
-    if (!admitsNavigationBackend(source)) return;
+    auto binding = _accountPresentations.find(&account);
+    if (binding == _accountPresentations.end() || binding->session != &source)
+        return;
     beginSemanticNavigation();
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
-    delete _navigationSubscriptions.take(&source);
+    delete binding->sessionSubscriptions;
+    binding->sessionSubscriptions = nullptr;
     if (_profileBackend == &source) setProfileBackend(nullptr);
-    NavigationUiController::instance(*this).detachBackend(source);
-    ui->channelList->unregisterAccountBackend(accountId, &source);
+    NavigationUiController::instance(*this).releaseSessionViews(account, retainAccountData);
+    binding->session.clear();
+    ui->channelList->unregisterAccountBackend(account.id(), &source, retainAccountData);
     if (_backend == &source)
         selectPresentationBackend(nullptr);
     refreshQueueAccounts();
@@ -374,6 +456,9 @@ MainWindow::~MainWindow()
     if (auto* navigation = findChild<NavigationUiController*>(
             QStringLiteral("navigationUiController"), Qt::FindDirectChildrenOnly))
         navigation->beginShutdown();
+    for (const auto& presentation : std::as_const(_accountPresentations))
+        delete presentation.subscriptions;
+    _accountPresentations.clear();
 }
 
 void MainWindow::bindViewNavigation(ViewNavigationSession* session)
@@ -391,8 +476,10 @@ void MainWindow::unbindViewNavigation()
 void MainWindow::refreshQueueAccounts()
 {
     SidebarQueueSources::Accounts sources;
-    for (auto* owner : NavigationUiController::instance(*this).visibleBackends())
-        sources.insert(SidebarQueueSources::accountId(*owner), owner);
+    auto& navigation = NavigationUiController::instance(*this);
+    for (auto* account : navigationAccounts())
+        if (navigation.canPresentAccount(*account))
+            sources.insert(account->id(), account);
     recentChannels->setAccounts(sources);
     attentionList->setAccounts(sources);
     applySidebarTextFilter(recentChannels);
@@ -401,7 +488,46 @@ void MainWindow::refreshQueueAccounts()
 
 void MainWindow::installServersSidebar(AccountManager& manager)
 {
+    ui->channelList->setAccountManager(manager);
+    attentionList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
+    const auto synchronizeCatalog = [this, &manager] {
+        for (auto* account : manager.allAccounts()) {
+            observeAccount(*account);
+            if (account->backend() && !manager.isRetiring(account->backend()))
+                synchronizeAccountSession(*account);
+        }
+        QStringList ids;
+        QHash<QString, QString> labels;
+        QString sorting = QStringLiteral("recent");
+        for (const auto& view : manager.layout().views) {
+            if (view.id != manager.activeViewId()) continue;
+            ids = view.accountIds;
+            sorting = view.directMessagesSorting;
+            break;
+        }
+        for (const QString& id : ids) {
+            const auto* record = manager.layout().account(id);
+            labels.insert(id, record ? record->name : id);
+        }
+        auto* selected = manager.activeBackend();
+        if (selected && (manager.isRetiring(selected) || !admitsNavigationBackend(*selected)))
+            selected = nullptr;
+        selectPresentationBackend(selected);
+        setVisibleAccounts(ids, labels, sorting);
+        if (auto* view = manager.viewSession(manager.activeViewId()))
+            bindViewNavigation(view);
+        else
+            unbindViewNavigation();
+    };
+    connect(&manager, &AccountManager::layoutChanged, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::accountConnected, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::activeBackendChanged, this, synchronizeCatalog);
+    connect(&manager, &AccountManager::activeViewChanged, this, [synchronizeCatalog, &manager] {
+        synchronizeCatalog();
+        manager.persistViewSessions();
+    });
+    synchronizeCatalog();
     serversPage = new ServersSidebarPage(manager, channelTabs);
     // One icon, no caption, immediately before Channels. The server manager
     // is a navigation surface, not another button in the avatar header.
@@ -441,12 +567,9 @@ void MainWindow::showChannelsSidebar()
 
 void MainWindow::openAccountDestination(int destination, const QString& teamId)
 {
-    if (destination == SidebarItem::SavedDestination)
-        openSavedMessages(teamId);
-    else if (destination == SidebarItem::DraftsDestination)
-        openDrafts(teamId);
-    else if (destination == SidebarItem::RecentMentionsDestination)
-        on_channelList_virtualDestinationRequested(destination, teamId);
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(backendOrNull()));
+        backendOrNull() && account)
+        openAccountDestination(*account, destination, teamId);
 }
 
 static QString infoText()
@@ -587,6 +710,9 @@ void MainWindow::setupChannelTabs()
     applyUnreadFilters();
 
     attentionList = new AttentionList(channelTabs);
+    auto& pageHost = ChannelPageHost::instance(*ui->chatAreaStackedWidget);
+    recentChannels->setPageHost(pageHost);
+    attentionList->setPageHost(pageHost);
 	attentionList->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	channelTabs->addTab(channelsPage, tr("Channels"));
@@ -740,7 +866,7 @@ void MainWindow::setupChannelTabs()
     connect(attentionList, &AttentionList::conversationAttentionReactivated,
             this, [this](const QString& channelId, Backend* owner) {
         ChatArea* active = ui->channelList->getCurrentPage();
-        if (active && !active->isThread && &active->getBackend() == owner
+        if (active && !active->isThread && active->session() == owner
             && active->getChannel().id == channelId)
             active->flashVisibleAttention();
     });
@@ -750,7 +876,7 @@ void MainWindow::setupChannelTabs()
             ui->channelList->openStoredChannelForAccount(
                 channelId, ui->channelList->accountIdForBackend(owner));
     });
-	connect(attentionList, &QTreeWidget::customContextMenuRequested, this,
+	connect(attentionList, &SidebarTreeView::customContextMenuRequested, this,
 	        [this](const QPoint& pos) {
 		const QString channelId = attentionList->channelIdAt(pos);
         if (Backend* owner = attentionList->backendAt(pos); owner && !channelId.isEmpty()) {
@@ -830,16 +956,14 @@ void MainWindow::refreshSidebarViews()
 	refreshChannelUnreadFilter();
 }
 
-void MainWindow::applySidebarTextFilter(QTreeWidget* tree) const
+void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 {
 	if (!tree) {
 		return;
 	}
 
 	const QString term = sidebarFilterEdit ? sidebarFilterEdit->text().trimmed() : QString();
-	for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-		filterTreeItem(tree->topLevelItem(i), term);
-	}
+	tree->setFlatTextFilter(term);
 }
 
 void MainWindow::refreshChannelUnreadFilter()
@@ -864,16 +988,25 @@ void MainWindow::refreshChannelUnreadFilter()
     const bool channelsTabVisible = channelTabs && channelsPage
         && channelTabs->currentWidget() == channelsPage;
     auto* tree = ui->channelList;
-    const auto filterChannel = [&](QTreeWidgetItem* row, Backend& owner,
+    struct FilterContext {
+        Storage* storage = nullptr;
+        ConversationsManager* conversations = nullptr;
+    };
+    const auto resolve = [tree](const QString& id) -> FilterContext {
+        if (auto* account = tree->accountForId(id))
+            return {account->storage(), &account->conversations()};
+        return {};
+    };
+    const auto filterChannel = [&](SidebarTreeNode* row, const FilterContext& context,
                                    bool directMessages) {
-        const QString channelId = row->data(0, SidebarItem::IdRole).toString();
-        const QString accountId = row->data(0, SidebarItem::AccountIdRole).toString();
-        const auto* channel = owner.getStorage().getChannelById(channelId);
-        auto& sidebar = SidebarService::instance(owner);
+        const QString channelId = row->data(SidebarItem::IdRole).toString();
+        const QString accountId = row->data(SidebarItem::AccountIdRole).toString();
+        const auto* channel = context.storage->getChannelById(channelId);
+        auto& sidebar = *context.conversations;
         bool matchesText = !textFilterActive
-            || row->text(0).contains(filterText, Qt::CaseInsensitive);
+            || row->text().contains(filterText, Qt::CaseInsensitive);
         if (channel && channel->type == BackendChannel::directChannel && textFilterActive) {
-            if (const auto* user = owner.getStorage().getUserById(channel->name)) {
+            if (const auto* user = context.storage->getUserById(channel->name)) {
                 matchesText = matchesText
                     || user->getDisplayName().contains(filterText, Qt::CaseInsensitive)
                     || user->username.contains(filterText, Qt::CaseInsensitive)
@@ -886,70 +1019,71 @@ void MainWindow::refreshChannelUnreadFilter()
             && !sidebar.isChannelMuted(*channel)
             && (sidebar.isChannelUnread(*channel) || retained));
         const bool excluded = directMessages && textFilterActive
-            && row->data(0, SidebarItem::ConversationSearchExcludedRole).toBool();
+            && row->data(SidebarItem::ConversationSearchExcludedRole).toBool();
         const bool visible = matchesText && matchesUnread && !excluded;
-        row->setHidden(!visible);
+        tree->setNodeHidden(row, !visible);
         return visible;
     };
 
-    const auto filterTeam = [&](QTreeWidgetItem* team) {
-        const QString accountId = team->data(0, SidebarItem::AccountIdRole).toString();
-        auto* owner = tree->backendForAccount(accountId);
-        if (!owner || !tree->accountVisible(accountId)) {
-            team->setHidden(true);
+    const auto filterTeam = [&](SidebarTreeNode* team) {
+        const QString accountId = team->data(SidebarItem::AccountIdRole).toString();
+        const auto context = resolve(accountId);
+        if (!context.storage || !context.conversations || !tree->accountVisible(accountId)) {
+            tree->setNodeHidden(team, true);
             return false;
         }
-        auto& sidebar = SidebarService::instance(*owner);
+        auto& sidebar = *context.conversations;
         bool hasVisibleRows = false;
         for (int i = 0; i < team->childCount(); ++i) {
-            auto* row = team->child(i);
-            const int kind = row->data(0, SidebarItem::KindRole).toInt();
+            auto* row = team->childNode(i);
+            const int kind = row->data(SidebarItem::KindRole).toInt();
             if (kind == SidebarItem::VirtualDestination) {
                 const bool visible = SidebarUnreadPolicy::virtualDestinationVisible(
-                    textFilterActive, row->text(0).contains(filterText, Qt::CaseInsensitive));
-                row->setHidden(!visible);
+                    textFilterActive, row->text().contains(filterText, Qt::CaseInsensitive));
+                tree->setNodeHidden(row, !visible);
                 hasVisibleRows = hasVisibleRows || visible;
                 continue;
             }
             if (kind != SidebarItem::Category) continue;
-            const auto* state = sidebar.teamState(row->data(0, SidebarItem::TeamIdRole).toString());
+            const auto* state = sidebar.teamState(row->data(SidebarItem::TeamIdRole).toString());
             const auto* category = state
-                ? state->category(row->data(0, SidebarItem::IdRole).toString()) : nullptr;
+                ? state->category(row->data(SidebarItem::IdRole).toString()) : nullptr;
             const bool direct = category && category->type == QStringLiteral("direct_messages");
             const bool channels = category && category->type == QStringLiteral("channels");
-            row->setData(0, SidebarItem::CategoryActionRole, direct || channels);
-            row->setToolTip(0, direct ? tr("Start conversation")
+            row->setData(SidebarItem::CategoryActionRole, direct || channels);
+            row->setData(Qt::ToolTipRole, direct ? tr("Start conversation")
                 : (channels ? tr("Browse public channels") : QString()));
             bool visibleChannels = false;
             for (int j = 0; j < row->childCount(); ++j)
-                visibleChannels = filterChannel(row->child(j), *owner, direct) || visibleChannels;
-            row->setHidden(anyFilterActive && !visibleChannels);
+                visibleChannels = filterChannel(row->childNode(j), context, direct) || visibleChannels;
+            tree->setNodeHidden(row, anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }
-        team->setHidden(anyFilterActive && !hasVisibleRows);
+        tree->setNodeHidden(team, anyFilterActive && !hasVisibleRows);
         return hasVisibleRows;
     };
 
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {
         auto* root = tree->topLevelItem(i);
-        const int kind = root->data(0, SidebarItem::KindRole).toInt();
+        const int kind = root->data(SidebarItem::KindRole).toInt();
         if (kind == SidebarItem::Team) {
             filterTeam(root);
         } else if (kind == SidebarItem::AccountRoot) {
             bool visible = false;
             for (int j = 0; j < root->childCount(); ++j)
-                visible = filterTeam(root->child(j)) || visible;
-            root->setHidden(anyFilterActive && !visible);
+                visible = filterTeam(root->childNode(j)) || visible;
+            tree->setNodeHidden(root, anyFilterActive && !visible);
         } else if (kind == SidebarItem::SharedConversations) {
             bool visible = false;
             for (int j = 0; j < root->childCount(); ++j) {
-                auto* row = root->child(j);
-                auto* owner = tree->backendForAccount(
-                    row->data(0, SidebarItem::AccountIdRole).toString());
-                if (owner) visible = filterChannel(row, *owner, true) || visible;
-                else row->setHidden(true);
+                auto* row = root->childNode(j);
+                const auto context = resolve(row->data(SidebarItem::AccountIdRole).toString());
+                if (context.storage && context.conversations)
+                    visible = filterChannel(row, context, true) || visible;
+                else
+                    tree->setNodeHidden(row, true);
             }
-            root->setHidden(anyFilterActive && !visible);
+            tree->setNodeHidden(root, anyFilterActive && !visible);
         }
     }
 }
@@ -968,59 +1102,6 @@ void MainWindow::showCollectionPage(PostCollectionView* page)
     ui->chatAreaStackedWidget->setCurrentWidget(page);
 }
 
-void MainWindow::openSavedMessages(const QString& teamId)
-{
-    if (!backendOrNull()) return;
-    Q_UNUSED(teamId)
-    if (!savedMessagesPage || &savedMessagesPage->backendInstance() != backendOrNull()) {
-        savedMessagesPage = nullptr;
-        for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
-                QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == backendOrNull()
-                && page->viewMode() == PostCollectionView::Mode::Saved) {
-                savedMessagesPage = page;
-                break;
-            }
-        }
-    }
-    if (!savedMessagesPage) {
-        savedMessagesPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Saved, ui->chatAreaStackedWidget);
-    }
-    showCollectionPage(savedMessagesPage);
-    savedMessagesPage->activateSaved();
-}
-
-void MainWindow::openDrafts(const QString& teamId)
-{
-    if (!backendOrNull()) return;
-    Q_UNUSED(teamId)
-    if (!draftsPage || &draftsPage->backendInstance() != backendOrNull()) {
-        draftsPage = nullptr;
-        for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
-                QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == backendOrNull()
-                && page->viewMode() == PostCollectionView::Mode::Drafts) {
-                draftsPage = page;
-                break;
-            }
-        }
-    }
-    if (!draftsPage) {
-        draftsPage = new PostCollectionView(
-            backendInstance(), PostCollectionView::Mode::Drafts,
-            ui->chatAreaStackedWidget);
-        auto* page = draftsPage.data();
-        connect(page, &PostCollectionView::draftActivated, this,
-                [this, page](const QString& channelId, const QString& rootId,
-                             const QString& draftKey) {
-            openDraftForBackend(page->backendInstance(), channelId, rootId, draftKey);
-        });
-    }
-    showCollectionPage(draftsPage);
-    draftsPage->activateDrafts();
-}
-
 void MainWindow::openMessageSearch()
 {
     openMessageSearchInChannel(QString());
@@ -1034,12 +1115,13 @@ void MainWindow::openMessageSearchInChannel(const QString& channelId)
 
 void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId)
 {
-    if (!NavigationUiController::instance(*this).canPresentBackend(source)) return;
-    if (!searchMessagesPage || &searchMessagesPage->backendInstance() != &source) {
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(&source));
+    if (!account || !NavigationUiController::instance(*this).canPresentBackend(source)) return;
+    if (!searchMessagesPage || searchMessagesPage->account() != account) {
         searchMessagesPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (&page->backendInstance() == &source
+            if (page->account() == account
                 && page->viewMode() == PostCollectionView::Mode::Search) {
                 searchMessagesPage = page;
                 break;
@@ -1048,19 +1130,20 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            source, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
+            *account, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
     }
 
     const bool scopedSearch = !channelId.isEmpty();
+    auto* active = ui->channelList->getCurrentPage();
     BackendChannel* channel = scopedSearch
         ? source.getStorage().getChannelById(channelId)
-        : source.getCurrentChannel();
+        : active && active->account()->storage() == &source.getStorage()
+            ? &active->getChannel() : nullptr;
 
     QString preferredTeamId;
     QString presetTerms;
     if (channel) {
-        preferredTeamId = channel->team
-            ? channel->team->id : source.getCurrentTeamContextId();
+        preferredTeamId = ui->channelList->teamContextFor(*channel);
         if (scopedSearch) {
             presetTerms = ConversationReference::searchTerms(*channel);
         }
@@ -1076,8 +1159,9 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
 
 void MainWindow::openDirectMessageSearch()
 {
-    if (!backendOrNull()) return;
-	UserSearchDialog::showConversationPicker(backendInstance(), this);
+    if (auto* source = backendOrNull())
+        if (auto* account = navigationAccountForBackend(*source))
+            UserSearchDialog::showConversationPicker(*account, this);
 }
 
 void MainWindow::createMenu()

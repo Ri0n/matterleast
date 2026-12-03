@@ -23,6 +23,10 @@
  */
 
 #include "ChannelTree.h"
+#include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
+#include "backend/Account.h"
+#include "backend/AccountManager.h"
 
 #include <QAbstractItemModel>
 #include <algorithm>
@@ -40,15 +44,13 @@
 #include <QPointer>
 #include <QStackedWidget>
 #include <QTimer>
-#include <QTreeWidgetItemIterator>
 #include <utility>
 #include <QItemSelectionModel>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
-#include "backend/UserProfileService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
@@ -56,14 +58,13 @@
 #include "chat-area/ChatArea.h"
 #include "navigation/ChannelPageHost.h"
 #include "channel-tree/ChannelIcons.h"
-#include "channel-tree/ChannelItem.h"
+#include "SidebarTeamReconcile.h"
+#include "RecentMentionsIcon.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
 #include "channel-tree/SidebarManualOrder.h"
 #include "ui/IconUtils.h"
 #include "channel-tree/SidebarDragScrollPolicy.h"
-#include "channel-tree/channel-item/DirectChannelItem.h"
-#include "channel-tree/team-item/GroupTeamItem.h"
 #include "log.h"
 
 namespace Mattermost {
@@ -79,81 +80,63 @@ QPoint dropEventPosition(const QDropEvent* event)
 #endif
 }
 
-QRect dragContentRect(const QTreeWidgetItem* item, QRect rect)
-{
-    if (!item) {
-        return rect;
-    }
-    rect.adjust(0, qMax(0, item->data(0, SidebarItem::DropGapBeforeRole).toInt()),
-                0, -qMax(0, item->data(0, SidebarItem::DropGapAfterRole).toInt()));
-    return rect;
-}
-
-bool channelDropChangesPosition(QTreeWidgetItem* source,
-                                QTreeWidgetItem* targetCategory,
+bool channelDropChangesPosition(SidebarTreeNode* source,
+                                SidebarTreeNode* targetCategory,
                                 const QString& targetChannelId,
                                 bool afterTarget)
 {
     if (!source || !targetCategory) {
         return false;
     }
-    if (source->parent() != targetCategory) {
+    if (source->parentNode() != targetCategory) {
         return true;
     }
 
     QStringList channelIds;
     for (int i = 0; i < targetCategory->childCount(); ++i) {
-        QTreeWidgetItem* row = targetCategory->child(i);
-        if (row && row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel) {
-            channelIds.push_back(row->data(0, SidebarItem::IdRole).toString());
+        SidebarTreeNode* row = targetCategory->childNode(i);
+        if (row && row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel) {
+            channelIds.push_back(row->data(SidebarItem::IdRole).toString());
         }
     }
     return reorderSidebarChannel(channelIds,
-                                 source->data(0, SidebarItem::IdRole).toString(),
+                                 source->data(SidebarItem::IdRole).toString(),
                                  targetChannelId, afterTarget);
 }
 
-bool categoryDropChangesPosition(QTreeWidgetItem* source,
-                                 QTreeWidgetItem* targetCategory,
+bool categoryDropChangesPosition(SidebarTreeNode* source,
+                                 SidebarTreeNode* targetCategory,
                                  bool afterTarget)
 {
-    if (!source || !targetCategory || source->parent() != targetCategory->parent()) {
+    if (!source || !targetCategory || source->parentNode() != targetCategory->parentNode()) {
         return false;
     }
 
-    QTreeWidgetItem* team = source->parent();
+    SidebarTreeNode* team = source->parentNode();
     QStringList categoryIds;
     for (int i = 0; team && i < team->childCount(); ++i) {
-        QTreeWidgetItem* row = team->child(i);
-        if (row && row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Category) {
-            categoryIds.push_back(row->data(0, SidebarItem::IdRole).toString());
+        SidebarTreeNode* row = team->childNode(i);
+        if (row && row->data(SidebarItem::KindRole).toInt() == SidebarItem::Category) {
+            categoryIds.push_back(row->data(SidebarItem::IdRole).toString());
         }
     }
     return reorderSidebarCategory(categoryIds,
-                                  source->data(0, SidebarItem::IdRole).toString(),
-                                  targetCategory->data(0, SidebarItem::IdRole).toString(),
+                                  source->data(SidebarItem::IdRole).toString(),
+                                  targetCategory->data(SidebarItem::IdRole).toString(),
                                   afterTarget);
 }
-
-class VirtualDestinationItem final : public ChannelItem
-{
-public:
-    using ChannelItem::ChannelItem;
-
-    void showContextMenu(const QPoint&) override {}
-};
 
 } // namespace
 
 ChannelTree::ChannelTree (QWidget* parent)
-:QTreeWidget (parent)
-,backendForSidebar(nullptr)
+:SidebarTreeView (parent)
+,_sources(this)
 ,renderingSidebar(false)
 {
-	connect (this, &QTreeWidget::customContextMenuRequested, this, &ChannelTree::showContextMenu);
+	connect (this, &SidebarTreeView::customContextMenuRequested, this, &ChannelTree::showContextMenu);
 
-	connect (this, &QTreeWidget::currentItemChanged, this,
-             [this] (QTreeWidgetItem* item, QTreeWidgetItem*) {
+	connect (this, &SidebarTreeView::currentItemChanged, this,
+             [this] (SidebarTreeNode* item, SidebarTreeNode*) {
         // Reconciliation can temporarily change selection while moving rows;
         // never interpret those internal updates as user navigation.
         if (!renderingSidebar) {
@@ -161,20 +144,97 @@ ChannelTree::ChannelTree (QWidget* parent)
         }
     });
 
-    connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
+    connect(this, &SidebarTreeView::itemExpanded, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
             setCategoryCollapsed(item, false);
         }
     });
-    connect(this, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
+    connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
             setCategoryCollapsed(item, true);
         }
     });
 
-    auto* categoryDelegate = new ChannelItemDelegate(this);
-    setItemDelegate(categoryDelegate);
-    connect(categoryDelegate, &ChannelItemDelegate::categoryMenuRequested,
+    connect(&_sources, &SidebarChannelSources::catalogReady, this, [this](const QString& id) {
+        if (_visibleAccountRootIds.contains(id)) {
+            synchronizeAccountSidebar(id);
+            refreshMergedConversations();
+        }
+    });
+    _sources.bindActivity(*sidebarModel());
+    connect(&_sources, &SidebarChannelSources::directConversationsChanged,
+            this, &ChannelTree::refreshMergedConversations);
+    connect(&_sources, &SidebarChannelSources::categoriesChanged,
+            this, &ChannelTree::onSidebarCategoriesChanged);
+    // Type changes are semantic model events; repaint the desktop icon only
+    // when the role changes, not for every channel/profile update.
+    connect(sidebarModel(), &QAbstractItemModel::dataChanged, this,
+        [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>& roles) {
+            if (!roles.contains(ItemChannelTypeRole))
+                return;
+            for (int row = first.row(); row <= last.row(); ++row) {
+                auto* node = sidebarModel()->node(sidebarModel()->index(row, 0, first.parent()));
+                if (!node || node->data(ItemKindRole).toInt() != ChannelItemKind)
+                    continue;
+                auto* account = accountForId(node->data(ItemAccountIdRole).toString());
+                auto* channel = account ? account->storage()->getChannelById(
+                    node->data(ItemIdRole).toString()) : nullptr;
+                if (channel)
+                    decorateChannelItem(*node, *channel);
+            }
+        });
+    connect(&_sources, &SidebarChannelSources::teamMembershipChanged,
+            this, &ChannelTree::onTeamMembershipChanged);
+    connect(&_sources, &SidebarChannelSources::teamLeft,
+            this, &ChannelTree::onTeamLeft);
+    connect(&_sources, &SidebarChannelSources::channelChanged,
+            this, &ChannelTree::handleChannelUpdated);
+    connect(&_sources, &SidebarChannelSources::channelLeft,
+            this, &ChannelTree::handleChannelLeaveForAccount);
+
+    connect(&_sources, &SidebarChannelSources::profileResolved, this,
+        [this](const QString& id, const QString& userId) {
+            auto* owner = backendForAccount(id);
+            auto* user = owner ? owner->getStorage().getUserById(userId) : nullptr;
+            const auto* channel = user ? owner->getStorage().getDirectChannelByUserId(userId) : nullptr;
+            if (!channel || !sidebarModel()->channelRows().contains({id, channel->id}))
+                return;
+            if (auto* account = accountForId(id); account)
+                AvatarService::forAccount(*account)->ensureAvatar(*user);
+            updateDirectUserVisuals(id, *user);
+            updateDirectCustomStatusForAccount(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::userAvatarChanged, this,
+        [this](const QString& id, const QString& userId) {
+            auto* account = accountForId(id);
+            const auto* user = account ? account->storage()->getUserById(userId) : nullptr;
+            if (!user)
+                return;
+            if (account->storage()->loginUser == user)
+                refreshPersonalItems(id);
+            updateDirectUserVisuals(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::userCustomStatusChanged, this,
+        [this](const QString& id, const QString& userId) {
+            auto* account = accountForId(id);
+            if (const auto* user = account ? account->storage()->getUserById(userId) : nullptr)
+                updateDirectCustomStatusForAccount(id, *user);
+        });
+    connect(&_sources, &SidebarChannelSources::customEmojiAdded, this,
+        [this](const QString& id, const QString& name) {
+            auto* account = accountForId(id);
+            if (!account)
+                return;
+            for (const QString& userId : _sources.observedUserIds(id)) {
+                const auto* user = account->storage()->getUserById(userId);
+                if (user && UserStatusEmoji::name(*user) == name)
+                    updateDirectCustomStatusForAccount(id, *user);
+            }
+        });
+
+    _channelDelegate = new ChannelItemDelegate(this);
+    setItemDelegate(_channelDelegate);
+    connect(_channelDelegate, &ChannelItemDelegate::categoryMenuRequested,
             this, &ChannelTree::showCategoryMenu);
     setMouseTracking(true);
     setDragEnabled(true);
@@ -183,70 +243,6 @@ ChannelTree::ChannelTree (QWidget* parent)
     setDropIndicatorShown(false);
     setDragDropMode(QAbstractItemView::DragDrop);
     setDefaultDropAction(Qt::MoveAction);
-
-    // New server categories, DMs and virtual destinations can arrive long
-    // after the MainWindow is bound to a durable account. Stamp inserted
-    // QTreeWidget rows in place; this does not change their identity within
-    // the existing tree or replace its Qt item model.
-    connect(model(), &QAbstractItemModel::rowsInserted, this,
-            [this](const QModelIndex& parent, int first, int last) {
-        const QString accountId = parent.isValid()
-            ? parent.data(ItemAccountIdRole).toString() : _boundAccountId;
-        if (accountId.isEmpty())
-            return;
-        for (int row = first; row <= last; ++row) {
-            QTreeWidgetItem* item = itemFromIndex(model()->index(row, 0, parent));
-            if (item)
-                tagAccount(item, accountId);
-        }
-    });
-}
-
-void ChannelTree::tagAccount(QTreeWidgetItem* item, const QString& accountId)
-{
-    if (!item)
-        return;
-    // Retained rows may already be explicitly bound to another account.
-    QString actualId = item->data(0, ItemAccountIdRole).toString();
-    if (actualId.isEmpty()) {
-        actualId = accountId;
-        item->setData(0, ItemAccountIdRole, actualId);
-    }
-    for (int i = 0; i < item->childCount(); ++i)
-        tagAccount(item->child(i), actualId);
-}
-
-bool ChannelTree::bindSingleAccount(const QString& accountId)
-{
-    if (accountId.isEmpty()
-        || (!_boundAccountId.isEmpty() && _boundAccountId != accountId))
-        return false;
-    if (_boundAccountId == accountId)
-        return true;
-    // Preflight the binding before touching any live indices or model roles.
-    if (backendForSidebar && !registerAccountBackend(accountId, *backendForSidebar))
-        return false;
-
-    // Login can bind an already populated sidebar. Re-key live objects in
-    // place; do not reconstruct rows, chat widgets or selection.
-    auto rekey = [&accountId](auto& map) {
-        auto old = std::move(map);
-        map.clear();
-        for (auto it = old.cbegin(); it != old.cend(); ++it)
-            map.insert({accountId, it.key().second}, it.value());
-    };
-    rekey(teamToItemMap);
-    rekey(channelToItemMap);
-    QSet<ScopedId> reboundUsers;
-    for (const ScopedId& entry : connectedSidebarUsers)
-        reboundUsers.insert({accountId, entry.second});
-    connectedSidebarUsers = std::move(reboundUsers);
-    _boundAccountId = accountId;
-    // A login can finish after initial channel rows were materialized.
-    // Reuse them and their ChatArea/selection state; do not rebuild the tree.
-    for (int i = 0; i < topLevelItemCount(); ++i)
-        tagAccount(topLevelItem(i), _boundAccountId);
-    return true;
 }
 
 bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
@@ -262,106 +258,41 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         seen.insert(id);
     }
     if (_visibleAccountRootIds == accountIds) {
-        _accountRootLabels = labels;
-        for (auto it = _accountRootItems.cbegin(); it != _accountRootItems.cend(); ++it) {
-            const QString name = labels.value(it.key(), it.key());
-            if (it.value()->text(0) != name)
-                it.value()->setText(0, name);
-        }
+        updateSidebarAccountLabels(*sidebarModel(), labels);
         return true;
     }
 
-    // Qt item ownership/parenting changes; channel, team, page and model
-    // addresses remain stable. Suppress temporary selection-as-navigation.
-    QTreeWidgetItem* const selectedRow = currentItem();
-    // Account headers are destroyed when switching presentation modes.
-    // Never keep their raw pointers alive across the reparenting.
-    QTreeWidgetItem* const selected = selectedRow
-        && selectedRow->data(0, ItemKindRole).toInt() != AccountRootItemKind
+    // Preserve the semantic selection across structural moves. Group headings
+    // and the shared DM branch are presentation-only and may be retired.
+    const auto* selectedRow = currentItem();
+    const bool retainSelection = selectedRow
+        && selectedRow->data(ItemKindRole).toInt() != AccountRootItemKind
         && selectedRow != _sharedConversationsRoot
-        && selectedRow->parent() != _sharedConversationsRoot
-        ? selectedRow : nullptr;
-    const bool selectedBefore = selected && selected->isSelected();
+        && (!_sharedConversationsRoot || selectedRow->parentNode() != _sharedConversationsRoot);
+    const QPersistentModelIndex selectedIndex(retainSelection
+        ? indexFromItem(selectedRow) : QModelIndex());
+    const bool selectedBefore = retainSelection && isNodeSelected(selectedRow);
     const QSignalBlocker selectionBlock(this);
     const QScopedValueRollback<bool> renderGuard(renderingSidebar, true);
 
-    // QHash iteration would scramble account groups. Retire roots in the
-    // View's defined order, preserving each account's team ordering.
-    for (const QString& accountId : _visibleAccountRootIds) {
-        QTreeWidgetItem* root = _accountRootItems.value(accountId, nullptr);
-        if (!root)
-            continue;
-        while (root->childCount())
-            addTopLevelItem(root->takeChild(0));
-        const int index = indexOfTopLevelItem(root);
-        if (index >= 0)
-            takeTopLevelItem(index);
-        delete root;
-    }
-    _accountRootItems.clear();
-    if (_sharedConversationsRoot && accountIds.size() < 2) {
-        // Shared rows are presentation-only; singleton restores the original
-        // server category hierarchy instead of keeping duplicate DM rows.
-        while (_sharedConversationsRoot->childCount())
-            destroySidebarRow(_sharedConversationsRoot->takeChild(0));
-        const int index = indexOfTopLevelItem(_sharedConversationsRoot);
-        if (index >= 0)
-            takeTopLevelItem(index);
-        delete _sharedConversationsRoot;
-        _sharedConversationsRoot = nullptr;
-    }
     _visibleAccountRootIds = accountIds;
-    _accountRootLabels = labels;
+    const auto roots = reconcileSidebarAccountRoots(*sidebarModel(), accountIds, labels,
+        tr("Direct Messages"));
+    _sharedConversationsRoot = roots.sharedConversations;
+    for (auto* row : roots.created) {
+        QFont bold;
+        bold.setBold(true);
+        row->setData(Qt::FontRole, bold);
+        setNodeExpanded(row, true);
+    }
+    for (auto* team : roots.teams)
+        setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
 
-    if (accountIds.size() > 1) {
-        int index = 0;
-        for (const QString& accountId : accountIds) {
-            auto* root = new QTreeWidgetItem;
-            root->setData(0, ItemKindRole, AccountRootItemKind);
-            root->setData(0, ItemIdRole, accountId);
-            root->setData(0, ItemAccountIdRole, accountId);
-            root->setText(0, labels.value(accountId, accountId));
-            root->setFlags(root->flags()
-                           & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled
-                               | Qt::ItemIsEditable));
-            QFont font = root->font(0);
-            font.setBold(true);
-            root->setFont(0, font);
-            insertTopLevelItem(index++, root);
-            root->setExpanded(true);
-            _accountRootItems.insert(accountId, root);
-        }
-    }
-    // Collect before moving: traversing top-level items backwards reverses
-    // sibling teams when a singleton sidebar becomes a merged View.
-    QVector<QTreeWidgetItem*> teams;
-    teams.reserve(topLevelItemCount());
-    for (int i = 0; i < topLevelItemCount(); ++i) {
-        QTreeWidgetItem* row = topLevelItem(i);
-        if (row && row->data(0, ItemKindRole).toInt() == TeamItemKind)
-            teams.push_back(row);
-    }
-    for (QTreeWidgetItem* row : teams)
-        attachTeamToAccountRoot(row);
-    if (accountIds.size() > 1 && !_sharedConversationsRoot) {
-        _sharedConversationsRoot = new QTreeWidgetItem;
-        _sharedConversationsRoot->setText(0, tr("Direct Messages"));
-        _sharedConversationsRoot->setData(0, ItemKindRole,
-                                          int(SidebarItem::SharedConversations));
-        _sharedConversationsRoot->setFlags(
-            _sharedConversationsRoot->flags()
-            & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-        QFont font = _sharedConversationsRoot->font(0);
-        font.setBold(true);
-        _sharedConversationsRoot->setFont(0, font);
-        addTopLevelItem(_sharedConversationsRoot);
-        _sharedConversationsRoot->setExpanded(true);
-    }
-
-    bool stillVisible = selected && selected->treeWidget() == this;
-    for (QTreeWidgetItem* ancestor = selected; stillVisible && ancestor;
-         ancestor = ancestor->parent()) {
-        if (ancestor->isHidden())
+    auto* selected = itemFromIndex(selectedIndex);
+    bool stillVisible = selected && selected->ownerModel() == sidebarModel();
+    for (SidebarTreeNode* ancestor = selected; stillVisible && ancestor;
+         ancestor = ancestor->parentNode()) {
+        if (isNodeHidden(ancestor))
             stillVisible = false;
     }
     if (stillVisible) {
@@ -380,149 +311,105 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     return true;
 }
 
-void ChannelTree::attachTeamToAccountRoot(QTreeWidgetItem* team)
+void ChannelTree::attachTeamToAccountRoot(SidebarTreeNode* team)
 {
-    if (!team || team->data(0, ItemKindRole).toInt() != TeamItemKind)
+    if (!team || team->data(ItemKindRole).toInt() != TeamItemKind)
         return;
-    const QString accountId = team->data(0, ItemAccountIdRole).toString();
-    const bool visible = _visibleAccountRootIds.isEmpty()
-        || _visibleAccountRootIds.contains(accountId);
-    if (QTreeWidgetItem* root = _accountRootItems.value(accountId, nullptr)) {
-        if (team->parent() != root) {
-            if (team->parent())
-                team->parent()->removeChild(team);
-            else if (const int index = indexOfTopLevelItem(team); index >= 0)
-                takeTopLevelItem(index);
-            root->addChild(team);
-        }
-    }
-    team->setHidden(!visible);
+    attachSidebarTeamToAccountRoot(*sidebarModel(), *team);
+    setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
+}
+
+bool ChannelTree::registerAccount(Account& account)
+{
+    if (_accountManager)
+        return _accountManager->account(account.id()) == &account;
+    // Standalone sidebar fixtures have no catalog; record their explicit owner.
+    auto existing = _attachedAccounts.value(account.id());
+    if (existing && existing != &account)
+        return false;
+    _attachedAccounts.insert(account.id(), &account);
+    if (auto* backend = account.backend())
+        return registerAccountBackend(account.id(), *backend);
+    return true;
 }
 
 bool ChannelTree::registerAccountBackend(const QString& accountId, Backend& backend)
 {
-    if (accountId.isEmpty())
-        return false;
-    const auto existing = _accountBackends.constFind(accountId);
-    if (existing != _accountBackends.cend()
-        && existing.value() && existing.value() != &backend)
-        return false;
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        if (it.key() != accountId && it.value() == &backend)
-            return false;
-    }
-    if (accountId == _boundAccountId && backendForSidebar
-        && backendForSidebar != &backend)
-        return false;
-    const bool newSource = existing == _accountBackends.cend()
-        || existing.value() != &backend;
-    _accountBackends.insert(accountId, &backend);
-    if (newSource) {
-        QPointer<Backend> guard(&backend);
-        connect(&backend, &Backend::onAllTeamChannelsPopulated, this,
-                [this, accountId, guard] {
-            if (guard && backendForAccount(accountId) == guard.data()
-                && _visibleAccountRootIds.contains(accountId)) {
-                synchronizeAccountSidebar(accountId);
-                refreshMergedConversations();
-            }
-        });
-        connect(&backend.getStorage().directChannels,
-                &BackendDirectChannelsTeam::onNewChannel,
-                this, &ChannelTree::refreshMergedConversations);
-        connect(&backend.getStorage().groupChannels,
-                &BackendDirectChannelsTeam::onNewChannel,
-                this, &ChannelTree::refreshMergedConversations);
-    }
-    return true;
+    auto* account = accountForId(accountId);
+    return account && account->id() == accountId && _sources.attach(*account, backend);
 }
 
 void ChannelTree::unregisterAccountBackend(const QString& accountId,
-                                            const Backend* expected)
+                                            const Backend* expected, bool retainAccountData)
 {
-    const auto it = _accountBackends.constFind(accountId);
-    if (it == _accountBackends.cend() || (expected && it.value() != expected))
+    if (!_sources.contains(accountId) || (expected && _sources.backend(accountId) != expected))
         return;
+    // Suspension retires only the session. Keep the same row objects and the
+    // account key; a null session cannot be used for network operations.
+    if (retainAccountData && accountForId(accountId)) {
+        _sources.detach(accountId, true);
+        refreshMergedConversations();
+        return;
+    }
+    // Logout invalidates Storage. Retire subscriptions and pending intents
+    // before cancelling an active drag; no callback may repopulate this branch.
+    _sources.detach(accountId, false);
+    deferredChanges.discardAccount(accountId);
+    if (sidebarDragActive)
+        finishInternalDrag(QPoint(), false);
     const QSignalBlocker suppressNavigation(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
-    // An account's UI rows must be discarded before Backend storage is reset.
-    const QList<ScopedId> keys = teamToItemMap.keys();
+    const QList<ScopedId> keys = sidebarModel()->teamRows().keys();
     for (const ScopedId& key : keys)
         if (key.first == accountId)
             removeTeamSidebar(key);
     if (_sharedConversationsRoot) {
         for (int row = _sharedConversationsRoot->childCount() - 1; row >= 0; --row) {
-            QTreeWidgetItem* item = _sharedConversationsRoot->child(row);
-            if (item->data(0, ItemAccountIdRole).toString() == accountId)
-                destroySidebarRow(_sharedConversationsRoot->takeChild(row));
+            SidebarTreeNode* item = _sharedConversationsRoot->childNode(row);
+            if (item->data(ItemAccountIdRole).toString() == accountId)
+                delete _sharedConversationsRoot->takeChild(row);
         }
     }
-    _accountBackends.remove(accountId);
-    for (auto userIt = connectedSidebarUsers.begin();
-         userIt != connectedSidebarUsers.end();) {
-        if (userIt->first == accountId)
-            userIt = connectedSidebarUsers.erase(userIt);
-        else
-            ++userIt;
-    }
-    if (backendForSidebar && (!expected || expected == backendForSidebar)
-        && (accountId == _boundAccountId || expected == backendForSidebar))
-        backendForSidebar = nullptr;
     refreshMergedConversations();
+}
+
+void ChannelTree::setAccountManager(AccountManager& manager)
+{
+    _accountManager = &manager;
+}
+
+Account* ChannelTree::accountForId(const QString& accountId) const
+{
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
+    if (_accountManager) {
+        if (auto* account = _accountManager->account(id))
+            return account;
+    }
+    return _attachedAccounts.value(id).data();
+}
+
+QString ChannelTree::boundAccountId() const
+{
+    if (_visibleAccountRootIds.size() == 1)
+        return _visibleAccountRootIds.front();
+    if (_visibleAccountRootIds.isEmpty()) {
+        const auto ids = _sources.ids();
+        if (ids.size() == 1)
+            return *ids.cbegin();
+    }
+    return {};
 }
 
 Backend* ChannelTree::backendForAccount(const QString& accountId) const
 {
-    if (accountId.isEmpty()) {
-        if (_visibleAccountRootIds.size() == 1)
-            return backendForAccount(_visibleAccountRootIds.front());
-        if (_visibleAccountRootIds.size() > 1)
-            return nullptr;
-        // Legacy callers can omit the account only while exactly one Backend
-        // owns this presentation. A bound primary account does not make an
-        // unqualified lookup safe once another Backend is registered.
-        Backend* legacy = backendForSidebar.data();
-        if (!legacy)
-            return nullptr;
-        for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-            if (it.value() && it.value() != legacy)
-                return nullptr;
-        }
-        return legacy;
-    }
-    const auto it = _accountBackends.constFind(accountId);
-    if (it != _accountBackends.cend())
-        return it.value();
-    return accountId == _boundAccountId ? backendForSidebar.data() : nullptr;
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
+    return id.isEmpty() ? nullptr : _sources.backend(id);
 }
 
-Backend* ChannelTree::backendForStorage(const Storage& storage) const
-{
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        Backend* owner = it.value();
-        if (owner && &owner->getStorage() == &storage)
-            return owner;
-    }
-    return backendForSidebar && &backendForSidebar->getStorage() == &storage
-        ? backendForSidebar.data() : nullptr;
-}
-
-Backend* ChannelTree::backendForUser(const BackendUser& user) const
-{
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        Backend* owner = it.value();
-        if (owner && owner->getStorage().getUserById(user.id) == &user)
-            return owner;
-    }
-    return backendForSidebar
-        && backendForSidebar->getStorage().getUserById(user.id) == &user
-        ? backendForSidebar.data() : nullptr;
-}
-
-Backend* ChannelTree::backendForRow(const QTreeWidgetItem* row) const
+Backend* ChannelTree::backendForRow(const SidebarTreeNode* row) const
 {
     if (row) {
-        const QString id = row->data(0, ItemAccountIdRole).toString();
+        const QString id = row->data(ItemAccountIdRole).toString();
         if (!id.isEmpty())
             return backendForAccount(id);
     }
@@ -532,13 +419,7 @@ Backend* ChannelTree::backendForRow(const QTreeWidgetItem* row) const
 
 QString ChannelTree::accountIdForBackend(const Backend* backend) const
 {
-    if (!backend)
-        return {};
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        if (it.value() == backend)
-            return it.key();
-    }
-    return backend == backendForSidebar ? _boundAccountId : QString();
+    return _sources.accountId(backend);
 }
 
 ChannelTree::~ChannelTree()
@@ -562,123 +443,69 @@ bool ChannelTree::isChannelActive (const BackendChannel& channel)
 
 void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
 {
-    if (!backendForSidebar)
-        backendForSidebar = &backend;
     const ScopedId key {accountIdForBackend(&backend), team.id};
-    TeamItem* teamList = teamToItemMap.value(key, nullptr);
-    if (teamList && &teamList->backend != &backend)
+    auto* account = accountForId(key.first);
+    if (!account || account->backend() != &backend)
         return;
-    if (!profileSourcesConnected.contains(&backend)) {
-        profileSourcesConnected.insert(&backend);
-        QPointer<Backend> ownerGuard(&backend);
-        connect(&backend, &QObject::destroyed, this, [this, source = &backend] {
-            profileSourcesConnected.remove(source);
-        });
-        connect(&UserProfileService::instance(backend),
-                &UserProfileService::profileResolved, this,
-                [this, ownerGuard](const QString& userId) {
-            if (!ownerGuard)
-                return;
-            auto& storage = ownerGuard->getStorage();
-            auto* user = storage.getUserById(userId);
-            const auto* channel = storage.getDirectChannelByUserId(userId);
-            const ScopedId key {accountIdForBackend(ownerGuard.data()),
-                                channel ? channel->id : QString()};
-            if (!user || !channel || !channelToItemMap.contains(key))
-                return;
-            bindDirectUser(*ownerGuard.data(), *user);
-            updateDirectUserVisuals(*user);
-            updateDirectCustomStatus(*user);
-        });
-        connect(&backend.emojiRegistry(), &EmojiRegistry::customEmojiAdded,
-                this, [this, ownerGuard](const QString& name) {
-            if (!ownerGuard)
-                return;
-            const QString accountId = accountIdForBackend(ownerGuard.data());
-            for (const ScopedId& entry : connectedSidebarUsers) {
-                if (entry.first != accountId)
-                    continue;
-                const BackendUser* user =
-                    ownerGuard->getStorage().getUserById(entry.second);
-                if (user && UserStatusEmoji::name(*user) == name)
-                    updateDirectCustomStatus(*user);
-            }
-        });
+    if (sidebarDragActive) {
+        deferredChanges.accountSnapshots.insert(key.first);
+        _sources.observeTeam(key.first, team);
+        return;
     }
-
-    if (!teamList) {
-        teamList = new GroupTeamItem(*this, backend, team.display_name, team.id);
-        teamList->setData(0, ItemKindRole, TeamItemKind);
-        teamList->setData(0, ItemIdRole, team.id);
-        teamList->setData(0, ItemTeamIdRole, team.id);
-        const QString accountId = accountIdForBackend(&backend);
-        if (!accountId.isEmpty())
-            teamList->setData(0, ItemAccountIdRole, accountId);
-        teamList->setFlags(teamList->flags()
-                           & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled));
-        addTopLevelItem(teamList);
-        teamToItemMap.insert(key, teamList);
+    const auto result = ensureSidebarTeam(*sidebarModel(), key.first, key.second, team.display_name);
+    auto* teamList = result.first;
+    if (!teamList)
+        return;
+    if (result.second) {
+        QFont teamFont;
+        teamFont.setBold(true);
+        teamList->setData(Qt::FontRole, teamFont);
+        setNodeExpanded(teamList, true);
         header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    } else if (teamList->text(0) != team.display_name) {
-        teamList->setText(0, team.display_name);
     }
-    attachTeamToAccountRoot(teamList);
+    setNodeHidden(teamList, !accountVisible(key.first));
 
-    // The logical team row survives refreshed snapshots; its BackendTeam
-    // signal source may not. Reconnect only when the QObject really changed.
-    if (_observedTeams.value(key) != &team) {
-        if (BackendTeam* previous = _observedTeams.value(key))
-            disconnect(previous, nullptr, this, nullptr);
-        _observedTeams.insert(key, &team);
-        QPointer<BackendTeam> teamGuard(&team);
-        QPointer<Backend> backendGuard(&backend);
-        connect(&team, &BackendTeam::onNewChannel, this,
-                [this, teamGuard, backendGuard](BackendChannel&) {
-            if (!teamGuard || !backendGuard
-                || _observedTeams.value(
-                       {accountIdForBackend(backendGuard.data()), teamGuard->id}) != teamGuard)
-                return;
-            if (_visibleAccountRootIds.size() > 1
-                && !_channelPages) {
-                    // The account's own ChannelTree retrieves fresh category
-                    // snapshots. A combined View only consumes its cache:
-                    // two presenters must not double the server request.
-                    if (SidebarService* sidebar =
-                            SidebarService::existing(*backendGuard)) {
-                        if (const SidebarTeamState* state =
-                                sidebar->teamState(teamGuard->id)) {
-                            if (TeamItem* row = teamToItemMap.value(
-                                    {accountIdForBackend(backendGuard.data()),
-                                     teamGuard->id}, nullptr))
-                                reconcileTeamSidebar(*backendGuard, *row, *state);
-                        }
-                    }
-                    refreshMergedConversations();
-                } else {
-                    refreshTeamSidebar(*backendGuard, *teamGuard);
-                }
-        });
-        connect(&team, &BackendTeam::onLeave, this,
-                [this, teamGuard, backendGuard, teamId = team.id] {
-            if (!backendGuard || !teamGuard)
-                return;
-            const ScopedId key {accountIdForBackend(backendGuard.data()), teamId};
-            if (_observedTeams.value(key) != teamGuard)
-                return;
-            if (sidebarDragActive) {
-                pendingSidebarRefreshTeams.insert(key);
-                return;
-            }
-            removeTeamSidebar(key);
-        });
-    }
+    _sources.observeTeam(key.first, team);
 
     // Backend loads the account-wide channel catalog after announcing teams.
     // Team members are still fetched only by dialogs that need them.
 }
 
+void ChannelTree::onTeamMembershipChanged(const QString& accountId, const QString& teamId)
+{
+    auto* owner = backendForAccount(accountId);
+    auto* team = owner ? owner->getStorage().getTeamById(teamId) : nullptr;
+    if (!team)
+        return;
+    if (_visibleAccountRootIds.size() > 1 && !_channelPages) {
+        // The account's primary presenter requests categories; merged views
+        // consume the cached snapshot without duplicating network requests.
+        if (auto* sidebar = sidebarContext(accountId).model)
+            if (const auto* state = sidebar->teamState(teamId))
+                if (auto* row = sidebarModel()->teamRows().value({accountId, teamId}))
+                    reconcileTeamSidebar(*owner, *row, *state);
+        refreshMergedConversations();
+    } else {
+        _sources.refreshTeam(accountId, teamId);
+    }
+}
+
+void ChannelTree::onTeamLeft(const QString& accountId, const QString& teamId)
+{
+    const ScopedId key{accountId, teamId};
+    if (sidebarDragActive) {
+        deferredChanges.teamRefreshes.insert(key);
+        return;
+    }
+    removeTeamSidebar(key);
+}
+
 void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
 {
+    if (sidebarDragActive) {
+        deferredChanges.accountSnapshots.insert(accountId);
+        return;
+    }
     Backend* owner = backendForAccount(accountId);
     if (!owner)
         return;
@@ -688,18 +515,17 @@ void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
     for (auto& entry : storage.teams)
         addTeam(*owner, entry.second);
 
-    const QList<ScopedId> keys = teamToItemMap.keys();
+    const QList<ScopedId> keys = sidebarModel()->teamRows().keys();
     for (const ScopedId& key : keys) {
         if (key.first == accountId && !storage.getTeamById(key.second))
             removeTeamSidebar(key);
     }
 
     // Account startup owns retrieval; the View only consumes cached data.
-    SidebarService* sidebar = SidebarService::existing(*owner);
+    auto* sidebar = sidebarContext(accountId).model;
     if (!sidebar)
         return;
-    observeSidebarSignals(*owner, *sidebar);
-    for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
+    for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
         if (it.key().first != accountId || !it.value())
             continue;
         if (const SidebarTeamState* state = sidebar->teamState(it.key().second)) {
@@ -722,204 +548,94 @@ bool ChannelTree::setMergedConversationSorting(const QString& sorting)
 
 void ChannelTree::refreshMergedConversations()
 {
-    if (!_sharedConversationsRoot || _visibleAccountRootIds.size() < 2
-        || sidebarDragActive)
+    if (!_sharedConversationsRoot || _visibleAccountRootIds.size() < 2)
         return;
-
-    struct Entry {
-        ScopedId key;
-        QPointer<Backend> owner;
-        QPointer<BackendChannel> channel;
-        quint64 recentAt = 0;
-        QString title;
-    };
-    QVector<Entry> desired;
-    for (const QString& accountId : _visibleAccountRootIds) {
-        Backend* owner = backendForAccount(accountId);
-        if (!owner)
-            continue;
-        SidebarService* sidebar = SidebarService::existing(*owner);
-        if (!sidebar)
-            continue; // Never create a service/network request from presentation.
-        for (const QString& id : sidebar->visibleDirectConversationIds()) {
-            BackendChannel* channel = owner->getStorage().getChannelById(id);
-            if (!channel)
-                continue;
-            const quint64 recentAt = std::max<quint64>(
-                std::max<quint64>(channel->last_post_at, channel->create_at),
-                sidebar->channelRecentTime(*channel));
-            desired.push_back({{accountId, id}, owner, channel,
-                               recentAt, channel->display_name});
-        }
+    if (sidebarDragActive) {
+        deferredChanges.mergedRefresh = true;
+        return;
     }
-    const bool alpha = _mergedConversationSorting == QLatin1String("alpha");
-    std::sort(desired.begin(), desired.end(),
-              [alpha](const Entry& lhs, const Entry& rhs) {
-        if (!alpha && lhs.recentAt != rhs.recentAt)
-            return lhs.recentAt > rhs.recentAt;
-        const int names = QString::compare(lhs.title, rhs.title, Qt::CaseInsensitive);
-        if (names != 0)
-            return names < 0;
-        return lhs.key < rhs.key;
-    });
 
+    auto* page = getCurrentPage();
+    const auto* selected = currentItem();
+    const bool projectPage = page && (!selected
+        || (selected->data(ItemIdRole).toString() == page->getChannel().id
+            && selected->data(ItemAccountIdRole).toString() == page->account()->id()));
     const QSignalBlocker suppressSelectionSignals(this);
     const QScopedValueRollback<bool> restoring(renderingSidebar, true);
-    QMap<ScopedId, QTreeWidgetItem*> retained;
-    for (int row = 0; row < _sharedConversationsRoot->childCount(); ++row) {
-        QTreeWidgetItem* item = _sharedConversationsRoot->child(row);
-        retained.insert({item->data(0, ItemAccountIdRole).toString(),
-                         item->data(0, ItemIdRole).toString()}, item);
+    const auto changes = _sources.reconcileMerged(*_sharedConversationsRoot, _visibleAccountRootIds,
+        _mergedConversationSorting == QLatin1String("alpha"), page ? &page->getChannel() : nullptr);
+    for (auto* row : changes.created) {
+        const auto context = sidebarContext(row->data(ItemAccountIdRole).toString());
+        if (auto* channel = context.storage
+                ? context.storage->getChannelById(row->data(ItemIdRole).toString()) : nullptr)
+            decorateChannelItem(*row, *channel);
     }
-    int row = 0;
-    for (const Entry& entry : desired) {
-        QTreeWidgetItem* item = retained.take(entry.key);
-        if (!item) {
-            item = createChannelItem(*entry.owner, nullptr,
-                                     *_sharedConversationsRoot, *entry.channel);
-            if (!item)
-                continue;
-            // This row is not a server-owned category member; cross-server DnD
-            // has no server-side order to persist.
-            item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
-        }
-        if (item->data(0, ItemAccountIdRole).toString() != entry.key.first)
-            item->setData(0, ItemAccountIdRole, entry.key.first);
-        auto* channelItem = static_cast<ChannelItem*>(item);
-        if (item->text(0) != entry.title)
-            channelItem->setLabel(entry.title);
-        SidebarService* sidebar = SidebarService::existing(*entry.owner);
-        if (sidebar) {
-            const bool muted = sidebar->isChannelMuted(*entry.channel);
-            const bool unread = sidebar->isChannelUnread(*entry.channel);
-            const bool mentioned = sidebar->hasUnreadMention(entry.key.second);
-            if (item->data(0, ItemMutedRole).toBool() != muted)
-                channelItem->setMuted(muted);
-            if (item->data(0, ItemUnreadRole).toBool() != unread)
-                channelItem->setUnread(unread);
-            if (item->data(0, ItemMentionedRole).toBool() != mentioned)
-                channelItem->setMentioned(mentioned);
-        }
-        const int previous = _sharedConversationsRoot->indexOfChild(item);
-        if (previous != row) {
-            if (previous >= 0)
-                _sharedConversationsRoot->takeChild(previous);
-            _sharedConversationsRoot->insertChild(row, item);
-        }
-        ++row;
-    }
-    while (_sharedConversationsRoot->childCount() > row)
-        destroySidebarRow(_sharedConversationsRoot->takeChild(row));
+    if (projectPage)
+        selectChannelForAccount(page->getChannel().id, page->account()->id());
+}
+
+QSet<QString> ChannelTree::sidebarAccountIds() const
+{
+    return _sources.ids();
+}
+
+ChannelTree::SidebarContext ChannelTree::sidebarContext(const QString& accountId) const
+{
+    if (auto* account = accountForId(accountId))
+        return {account->id(), account->storage(), &account->conversations()};
+    return {};
 }
 
 void ChannelTree::setConversationSearchTerm(const QString& term)
 {
-    const auto applyToBackend = [this, &term](Backend* owner) {
-        if (!owner)
-            return;
-        const QString id = accountIdForBackend(owner);
-        if (!_visibleAccountRootIds.isEmpty() && !_visibleAccountRootIds.contains(id))
-            return;
-        auto& sidebar = SidebarService::instance(*owner);
-        const bool wasSearching = sidebar.conversationSearchActive();
+    for (const QString& id : sidebarAccountIds()) {
+        if (!accountVisible(id))
+            continue;
+        const auto context = sidebarContext(id);
+        if (!context.model || !context.storage)
+            continue;
+        auto& sidebar = *context.model;
         sidebar.setConversationSearchTerm(term);
 
-        // Leaving search admits the current DM/GM into this account's own
-        // categories without disturbing selection or the other accounts.
-        if (wasSearching && !sidebar.conversationSearchActive()) {
-            BackendChannel* current = owner->getCurrentChannel();
-            if (current && (current->type == BackendChannel::directChannel
-                            || current->type == BackendChannel::groupChannel))
-                admitStoredConversation(*current);
-        }
-
-        const QString accountId = accountIdForBackend(owner);
-        for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
-            TeamItem* team = it.value();
-            if (it.key().first != accountId || !team || &team->backend != owner)
+        for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
+            auto* team = it.value();
+            if (it.key().first != context.accountId || !team)
                 continue;
-            const SidebarTeamState* state = sidebar.teamState(it.key().second);
-            if (state)
-                reconcileTeamSidebar(*owner, *team, *state);
+            if (const auto* state = sidebar.teamState(it.key().second))
+                reconcileTeamSidebar(context.accountId, sidebar, *team, *state);
         }
-    };
-    // Avoid a temporary model or duplicate storage when a View contains
-    // multiple Backends. The familiar singleton path remains unchanged.
-    applyToBackend(backendForSidebar.data());
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        if (it.value() && it.value() != backendForSidebar.data())
-            applyToBackend(it.value().data());
     }
+    refreshMergedConversations();
 }
 
-Backend* ChannelTree::backendForSidebarSignal() const
+void ChannelTree::onSidebarCategoriesChanged(const QString& accountId, const QString& teamId)
 {
-    const QObject* source = sender();
-    if (!source)
-        return _visibleAccountRootIds.size() > 1 ? nullptr : backendForSidebar.data();
-    for (auto it = _accountBackends.cbegin(); it != _accountBackends.cend(); ++it) {
-        Backend* owner = it.value();
-        if (owner && &SidebarService::instance(*owner) == source)
-            return owner;
-    }
-    if (backendForSidebar
-        && &SidebarService::instance(*backendForSidebar) == source)
-        return backendForSidebar.data();
-    return nullptr;
-}
-
-void ChannelTree::onSidebarCategoriesChanged(const QString& teamId)
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
+    const auto context = sidebarContext(accountId);
+    if (!context.model)
         return;
-    TeamItem* team = teamToItemMap.value({accountIdForBackend(owner), teamId}, nullptr);
-    const SidebarTeamState* state = SidebarService::instance(*owner).teamState(teamId);
-    if (team && state) {
-        reconcileTeamSidebar(*owner, *team, *state);
+    auto* team = sidebarModel()->teamRows().value({context.accountId, teamId}, nullptr);
+    const auto* state = context.model->teamState(teamId);
+    if (team && state && context.storage) {
+        if (sidebarDragActive) {
+            deferredChanges.reconcileTeam({accountId, teamId}, true);
+            return;
+        }
+        reconcileTeamSidebar(context.accountId, *context.model, *team, *state);
         emit teamSidebarPopulated(teamId);
     }
 }
 
-void ChannelTree::observeSidebarSignals(Backend& backend, SidebarService& sidebar)
-{
-    Q_UNUSED(backend);
-    connect(&sidebar, &SidebarService::channelMutedChanged,
-            this, &ChannelTree::setChannelMutedVisual, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::channelActivityChanged,
-            this, &ChannelTree::refreshChannelUnreadVisual, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::channelActivityReset,
-            this, &ChannelTree::refreshAllChannelActivityVisuals,
-            Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::channelMentionedChanged,
-            this, &ChannelTree::setChannelMentionedVisual, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::categoriesChanged, this,
-            &ChannelTree::onSidebarCategoriesChanged, Qt::UniqueConnection);
-    // Only a merged View has a shared branch; the usual one-account sidebar
-    // never traverses other Backends or performs additional work.
-    connect(&sidebar, &SidebarService::channelActivityChanged, this,
-            &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::channelActivityReset, this,
-            &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::categoriesChanged, this,
-            &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
-    connect(&sidebar, &SidebarService::conversationSearchChanged, this,
-            &ChannelTree::refreshMergedConversations, Qt::UniqueConnection);
-}
-
 void ChannelTree::populateSidebars(Backend& backend)
 {
-    if (!backendForSidebar)
-        backendForSidebar = &backend;
-    auto& sidebar = SidebarService::instance(backend);
-    observeSidebarSignals(backend, sidebar);
+    const QString accountId = accountIdForBackend(&backend);
+    if (accountId.isEmpty())
+        return;
 
-    for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
-        // Multiple servers can legitimately use the same remote team ID.
-        if (it.value() && &it.value()->backend == &backend) {
-            if (BackendTeam* team = backend.getStorage().getTeamById(it.key().second))
-                refreshTeamSidebar(backend, *team);
-        }
+    // Multiple servers can legitimately use the same remote team ID.
+    const auto keys = sidebarModel()->teamRows().keys();
+    for (const auto& key : keys) {
+        if (key.first == accountId)
+            _sources.refreshTeam(accountId, key.second);
     }
 }
 
@@ -927,65 +643,30 @@ void ChannelTree::refreshServerSnapshot()
 {
     if (_visibleAccountRootIds.size() > 1)
         return;
-    refreshServerSnapshotForAccount(_boundAccountId);
+    refreshServerSnapshotForAccount(boundAccountId());
 }
 
 void ChannelTree::refreshServerSnapshotForAccount(const QString& accountId)
 {
-    if (auto* owner = backendForAccount(accountId))
-        SidebarService::instance(*owner).refreshAccountSnapshot();
-}
-
-void ChannelTree::observeAccountSidebar(Backend& owner)
-{
-    if (!backendForSidebar)
-        backendForSidebar = &owner;
-    observeSidebarSignals(owner, SidebarService::instance(owner));
+    if (auto* model = sidebarContext(accountId).model)
+        model->refreshAccountSnapshot();
 }
 
 void ChannelTree::refreshSidebarTeam(const ScopedId& teamKey)
 {
-    Backend* owner = backendForAccount(teamKey.first);
-    if (!owner)
-        return;
-    BackendTeam* team = owner->getStorage().getTeamById(teamKey.second);
-    if (team)
-        refreshTeamSidebar(*owner, *team);
-    else
+    const auto context = sidebarContext(teamKey.first);
+    if (!context.storage || !context.storage->getTeamById(teamKey.second)) {
         removeTeamSidebar(teamKey);
-}
-
-void ChannelTree::refreshTeamSidebar(Backend& backend, BackendTeam& team)
-{
-    const QString teamId = team.id;
-    QPointer<ChannelTree> treeGuard(this);
-    QPointer<Backend> backendGuard(&backend);
-    SidebarService::instance(backend).retrieveCategories(team,
-        [treeGuard, backendGuard, teamId](const SidebarTeamState& state) {
-            // A delayed server response must not resurrect a disposed sidebar
-            // or apply another Backend's matching remote team ID.
-            if (!treeGuard || !backendGuard)
-                return;
-            BackendTeam* liveTeam = backendGuard->getStorage().getTeamById(teamId);
-            const ScopedId key {treeGuard->accountIdForBackend(backendGuard.data()), teamId};
-            TeamItem* item = treeGuard->teamToItemMap.value(key, nullptr);
-            if (!liveTeam || !item || &item->backend != backendGuard.data())
-                return;
-            treeGuard->renderTeamSidebar(*backendGuard.data(), *item, state);
-            emit treeGuard->teamSidebarPopulated(teamId);
-        });
-}
-
-void ChannelTree::renderTeamSidebar(Backend& backend, TeamItem& teamItem,
-                                    const SidebarTeamState& state)
-{
-    reconcileTeamSidebar(backend, teamItem, state);
+        return;
+    }
+    if (backendForAccount(teamKey.first))
+        onTeamMembershipChanged(teamKey.first, teamKey.second);
 }
 
 void ChannelTree::removeTeamSidebar(const ScopedId& teamKey)
 {
-    TeamItem* teamItem = teamToItemMap.take(teamKey);
-    _observedTeams.remove(teamKey);
+    SidebarTreeNode* teamItem = sidebarModel()->teamRows().value(teamKey);
+    _sources.forgetTeam(teamKey.first, teamKey.second);
     if (!teamItem) {
         return;
     }
@@ -996,294 +677,145 @@ void ChannelTree::removeTeamSidebar(const ScopedId& teamKey)
     // account/team roles (e.g. a partially populated startup row). Clear it
     // before removing any children. Otherwise QAbstractItemView attempts to
     // select a replacement while handling rowsAboutToBeRemoved.
-    for (auto* current = currentItem(); current; current = current->parent()) {
+    for (auto* current = currentItem(); current; current = current->parentNode()) {
         if (current == teamItem) {
             selectionModel()->clear();
             break;
         }
     }
-    while (teamItem->childCount() > 0) {
-        QTreeWidgetItem* row = teamItem->takeChild(0);
-        if (!row) {
-            continue;
-        }
-
-        if (row->data(0, ItemKindRole).toInt() == CategoryItemKind) {
-            while (row->childCount() > 0) {
-                destroySidebarRow(row->takeChild(0));
-            }
-            delete row;
-        } else {
-            destroySidebarRow(row);
-        }
-    }
-    // Remove the row from the model while the complete TeamItem is still
-    // alive. Qt's rowsAboutToBeRemoved handlers can inspect it synchronously;
-    // they must not run inside the QTreeWidgetItem base destructor.
-    if (auto* parent = teamItem->QTreeWidgetItem::parent()) {
-        parent->removeChild(teamItem);
+    // Detach before destruction so model observers see a live node.
+    if (auto* parent = teamItem->parentNode()) {
+        parent->takeChild(parent->indexOfChild(teamItem));
     } else if (const int index = indexOfTopLevelItem(teamItem); index >= 0) {
         takeTopLevelItem(index);
     }
     delete teamItem;
 }
 
-QTreeWidgetItem* ChannelTree::createCategoryItem(TeamItem& teamItem, const QString& categoryId,
-                                                 const QString& displayName, bool collapsed)
+void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
 {
-    auto* item = new QTreeWidgetItem(&teamItem, QStringList() << displayName);
-    item->setData(0, ItemKindRole, CategoryItemKind);
-    item->setData(0, ItemIdRole, categoryId);
-    item->setData(0, ItemTeamIdRole, teamItem.teamId);
-    item->setFlags((item->flags() | Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled)
-                   & ~Qt::ItemIsEditable);
-
-    QFont font = item->font(0);
-    font.setBold(true);
-    item->setFont(0, font);
-    item->setExpanded(!collapsed);
-    return item;
-}
-
-ChannelItem* ChannelTree::createPersonalItem(Backend& backend, TeamItem& teamItem,
-                                             QTreeWidgetItem& parentItem)
-{
-    auto* item = new DirectChannelItem(backend, nullptr);
-    parentItem.addChild(item);
-    item->setData(0, ItemKindRole, VirtualDestinationItemKind);
-    item->setData(0, ItemIdRole, QStringLiteral("virtual:personal"));
-    item->setData(0, ItemTeamIdRole, teamItem.teamId);
-    item->setData(0, ItemDestinationRole, SidebarItem::PersonalDestination);
-    item->setData(0, ItemChannelTypeRole, BackendChannel::directChannel);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setLabel(tr("Personal"));
-
-    if (BackendChannel* channel = backend.getStorage().getDirectChannelByUserId(
-            backend.getLoginUser().id)) {
-        item->setData(0, ItemChannelIdRole, channel->id);
+    switch (row.data(ItemDestinationRole).toInt()) {
+    case SidebarItem::PersonalDestination: {
+        auto* account = accountForId(row.data(ItemAccountIdRole).toString());
+        auto* self = account ? account->storage()->loginUser : nullptr;
+        if (!self)
+            return;
+        if (!self->avatar.isNull())
+            row.setData(Qt::DecorationRole, QIcon(avatarPixmap(self->avatar)));
+        AvatarService::forAccount(*account)->ensureAvatar(*self);
+        break;
     }
-
-    const BackendUser& self = backend.getLoginUser();
-    item->setStatus(self.status);
-    if (!self.avatar.isNull()) {
-        item->setIcon(QIcon(self.avatar));
+    case SidebarItem::SavedDestination:
+        row.setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/bookmark")));
+        break;
+    case SidebarItem::DraftsDestination:
+        row.setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/edit")));
+        break;
+    case SidebarItem::RecentMentionsDestination:
+        row.setData(Qt::DecorationRole, recentMentionsIcon(palette()));
+        break;
+    default:
+        break;
     }
-
-    if (!personalUserConnected) {
-        personalUserConnected = true;
-        if (self.avatar.isNull()) {
-            backend.retrieveUserAvatar(self.id);
-        }
-        connect(&self, &BackendUser::onAvatarChanged, this,
-                [this] { refreshPersonalItems(); });
-        connect(&self, &BackendUser::onStatusChanged, this,
-                [this] { refreshPersonalItems(); });
-    }
-    return item;
 }
 
-ChannelItem* ChannelTree::createSavedItem(Backend& backend, TeamItem& teamItem,
-                                          QTreeWidgetItem& parentItem)
-{
-    auto* item = new VirtualDestinationItem(backend, nullptr);
-    parentItem.addChild(item);
-    item->setData(0, ItemKindRole, VirtualDestinationItemKind);
-    item->setData(0, ItemIdRole, QStringLiteral("virtual:saved"));
-    item->setData(0, ItemTeamIdRole, teamItem.teamId);
-    item->setData(0, ItemDestinationRole, SidebarItem::SavedDestination);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setLabel(tr("Saved"));
-    item->setIcon(QIcon(QStringLiteral(":/icons/bookmark")));
-    return item;
-}
-
-ChannelItem* ChannelTree::createDraftsItem(Backend& backend, TeamItem& teamItem,
-                                           QTreeWidgetItem& parentItem)
-{
-    auto* item = new VirtualDestinationItem(backend, nullptr);
-    parentItem.addChild(item);
-    item->setData(0, ItemKindRole, VirtualDestinationItemKind);
-    item->setData(0, ItemIdRole, QStringLiteral("virtual:drafts"));
-    item->setData(0, ItemTeamIdRole, teamItem.teamId);
-    item->setData(0, ItemDestinationRole, SidebarItem::DraftsDestination);
-    item->setFlags(item->flags()
-                   & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
-    item->setLabel(tr("Drafts"));
-    item->setIcon(QIcon(QStringLiteral(":/icons/edit")));
-    return item;
-}
-
-QTreeWidgetItem* ChannelTree::personalItemForTeam(const QString& teamId,
+SidebarTreeNode* ChannelTree::personalItemForTeam(const QString& teamId,
                                                   const QString& accountId) const
 {
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, teamId};
-    TeamItem* teamItem = teamToItemMap.value(key, nullptr);
-    if (!teamItem) {
-        return nullptr;
-    }
-
-    for (int rowIndex = 0; rowIndex < teamItem->childCount(); ++rowIndex) {
-        QTreeWidgetItem* row = teamItem->child(rowIndex);
-        if (row
-            && row->data(0, ItemKindRole).toInt() == VirtualDestinationItemKind
-            && row->data(0, ItemDestinationRole).toInt()
-                == SidebarItem::PersonalDestination) {
-            return row;
-        }
-    }
-    return nullptr;
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, teamId};
+    auto* team = sidebarModel()->teamRows().value(key, nullptr);
+    return team ? sidebarPersonalRow(*team) : nullptr;
 }
 
-void ChannelTree::refreshPersonalItems()
+void ChannelTree::refreshPersonalItems(const QString& accountId)
 {
-    for (auto it = teamToItemMap.cbegin(); it != teamToItemMap.cend(); ++it) {
-        Backend* owner = backendForAccount(it.key().first);
-        if (!owner)
+    for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
+        if (!accountId.isEmpty() && it.key().first != accountId)
             continue;
-        const BackendUser& self = owner->getLoginUser();
-        BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(self.id);
-        QTreeWidgetItem* row = personalItemForTeam(it.key().second, it.key().first);
+        const auto context = sidebarContext(it.key().first);
+        if (!context.storage)
+            continue;
+        const auto& storage = *context.storage;
+        if (!storage.loginUser)
+            continue;
+        const BackendUser& self = *storage.loginUser;
+        SidebarTreeNode* row = personalItemForTeam(it.key().second, it.key().first);
         if (!row)
             continue;
-        auto* personalItem = static_cast<ChannelItem*>(row);
-        personalItem->setStatus(self.status);
-        personalItem->setIcon(self.avatar.isNull() ? QIcon() : QIcon(self.avatar));
-        row->setData(0, ItemChannelIdRole, channel ? channel->id : QString());
+        const QPixmap pixmap = avatarPixmap(self.avatar);
+        if (!pixmap.isNull() || self.avatar.isNull())
+            row->setData(Qt::DecorationRole, QIcon(pixmap));
     }
 }
 
-ChannelItem* ChannelTree::createChannelItem(Backend& backend, TeamItem* teamItem,
-                                            QTreeWidgetItem& categoryItem, BackendChannel& channel)
+SidebarTreeNode* ChannelTree::createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
+                                            SidebarTreeNode& categoryItem, BackendChannel& channel)
 {
-    ChannelItem* item = nullptr;
-    if (channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel) {
-        item = new DirectChannelItem(backend, nullptr);
-    } else if (teamItem) {
-        item = teamItem->createChannelItem(backend, nullptr);
-    } else {
-        return nullptr;
-    }
-
-    categoryItem.addChild(item);
-    item->setData(0, ItemKindRole, ChannelItemKind);
-    item->setData(0, ItemIdRole, channel.id);
-    // The shared root has no account ID: stamp the row before indexing it.
-    item->setData(0, ItemAccountIdRole, accountIdForBackend(&backend));
-    item->setData(0, ItemTeamIdRole, teamItem ? teamItem->teamId : QString());
-    item->setFlags((item->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
-    item->setLabel(channel.display_name);
-
-    if (channel.type != BackendChannel::directChannel) {
-        item->setIcon(ChannelIcons::conversation(channel.type));
-    }
-
-    // A channel may appear in multiple sidebar categories and category refreshes
-    // routinely destroy/recreate the QTreeWidgetItem objects. Never capture a
-    // row pointer in the long-lived BackendChannel::onLeave connection. The
-    // member slot resolves the currently alive rows from channelToItemMap.
-    QObject::connect(&channel, &BackendChannel::onLeave,
-                     this, &ChannelTree::handleChannelLeave,
-                     Qt::UniqueConnection);
-    QObject::connect(&channel, &BackendChannel::onUpdated,
-                     this, &ChannelTree::handleChannelUpdated,
-                     Qt::UniqueConnection);
-
-    addChannelToItem(channel.id, item);
-    if (channel.type == BackendChannel::directChannel) {
-        if (auto* user = backend.getStorage().getUserById(channel.name)) {
-            bindDirectUser(backend, *user);
-            item->setStatus(user->status);
-            item->setIcon(QIcon(user->avatar));
-            item->setData(0, SidebarItem::CustomStatusEmojiRole,
-                          UserStatusEmoji::pixmap(backend.emojiRegistry(), *user, 18, font()));
-        }
-    }
-    auto& sidebar = SidebarService::instance(backend);
-    item->setMuted(sidebar.isChannelMuted(channel));
-    item->setUnread(sidebar.isChannelUnread(channel));
-    item->setMentioned(sidebar.hasUnreadMention(channel.id));
+    auto* item = _sources.insertChannel(accountId,
+        teamItem ? teamItem->data(ItemTeamIdRole).toString() : QString(),
+        categoryItem, channel);
+    if (item)
+        decorateChannelItem(*item, channel);
     return item;
 }
 
-void ChannelTree::bindDirectUser(Backend& owner, BackendUser& user)
+void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel)
 {
-    const ScopedId key {accountIdForBackend(&owner), user.id};
-    if (connectedSidebarUsers.contains(key))
+    auto* account = accountForId(row.data(ItemAccountIdRole).toString());
+    if (!account || account->storage() != &channel.storage)
         return;
-    connectedSidebarUsers.insert(key);
-    QPointer<Backend> ownerGuard(&owner);
-    connect(&user, &QObject::destroyed, this, [this, ownerGuard, id = user.id] {
-        if (ownerGuard)
-            connectedSidebarUsers.remove({accountIdForBackend(ownerGuard.data()), id});
-    });
-    connect(&user, &BackendUser::onCustomStatusChanged,
-            this, &ChannelTree::onDirectCustomStatusChanged);
-    connect(&user, &BackendUser::onStatusChanged, this, [this, &user] {
-        updateDirectUserVisuals(user);
-    });
-    connect(&user, &BackendUser::onAvatarChanged, this, [this, &user] {
-        updateDirectUserVisuals(user);
-    });
-    auto& profiles = UserProfileService::instance(owner);
-    profiles.ensureAvatar(user);
-    if (user.status.isEmpty() && owner.loggedIn())
-        profiles.ensureStatuses({user.id});
+    if (channel.type == BackendChannel::directChannel) {
+        if (auto* user = account->storage()->getUserById(channel.name)) {
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
+            row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+            row.setData(SidebarItem::CustomStatusEmojiRole,
+                        UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
+        } else {
+            row.setData(Qt::DecorationRole, QVariant());
+            row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
+        }
+    } else {
+        row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
+        row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
+    }
 }
 
-void ChannelTree::updateDirectUserVisuals(const BackendUser& user)
+void ChannelTree::updateDirectUserVisuals(const QString& accountId, const BackendUser& user)
 {
-    Backend* owner = backendForUser(user);
-    if (!owner)
+    auto* account = accountForId(accountId);
+    if (!account || account->storage()->getUserById(user.id) != &user)
         return;
-    const auto* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
-    const QIcon avatar(user.avatar);
-    for (QTreeWidgetItem* row : channelToItemMap.value(
-             {accountIdForBackend(owner), channel->id})) {
-        if (row && row->data(0, ItemKindRole).toInt() == ChannelItemKind) {
-            auto* item = static_cast<ChannelItem*>(row);
-            item->setStatus(user.status);
-            item->setIcon(avatar);
+    const QPixmap pixmap = avatarPixmap(user.avatar);
+    if (pixmap.isNull() && !user.avatar.isNull())
+        return; // Keep materialized icons on a residency miss.
+    const QIcon avatar(pixmap);
+    for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
+             {accountId, channel->id})) {
+        if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
+            row->setData(Qt::DecorationRole, avatar);
         }
     }
 }
 
-void ChannelTree::onDirectCustomStatusChanged()
+void ChannelTree::updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user)
 {
-    auto* user = qobject_cast<BackendUser*>(sender());
-    if (user) updateDirectCustomStatus(*user);
-}
-
-void ChannelTree::updateDirectCustomStatus(const BackendUser& user)
-{
-    Backend* owner = backendForUser(user);
-    if (!owner)
+    auto* account = accountForId(accountId);
+    if (!account || account->storage()->getUserById(user.id) != &user)
         return;
-    const BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(user.id);
+    const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
     const QPixmap image = UserStatusEmoji::pixmap(
-        owner->emojiRegistry(), user, 18, font());
-    for (QTreeWidgetItem* row : channelToItemMap.value(
-             {accountIdForBackend(owner), channel->id})) {
-        if (row && row->data(0, ItemKindRole).toInt() == ChannelItemKind) {
-            row->setData(0, SidebarItem::CustomStatusEmojiRole, image);
+        account->emojiRegistry(), user, 18, font());
+    for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
+             {accountId, channel->id})) {
+        if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
+            row->setData(SidebarItem::CustomStatusEmojiRole, image);
         }
     }
-}
-
-void ChannelTree::handleChannelLeave()
-{
-    auto* channel = qobject_cast<BackendChannel*>(sender());
-    if (!channel)
-        return;
-
-    // Resolve the concrete Storage owner: remote channel IDs can collide.
-    if (Backend* owner = backendForStorage(channel->storage))
-        handleChannelLeaveForAccount(accountIdForBackend(owner), channel->id);
 }
 
 void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
@@ -1291,16 +823,19 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
 {
     const ScopedId key {accountId, channelId};
     // ChannelPageHost retires the chat independently of sidebar rows.
-    const QList<QTreeWidgetItem*> items = channelToItemMap.value(key);
+    const QList<SidebarTreeNode*> items = sidebarModel()->channelRows().value(key);
     if (sidebarDragActive) {
-        for (QTreeWidgetItem* item : items) {
-            QTreeWidgetItem* category = item ? item->parent() : nullptr;
+        deferredChanges.channelLeaves.insert(key);
+        if (_sharedConversationsRoot)
+            deferredChanges.mergedRefresh = true;
+        for (SidebarTreeNode* item : items) {
+            SidebarTreeNode* category = item ? item->parentNode() : nullptr;
             if (!category) {
                 continue;
             }
-            const QString teamId = category->data(0, ItemTeamIdRole).toString();
+            const QString teamId = category->data(ItemTeamIdRole).toString();
             if (!teamId.isEmpty()) {
-                pendingSidebarRefreshTeams.insert({accountId, teamId});
+                deferredChanges.teamRefreshes.insert({accountId, teamId});
             }
         }
         return;
@@ -1308,19 +843,20 @@ void ChannelTree::handleChannelLeaveForAccount(const QString& accountId,
 
     const QSignalBlocker selectionGuard(this);
     const QScopedValueRollback<bool> renderingGuard(renderingSidebar, true);
-    for (QTreeWidgetItem* item : items) {
-        destroySidebarRow(item);
+    for (SidebarTreeNode* item : items) {
+        delete item;
     }
 }
 
 void ChannelTree::activateConversation(const QString& channelId, const QString& teamId,
                                        const QString& accountId)
 {
-    Backend* owner = backendForAccount(accountId);
-    if (!owner)
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelId};
+    auto* account = accountForId(key.first);
+    if (!account || !accountVisible(key.first)
+        || account->storage()->channelMembershipUnconfirmed(channelId))
         return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelId};
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
     if (!channel) {
         return;
     }
@@ -1331,17 +867,17 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
         return;
     }
 
-    if (_channelPages->activate(*owner, *channel, teamId))
+    if (_channelPages->activate(*account, *channel, teamContextFor(*channel, teamId)))
         emit channelActivated();
 }
 
-void ChannelTree::activateChannelItem(QTreeWidgetItem* item)
+void ChannelTree::activateChannelItem(SidebarTreeNode* item)
 {
     if (!item) {
         return;
     }
 
-    const int kind = item->data(0, ItemKindRole).toInt();
+    const int kind = item->data(ItemKindRole).toInt();
     if (kind == VirtualDestinationItemKind) {
         activateVirtualDestination(item);
         return;
@@ -1351,68 +887,64 @@ void ChannelTree::activateChannelItem(QTreeWidgetItem* item)
     }
 
     Backend* owner = backendForRow(item);
-    const QString accountId = item->data(0, ItemAccountIdRole).toString();
+    const QString accountId = item->data(ItemAccountIdRole).toString();
     if (owner) {
         BackendChannel* personal = owner->getStorage().getDirectChannelByUserId(
             owner->getLoginUser().id);
-        if (personal && item->data(0, ItemIdRole).toString() == personal->id) {
-            if (QTreeWidgetItem* alias = personalItemForTeam(
-                    item->data(0, ItemTeamIdRole).toString(), accountId)) {
+        if (personal && item->data(ItemIdRole).toString() == personal->id) {
+            if (SidebarTreeNode* alias = personalItemForTeam(
+                    item->data(ItemTeamIdRole).toString(), accountId)) {
                 setCurrentItem(alias);
                 return;
             }
         }
     }
 
-    // A filtered DM/GM already has a selectable search row. Admitting it
-    // into the persistent sidebar here would reconcile the QTreeWidget in
-    // the next event-loop turn, after Qt finishes the click, and can move the
-    // selected highlight to another row. Defer admission until search ends.
+    // Selecting a search result never changes the persistent category.
 
-    activateConversation(item->data(0, ItemIdRole).toString(),
-                         item->data(0, ItemTeamIdRole).toString(), accountId);
+    activateConversation(item->data(ItemIdRole).toString(),
+                         item->data(ItemTeamIdRole).toString(), accountId);
 }
 
-void ChannelTree::activateVirtualDestination(QTreeWidgetItem* item)
+void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
 {
-    if (!item || item->data(0, ItemKindRole).toInt() != VirtualDestinationItemKind)
+    if (!item || item->data(ItemKindRole).toInt() != VirtualDestinationItemKind)
         return;
-    Backend* owner = backendForRow(item);
-    if (!owner)
+    const QString accountId = item->data(ItemAccountIdRole).toString();
+    auto* account = accountForId(accountId);
+    if (!account || !account->storage()->loginUser)
         return;
-    const QString accountId = item->data(0, ItemAccountIdRole).toString();
-    const int destination = item->data(0, ItemDestinationRole).toInt();
+    const int destination = item->data(ItemDestinationRole).toInt();
     if (destination == SidebarItem::SavedDestination
         || destination == SidebarItem::DraftsDestination
         || destination == SidebarItem::RecentMentionsDestination) {
-        const QString teamId = item->data(0, ItemTeamIdRole).toString();
-        if (!accountId.isEmpty() && (_visibleAccountRootIds.size() > 1 || _boundAccountId.isEmpty()))
-            emit virtualDestinationRequestedForAccount(accountId, destination, teamId);
-        else
-            emit virtualDestinationRequested(destination, teamId);
+        const QString teamId = item->data(ItemTeamIdRole).toString();
+        emit virtualDestinationRequestedForAccount(
+            accountId.isEmpty() ? boundAccountId() : accountId, destination, teamId);
         return;
     }
     if (destination != SidebarItem::PersonalDestination) {
         return;
     }
 
-    BackendChannel* channel = owner->getStorage().getDirectChannelByUserId(
-        owner->getLoginUser().id);
+    BackendChannel* channel = account->storage()->getDirectChannelByUserId(
+        account->storage()->loginUser->id);
     if (!channel) {
-        const QString teamId = item->data(0, ItemTeamIdRole).toString();
+        auto* owner = backendForRow(item);
+        if (!owner) return;
+        const QString teamId = item->data(ItemTeamIdRole).toString();
         QPointer<ChannelTree> guard(this);
         QPointer<Backend> ownerGuard(owner);
         owner->createDirectChannel(owner->getLoginUser(),
-            [guard, ownerGuard, teamId, accountId](BackendChannel& created) {
+            [guard, ownerGuard, teamId, accountId](BackendChannel&) {
                 if (!guard || !ownerGuard
                     || guard->backendForAccount(accountId) != ownerGuard.data())
                     return;
-                QTreeWidgetItem* currentPersonal = guard->personalItemForTeam(
+                SidebarTreeNode* currentPersonal = guard->personalItemForTeam(
                     teamId, accountId);
                 if (!currentPersonal)
                     return;
-                currentPersonal->setData(0, ItemChannelIdRole, created.id);
-                guard->refreshPersonalItems();
+                guard->_sources.refreshPersonalRows(*guard->sidebarModel(), accountId);
                 // Only the selected destination may activate after a reply.
                 if (guard->currentItem() == currentPersonal)
                     guard->activateVirtualDestination(currentPersonal);
@@ -1420,8 +952,8 @@ void ChannelTree::activateVirtualDestination(QTreeWidgetItem* item)
         return;
     }
 
-    item->setData(0, ItemChannelIdRole, channel->id);
-    activateConversation(channel->id, item->data(0, ItemTeamIdRole).toString(),
+    _sources.refreshPersonalRows(*sidebarModel(), accountId);
+    activateConversation(channel->id, item->data(ItemTeamIdRole).toString(),
                          accountId);
 }
 
@@ -1439,18 +971,44 @@ void ChannelTree::openChannel(QString channelID)
 
 void ChannelTree::openChannelForAccount(QString channelID, const QString& accountId)
 {
-    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
-        return;
-    const ScopedId key {accountId.isEmpty() ? _boundAccountId : accountId, channelID};
-    Backend* owner = backendForAccount(key.first);
-    auto it = channelToItemMap.find(key);
-    QTreeWidgetItem* item = nullptr;
+    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return;
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
+    auto* account = accountForId(id);
+    if (!account || !accountVisible(id) || !account->storage()->getChannelById(channelID)
+        || account->storage()->channelMembershipUnconfirmed(channelID)) return;
+    const auto teamId = selectChannelForAccount(channelID, id);
+    activateConversation(channelID, teamId, id);
+}
 
-    if (it != channelToItemMap.end() && !it.value().isEmpty()) {
+QString ChannelTree::selectChannelForAccount(const QString& channelID, const QString& accountId)
+{
+    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return {};
+    const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
+    if (!accountVisible(key.first)) return {};
+    if (sidebarDragActive) {
+        deferredChanges.openChannel(key);
+        return {};
+    }
+    Backend* owner = backendForAccount(key.first);
+    auto it = sidebarModel()->channelRows().constFind(key);
+    SidebarTreeNode* item = nullptr;
+
+    if (it != sidebarModel()->channelRows().cend() && !it.value().isEmpty()) {
         item = it.value().front();
+        if (owner) {
+            if (auto* root = itemFromIndex(rootIndex()); root && backendForRow(root) == owner) {
+                const QString teamId = root->data(ItemTeamIdRole).toString();
+                for (auto* candidate : it.value()) {
+                    if (candidate && candidate->data(ItemTeamIdRole).toString() == teamId) {
+                        item = candidate;
+                        break;
+                    }
+                }
+            }
+        }
         if (_sharedConversationsRoot) {
-            for (QTreeWidgetItem* candidate : it.value()) {
-                if (candidate && candidate->parent() == _sharedConversationsRoot) {
+            for (SidebarTreeNode* candidate : it.value()) {
+                if (candidate && candidate->parentNode() == _sharedConversationsRoot) {
                     item = candidate;
                     break;
                 }
@@ -1464,19 +1022,19 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
             // must resolve the self-DM even when its ordinary server row is
             // absent or suppressed in Favorites. Prefer the currently selected
             // team's Personal row, otherwise use the first available one.
-            QTreeWidgetItem* current = currentItem();
-            QTreeWidgetItem* teamItem = current;
-            while (teamItem && teamItem->data(0, ItemKindRole).toInt()
+            SidebarTreeNode* current = currentItem();
+            SidebarTreeNode* teamItem = current;
+            while (teamItem && teamItem->data(ItemKindRole).toInt()
                         != TeamItemKind) {
-                teamItem = teamItem->parent();
+                teamItem = teamItem->parentNode();
             }
-            if (teamItem && teamItem->data(0, ItemKindRole).toInt() == TeamItemKind
-                && teamItem->data(0, ItemAccountIdRole).toString() == key.first) {
+            if (teamItem && teamItem->data(ItemKindRole).toInt() == TeamItemKind
+                && teamItem->data(ItemAccountIdRole).toString() == key.first) {
                 item = personalItemForTeam(
-                    teamItem->data(0, ItemTeamIdRole).toString(), key.first);
+                    teamItem->data(ItemTeamIdRole).toString(), key.first);
             }
             if (!item) {
-                for (auto teamIt = teamToItemMap.cbegin(); teamIt != teamToItemMap.cend(); ++teamIt) {
+                for (auto teamIt = sidebarModel()->teamRows().cbegin(); teamIt != sidebarModel()->teamRows().cend(); ++teamIt) {
                     if (teamIt.key().first != key.first)
                         continue;
                     item = personalItemForTeam(teamIt.key().second, key.first);
@@ -1487,83 +1045,91 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
         }
     }
 
-    if (!item) {
-        if (hasChannelPage(key.first, channelID)) {
-            setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
-            activateConversation(channelID, {}, key.first);
-        } else {
-            qDebug() << "openChannel " << channelID << ": channel not found";
-        }
-        return;
-    }
-
-    if (currentItem() == item) {
-        activateChannelItem(item);
-    } else {
-        setCurrentItem(item);
-    }
-}
-
-void ChannelTree::addChannelToItem (QString channelID, QTreeWidgetItem* item)
-{
-	auto& items = channelToItemMap[scopedId(channelID, item)];
-	if (!items.contains(item)) {
-		items.push_back(item);
-	}
-}
-
-void ChannelTree::removeChannelToItem (QString channelID, QTreeWidgetItem* item)
-{
-	auto it = channelToItemMap.find(scopedId(channelID, item));
-	if (it == channelToItemMap.end()) {
-		return;
-	}
-
-	if (item) {
-		it.value().removeAll(item);
-	} else {
-		it.value().clear();
-	}
-
-	if (it.value().isEmpty()) {
-		channelToItemMap.erase(it);
-	}
+    // Reflect semantic navigation without triggering another activation.
+    // A missing or filtered-out row is a valid state for an open conversation.
+    if (item && isNodeHidden(item)) item = nullptr;
+    const QString teamId = item ? item->data(ItemTeamIdRole).toString() : QString();
+    const QScopedValueRollback<bool> projecting(renderingSidebar, true);
+    setCurrentItem(item, 0, item ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Clear);
+    return teamId;
 }
 
 void ChannelTree::showContextMenu (const QPoint& pos)
 {
-	QTreeWidgetItem* item = itemAt(pos);
+	SidebarTreeNode* item = itemAt(pos);
     if (!item) {
         return;
     }
-    if (item->data(0, ItemKindRole).toInt() == CategoryItemKind) {
-        showCategoryMenu(item->data(0, ItemAccountIdRole).toString(),
-                         item->data(0, ItemTeamIdRole).toString(),
-                         item->data(0, ItemIdRole).toString());
+    if (item->data(ItemKindRole).toInt() == CategoryItemKind) {
+        showCategoryMenu(item->data(ItemAccountIdRole).toString(),
+                         item->data(ItemTeamIdRole).toString(),
+                         item->data(ItemIdRole).toString());
         return;
     }
 
-    const int kind = item->data(0, ItemKindRole).toInt();
+    const int kind = item->data(ItemKindRole).toInt();
     if (kind != TeamItemKind && kind != ChannelItemKind) {
         return;
     }
 
-    auto* pointedItem = static_cast<ChannelTreeItem*>(item);
-	pointedItem->showContextMenu (mapToGlobal(pos) + QPoint (25, 15));
+    const QPoint globalPos = mapToGlobal(pos) + QPoint(25, 15);
+    if (kind == TeamItemKind)
+        showTeamContextMenu(*item, globalPos);
+    else
+        showConversationContextMenu(*item, globalPos);
 }
 
 bool ChannelTree::hasChannelPage(const QString& accountId, const QString& channelId) const
 {
     if (!_channelPages)
         return false;
-    Backend* owner = backendForAccount(accountId);
-    auto* channel = owner ? owner->getStorage().getChannelById(channelId) : nullptr;
+    auto* account = accountForId(accountId);
+    auto* channel = account ? account->storage()->getChannelById(channelId) : nullptr;
     return channel && _channelPages->pageFor(*channel);
 }
 
 ChatArea* ChannelTree::getCurrentPage ()
 {
     return _channelPages ? _channelPages->currentPage() : nullptr;
+}
+
+QString ChannelTree::teamContextFor(const BackendChannel& channel, const QString& preferred) const
+{
+    if (channel.team)
+        return channel.team->id;
+    const auto& storage = channel.storage;
+    if (!preferred.isEmpty() && storage.getTeamById(preferred))
+        return preferred;
+    // The root is scoped to a specific account, even when remote IDs collide.
+    if (auto* root = itemFromIndex(rootIndex())) {
+        auto* owner = backendForRow(root);
+        const QString teamId = root->data(ItemTeamIdRole).toString();
+        if (owner && &owner->getStorage() == &storage && storage.getTeamById(teamId))
+            return teamId;
+    }
+    if (_channelPages) {
+        if (auto* page = _channelPages->pageFor(channel)) {
+            const QString teamId = page->teamContextId();
+            if (!teamId.isEmpty())
+                return teamId;
+        }
+        if (auto* page = _channelPages->currentPage()) {
+            if (page->account()->storage() == &storage) {
+                const QString teamId = page->teamContextId();
+                if (!teamId.isEmpty())
+                    return teamId;
+            }
+        }
+    }
+    // A merged DM/GM row has no team of its own. Choose a team from its
+    // own account when no more specific navigation context exists.
+    return storage.teams.empty() ? QString() : storage.teams.begin()->second.id;
+}
+
+const BackendChannel* ChannelTree::currentChannelFor(const Storage& storage)
+{
+    auto* page = getCurrentPage();
+    return page && &page->getChannel().storage == &storage ? &page->getChannel() : nullptr;
 }
 
 void ChannelTree::showCategoryMenu(const QString& accountId, const QString& teamId,
@@ -1573,7 +1139,10 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     if (!owner || teamId.isEmpty() || categoryId.isEmpty())
         return;
     QPointer<Backend> ownerGuard(owner);
-    auto& sidebar = SidebarService::instance(*owner);
+    auto* model = sidebarContext(accountId).model;
+    if (!model)
+        return;
+    auto& sidebar = *model;
     const SidebarTeamState* state = sidebar.teamState(teamId);
     const SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category) {
@@ -1674,18 +1243,18 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         changed.muted = !changed.muted;
         update(std::move(changed));
     } else if (chosen == collapse) {
-        QTreeWidgetItem* row = nullptr;
-        TeamItem* team = teamToItemMap.value(
-            {accountId.isEmpty() ? _boundAccountId : accountId, teamId}, nullptr);
+        SidebarTreeNode* row = nullptr;
+        SidebarTreeNode* team = sidebarModel()->teamRows().value(
+            {accountId.isEmpty() ? boundAccountId() : accountId, teamId}, nullptr);
         for (int i = 0; team && i < team->childCount(); ++i) {
-            QTreeWidgetItem* candidate = team->child(i);
-            if (candidate->data(0, ItemIdRole).toString() == categoryId) {
+            SidebarTreeNode* candidate = team->childNode(i);
+            if (candidate->data(ItemIdRole).toString() == categoryId) {
                 row = candidate;
                 break;
             }
         }
         if (row) {
-            row->setExpanded(liveCategory->collapsed);
+            setNodeExpanded(row, liveCategory->collapsed);
         } else {
             SidebarCategory changed = *liveCategory;
             changed.collapsed = !changed.collapsed;
@@ -1731,7 +1300,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
             // Materialize the displayed alpha/recent order BEFORE the mode
             // switch, otherwise the arbitrary server channel_ids reorder rows.
             changed.channelIds = sidebarManualOrder(
-                changed.channelIds, sidebar.visibleChannelIds(*liveCategory));
+                changed.channelIds, sidebar.visibleChannelIds(*liveCategory, true, currentChannelFor(owner->getStorage())));
         }
         changed.sorting = sorting;
         update(std::move(changed));
@@ -1755,243 +1324,76 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     }
 }
 
-void ChannelTree::setCategoryCollapsed(QTreeWidgetItem* item, bool collapsed)
+void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
 {
-    if (!item || item->data(0, ItemKindRole).toInt() != CategoryItemKind)
+    if (!item || item->data(ItemKindRole).toInt() != CategoryItemKind)
         return;
     Backend* owner = backendForRow(item);
     if (!owner)
         return;
 
-    const QString teamId = item->data(0, ItemTeamIdRole).toString();
-    const QString categoryId = item->data(0, ItemIdRole).toString();
-    SidebarTeamState* state = SidebarService::instance(*owner).teamState(teamId);
+    const QString teamId = item->data(ItemTeamIdRole).toString();
+    const QString categoryId = item->data(ItemIdRole).toString();
+    auto* model = sidebarContext(accountIdForBackend(owner)).model;
+    if (!model)
+        return;
+    SidebarTeamState* state = model->teamState(teamId);
     SidebarCategory* category = state ? state->category(categoryId) : nullptr;
     if (!category || category->collapsed == collapsed) {
         return;
     }
 
     category->collapsed = collapsed;
-    SidebarService::instance(*owner).updateCategory(*category);
+    model->updateCategory(*category);
 }
 
-void ChannelTree::setChannelMutedVisual(const QString& channelId, bool muted)
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
-        return;
-    const auto items = channelToItemMap.value({accountIdForBackend(owner), channelId});
-    for (QTreeWidgetItem* item : items) {
-        if (item && item->data(0, ItemKindRole).toInt() == ChannelItemKind) {
-            static_cast<ChannelItem*>(item)->setMuted(muted);
-        }
-    }
-}
-
-void ChannelTree::refreshChannelUnreadVisual(const QString& channelId)
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
-        return;
-    BackendChannel* channel = owner->getStorage().getChannelById(channelId);
-    if (!channel) {
-        return;
-    }
-
-    setChannelUnreadVisual(
-        channelId, SidebarService::instance(*owner).isChannelUnread(*channel));
-}
-
-void ChannelTree::refreshAllChannelActivityVisuals()
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
-        return;
-    const QString accountId = accountIdForBackend(owner);
-    auto& sidebar = SidebarService::instance(*owner);
-    const QList<ScopedId> channelIds = channelToItemMap.keys();
-    for (const ScopedId& identity : channelIds) {
-        if (identity.first != accountId)
-            continue;
-        const QString& channelId = identity.second;
-        BackendChannel* channel = owner->getStorage().getChannelById(channelId);
-        if (!channel) {
-            continue;
-        }
-
-        setChannelUnreadVisual(
-            channelId, sidebar.isChannelUnread(*channel));
-        setChannelMentionedVisual(
-            channelId, sidebar.hasUnreadMention(channelId));
-    }
-}
-
-void ChannelTree::setChannelUnreadVisual(const QString& channelId, bool unread)
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
-        return;
-    const auto items = channelToItemMap.value({accountIdForBackend(owner), channelId});
-    for (QTreeWidgetItem* item : items) {
-        if (item && item->data(0, ItemKindRole).toInt() == ChannelItemKind) {
-            static_cast<ChannelItem*>(item)->setUnread(unread);
-        }
-    }
-}
-
-void ChannelTree::setChannelMentionedVisual(const QString& channelId, bool mentioned)
-{
-    Backend* owner = backendForSidebarSignal();
-    if (!owner)
-        return;
-    const auto items = channelToItemMap.value({accountIdForBackend(owner), channelId});
-    for (QTreeWidgetItem* item : items) {
-        if (item && item->data(0, ItemKindRole).toInt() == ChannelItemKind) {
-            static_cast<ChannelItem*>(item)->setMentioned(mentioned);
-        }
-    }
-}
-
-void ChannelTree::moveChannel(ChannelItem* item,
+bool ChannelTree::moveChannel(SidebarTreeNode* item,
                               const QString& targetCategoryId,
                               const QString& targetChannelId,
                               bool afterTarget,
                               bool explicitPosition)
 {
-    if (!item || !item->parent() || targetCategoryId.isEmpty())
-        return;
-    Backend* owner = backendForRow(item);
+    if (!item || !item->parentNode() || targetCategoryId.isEmpty())
+        return false;
+    auto* owner = backendForRow(item);
     if (!owner)
-        return;
-
-    QTreeWidgetItem* sourceCategoryItem = item->parent();
-    const QString teamId = sourceCategoryItem->data(0, ItemTeamIdRole).toString();
-    const ScopedId teamKey = scopedId(teamId, item);
-    auto& sidebar = SidebarService::instance(*owner);
-    SidebarTeamState* state = sidebar.teamState(teamId);
-    if (!state) {
-        return;
-    }
-
-    const QString sourceCategoryId = sourceCategoryItem->data(0, ItemIdRole).toString();
-    const QString channelId = item->data(0, ItemIdRole).toString();
-    const SidebarCategory* sourceCategory = state->category(sourceCategoryId);
-    const SidebarCategory* targetCategory = state->category(targetCategoryId);
-    if (!sourceCategory || !targetCategory || targetCategory->teamId != teamId
-        || channelId.isEmpty()) {
-        return;
-    }
-
-    const SidebarTeamState before = *state;
-    SidebarTeamState optimistic = before;
-    SidebarCategory* sourceUpdate = optimistic.category(sourceCategoryId);
-    SidebarCategory* targetUpdate = optimistic.category(targetCategoryId);
-    if (!sourceUpdate || !targetUpdate) {
-        return;
-    }
-
-    bool changed = false;
-    const bool sameCategory = sourceCategoryId == targetCategoryId;
-    if (sameCategory) {
-        // DnD is relative to the visible sorted order, NOT the server's
-        // channel_ids order, which may be arbitrary in an alpha/recent group.
-        if (sourceUpdate->sorting != QLatin1String("manual")) {
-            sourceUpdate->channelIds = sidebarManualOrder(
-                sourceUpdate->channelIds, sidebar.visibleChannelIds(*sourceCategory));
-        }
-        changed = reorderSidebarChannel(sourceUpdate->channelIds, channelId,
-                                        targetChannelId, afterTarget);
-        if (changed) {
-            sourceUpdate->sorting = QStringLiteral("manual");
-        }
-    } else {
-        if (explicitPosition && targetUpdate->sorting != QLatin1String("manual")) {
-            targetUpdate->channelIds = sidebarManualOrder(
-                targetUpdate->channelIds, sidebar.visibleChannelIds(*targetCategory));
-        }
-        changed = moveSidebarChannel(sourceUpdate->channelIds, targetUpdate->channelIds,
-                                     channelId, targetChannelId, afterTarget);
-        if (changed && explicitPosition) {
-            targetUpdate->sorting = QStringLiteral("manual");
-        }
-    }
-    if (!changed) {
-        return;
-    }
-
-    const quint64 mutation = ++sidebarMutationGeneration[teamKey];
-    sidebar.applyLocalTeamState(teamId, optimistic);
-    if (TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr)) {
-        if (const SidebarTeamState* local = sidebar.teamState(teamId))
-            reconcileTeamSidebar(*owner, *teamItem, *local);
-    }
-
-    QPointer<ChannelTree> guard(this);
-    QPointer<Backend> ownerGuard(owner);
-    auto verify = [guard, ownerGuard, teamKey, mutation] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-    auto rollback = [guard, ownerGuard, teamKey, mutation, before] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        auto& currentSidebar = SidebarService::instance(*ownerGuard.data());
-        currentSidebar.applyLocalTeamState(teamKey.second, before);
-        if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
-            guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
-        // The rollback is immediate; the GET is only an authoritative check
-        // and is reconciled incrementally when it arrives.
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-
-    if (sameCategory) {
-        const SidebarCategory payload = *optimistic.category(sourceCategoryId);
-        sidebar.updateCategory(
-            payload,
-            [verify](const SidebarCategory&) { verify(); },
-            rollback,
-            false);
-    } else {
-        const QVector<SidebarCategory> payload {
-            *optimistic.category(sourceCategoryId),
-            *optimistic.category(targetCategoryId),
-        };
-        sidebar.updateCategories(
-            teamId, payload,
-            [verify](const SidebarTeamState&) { verify(); },
-            rollback,
-            false);
-    }
+        return false;
+    const auto* parent = item->parentNode();
+    const QString teamId = parent->data(ItemTeamIdRole).toString();
+    auto* model = sidebarContext(scopedId(teamId, item).first).model;
+    if (!model)
+        return false;
+    const auto* current = currentChannelFor(owner->getStorage());
+    return model->moveChannelRelative(teamId, parent->data(ItemIdRole).toString(),
+        targetCategoryId, item->data(ItemIdRole).toString(), targetChannelId,
+        afterTarget, explicitPosition, current ? current->id : QString());
 }
 
-bool ChannelTree::resolveChannelDropTarget(QTreeWidgetItem* source,
+bool ChannelTree::resolveChannelDropTarget(SidebarTreeNode* source,
                                            const QPoint& pos,
-                                           QTreeWidgetItem*& targetCategoryItem,
+                                           SidebarTreeNode*& targetCategoryItem,
                                            QString& targetChannelId,
                                            bool& afterTarget) const
 {
     targetCategoryItem = nullptr;
     targetChannelId.clear();
     afterTarget = false;
-    if (!source || source->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    if (!source || source->data(ItemKindRole).toInt() != ChannelItemKind) {
         return false;
     }
 
-    QTreeWidgetItem* target = itemAt(pos);
+    SidebarTreeNode* target = itemAt(pos);
     if (!target || target == source) {
         return false;
     }
 
-    const int targetKind = target->data(0, ItemKindRole).toInt();
+    const int targetKind = target->data(ItemKindRole).toInt();
     if (targetKind == ChannelItemKind) {
-        targetCategoryItem = target->parent();
-        targetChannelId = target->data(0, ItemIdRole).toString();
-        const QRect rect = dragContentRect(target, visualItemRect(target));
+        targetCategoryItem = target->parentNode();
+        targetChannelId = target->data(ItemIdRole).toString();
+        QRect rect = visualItemRect(target);
+        const auto geometry = _channelDelegate->dragGeometry(indexFromItem(target));
+        rect.adjust(0, geometry.before, 0, -geometry.after);
         afterTarget = rect.isValid() && pos.y() >= rect.center().y();
     } else if (targetKind == CategoryItemKind) {
         targetCategoryItem = target;
@@ -2004,84 +1406,40 @@ bool ChannelTree::resolveChannelDropTarget(QTreeWidgetItem* source,
         return false;
     }
 
-    QTreeWidgetItem* sourceCategoryItem = source->parent();
-    QTreeWidgetItem* sourceTeamItem = sourceCategoryItem ? sourceCategoryItem->parent() : nullptr;
+    SidebarTreeNode* sourceCategoryItem = source->parentNode();
+    SidebarTreeNode* sourceTeamItem = sourceCategoryItem ? sourceCategoryItem->parentNode() : nullptr;
     return targetCategoryItem
-        && targetCategoryItem->data(0, ItemKindRole).toInt() == CategoryItemKind
+        && targetCategoryItem->data(ItemKindRole).toInt() == CategoryItemKind
         && backendForRow(targetCategoryItem) == backendForRow(source)
         && backendForRow(source) != nullptr
         && sourceTeamItem
-        && targetCategoryItem->parent() == sourceTeamItem;
+        && targetCategoryItem->parentNode() == sourceTeamItem;
 }
 
-void ChannelTree::moveCategory(QTreeWidgetItem* item,
+bool ChannelTree::moveCategory(SidebarTreeNode* item,
                                const QString& targetCategoryId,
                                bool afterTarget)
 {
     if (!item || targetCategoryId.isEmpty()
-        || item->data(0, ItemKindRole).toInt() != CategoryItemKind)
-        return;
-    Backend* owner = backendForRow(item);
-    if (!owner)
-        return;
-
-    const QString teamId = item->data(0, ItemTeamIdRole).toString();
-    const QString categoryId = item->data(0, ItemIdRole).toString();
-    const ScopedId teamKey = scopedId(teamId, item);
-    auto& sidebar = SidebarService::instance(*owner);
-    SidebarTeamState* state = sidebar.teamState(teamId);
-    if (!state || categoryId.isEmpty() || !state->category(categoryId)
-        || !state->category(targetCategoryId)) {
-        return;
-    }
-
-    const SidebarTeamState before = *state;
-    SidebarTeamState optimistic = before;
-    if (!reorderSidebarCategory(optimistic.order, categoryId,
-                                targetCategoryId, afterTarget)) {
-        return;
-    }
-
-    const quint64 mutation = ++sidebarMutationGeneration[teamKey];
-    sidebar.applyLocalTeamState(teamId, optimistic);
-    if (TeamItem* teamItem = teamToItemMap.value(teamKey, nullptr))
-        reconcileTeamSidebar(*owner, *teamItem, optimistic);
-
-    QPointer<ChannelTree> guard(this);
-    QPointer<Backend> ownerGuard(owner);
-    auto rollback = [guard, ownerGuard, teamKey, mutation, before] {
-        if (!guard || !ownerGuard
-            || guard->backendForAccount(teamKey.first) != ownerGuard.data()
-            || guard->sidebarMutationGeneration.value(teamKey) != mutation)
-            return;
-        auto& currentSidebar = SidebarService::instance(*ownerGuard.data());
-        currentSidebar.applyLocalTeamState(teamKey.second, before);
-        if (TeamItem* teamItem = guard->teamToItemMap.value(teamKey, nullptr))
-            guard->reconcileTeamSidebar(*ownerGuard.data(), *teamItem, before);
-        guard->verifySidebarTeam(teamKey, mutation);
-    };
-
-    sidebar.updateCategoryOrder(
-        teamId, optimistic.order,
-        [guard, ownerGuard, teamKey, mutation] {
-            if (guard && ownerGuard
-                && guard->backendForAccount(teamKey.first) == ownerGuard.data()
-                && guard->sidebarMutationGeneration.value(teamKey) == mutation)
-                guard->verifySidebarTeam(teamKey, mutation);
-        },
-        rollback,
-        false);
+        || item->data(ItemKindRole).toInt() != CategoryItemKind
+        || !backendForRow(item))
+        return false;
+    const QString teamId = item->data(ItemTeamIdRole).toString();
+    if (auto* model = sidebarContext(scopedId(teamId, item).first).model)
+        return model->moveCategoryRelative(teamId, item->data(ItemIdRole).toString(),
+                                    targetCategoryId, afterTarget);
+    return false;
 }
 
-bool ChannelTree::resolveCategoryDropTarget(QTreeWidgetItem* source,
+bool ChannelTree::resolveCategoryDropTarget(SidebarTreeNode* source,
                                             const QPoint& pos,
-                                            QTreeWidgetItem*& targetCategoryItem,
+                                            SidebarTreeNode*& targetCategoryItem,
                                             bool& afterTarget) const
 {
     targetCategoryItem = nullptr;
     afterTarget = false;
-    if (!source || source->data(0, ItemKindRole).toInt() != CategoryItemKind
-        || !source->parent() || categoryDragBoundaries.isEmpty()) {
+    if (!source || source->data(ItemKindRole).toInt() != CategoryItemKind
+        || !source->parentNode() || categoryDragBoundaries.isEmpty()) {
         return false;
     }
 
@@ -2101,22 +1459,22 @@ bool ChannelTree::resolveCategoryDropTarget(QTreeWidgetItem* source,
     targetCategoryItem = itemFromIndex(boundary->targetCategory);
     afterTarget = boundary->afterTarget;
     return targetCategoryItem
-        && targetCategoryItem->data(0, ItemKindRole).toInt() == CategoryItemKind
+        && targetCategoryItem->data(ItemKindRole).toInt() == CategoryItemKind
         && backendForRow(targetCategoryItem) == backendForRow(source)
         && backendForRow(source) != nullptr
-        && targetCategoryItem->parent() == source->parent();
+        && targetCategoryItem->parentNode() == source->parentNode();
 }
 
 bool ChannelTree::updateDragTargetAt(const QPoint& pos)
 {
     // Called for both native dragMove events and scrolling driven by our own
-    // timer/wheel handler. Do not call QTreeWidget::dragMoveEvent(): its
+    // timer/wheel handler. Do not call SidebarTreeView::dragMoveEvent(): its
     // internal drop indicator would conflict with our animated structural gap.
     if (!sidebarDragActive) {
         return false;
     }
 
-    QTreeWidgetItem* source = nullptr;
+    SidebarTreeNode* source = nullptr;
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front().isValid()) {
         source = itemFromIndex(dragSourceIndexes.front());
     }
@@ -2125,8 +1483,8 @@ bool ChannelTree::updateDragTargetAt(const QPoint& pos)
         source = selected.size() == 1 ? selected.front() : currentItem();
     }
 
-    if (source && source->data(0, ItemKindRole).toInt() == CategoryItemKind) {
-        QTreeWidgetItem* targetCategoryItem = nullptr;
+    if (source && source->data(ItemKindRole).toInt() == CategoryItemKind) {
+        SidebarTreeNode* targetCategoryItem = nullptr;
         bool afterTarget = false;
         if (!resolveCategoryDropTarget(source, pos, targetCategoryItem, afterTarget)) {
             restoreSourceDropGap(true);
@@ -2138,13 +1496,13 @@ bool ChannelTree::updateDragTargetAt(const QPoint& pos)
             return true;
         }
         bool gapAfter = afterTarget;
-        QTreeWidgetItem* anchor = categoryDropGapAnchor(
+        SidebarTreeNode* anchor = categoryDropGapAnchor(
             targetCategoryItem, afterTarget, gapAfter);
         updateDragVisuals(source, anchor, gapAfter);
         return true;
     }
 
-    QTreeWidgetItem* targetCategoryItem = nullptr;
+    SidebarTreeNode* targetCategoryItem = nullptr;
     QString targetChannelId;
     bool afterTarget = false;
     if (!resolveChannelDropTarget(source, pos, targetCategoryItem,
@@ -2160,7 +1518,7 @@ bool ChannelTree::updateDragTargetAt(const QPoint& pos)
         return true;
     }
     bool gapAfter = afterTarget;
-    QTreeWidgetItem* anchor = channelDropGapAnchor(
+    SidebarTreeNode* anchor = channelDropGapAnchor(
         source, targetCategoryItem, targetChannelId, afterTarget, gapAfter);
     updateDragVisuals(source, anchor, gapAfter);
     return true;
@@ -2183,7 +1541,7 @@ void ChannelTree::dragMoveEvent(QDragMoveEvent* event)
 
 void ChannelTree::dropEvent(QDropEvent* event)
 {
-    QTreeWidgetItem* source = nullptr;
+    SidebarTreeNode* source = nullptr;
     if (!dragSourceIndexes.isEmpty() && dragSourceIndexes.front().isValid()) {
         source = itemFromIndex(dragSourceIndexes.front());
     }
@@ -2193,8 +1551,8 @@ void ChannelTree::dropEvent(QDropEvent* event)
     }
     const QPoint pos = dropEventPosition(event);
 
-    if (source && source->data(0, ItemKindRole).toInt() == CategoryItemKind) {
-        QTreeWidgetItem* targetCategoryItem = nullptr;
+    if (source && source->data(ItemKindRole).toInt() == CategoryItemKind) {
+        SidebarTreeNode* targetCategoryItem = nullptr;
         bool afterTarget = false;
         if (!resolveCategoryDropTarget(source, pos, targetCategoryItem, afterTarget)) {
             resetDragVisuals(false);
@@ -2202,7 +1560,7 @@ void ChannelTree::dropEvent(QDropEvent* event)
             return;
         }
 
-        const QString targetCategoryId = targetCategoryItem->data(0, ItemIdRole).toString();
+        const QString targetCategoryId = targetCategoryItem->data(ItemIdRole).toString();
         if (!categoryDropChangesPosition(source, targetCategoryItem, afterTarget)) {
             resetDragVisuals(false);
             event->setDropAction(Qt::MoveAction);
@@ -2210,13 +1568,16 @@ void ChannelTree::dropEvent(QDropEvent* event)
             return;
         }
         resetDragVisuals(false);
-        moveCategory(source, targetCategoryId, afterTarget);
+        if (!moveCategory(source, targetCategoryId, afterTarget)) {
+            event->ignore();
+            return;
+        }
         event->setDropAction(Qt::MoveAction);
         event->accept();
         return;
     }
 
-    QTreeWidgetItem* targetCategoryItem = nullptr;
+    SidebarTreeNode* targetCategoryItem = nullptr;
     QString targetChannelId;
     bool afterTarget = false;
     if (!resolveChannelDropTarget(source, pos, targetCategoryItem,
@@ -2226,8 +1587,7 @@ void ChannelTree::dropEvent(QDropEvent* event)
         return;
     }
 
-    auto* channelItem = static_cast<ChannelItem*>(source);
-    const QString targetCategoryId = targetCategoryItem->data(0, ItemIdRole).toString();
+    const QString targetCategoryId = targetCategoryItem->data(ItemIdRole).toString();
     if (!channelDropChangesPosition(source, targetCategoryItem,
                                     targetChannelId, afterTarget)) {
         resetDragVisuals(false);
@@ -2236,8 +1596,11 @@ void ChannelTree::dropEvent(QDropEvent* event)
         return;
     }
     resetDragVisuals(false);
-    moveChannel(channelItem, targetCategoryId, targetChannelId,
-                afterTarget, !targetChannelId.isEmpty());
+    if (!moveChannel(source, targetCategoryId, targetChannelId,
+                     afterTarget, !targetChannelId.isEmpty())) {
+        event->ignore();
+        return;
+    }
     event->setDropAction(Qt::MoveAction);
     event->accept();
 }

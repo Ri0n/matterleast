@@ -121,3 +121,9 @@ CI builds the standard AI=OFF variant and an explicit AI=ON variant. The
 AI=ON tests start a deterministic fake ACP subprocess and verify initialization,
 MCP configuration, streaming, permission approval, refusal of unadvertised
 client methods, cancellation, and session resume without model credentials.
+
+The session-scoped MCP server receives the Account-owned PostRepository explicitly rather than looking it up through Backend. Its token remains tied to the original authenticated Backend, and revocation is also triggered by repository destruction. The dialog holds a guarded server pointer and closes on session retirement; asynchronous callbacks guard the server's lifetime before inspecting permissions or accessing transport state.
+
+The optional `AgentThreadSession` owns the ACP process and its thread-scoped MCP capability, session resume ID, bounded turn output, permission commands and cancellation. The desktop dialog is only the transcript/permission/control adapter. Closing the owning session or disabling AI revokes the token; destroying the server retires the session. The loopback account fixture verifies capability acquisition/revocation independently of the transcript; fake ACP wire tests remain unchanged.
+
+A server-wide capability revocation (including backend session retirement or repository destruction) also invalidates the shared agent session immediately, stopping its subprocess instead of waiting for the desktop window or QObject destruction.

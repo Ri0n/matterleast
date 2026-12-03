@@ -59,7 +59,7 @@ public:
     };
 
     using ThreadStateCallback = std::function<void(const ThreadState&)>;
-    using ThreadListCallback = std::function<void(QVector<ThreadSummary>)>;
+    using ThreadListCallback = std::function<void(bool success, QVector<ThreadSummary>)>;
 
     static ThreadFollowService& instance(Backend& backend);
 

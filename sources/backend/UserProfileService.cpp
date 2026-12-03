@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -14,13 +15,11 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 #include <QNetworkReply>
-#include <QPixmap>
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
 
 #include "backend/Backend.h"
-#include "backend/AvatarImage.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
 #include "backend/Storage.h"
@@ -102,7 +101,7 @@ void UserProfileService::invalidatePendingWork()
     ++_profileGeneration;
     queuedUserIds.clear();
     inFlightUserIds.clear();
-    inFlightAvatarKeys.clear();
+    sidebarGroupTitles.clear();
     waiters.clear();
     disconnectedAt = 0;
     flushScheduled = false;
@@ -113,10 +112,8 @@ void UserProfileService::clear()
     invalidatePendingWork();
     httpConnector.reset();
 
-    // The legacy startup path happened to load the login user's avatar at the
-    // end of retrieveAllUsers(). With the global directory preload gone, make
-    // the two pieces of login-user state explicit and defer them one event-loop
-    // turn so MainWindow has installed its avatar/status signal handlers first.
+    // Restore the login user's presence after startup. Avatar requests are
+    // initiated only by the optional graphical presentation.
     const auto generation = _profileGeneration;
     QTimer::singleShot(0, this, [this, generation] {
         const auto* user = backend.getStorage().loginUser;
@@ -126,9 +123,6 @@ void UserProfileService::clear()
         const QString loginUserId = user->id;
 
         ensureStatuses(QStringList {loginUserId});
-        if (const BackendUser* loginUser = backend.getStorage().getUserById(loginUserId)) {
-            ensureAvatar(*loginUser);
-        }
     });
 }
 
@@ -236,88 +230,6 @@ void UserProfileService::ensureUsers(const QStringList& userIds,
     }
 }
 
-void UserProfileService::ensureAvatar(const BackendUser& user)
-{
-    if (user.id.isEmpty()) {
-        return;
-    }
-
-    BackendUser* storedUser = backend.getStorage().getUserById(user.id);
-    if (!storedUser) {
-        return;
-    }
-
-    const uint64_t pictureVersion = storedUser->last_picture_update;
-    if (!storedUser->avatar.isNull()
-        && storedUser->avatar_picture_update == pictureVersion) {
-        return;
-    }
-
-    const QString key = storedUser->id + QLatin1Char(':')
-        + QString::number(static_cast<qulonglong>(pictureVersion));
-    if (inFlightAvatarKeys.contains(key)) {
-        return;
-    }
-    inFlightAvatarKeys.insert(key);
-    requestAvatar(storedUser->id, pictureVersion, 0);
-}
-
-void UserProfileService::requestAvatar(const QString& userId,
-                                      uint64_t pictureVersion, int attempt)
-{
-    const QString pictureVersionString = QString::number(
-        static_cast<qulonglong>(pictureVersion));
-    const QString key = userId + QLatin1Char(':') + pictureVersionString;
-    const quint64 generation = _profileGeneration;
-
-    NetworkRequest request(backend.networkSession(), 
-        QStringLiteral("users/") + userId + QStringLiteral("/image?_=")
-            + pictureVersionString,
-        true);
-    request.setPriority(QNetworkRequest::LowPriority);
-    request.setAttribute(QNetworkRequest::BackgroundRequestAttribute, true);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                         QNetworkRequest::PreferCache);
-
-    httpConnector.get(request, HttpResponseCallback(
-        [this, key, userId, pictureVersion, attempt, generation](
-            QVariant status, QByteArray data) {
-            if (generation != _profileGeneration) {
-                return;
-            }
-            BackendUser* currentUser = backend.getStorage().getUserById(userId);
-            if (!currentUser || currentUser->last_picture_update != pictureVersion) {
-                inFlightAvatarKeys.remove(key);
-                return;
-            }
-
-            const QPixmap pixmap = status.toInt() == QNetworkReply::NoError
-                ? decodeAvatarImage(data) : QPixmap();
-            if (pixmap.isNull()) {
-                // One transient image request used to leave a blank avatar
-                // indefinitely. Keep a single in-flight key across bounded
-                // backoff so multiple visible posts cannot start retry storms.
-                if (attempt < 2) {
-                    QTimer::singleShot(1000 * (attempt + 1), this,
-                        [this, key, userId, pictureVersion, attempt, generation] {
-                            if (generation == _profileGeneration
-                                && inFlightAvatarKeys.contains(key)) {
-                                requestAvatar(userId, pictureVersion, attempt + 1);
-                            }
-                        });
-                } else {
-                    inFlightAvatarKeys.remove(key);
-                }
-                return;
-            }
-
-            inFlightAvatarKeys.remove(key);
-            currentUser->avatar = pixmap;
-            currentUser->avatar_picture_update = pictureVersion;
-            emit currentUser->onAvatarChanged();
-        }));
-}
-
 void UserProfileService::ensureStatuses(const QStringList& userIds,
                                         std::function<void()> callback)
 {
@@ -396,6 +308,15 @@ void UserProfileService::ensureStatuses(const QStringList& userIds,
     (*fetchNext)();
 }
 
+bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
+{
+    return term.isEmpty()
+        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
+        || user.username.contains(term, Qt::CaseInsensitive)
+        || user.nickname.contains(term, Qt::CaseInsensitive)
+        || user.email.contains(term, Qt::CaseInsensitive);
+}
+
 void UserProfileService::searchUsers(
     const UserSearchOptions& options,
     std::function<void(QVector<const BackendUser*>)> callback)
@@ -438,6 +359,44 @@ void UserProfileService::searchUsers(
             callback(std::move(users));
         }
     }));
+}
+
+void UserProfileService::searchChannelMembershipCandidates(
+    UserSearchOptions options, std::function<void(ChannelMembershipSearchResult)> callback)
+{
+    if (!callback) return;
+    if (options.notInChannelId.isEmpty()) {
+        callback({});
+        return;
+    }
+    struct State {
+        ChannelMembershipSearchResult result;
+        QSet<QString> seen;
+        int pending = 2;
+    };
+    auto state = std::make_shared<State>();
+    const auto generation = _profileGeneration;
+    const QPointer<UserProfileService> guard(this);
+    const auto receive = [guard, generation, state, callback = std::move(callback)](
+                             bool members, QVector<const BackendUser*> users) {
+        if (!guard || guard->_profileGeneration != generation) return;
+        for (const auto* user : users) {
+            if (!user) continue;
+            if (members) state->result.memberIds.insert(user->id);
+            if (state->seen.contains(user->id)) continue;
+            state->seen.insert(user->id);
+            state->result.users.push_back(user);
+        }
+        if (--state->pending == 0) callback(std::move(state->result));
+    };
+    searchUsers(options, [receive](QVector<const BackendUser*> users) {
+        receive(false, std::move(users));
+    });
+    options.inChannelId = options.notInChannelId;
+    options.notInChannelId.clear();
+    searchUsers(options, [receive](QVector<const BackendUser*> users) {
+        receive(true, std::move(users));
+    });
 }
 
 void UserProfileService::autocompleteUsers(
@@ -713,12 +672,6 @@ void UserProfileService::resolveReferences(BackendUser& user)
 {
     Storage& storage = backend.getStorage();
 
-    // Keep an already-visible avatar fresh when a profile refresh tells us its
-    // version changed. Profiles that have never needed an avatar remain lazy.
-    if (!user.avatar.isNull() && user.avatar_picture_update != user.last_picture_update) {
-        ensureAvatar(user);
-    }
-
     if (BackendChannel* directChannel = storage.getDirectChannelByUserId(user.id)) {
         directChannel->display_name = user.getDisplayName();
         if (!storage.directChannels.members.contains(&user)) {
@@ -745,14 +698,15 @@ void UserProfileService::resolveReferences(BackendUser& user)
             memberIt->user = &user;
         }
 
-        for (BackendPost& post : channel->posts) {
+        for (const auto& handle : channel->posts) {
+            BackendPost& post = *handle;
             if (!post.author && post.user_id == user.id) {
                 post.author = &user;
             }
         }
-        for (BackendPost& post : channel->pinnedPosts) {
-            if (!post.author && post.user_id == user.id) {
-                post.author = &user;
+        for (const auto& post : channel->pinnedPosts) {
+            if (post && !post->author && post->user_id == user.id) {
+                post->author = &user;
             }
         }
     }

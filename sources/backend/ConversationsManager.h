@@ -1,0 +1,225 @@
+/**
+ * @file ConversationsManager.h
+ * @brief Account conversation membership, categories and read/notification state.
+ */
+
+#pragma once
+
+#include <functional>
+
+#include <QHash>
+#include <QJsonArray>
+#include <QMap>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QVector>
+
+#include "backend/ChannelActivityTracker.h"
+#include "backend/SidebarTeamState.h"
+#include "backend/HTTPConnector.h"
+
+namespace Mattermost {
+
+class Backend;
+class Storage;
+class BackendChannel;
+class BackendPost;
+class BackendTeam;
+
+class ConversationsManager : public QObject {
+    Q_OBJECT
+public:
+    explicit ConversationsManager(Storage& storage, QObject* parent = nullptr);
+    ~ConversationsManager() override;
+    void setBackend(Backend* backend);
+    void detachBackend(Backend& backend);
+    // Start once per session, when the protocol begins loading its catalog.
+    void startSessionProjection();
+    void clear();
+
+    bool isChannelMuted(const BackendChannel& channel) const;
+    bool isChannelFavorite(const BackendChannel& channel,
+                           const QString& teamId = {}) const;
+    // Changes one team's server-owned categories; works for channels, DMs
+    // and group DMs without modifying the Favorites sorting mode.
+    void setChannelFavorite(const QString& teamId, const QString& channelId,
+                            bool favorite, std::function<void(bool)> callback = {});
+    // Single category-move implementation shared by sidebar, chat header
+    // and context menus. Preserves both categories' existing sort modes.
+    void moveChannelToCategory(const QString& teamId, const QString& channelId,
+                               const QString& targetCategoryId,
+                               std::function<void(bool)> callback = {});
+    // Semantic drag commands. Current channel is a view-local hint for the
+    // existing visibility policy; no presentation object is retained.
+    bool moveChannelRelative(const QString& teamId, const QString& sourceCategoryId,
+                             const QString& targetCategoryId, const QString& channelId,
+                             const QString& targetChannelId, bool afterTarget,
+                             bool explicitPosition, const QString& currentChannelId = {});
+    bool moveCategoryRelative(const QString& teamId, const QString& categoryId,
+                              const QString& targetCategoryId, bool afterTarget);
+    void removeChannelFromCustomCategory(const QString& teamId,
+                                         const QString& channelId,
+                                         std::function<void(bool)> callback = {});
+    void markCategoryRead(const QString& teamId, const QString& categoryId,
+                          std::function<void(bool)> callback = {});
+    bool isChannelMuted(const QString& channelId) const;
+    bool hasUnreadMention(const QString& channelId) const;
+    void setChannelMentioned(const QString& channelId, bool mentioned);
+
+    bool isChannelTracked(const QString& channelId) const;
+    bool isChannelUnread(const BackendChannel& channel) const;
+    /** True when parent-channel unread state intentionally excludes CRT replies. */
+    bool usesRootUnreadCounts(const BackendChannel& channel) const;
+    uint64_t channelActivityTime(const BackendChannel& channel) const;
+    uint64_t channelRecentTime(const BackendChannel& channel) const;
+    uint64_t channelUnreadMessageCount(const BackendChannel& channel,
+                                      bool rootsOnly = false) const;
+    uint64_t channelLastViewedTime(const QString& channelId) const
+    {
+        return activityTracker.lastViewedTime(channelId);
+    }
+    /** Server-confirmed read boundary for desktop notification eligibility. */
+    uint64_t channelLastServerViewedTime(const QString& channelId) const
+    {
+        return activityTracker.lastServerViewedTime(channelId);
+    }
+    uint64_t channelOpenTime(const QString& channelId) const
+    {
+        return activityTracker.openTime(channelId);
+    }
+    QStringList visibleChannelIds(const SidebarCategory& category, bool applySearch = true,
+                                  const BackendChannel* currentChannel = nullptr) const;
+    // Account-wide DM/GM visibility, derived from canonical Storage channels.
+    // No server team/category iteration; the one-account UI keeps its original
+    // server category ordering via visibleChannelIds().
+    QStringList visibleDirectConversationIds(const BackendChannel* current = nullptr) const;
+    void setConversationSearchTerm(const QString& term);
+    bool conversationSearchActive() const { return !_conversationSearchTerm.isEmpty(); }
+    void acknowledgeChannelRead(BackendChannel& channel);
+    void markChannelViewedLocally(const BackendChannel& channel);
+    void applyServerChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
+    void markPostUnread(const QString& postId, std::function<void(bool)> callback = {});
+    /** Persist a partial cursor through the NEXT unread post; one in flight per channel. */
+    void checkpointChannelRead(const QString& channelId,
+                               const QString& nextUnreadPostId,
+                               std::function<void(bool)> callback = {});
+    /** Apply the server's post_unread event to this client's read watermark. */
+    void applyServerPostUnread(const QString& channelId, const QJsonObject& data);
+    /** Reconcile unread state after a post deletion, including cold channels. */
+    void reconcileDeletedUnreadPost(const QString& channelId, uint64_t createdAt,
+                                    const QString& authorId, bool threadReply);
+    void synchronizeChannelActivity();
+    /** Require fresh membership/read cursors and preferences on next fetch. */
+    void invalidateCachedReads();
+    void refreshAccountSnapshot();
+    /** Mirror webapp loadNewDM/GMIfNeeded for confirmed message activity. */
+    void resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt);
+    void admitStoredConversation(BackendChannel& channel, bool refreshExisting = false);
+
+    void retrieveChannelMemberships(std::function<void()> callback = {});
+    void retrieveChannelPreferences(std::function<void()> callback = {});
+    void retrieveClientConfig(std::function<void()> callback = {});
+    void setChannelMuted(BackendChannel& channel, bool muted,
+                         std::function<void(bool)> callback = {});
+
+    void retrieveCategories(BackendTeam& team,
+                            std::function<void(const SidebarTeamState&)> callback = {},
+                            std::function<void()> errorCallback = {},
+                            bool storeResponse = true);
+    const SidebarTeamState* teamState(const QString& teamId) const;
+    SidebarTeamState* teamState(const QString& teamId);
+    void applyLocalTeamState(const QString& teamId, SidebarTeamState state);
+
+    void createCategory(const QString& teamId, const QString& displayName,
+                        std::function<void(const SidebarCategory&)> callback = {},
+                        const QString& insertBeforeCategoryId = {},
+                        std::function<void()> errorCallback = {});
+    void deleteCategory(const QString& teamId, const QString& categoryId,
+                        std::function<void(bool)> callback = {});
+    void updateCategory(const SidebarCategory& category,
+                        std::function<void(const SidebarCategory&)> callback = {},
+                        std::function<void()> errorCallback = {},
+                        bool storeResponse = true);
+    void updateCategories(const QString& teamId, const QVector<SidebarCategory>& categories,
+                          std::function<void(const SidebarTeamState&)> callback = {},
+                          std::function<void()> errorCallback = {},
+                          bool storeResponse = true);
+    void updateCategoryOrder(const QString& teamId, const QStringList& order,
+                             std::function<void()> callback = {},
+                             std::function<void()> errorCallback = {},
+                             bool storeResponse = true);
+
+signals:
+    void channelMutedChanged(const QString& channelId, bool muted);
+    void channelMentionedChanged(const QString& channelId, bool mentioned);
+    void channelActivityChanged(const QString& channelId);
+    /** Server watermark moved backwards (possibly from another device). */
+    void channelUnreadRewound(const QString& channelId, const QString& postId);
+    void channelActivityReset();
+    void categoriesChanged(const QString& teamId);
+    void conversationSearchChanged();
+
+private:
+
+    QString currentUserId() const;
+    QString categoriesPath(const QString& teamId) const;
+    void recordChannelPost(BackendChannel& channel, const BackendPost& post);
+    void invalidateDeletedUnreadCheck(const QString& channelId);
+    void recordChannelViewed(const BackendChannel& channel);
+    void updateCollapsedThreadsMode();
+    bool isDirectChannelManuallyHidden(const BackendChannel& channel) const;
+    void applyChannelMemberships(const QJsonArray& memberships, bool partial = false);
+    void finishMembershipLoad();
+    void finishPreferenceLoad();
+    void storeCategories(QString teamId, SidebarTeamState state,
+                         std::function<void(const SidebarTeamState&)> callback,
+                         std::function<void()> errorCallback, bool storeResponse);
+    void rebuildMutedCategoryIndex();
+    void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
+                           const SidebarTeamState& optimistic, const QStringList& changedCategories);
+
+    Storage& storage_;
+    QPointer<Backend> backend;
+    QPointer<QObject> sessionConnections;
+    bool sessionProjectionStarted = false;
+    QPointer<HTTPConnector> httpConnector;
+    QSet<QString> mutedChannelIds;
+    QSet<QString> mutedCategoryChannelIds;
+    QString _conversationSearchTerm;
+    QMap<QString, SidebarTeamState> categoriesByTeam;
+    QHash<QString, quint64> sidebarMutationGeneration;
+    ChannelActivityTracker activityTracker;
+    // Only the latest server verification may issue a read receipt. Incoming
+    // posts, explicit read/unread actions, and session resets invalidate it.
+    QHash<QString, quint64> _pendingDeletedUnreadChecks;
+    quint64 _nextDeletedUnreadCheckId = 0;
+
+    struct PendingReadCheckpoint {
+        QString postId;
+        bool fullReadRequested = false;
+    };
+    QHash<QString, PendingReadCheckpoint> pendingReadCheckpoints_;
+    QSet<QString> recentReadCheckpointIds_;
+
+    QMap<QString, bool> directChannelVisibility;
+    QMap<QString, bool> groupChannelVisibility;
+    int visibleDirectMessagesLimit = 40;
+
+    QVector<std::function<void()>> membershipWaiters;
+    QVector<std::function<void()>> preferenceWaiters;
+    quint64 membershipRequestGeneration = 0;
+    quint64 preferenceRequestGeneration = 0;
+    quint64 catalogSnapshotGeneration = 0;
+    bool membershipsLoading = false;
+    bool membershipsLoaded = false;
+    bool preferencesLoading = false;
+    bool preferencesLoaded = false;
+
+    QString collapsedThreadsConfig;
+    bool hasCollapsedThreadsPreference = false;
+    bool collapsedThreadsPreference = false;
+    bool collapsedThreadsEnabled = false;
+};
+
+} // namespace Mattermost

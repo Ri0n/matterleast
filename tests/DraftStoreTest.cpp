@@ -60,6 +60,27 @@ private slots:
         QVERIFY(channel.key() != thread.key());
     }
 
+    void roundTripsAttachmentOnlyOrdinaryDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString path = temp.filePath(QStringLiteral("drafts.json"));
+        DraftEntry draft;
+        draft.channelId = QStringLiteral("channel");
+        draft.attachmentPaths = QStringList{QStringLiteral("/tmp/image.png"),
+                                            QStringLiteral("/tmp/document.pdf")};
+        draft.updateAt = 100;
+        draft.dirty = true;
+        QVERIFY(DraftStore::save(path, {draft}, TestKey));
+        bool ok = false;
+        const auto loaded = DraftStore::load(path, TestKey, &ok);
+        QVERIFY(ok);
+        QCOMPARE(loaded.size(), 1);
+        QVERIFY(!loaded.first().isRecovered());
+        QVERIFY(loaded.first().message.isEmpty());
+        QCOMPARE(loaded.first().attachmentPaths, draft.attachmentPaths);
+    }
+
     void roundTripsMultipleRecoveredDraftsForOneConversation()
     {
         QTemporaryDir temp;

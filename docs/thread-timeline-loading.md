@@ -256,3 +256,7 @@ rematerialize that root row.
 All viewport position preservation, request look-ahead calculation, materialization and scrolling
 remain inside `LongListWidget`. Thread-specific logical identity, edge/cursor choice and demand convergence remain inside `ThreadPostSource`; Mattermost REST transport, pagination encoding, response
 normalization and physical HTTP coalescing remain inside the single `PostRepository`.
+
+## Reopening a recently viewed thread
+
+A confirmed in-memory logical map is stronger than a collection of resident bodies or a provisional disk suffix. On the Android integration branch the Account may retain up to 16 quiescent, detached thread source chains in LRU order. A new presentation takes exclusive ownership and starts fresh seek generations; active or unresolved navigation chains are not recycled. Inactive sources keep receiving canonical channel changes and defer reconnect recovery until a view requests it. Body residency remains governed by PostRepository. Channel destruction and account identity cleanup invalidate idle chains. A cold persisted suffix still requires validation, but that work uses the ordinary logical demand pipeline and attaches to an overlapping range fetch instead of launching a separate HTTP page. No QWidget is kept in the idle cache.

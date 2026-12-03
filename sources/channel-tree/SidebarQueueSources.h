@@ -1,47 +1,56 @@
 #pragma once
 
 #include <functional>
-#include <QMap>
-#include <QObject>
-#include <QPointer>
-#include <QSet>
+
+#include "SidebarChannelSources.h"
+#include "UnreadProjectionPolicy.h"
+#include "backend/FollowingModel.h"
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendUser;
 
-// A queue observes the existing per-account models. This object owns only
-// subscriptions to visible sessions, not read cursors or copied model state.
+// Queue-specific policy over the common account/session/profile subscriptions.
 class SidebarQueueSources final : public QObject
 {
 public:
-    using Accounts = QMap<QString, Backend*>;
+    using Accounts = QMap<QString, Account*>;
     using UserChanged = std::function<void(const QString&, const BackendUser&)>;
 
-    SidebarQueueSources(QObject* parent, std::function<void()> changed,
-                        UserChanged userChanged);
-    ~SidebarQueueSources() override;
+    struct Row {
+        QString accountId;
+        FollowingModel::Entry entry;
+        bool attention = true;
+        QString key() const { return SidebarQueueSources::key(accountId, entryKey(entry)); }
+    };
+    struct Projection {
+        QVector<Row> rows;
+        uint32_t count = 0;
+        bool attentionMode = false;
+    };
 
-    static QString accountId(const Backend& backend);
+    SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
+                        std::function<void()> changed, UserChanged userChanged);
+
     static QString key(const QString& accountId, const QString& destination);
-    Backend* backend(const QString& accountId) const;
+    static QString entryKey(const FollowingModel::Entry& entry);
+    Projection projectAttention(const QString& retainedAccountId,
+                                const FollowingModel::Entry* retainedEntry) const;
+    Projection projectUnread(const UnreadViewFilters& filters, const QString& retainedAccountId,
+                              const FollowingModel::Entry* retainedEntry) const;
+    void reconcile(const Projection& projection);
+    Account* account(const QString& id) const { return sources_.account(id); }
+    Backend* backend(const QString& id) const { return sources_.backend(id); }
     Accounts accounts() const;
     void setAccounts(const Accounts& accounts);
-    void observeUser(const QString& id, BackendUser& user);
     void refreshThreads();
 
 private:
-    struct Source {
-        QPointer<Backend> backend;
-        QObject* context = nullptr;
-        QSet<const BackendUser*> users;
-    };
-    void remove(const QString& id);
-
-    QMap<QString, Source> sources_;
+    SidebarChannelSources sources_;
+    SidebarTreeModel& model_;
     std::function<void()> changed_;
-    UserChanged userChanged_;
 };
 
 } // namespace Mattermost

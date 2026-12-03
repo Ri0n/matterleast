@@ -34,6 +34,7 @@ Storage::Storage (const NetworkSessionContext* session)
 :loginUser (nullptr)
 ,matterpollUser (nullptr)
 ,totalUsersCount (0)
+,knownActiveUsersCount (0)
 ,session_(session)
 {
 }
@@ -42,12 +43,27 @@ Storage::~Storage () = default;
 
 QString Storage::serverEndpoint() const
 {
-    return session_ ? session_->host() : QString();
+    return session_ ? session_->host() : detachedEndpoint_;
+}
+
+void Storage::attachSession(const NetworkSessionContext* session)
+{
+    session_ = session;
+}
+
+void Storage::detachSession(const NetworkSessionContext* session)
+{
+    if (!session_ || session_ != session)
+        return;
+    detachedEndpoint_ = session_->host();
+    session_ = nullptr;
 }
 
 void Storage::reset ()
 {
     localPostDeleteTracker.clear();
+    ownChannelIds_.clear();
+    lookupOnlyTeamChannels_.clear();
 	teams.clear();
 
 	directChannels.channels.clear();
@@ -58,9 +74,13 @@ void Storage::reset ()
 
 	channels.clear();
 	users.clear();
+    knownUsers = QJsonArray();
+    knownActiveUsers.clear();
+    knownDeletedUsers.clear();
 	loginUser = nullptr;
 	matterpollUser = nullptr;
 	totalUsersCount = 0;
+    knownActiveUsersCount = 0;
 }
 
 const BackendUser* Storage::getUserById (const QString& userID) const
@@ -166,13 +186,65 @@ BackendTeam* Storage::addTeam (const QJsonObject& json)
 	}
 }
 
+void Storage::reconcileOwnTeams(const QJsonArray& snapshot)
+{
+    QSet<QString> seen;
+    for (const auto& entry : snapshot) {
+        const auto json = entry.toObject();
+        const QString id = json.value(QStringLiteral("id")).toString();
+        if (id.isEmpty()) continue;
+        seen.insert(id);
+        if (auto* team = getTeamById(id))
+            team->updateMetadata(json);
+        else
+            addTeam(json);
+    }
+    QStringList removed;
+    for (const auto& entry : teams)
+        if (!seen.contains(entry.first))
+            removed.append(entry.first);
+    for (const QString& id : removed) {
+        auto* team = getTeamById(id);
+        for (const auto& channel : team->channels)
+            emit channel->onLeave();
+        emit team->onLeave();
+        eraseTeam(id);
+    }
+}
+
+void Storage::reconcileOwnChannels(const QJsonArray& snapshot)
+{
+    QSet<QString> seen;
+    for (const auto& entry : snapshot) {
+        const auto json = entry.toObject();
+        const QString id = json.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || seen.contains(id)) continue;
+        auto* channel = addOwnChannel(json);
+        if (!channel) continue;
+        seen.insert(id);
+        channel->updateMetadata(json);
+    }
+    // Only remove former catalog memberships, not channels cached through
+    // independent public-channel browsing or permalink lookup.
+    const auto removed = ownChannelIds_ - seen;
+    ownChannelIds_ = seen;
+    for (const QString& id : removed) {
+        if (auto* channel = getChannelById(id)) {
+            emit channel->onLeave();
+            eraseChannel(*channel);
+        }
+    }
+}
+
 BackendChannel* Storage::addOwnChannel(const QJsonObject& json)
 {
     const QString id = json.value(QStringLiteral("id")).toString();
     if (id.isEmpty())
         return nullptr;
-    if (BackendChannel* existing = getChannelById(id))
+    if (BackendChannel* existing = getChannelById(id)) {
+        confirmChannelMembership(id);
         return existing;
+    }
 
     const auto channelType = BackendChannel::getChannelType(json);
     if (channelType == BackendChannel::directChannel)
@@ -240,7 +312,8 @@ BackendChannel* Storage::addChannel (BackendTeam& team, const QJsonObject& json)
 	}
 }
 
-BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& json)
+BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& json,
+                                         bool membershipKnown)
 {
 	// Only team channels belong here. Never store an error object as a channel.
 	const uint32_t channelType = BackendChannel::getChannelType(json);
@@ -251,7 +324,13 @@ BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& j
 		return nullptr;
 	}
 
-	BackendChannel* newChannel = new BackendChannel (*this, json);
+    const QString id = json.value(QStringLiteral("id")).toString();
+    if (auto* existing = getChannelById(id)) {
+        if (membershipKnown) confirmChannelMembership(id);
+        return existing;
+    }
+    if (!membershipKnown) lookupOnlyTeamChannels_.insert(id);
+    BackendChannel* newChannel = new BackendChannel (*this, json);
 
 	team.channels.emplace_back (newChannel);
 	channels[newChannel->id] = team.channels.back().get();
@@ -404,6 +483,8 @@ void Storage::eraseTeam (const QString& teamID)
 		auto& team = teamIt->second;
 		for (auto& it: team.channels) {
 
+			ownChannelIds_.remove(it->id);
+            lookupOnlyTeamChannels_.remove(it->id);
 			LOG_DEBUG ("Team Channel: " << it->id);
 			auto channelIt = channels.find (it->id);
 			if (channelIt != channels.end()) {
@@ -418,6 +499,22 @@ void Storage::eraseTeam (const QString& teamID)
 
 void Storage::eraseChannel (BackendChannel& channel)
 {
+    ownChannelIds_.remove(channel.id);
+    lookupOnlyTeamChannels_.remove(channel.id);
+    if (!channel.team) {
+        auto& collection = channel.type == BackendChannel::directChannel
+            ? directChannels : groupChannels;
+        if (channel.type == BackendChannel::directChannel) {
+            directChannelsByUser.remove(channel.name);
+            if (auto* user = getUserById(channel.name))
+                collection.members.removeAll(user);
+        }
+        channels.remove(channel.id);
+        auto& owned = collection.channels;
+        owned.erase(std::remove_if(owned.begin(), owned.end(),
+            [&channel](const auto& entry) { return entry.get() == &channel; }), owned.end());
+        return;
+    }
 	auto& teamChannels = channel.team->channels;
 
 	for (auto it = teamChannels.begin(); it != teamChannels.end(); ++it) {

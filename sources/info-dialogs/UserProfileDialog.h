@@ -21,6 +21,7 @@
 #define USERPROFILEDIALOG_H
 
 #include <QDialog>
+#include <QPointer>
 
 #include "fwd.h"
 
@@ -32,6 +33,7 @@ class UserProfileDialog;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 
 class UserProfileDialog: public QDialog
@@ -40,7 +42,7 @@ class UserProfileDialog: public QDialog
 
 public:
     explicit UserProfileDialog(const BackendUser& user, QWidget* parent = nullptr);
-    UserProfileDialog(Backend& backend, const BackendUser& user, QWidget* parent = nullptr);
+    UserProfileDialog(Account& account, const BackendUser& user, QWidget* parent = nullptr);
     ~UserProfileDialog();
 
     /**
@@ -48,7 +50,7 @@ public:
      * deletes itself when closed and closes automatically when its window loses
      * activation, keeping avatar/profile inspection lightweight.
      */
-    static UserProfileDialog* showTransient(Backend& backend,
+    static UserProfileDialog* showTransient(Account& account,
                                             const BackendUser& user,
                                             QWidget* parent = nullptr);
     static UserProfileDialog* showTransient(const BackendUser& user,
@@ -58,7 +60,7 @@ protected:
     bool event(QEvent* event) override;
 
 private:
-    UserProfileDialog(Backend* backend, const BackendUser& user, QWidget* parent);
+    UserProfileDialog(Account* account, const BackendUser& user, QWidget* parent);
     static UserProfileDialog* showTransient(UserProfileDialog* dialog);
     void refreshSharedAvatar();
     void refreshStoredCustomStatus();
@@ -66,7 +68,10 @@ private:
     void startDirectMessage();
 
     Ui::UserProfileDialog* ui;
-    Backend* backend = nullptr;
+    QPointer<Backend> backend;
+    QMetaObject::Connection profileResolvedConnection;
+    QMetaObject::Connection sessionEndingConnection;
+    QPointer<Account> account_;
     QString userId;
 };
 

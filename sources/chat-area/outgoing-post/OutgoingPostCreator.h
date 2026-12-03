@@ -27,7 +27,6 @@
 #include <memory>
 #include <QBoxLayout>
 #include <QPointer>
-#include <QTemporaryDir>
 #include <QTextCursor>
 
 #include "MessageTextEditWidget.h"
@@ -53,8 +52,13 @@ struct BackendNewPollData;
 struct OutgoingPostData;
 struct OutgoingAttachmentItem;
 
+class Account;
 class ChatLogWidget;
+class DraftService;
+class PostRepository;
+class PendingPostService;
 class EmojiPickerWidget;
+class EmojiRegistry;
 class VoiceMessageRecorder;
 
 class OutgoingPostCreator: public MessageTextEditWidget {
@@ -63,7 +67,7 @@ public:
 	explicit OutgoingPostCreator (QWidget *parent = nullptr);
 	~OutgoingPostCreator();
 public:
-	void init(Backend& backend,
+	void init(Account& account,
 	          BackendChannel& channel,
 	          ChatLogWidget& chatLogWidget,
 	          QBoxLayout* attachmentParent,
@@ -76,7 +80,6 @@ public:
     void restorePersistentDraft(const QString& draftKey = QString());
     void flushPersistentDraft();
 	QString pollCommandTeamId() const;
-	void armPollRealtimeAcknowledgement(const BackendNewPollData& pollData);
 	void onDragEnterEvent (QDragEnterEvent* event);
 	void onDragMoveEvent (QDragMoveEvent* event);
 	void onDropEvent (QDropEvent* event);
@@ -89,8 +92,6 @@ public slots:
     void insertImages();
 	void createPoll ();
     void showMessagePriorityMenu();
-	void onPollPostReceived(BackendPost& post);
-	void onPostReceived (BackendPost& post);
 	void sendPostButtonAction ();
 	void postEditInitiated (BackendPost& post);
 	void cancelPostEdit ();
@@ -141,6 +142,7 @@ protected:
 	void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    void bindSession(Backend* session);
 	void createAttachmentList(QStringList& files);
     void startAttachmentUpload(const QString& itemId, const QString& path);
 #ifdef MATTERLEAST_VOICE_RECORDING
@@ -173,7 +175,6 @@ private:
     void setEmbeddedEmojiPickerExpanded(bool expanded, bool animate = true);
     void ensureEmbeddedEmojiPicker();
     void destroyEmbeddedEmojiPicker();
-    void ensurePriorityOutboxHook();
     bool messagePriorityAvailable();
     QJsonObject currentPostMetadata() const;
     void resetMessagePriority();
@@ -187,7 +188,15 @@ private:
 	void sendPost ();
 
 private:
-	Backend*							backend = nullptr;
+	QPointer<Backend>					backend;
+    QMetaObject::Connection uploadConnection_;
+    QMetaObject::Connection sessionEndingConnection_;
+    QMetaObject::Connection sessionDestroyedConnection_;
+    quint64 sessionGeneration_ = 0;
+    QPointer<DraftService>               draftService;
+    QPointer<PostRepository>             repository_;
+    QPointer<PendingPostService>         outbox_;
+    QPointer<EmojiRegistry>             _emojiRegistry;
     QMetaObject::Connection              _emojiAddedConnection;
 	BackendChannel*						channel = nullptr;
 	ChatLogWidget*						chatLogWidget = nullptr;
@@ -199,7 +208,6 @@ private:
 	PostResidencyLease					editResidencyLease;
 	OutgoingAttachmentList*				attachmentList;
 	std::unique_ptr<OutgoingPostData> 	outgoingPostData;
-	std::unique_ptr<QTemporaryDir>		clipboardAttachmentDir;
 	bool								sendFailed = false;
 	QBoxLayout* 						attachmentParent = nullptr;
 	QString						root_id;
@@ -227,7 +235,6 @@ private:
 #endif
     bool                                priorityRequestedAck = false;
     bool                                priorityPersistentNotifications = false;
-    bool                                priorityOutboxHookInstalled = false;
 };
 
 } /* namespace Mattermost */

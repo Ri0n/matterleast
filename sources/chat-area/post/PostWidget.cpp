@@ -18,6 +18,9 @@
  */
 
 #include "PostWidget.h"
+#include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
+#include "backend/Account.h"
 #include "plugins/PluginManager.h"
 
 #include <QApplication>
@@ -67,7 +70,6 @@
 #include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
-#include "PostQuoteFrame.h"
 #include "PostTimestampPresentation.h"
 #include "PostDateBoundaryPresentation.h"
 #include "ReactionChipStyle.h"
@@ -165,25 +167,27 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
 
 } // namespace
 
-PostWidget::PostWidget(Backend& backend,
+PostWidget::PostWidget(Account& account,
                        BackendPost& post,
                        QWidget* parent,
                        ChatArea* chatArea,
-                       BackendPost* lastRootPost,
-                       PresentationMode presentationMode,
-                       std::shared_ptr<BackendPost> postLease)
+                       PresentationMode presentationMode)
     : QWidget(parent)
     , post(post)
     , threadButton(nullptr)
-    , backend_(backend)
-    , postLease_(std::move(postLease))
-    , residencyLease(PostRepository::instance(backend).leasePost(post))
+    , _account(&account)
+    , session_(account.backend())
+    , presentationConnections_(new QObject(this))
+    , residencyLease(account.posts().leasePost(post))
     , ui(new Ui::PostWidget)
     , messageContent(nullptr)
     , parentChatArea(chatArea)
     , presentationMode_(presentationMode)
 {
-	ui->setupUi(this);
+    if (!residencyLease) {
+        qFatal("PostWidget requires an owned BackendPost body");
+    }
+    ui->setupUi(this);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero
     // for this nested row unless explicitly overridden, placing text flush
@@ -213,9 +217,9 @@ PostWidget::PostWidget(Backend& backend,
         CHAT_FONT, font().toString());
     applyChatFont(chatFontOption->value().toString(), false);
 
-    connect(&backend_.emojiRegistry(),
+    connect(&emojiRegistry(),
             &EmojiRegistry::customEmojiAdded,
-            this, [this](const QString& name) {
+            presentationConnections_, [this](const QString& name) {
         // Reaction identity is already complete in BackendPost. Registry changes
         // affect presentation only, so repaint a matching named reaction without
         // rewriting its semantic key.
@@ -311,8 +315,11 @@ PostWidget::PostWidget(Backend& backend,
             "matterleastPostOwner",
             QVariant::fromValue(static_cast<QObject*>(this)));
         connect(reactionAffordance_, &QPushButton::clicked, this, [this] {
-            ChooseEmojiDialog::showFor(backend_, *this, [this](Emoji emoji) {
-                backend_.addPostReaction(this->post.id, emoji.name);
+            if (!session()) return;
+            QPointer<PostWidget> guard(this);
+            ChooseEmojiDialog::showFor(emojiRegistry(), session(), *this, [guard](Emoji emoji) {
+                if (guard && guard->session())
+                    guard->session()->reactToPost(guard->post, emoji.name, Backend::ReactionAction::EnsureAdded);
             });
         });
 
@@ -328,22 +335,12 @@ PostWidget::PostWidget(Backend& backend,
 
         saveAffordance_ = makeActionButton(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")),
-            QString(), backend_.isPostFlagged(post.id)
+            QString(), session() && session()->isPostFlagged(post.id)
                 ? tr("Remove from saved") : tr("Save message"));
         connect(saveAffordance_, &QPushButton::clicked, this, [this] {
-            const BackendUserPreferences pref {
-                QStringLiteral("flagged_post"), this->post.id, QStringLiteral("true")};
-            if (backend_.isPostFlagged(this->post.id)) {
-                backend_.deleteUserPreferences(pref);
-            } else {
-                backend_.updateUserPreferences(pref);
+            if (session() && !this->post.isDeleted) {
+                session()->setPostSaved(this->post.id, !session()->isPostFlagged(this->post.id));
             }
-        });
-        connect(&backend_, &Backend::onFlaggedPostChanged, this,
-                [this](const QString& postId, bool flagged) {
-            if (postId == this->post.id && saveAffordance_)
-                saveAffordance_->setToolTip(
-                    flagged ? tr("Remove from saved") : tr("Save message"));
         });
 
         moreAffordance_ = makeActionButton(
@@ -428,7 +425,7 @@ PostWidget::PostWidget(Backend& backend,
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
 
 	messageContent = new MessageContentWidget(this);
-    messageContent->setEmojiRegistry(&backend_.emojiRegistry());
+    messageContent->setEmojiRegistry(&emojiRegistry());
 	const int messageIndex = ui->verticalLayout->indexOf(ui->message);
 	ui->verticalLayout->removeWidget(ui->message);
 	ui->message->hide();
@@ -442,7 +439,7 @@ PostWidget::PostWidget(Backend& backend,
         && post.type == QLatin1String("custom_calls")
         && PluginManager::instance()) {
         auto& calls = *PluginManager::instance();
-        const QString accountId = calls.accountId(backend_);
+        const QString accountId = account.id();
         auto* actions = new QWidget(this);
         auto* layout = new QHBoxLayout(actions);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -502,7 +499,7 @@ PostWidget::PostWidget(Backend& backend,
             updateTimestampPresentation();
             updateRefreshTimer();
         });
-        connect(formatOption, &MLOptionObject::changed, this,
+        connect(formatOption, &MLOptionObject::changed, presentationConnections_,
                 [this, updateRefreshTimer](const QVariant&) {
             updateTimestampPresentation();
             updateRefreshTimer();
@@ -514,7 +511,7 @@ PostWidget::PostWidget(Backend& backend,
 
     if (presentationMode_ != PresentationMode::Pending
         && !post.isDeleted && KTalkMeetingWidget::supports(post)) {
-        auto meeting = std::make_unique<KTalkMeetingWidget>(backend_, post, this);
+        auto meeting = std::make_unique<KTalkMeetingWidget>(session(), post, this);
         if (meeting->isValid()) {
             ktalkMeeting_ = std::move(meeting);
             ui->verticalLayout->insertWidget(
@@ -546,52 +543,8 @@ PostWidget::PostWidget(Backend& backend,
         drag.exec(Qt::CopyAction);
     });
 
-    const QString teamId = mentionTeamId();
-    if (!teamId.isEmpty()) {
-        auto& groupService = MentionGroupService::instance(backend);
-        connect(&groupService, &MentionGroupService::groupsChanged,
-                this, [this, teamId](const QString& changedTeamId) {
-            if (changedTeamId == teamId) {
-                refreshMentionLinks();
-            }
-        });
-        groupService.ensureTeamGroups(teamId);
-    }
-
-    // Profile requests are lazy and may finish after a post widget has already
-    // rendered an unresolved user ID. Rebind on every successful profile
-    // arrival, including a later request from another view or a reconnect.
-    auto& profileService = UserProfileService::instance(backend);
-    connect(&profileService, &UserProfileService::profileResolved, this,
-            [this](const QString& userId) {
-        if (userId == forwardedCopyInfo(this->post.props).originalAuthorId) {
-            refreshForwardedInfo();
-        }
-        if (userId != this->post.user_id) {
-            return;
-        }
-        const BackendUser* author = backend_.getStorage().getUserById(userId);
-        if (!author) {
-            return;
-        }
-        if (this->post.author == author
-            && ui->authorName->text() == this->post.getDisplayAuthorName()) {
-            return;
-        }
-        setAuthor(backend_, author);
-    });
-
-	if (post.author) {
-		setAuthor(backend, post.author);
-	} else if (!post.user_id.isEmpty()) {
-		QPointer<PostWidget> guard(this);
-		UserProfileService::instance(backend).ensureUser(
-			post.user_id, [guard](const BackendUser* user) {
-				if (guard && user) {
-					guard->setAuthor(guard->backend_, user);
-			}
-			});
-	}
+    if (post.author && !session())
+        setAuthor(post.author);
 
     const QString replyPostId = quotedPostId(post);
     if (!post.isDeleted && !replyPostId.isEmpty() && parentChatArea) {
@@ -602,15 +555,15 @@ PostWidget::PostWidget(Backend& backend,
             connect(quotedReplyPreview.get(), &QuotedPostPreview::dimensionsChanged,
                     this, &PostWidget::dimensionsChanged);
             quotedReplyPreview->setActivatedCallback([this, replyPostId] {
-                AppNavigationService::instance(backend_).openPost(replyPostId);
+                if (_account) _account->navigation().openPost(replyPostId);
             });
             ui->verticalLayout->insertWidget(1, quotedReplyPreview.get());
         } else {
             QPointer<PostWidget> guard(this);
-            PostRepository::instance(backend).loadPost(
+            account.posts().loadPost(
                 replyPostId,
                 [guard, replyPostId](const PostRepository::PostResult& result) {
-                    if (!guard || !result.success || !guard->parentChatArea
+                    if (!guard || !guard->presentationActive() || !result.success || !guard->parentChatArea
                         || guard->quotedReplyPreview || guard->post.isDeleted) {
                         return;
                     }
@@ -628,29 +581,18 @@ PostWidget::PostWidget(Backend& backend,
                             guard, &PostWidget::dimensionsChanged);
                     guard->quotedReplyPreview->setActivatedCallback(
                         [guard, replyPostId] {
-                            if (guard) {
-                                AppNavigationService::instance(guard->backend_)
-                                    .openPost(replyPostId);
-                            }
+                            if (guard && guard->presentationActive())
+                                guard->_account->navigation().openPost(replyPostId);
                         });
                     guard->ui->verticalLayout->insertWidget(
                         1, guard->quotedReplyPreview.get());
                     emit guard->dimensionsChanged();
                 });
         }
-	} else if (!post.isDeleted && post.rootPost && post.rootPost != lastRootPost) {
-		quoteFrame = std::make_unique<PostQuoteFrame>(*post.rootPost,
-		                                              backend.getStorage(), this);
-		ui->verticalLayout->insertWidget(1, quoteFrame.get(), 0, Qt::AlignLeft);
-        const QString rootPostId = post.rootPost->id;
-		connect(quoteFrame.get(), &PostQuoteFrame::postClicked, this,
-                [this, rootPostId] {
-            AppNavigationService::instance(backend_).openPost(rootPostId);
-        });
 	}
 
 	if (!post.isDeleted && !post.files.empty()) {
-		attachments = std::make_unique<PostAttachmentList>(backend, this);
+		attachments = std::make_unique<PostAttachmentList>(attachmentService(), this);
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
@@ -660,7 +602,7 @@ PostWidget::PostWidget(Backend& backend,
 	if (presentationMode_ != PresentationMode::Pending
         && !post.isDeleted && post.poll) {
 		clearMessageText();
-		poll = std::make_unique<PostPoll>(backend, post, *post.poll, this);
+		poll = std::make_unique<PostPoll>(session(), post, *post.poll, this);
 		ui->verticalLayout->addWidget(poll.get());
 	}
 
@@ -673,14 +615,138 @@ PostWidget::PostWidget(Backend& backend,
 		addThreadButton();
 	}
 
-    connect(chatFontOption, &MLOptionObject::changed, this,
+    connect(chatFontOption, &MLOptionObject::changed, presentationConnections_,
             [this](const QVariant& value) {
         applyChatFont(value.toString());
     });
+    connect(&account, &Account::sessionChanged, presentationConnections_,
+            [this](Backend* session) { bindSession(session); });
+    connect(&account, &Account::retainedDataClearing, presentationConnections_,
+            [this] { retirePresentation(); });
+    bindSession(account.backend());
+}
+
+Account* PostWidget::account() const
+{
+    return _account.data();
+}
+
+Backend* PostWidget::session() const
+{
+    return presentationActive() ? session_.data() : nullptr;
+}
+
+void PostWidget::bindSession(Backend* transport)
+{
+    if (!presentationActive()) return;
+    if (session_ == transport && sessionConnections_)
+        return;
+    delete sessionConnections_;
+    sessionConnections_ = nullptr;
+    session_ = transport;
+    if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
+    if (saveAffordance_) {
+        saveAffordance_->setEnabled(transport != nullptr);
+        saveAffordance_->setToolTip(transport && transport->isPostFlagged(post.id)
+            ? tr("Remove from saved") : tr("Save message"));
+    }
+    if (poll) poll->setSession(transport);
+    if (ktalkMeeting_) ktalkMeeting_->setSession(transport);
+    if (threadSummary) threadSummary->setSession(transport);
+    emit networkActionsChanged();
+    if (!transport) return;
+    sessionConnections_ = new QObject(this);
+    connect(transport, &Backend::sessionEnding, sessionConnections_,
+            [this] { bindSession(nullptr); });
+    connect(transport, &QObject::destroyed, sessionConnections_,
+            [this] { bindSession(nullptr); });
+    connect(transport, &Backend::onFlaggedPostChanged, sessionConnections_,
+            [this](const QString& postId, bool flagged) {
+        if (postId != post.id) return;
+        if (saveAffordance_)
+            saveAffordance_->setToolTip(flagged ? tr("Remove from saved") : tr("Save message"));
+        emit networkActionsChanged();
+    });
+    const QString teamId = mentionTeamId();
+    if (!teamId.isEmpty()) {
+        auto& groupService = MentionGroupService::instance(*transport);
+        connect(&groupService, &MentionGroupService::groupsChanged,
+                sessionConnections_, [this, teamId](const QString& changedTeamId) {
+            if (changedTeamId == teamId) {
+                refreshMentionLinks();
+            }
+        });
+        groupService.ensureTeamGroups(teamId);
+    }
+
+    // Profile requests are lazy and may finish after a post widget has already
+    // rendered an unresolved user ID. Rebind on every successful profile
+    // arrival, including a later request from another view or a reconnect.
+    auto& profileService = UserProfileService::instance(*transport);
+    connect(&profileService, &UserProfileService::profileResolved, sessionConnections_,
+            [this](const QString& userId) {
+        if (userId == forwardedCopyInfo(this->post.props).originalAuthorId) {
+            refreshForwardedInfo();
+        }
+        if (userId != this->post.user_id) {
+            return;
+        }
+        const BackendUser* author = storage().getUserById(userId);
+        if (!author) {
+            return;
+        }
+        if (this->post.author == author
+            && ui->authorName->text() == this->post.getDisplayAuthorName()) {
+            return;
+        }
+        setAuthor(author);
+    });
+
+	if (post.author) {
+		setAuthor(post.author);
+	} else if (!post.user_id.isEmpty()) {
+		QPointer<PostWidget> guard(this);
+		UserProfileService::instance(*transport).ensureUser(
+			post.user_id, [guard](const BackendUser* user) {
+				if (guard && guard->presentationActive() && user) {
+					guard->setAuthor(user);
+			}
+			});
+	}
+
+
+    requestedForwardedAuthorId_.clear();
+    refreshForwardedInfo();
+    refreshMentionLinks();
+}
+
+bool PostWidget::presentationActive() const
+{
+    return !presentationRetired_ && !_account.isNull();
+}
+
+void PostWidget::retirePresentation()
+{
+    if (presentationRetired_) return;
+    presentationRetired_ = true;
+    delete presentationConnections_;
+    presentationConnections_ = nullptr;
+    delete sessionConnections_;
+    sessionConnections_ = nullptr;
+    session_.clear();
+    parentChatArea.clear();
+    if (timestampRefreshTimer_) timestampRefreshTimer_->stop();
+    if (hoverActionsHideTimer_) hoverActionsHideTimer_->stop();
+    if (threadSummary) threadSummary->retirePresentation();
+    if (reactions) reactions->retirePresentation();
+    // Keep the body until physical destruction; asynchronous code can still
+    // have a reference on its current stack. Suppress stale geometry/actions.
+    blockSignals(true);
 }
 
 PostWidget::~PostWidget()
 {
+    retirePresentation();
     // hoverActions_ is parented to the LongList viewport so it can paint
     // outside this row. It is still logically owned by this PostWidget.
     if (hoverActionsAnimation_) {
@@ -699,6 +765,7 @@ PostWidget::~PostWidget()
 void PostWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
+    if (!presentationActive()) return;
     if (!event || (event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::ApplicationPaletteChange)) {
         return;
@@ -757,8 +824,8 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
                     const bool profileLink =
                         url.scheme() == QStringLiteral("mattermost-user")
                         || url.scheme() == QStringLiteral("mattermost-group");
-                    if (!profileLink) {
-                        AppNavigationService::instance(backend_).openUrlInTab(url);
+                    if (!profileLink && _account) {
+                        _account->navigation().openUrlInTab(url);
                         event->accept();
                         return true;
                     }
@@ -1264,7 +1331,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                        this, [this, target] {
             if (target) {
                 AttachedImageFile::copyFileImageToClipboard(
-                    backend_, target->imageFileId(), target->displayedImage());
+                    attachmentService(), target->imageFileId(), target->displayedImage());
             }
         });
         menu.addAction(tr("Save image as..."),
@@ -1288,7 +1355,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         menu.addAction(icon(QStringLiteral(":/icons/copy")), tr("Copy image"),
                        this, [this, inlineImage] {
             AttachedImageFile::copyFileImageToClipboard(
-                backend_, inlineImage.fileId, inlineImage.rendered);
+                attachmentService(), inlineImage.fileId, inlineImage.rendered);
         });
         menu.addSeparator();
     }
@@ -1301,12 +1368,12 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             tr("Save all attachments to…"),
             this, [this] {
                 AttachmentBatchSave::chooseFolderAndSave(
-                    backend_, post.files, this);
+                    attachmentService(), post.files, this);
             });
         menu.addSeparator();
     }
 
-    if (presentationMode_ != PresentationMode::Interactive) {
+    if (presentationMode_ != PresentationMode::Interactive || !session()) {
         if (!hoveredLink.isEmpty()) {
             QAction* copyLinkAction = menu.addAction(
                 icon(QStringLiteral(":/icons/link")), tr("Copy link to clipboard"));
@@ -1349,11 +1416,11 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                 icon(QStringLiteral(":/icons/members")),
                 tr("View %1's profile").arg(post.author->getDisplayName()));
             connect(profileAction, &QAction::triggered, this, [this] {
-                if (!post.author) {
+                if (!post.author || !_account) {
                     return;
                 }
                 auto* dialog =
-                    new UserProfileDialog(backend_, *post.author, this);
+                    new UserProfileDialog(*_account, *post.author, this);
                 dialog->setAttribute(Qt::WA_DeleteOnClose);
                 dialog->show();
             });
@@ -1385,7 +1452,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         }
         QAction* deleteAction = menu.addAction(icon(QStringLiteral(":/icons/trash")), tr("Delete"));
         connect(deleteAction, &QAction::triggered, this, [this] {
-            backend_.deletePost(post.id);
+            if (session()) session()->deletePost(post.id);
         });
         menu.addSeparator();
     }
@@ -1407,7 +1474,9 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
                              icon(QStringLiteral(":/icons/link"))),
             tr("Forward"));
         connect(forwardAction, &QAction::triggered, this, [this] {
-            auto* dialog = new ForwardPostDialog(backend_, post, window());
+            if (!session()) return;
+            auto* dialog = new ForwardPostDialog(*session(), post, window(),
+                parentChatArea ? parentChatArea->teamContextId() : QString(), _account.data());
             dialog->show();
         });
     }
@@ -1415,7 +1484,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     QAction* copyMessageLinkAction = menu.addAction(icon(QStringLiteral(":/icons/link")),
                                                     tr("Copy message link"));
     connect(copyMessageLinkAction, &QAction::triggered, this, [this] {
-        const QString link = PostPermalinkService::redirectPermalink(backend_, post.id);
+        if (!session()) return;
+        const QString link = PostPermalinkService::redirectPermalink(*session(), post.id);
         if (!link.isEmpty()) {
             QApplication::clipboard()->setText(link);
         }
@@ -1442,15 +1512,14 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         emit markUnreadRequested(post.id);
     });
 
-    const bool saved = backend_.isPostFlagged(post.id);
+    const bool saved = session() && session()->isPostFlagged(post.id);
     QAction* saveAction = menu.addAction(
         icon(QStringLiteral(":/icons/bookmark")),
         saved ? tr("Remove from saved") : tr("Save message"));
     connect(saveAction, &QAction::triggered, this, [this, saved] {
-        const BackendUserPreferences pref {
-            QStringLiteral("flagged_post"), post.id, QStringLiteral("true")};
-        if (saved) backend_.deleteUserPreferences(pref);
-        else backend_.updateUserPreferences(pref);
+        if (session() && !post.isDeleted) {
+            session()->setPostSaved(post.id, !saved);
+        }
     });
 
     const bool pinned = post.is_pinned;
@@ -1458,10 +1527,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         icon(QStringLiteral(":/icons/pin")),
         pinned ? tr("Unpin message") : tr("Pin message"));
     connect(pinAction, &QAction::triggered, this, [this, pinned] {
-        if (pinned) {
-            backend_.unpinPost(post.id, post.channel_id);
-        } else {
-            backend_.pinPost(post.id, post.channel_id);
+        if (session() && !post.isDeleted) {
+            session()->setPostPinned(post.id, post.channel_id, !pinned);
         }
     });
 
@@ -1471,10 +1538,10 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             icon(QStringLiteral(":/icons/members")),
             tr("View %1's profile").arg(post.author->getDisplayName()));
         connect(profileAction, &QAction::triggered, this, [this] {
-            if (!post.author) {
+            if (!post.author || !_account) {
                 return;
             }
-            auto* dialog = new UserProfileDialog(backend_, *post.author, this);
+            auto* dialog = new UserProfileDialog(*_account, *post.author, this);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->show();
         });
@@ -1621,13 +1688,13 @@ void PostWidget::setEphemeralMentionNotice(const QJsonObject& ephemeralPost)
     ephemeralMentionInviteButton_->setEnabled(false);
     ephemeralMentionRow_->show();
 
-    if (!ephemeralInviteCandidates_.isEmpty()
+    if (session() && !ephemeralInviteCandidates_.isEmpty()
         && !parentChatArea->channel.membershipPolicyEnforced) {
         const QString currentId = ephemeralMentionId_;
         QPointer<PostWidget> guard(this);
-        backend_.canAddChannelMembers(parentChatArea->channel,
+        session()->canAddChannelMembers(parentChatArea->channel,
             [guard, currentId](bool permitted) {
-                if (!guard || guard->ephemeralMentionId_ != currentId
+                if (!guard || !guard->presentationActive() || guard->ephemeralMentionId_ != currentId
                     || !guard->ephemeralMentionInviteButton_) {
                     return;
                 }
@@ -1646,7 +1713,7 @@ void PostWidget::setEphemeralMentionNotice(const QJsonObject& ephemeralPost)
 
 void PostWidget::inviteEphemeralMentionedUsers()
 {
-    if (!parentChatArea || !ephemeralMentionInviteButton_
+    if (!session() || !parentChatArea || !ephemeralMentionInviteButton_
         || ephemeralInviteCandidates_.isEmpty()) {
         return;
     }
@@ -1666,10 +1733,10 @@ void PostWidget::inviteEphemeralMentionedUsers()
     for (const auto& candidate : candidates) {
         const QString userId = candidate.first;
         const QString username = candidate.second;
-        backend_.addChannelMember(parentChatArea->channel, userId,
+        session()->addChannelMember(parentChatArea->channel, userId,
             [guard, noticeId, batch, userId, username]
             (bool success, const QString& error) {
-                if (!guard || guard->ephemeralMentionId_ != noticeId) {
+                if (!guard || !guard->presentationActive() || guard->ephemeralMentionId_ != noticeId) {
                     return;
                 }
                 if (success) {
@@ -1810,12 +1877,15 @@ void PostWidget::setPendingDeliveryPresentation(
     });
 }
 
-void PostWidget::setAuthor(Backend& backendInstance, const BackendUser* user)
+void PostWidget::setAuthor(const BackendUser* user)
 {
+    if (!presentationActive()) return;
 	if (!user) {
 		return;
 	}
 
+	if (post.author != user)
+	    ui->authorAvatar->clear();
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
     updateAuthorStatusEmoji();
@@ -1828,16 +1898,15 @@ void PostWidget::setAuthor(Backend& backendInstance, const BackendUser* user)
     connect(user, &BackendUser::onCustomStatusChanged,
             this, &PostWidget::updateAuthorStatusEmoji, Qt::UniqueConnection);
 
-	if (user->avatar.isNull()
-		|| user->avatar_picture_update != user->last_picture_update) {
-		UserProfileService::instance(backendInstance).ensureAvatar(*user);
-	} else {
+	if (auto* account = _account.data(); account)
+	    AvatarService::forAccount(*account)->ensureAvatar(*user);
+	if (!user->avatar.isNull() && user->avatar_picture_update == user->last_picture_update) {
 		updateAuthorAvatar();
 	}
 
-	if (user->status.isEmpty()) {
+	if (user->status.isEmpty() && session()) {
 		QPointer<PostWidget> guard(this);
-		UserProfileService::instance(backendInstance).ensureStatuses(
+		UserProfileService::instance(*session()).ensureStatuses(
 			QStringList {user->id}, [guard] {
 				if (guard) {
 					guard->updateAuthorAvatar();
@@ -1848,6 +1917,7 @@ void PostWidget::setAuthor(Backend& backendInstance, const BackendUser* user)
 
 void PostWidget::updateAuthorStatusEmoji()
 {
+    if (!presentationActive()) return;
     if (!statusEmojiLabel_) return;
     if (!post.author || authorRunContinuation_) {
         statusEmojiLabel_->hide();
@@ -1855,7 +1925,7 @@ void PostWidget::updateAuthorStatusEmoji()
     }
     const int size = qBound(14, QFontMetrics(ui->authorName->font()).height(), 22);
     const QPixmap image = UserStatusEmoji::pixmap(
-        backend_.emojiRegistry(), *post.author, size, ui->authorName->font());
+        emojiRegistry(), *post.author, size, ui->authorName->font());
     statusEmojiLabel_->setPixmap(image);
     statusEmojiLabel_->setToolTip(UserStatusEmoji::text(*post.author));
     statusEmojiLabel_->setVisible(!image.isNull());
@@ -1863,6 +1933,7 @@ void PostWidget::updateAuthorStatusEmoji()
 
 void PostWidget::updateAuthorAvatar()
 {
+    if (!presentationActive()) return;
     if (authorRunContinuation_) {
         ui->authorAvatar->clear();
         return;
@@ -1873,8 +1944,11 @@ void PostWidget::updateAuthorAvatar()
 		return;
 	}
 
+	const QPixmap pixmap = avatarPixmap(post.author->avatar);
+	if (pixmap.isNull())
+	    return; // A cache miss is not an avatar removal.
 	ui->authorAvatar->setPixmap(
-		AvatarUtils::withStatus(post.author->avatar, 48, post.author->status, 12,
+		AvatarUtils::withStatus(pixmap, 48, post.author->status, 12,
 		                        palette().color(QPalette::Window)));
 }
 
@@ -1887,10 +1961,25 @@ void PostWidget::setEdited(const QString& message)
 	if (post.poll) {
 		clearMessageText();
 		std::unique_ptr<PostPoll> newPoll =
-			std::make_unique<PostPoll>(backend_, post, *post.poll, this);
+			std::make_unique<PostPoll>(session(), post, *post.poll, this);
 		ui->verticalLayout->replaceWidget(poll.get(), newPoll.get());
 		poll = std::move(newPoll);
 	}
+}
+
+AttachmentService& PostWidget::attachmentService() const
+{
+    return _account->attachments();
+}
+
+Storage& PostWidget::storage() const
+{
+    return *_account->storage();
+}
+
+EmojiRegistry& PostWidget::emojiRegistry() const
+{
+    return _account->emojiRegistry();
 }
 
 QString PostWidget::mentionTeamId() const
@@ -1901,6 +1990,7 @@ QString PostWidget::mentionTeamId() const
 
 void PostWidget::refreshMentionLinks()
 {
+    if (!presentationActive()) return;
     if (!messageContent || post.poll || post.isDeleted) {
         return;
     }
@@ -1909,10 +1999,11 @@ void PostWidget::refreshMentionLinks()
 
 void PostWidget::connectMessageLinks()
 {
+    if (!presentationActive()) return;
     QHash<QString, QString> groupMentionIds;
     const QString teamId = mentionTeamId();
-    if (!teamId.isEmpty()) {
-        groupMentionIds = MentionGroupService::instance(backend_).mentionIds(teamId);
+    if (session() && !teamId.isEmpty()) {
+        groupMentionIds = MentionGroupService::instance(*session()).mentionIds(teamId);
     }
 
 	const auto browsers = messageContent->findChildren<QTextBrowser*>();
@@ -1921,26 +2012,20 @@ void PostWidget::connectMessageLinks()
 			continue;
 		}
 
-        QString teamName = parentChatArea && parentChatArea->channel.team
-            ? parentChatArea->channel.team->name : QString();
-        if (teamName.isEmpty()) {
-            const QString currentTeamId = backend_.getCurrentTeamContextId();
-            if (!currentTeamId.isEmpty()) {
-                if (const BackendTeam* team =
-                        backend_.getStorage().getTeamById(currentTeamId)) {
-                    teamName = team->name;
-                }
-            }
-        }
+        const BackendChannel* sourceChannel = storage().getChannelById(post.channel_id);
+        const BackendTeam* team = sourceChannel ? sourceChannel->team : nullptr;
+        if (!team && parentChatArea)
+            team = storage().getTeamById(parentChatArea->teamContextId());
+        const QString teamName = team ? team->name : QString();
         UserMentionLinkifier::linkify(
             *browser->document(), groupMentionIds, teamName);
 
         // Both post bodies and channel topics use the same async display-name
         // resolution. Anchors keep their original team+slug destinations.
         QPointer<PostWidget> owner(this);
-        UserMentionLinkifier::resolveChannelDisplayNames(
-            *browser->document(), backend_, teamName, this, [owner] {
-                if (owner) {
+        if (session()) UserMentionLinkifier::resolveChannelDisplayNames(
+            *browser->document(), *session(), teamName, this, [owner] {
+                if (owner && owner->presentationActive()) {
                     emit owner->dimensionsChanged();
                 }
             });
@@ -1966,7 +2051,7 @@ void PostWidget::connectMessageLinks()
                 }
                 return;
             }
-			AppNavigationService::instance(backend_).openUrl(url);
+			if (_account) _account->navigation().openUrl(url);
 		});
 
 	}
@@ -1987,13 +2072,16 @@ void PostWidget::connectMessageLinks()
 
 void PostWidget::openUserProfile(const QString& username)
 {
+    if (!session()) return;
     QPointer<PostWidget> guard(this);
-    UserProfileService::instance(backend_).ensureUserByUsername(
-        username, [guard](const BackendUser* user) {
-            if (!guard || !user) {
+    const QPointer<Backend> requestSession(session());
+    UserProfileService::instance(*session()).ensureUserByUsername(
+        username, [guard, requestSession](const BackendUser* user) {
+            if (!guard || !guard->presentationActive() || !user || !requestSession
+                || guard->session() != requestSession.data()) {
                 return;
             }
-            UserProfileDialog::showTransient(guard->backend_, *user, guard);
+            UserProfileDialog::showTransient(*guard->_account, *user, guard);
         });
 }
 
@@ -2072,11 +2160,11 @@ void PostWidget::applyChatFont(const QString& serializedFont,
 void PostWidget::openGroupMention(const QString& groupId)
 {
     const QString teamId = mentionTeamId();
-    if (teamId.isEmpty()) {
+    if (teamId.isEmpty() || !session()) {
         return;
     }
 
-    auto& service = MentionGroupService::instance(backend_);
+    auto& service = MentionGroupService::instance(*session());
     const MentionGroup* group = service.groupById(teamId, groupId);
     const QString title = group && !group->displayName.isEmpty()
         ? group->displayName : QStringLiteral("@") + (group ? group->name : QString());
@@ -2084,7 +2172,7 @@ void PostWidget::openGroupMention(const QString& groupId)
     QPointer<PostWidget> guard(this);
     service.retrieveMembers(groupId,
         [guard, title](QVector<MentionGroupMember> members) {
-            if (!guard) {
+            if (!guard || !guard->presentationActive()) {
                 return;
             }
 
@@ -2174,17 +2262,19 @@ void PostWidget::updateEngagementRow()
 
 void PostWidget::createReactionList()
 {
+    if (!presentationActive()) return;
     if (post.isDeleted || post.reactions.empty()) {
         return;
     }
 
-    reactions = std::make_unique<PostReactionList>(backend_, this);
+    reactions = std::make_unique<PostReactionList>(storage(), emojiRegistry(), this);
     if (!chatFont_.family().isEmpty()) {
         reactions->setFont(chatFont_);
     }
 
+    auto* profiles = session() ? &UserProfileService::instance(*session()) : nullptr;
     for (const auto& [emojiName, users] : post.reactions) {
-        const auto presentation = backend_.emojiRegistry().resolveByName(emojiName);
+        const auto presentation = emojiRegistry().resolveByName(emojiName);
         if (!presentation) {
             // Keep the exact wire identity visible while CustomEmojiService
             // resolves only its presentation. resolveByName() above schedules
@@ -2192,12 +2282,12 @@ void PostWidget::createReactionList()
             reactions->addReaction(
                 emojiName,
                 QStringLiteral(":") + emojiName + QLatin1Char(':'),
-                users);
+                users, profiles);
             continue;
         }
 
         reactions->addReaction(
-            emojiName, presentation->unicodeString, users);
+            emojiName, presentation->unicodeString, users, profiles);
     }
 
     connectReactionActions();
@@ -2210,6 +2300,7 @@ void PostWidget::createReactionList()
 
 void PostWidget::updateReactions()
 {
+    if (!presentationActive()) return;
 	if (reactions) {
         if (engagementLayout_) {
             engagementLayout_->removeWidget(reactions.get());
@@ -2231,7 +2322,7 @@ void PostWidget::updateReactions()
 
     QPointer<PostWidget> guard(this);
     QTimer::singleShot(0, this, [guard] {
-        if (!guard) {
+        if (!guard || !guard->presentationActive()) {
             return;
         }
         guard->ui->verticalLayout->invalidate();
@@ -2253,11 +2344,8 @@ void PostWidget::connectReactionActions()
 
 	connect(reactions.get(), &PostReactionList::reactionClicked,
 	        this, [this](const QString& emojiName) {
-            const QString loginUserId = backend_.getLoginUser().id;
-            if (post.hasReaction(loginUserId, emojiName)) {
-                backend_.removePostReaction(post.id, emojiName);
-            } else {
-                backend_.addPostReaction(post.id, emojiName);
+            if (session()) {
+                session()->reactToPost(post, emojiName, Backend::ReactionAction::Toggle);
             }
 	});
     connect(reactions.get(), &PostReactionList::dimensionsChanged,
@@ -2266,6 +2354,7 @@ void PostWidget::connectReactionActions()
 
 void PostWidget::addThreadButton()
 {
+    if (!presentationActive()) return;
     // The floating toolbar is the action entry point even before the first
     // reply. The persistent summary represents existing thread state only.
     if (!parentChatArea || parentChatArea->isThread
@@ -2274,6 +2363,7 @@ void PostWidget::addThreadButton()
             if (engagementLayout_) {
                 engagementLayout_->removeWidget(threadSummary);
             }
+            threadSummary->retirePresentation();
             threadSummary->deleteLater();
             threadSummary = nullptr;
             updateEngagementRow();
@@ -2284,7 +2374,7 @@ void PostWidget::addThreadButton()
 
     if (!threadSummary) {
         threadSummary = new ThreadSummaryWidget(
-            backend_, parentChatArea->getChannel(), post, this);
+            session(), parentChatArea->getChannel(), post, this, _account.data());
         if (!chatFont_.family().isEmpty()) {
             threadSummary->setFont(chatFont_);
         }
@@ -2326,7 +2416,7 @@ void PostWidget::activateDefault()
         if (post.root_id.isEmpty()) {
             openThreadWindow();
         } else {
-            AppNavigationService::instance(backend_).openThread(
+            if (_account) _account->navigation().openThread(
                 parentChatArea->getChannel().id, post.root_id);
         }
     }
@@ -2338,7 +2428,7 @@ void PostWidget::openThreadWindow()
         return;
     }
 
-    AppNavigationService::instance(backend_).openThread(
+    if (_account) _account->navigation().openThread(
         parentChatArea->getChannel().id, post.id);
 }
 
@@ -2359,6 +2449,7 @@ void PostWidget::markAsDeleted()
         if (engagementLayout_) {
             engagementLayout_->removeWidget(threadSummary);
         }
+        threadSummary->retirePresentation();
         threadSummary->deleteLater();
         threadSummary = nullptr;
     }
@@ -2366,7 +2457,6 @@ void PostWidget::markAsDeleted()
         engagementLayout_->removeWidget(reactions.get());
     }
     updateEngagementRow();
-	quoteFrame.reset();
 	quotedReplyPreview.reset();
 	permalinkPreviews.clear();
 	attachments.reset();
@@ -2390,7 +2480,7 @@ QString PostWidget::getSelectedText()
 
 QString PostWidget::formatMessageText(const QString& str) const
 {
-	return MessageFormatter::formatMessageText(str, &backend_.emojiRegistry());
+	return MessageFormatter::formatMessageText(str, &emojiRegistry());
 }
 
 QString PostWidget::getMessageTimeString(uint64_t timestamp) const

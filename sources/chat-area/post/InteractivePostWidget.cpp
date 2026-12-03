@@ -15,12 +15,9 @@ constexpr int NavigationDurationMs = 3000;
 
 } // namespace
 
-InteractivePostWidget::InteractivePostWidget(Backend& backend,
-                                             BackendPost& post,
-                                             QWidget* parent,
-                                             ChatArea* chatArea,
-                                             BackendPost* lastRootPost)
-    : PostWidget(backend, post, parent, chatArea, lastRootPost)
+InteractivePostWidget::InteractivePostWidget(Account& account, BackendPost& post, QWidget* parent,
+                                             ChatArea* chatArea)
+    : PostWidget(account, post, parent, chatArea)
 {
 }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointer>
 
 #include <QDialog>
 #include <QHash>
@@ -6,6 +7,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVector>
+#include "backend/PostCreateService.h"
 
 class QEvent;
 class QLabel;
@@ -20,6 +22,7 @@ class QResizeEvent;
 namespace Mattermost {
 
 class Backend;
+class Account;
 class BackendPost;
 class BackendUser;
 
@@ -30,7 +33,8 @@ class ForwardPostDialog final : public QDialog
 public:
     explicit ForwardPostDialog(Backend& backend,
                                const BackendPost& post,
-                               QWidget* parent = nullptr);
+                               QWidget* parent = nullptr,
+                               const QString& teamContextId = {}, Account* account = nullptr);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -46,22 +50,13 @@ private:
     void showRemoteUsers(const QVector<const BackendUser*>& users);
     void removeRemoteResults();
     void submit();
-    void deliverToDestination(const QString& channelId, const QString& userId,
-                              bool newDirect);
-    void sendToChannel(const QString& channelId);
     void showFailure(const QString& message);
 
     Backend& backend_;
-    QString sourceChannelId_;
-    QString sourcePostId_;
-    QString sourceTeamSlug_;
-    QString sourceTeamId_;
-    QString sourceMessage_;
-    QString sourceAuthorId_;
-    QString permalink_;
-    bool sourceHasFileAttachments_ = false;
+    bool sessionActive_ = true;
+    QPointer<Account> account_;
+    PostCreateService::ForwardSource source_;
     bool usePermalink_ = true;
-    int sourceType_ = 0;
     bool submitting_ = false;
 
     // Stable pointers to locally materialized DM rows. Only their text changes

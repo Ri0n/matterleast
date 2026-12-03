@@ -39,8 +39,6 @@ class QSplitter;
 class QSystemTrayIcon;
 class QTabWidget;
 class QToolButton;
-class QTreeWidget;
-class QTreeWidgetItem;
 
 namespace Mattermost {
 
@@ -52,10 +50,12 @@ class BackendPost;
 class BackendTeam;
 class ChannelQuickList;
 class ChannelTree;
+class SidebarTreeView;
 class NotificationManager;
 class PostCollectionView;
 class SidebarUpdateBanner;
 class ViewNavigationSession;
+class Account;
 class AccountManager;
 class ServersSidebarPage;
 
@@ -67,14 +67,16 @@ public:
 public:
     Backend* backendOrNull() const;
     Backend& backendInstance() const;
-    // Attach an already initialized account's navigation to the same central
-    // surface. Does not switch the selected profile or restart its services.
-    bool attachNavigationBackend(Backend& source);
-    void detachNavigationBackend(Backend& source);
+    // Temporary retirement barrier for the Widgets that still hold Backend&.
+    // The Account and its presentation subscriptions survive this operation.
+    void releaseSessionViews(Account& account, Backend& source, bool retainAccountData = false);
     void selectPresentationBackend(Backend* source);
     void setVisibleAccounts(const QStringList& ids, const QHash<QString, QString>& labels,
                             const QString& sorting);
     void showStartupError(const QString& message);
+    Account* navigationAccount(const QString& accountId) const;
+    Account* navigationAccountForBackend(const Backend& source) const;
+    QList<Account*> navigationAccounts() const;
     Backend* navigationBackend(const QString& accountId) const;
     bool admitsNavigationBackend(const Backend& source) const;
     void beginSemanticNavigationFrom(Backend* source);
@@ -88,6 +90,7 @@ public:
     void showServersSidebar();
     void showChannelsSidebar();
     void openAccountDestination(int destination, const QString& teamId);
+    void openAccountDestination(Account& account, int destination, const QString& teamId);
     void beginSemanticNavigation();
 	void openChannelPost(const QString& channelId,
 	                     const QString& postId = QString(),
@@ -123,12 +126,13 @@ signals:
 
 private slots:
     void on_usericon_label_clicked();
-    void on_channelList_virtualDestinationRequested(int destination,
-                                                     const QString& teamId);
 
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 private:
+    friend class AccountTestSession;
+    void observeAccount(Account& account);
+    bool synchronizeAccountSession(Account& account);
 	void createMenu ();
     void reportStatusResult(bool success, const QString& reason);
     void refreshProfileHeader();
@@ -136,11 +140,9 @@ private:
 	void setupChannelTabs ();
 	void refreshSidebarViews ();
 	void refreshChannelUnreadFilter ();
-	void applySidebarTextFilter(QTreeWidget* tree) const;
+	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();
     void openMessageSearch();
-    void openSavedMessages(const QString& teamId = QString());
-    void openDrafts(const QString& teamId = QString());
     void openDraft(const QString& channelId, const QString& rootId,
                    const QString& draftKey = QString());
     void showCollectionPage(PostCollectionView* page);
@@ -157,7 +159,12 @@ private:
     QPointer<Backend> _backend;
     bool _sidebarStateRestored = false;
     QString retainedUnreadFilterAccountId;
-    QHash<Backend*, QObject*> _navigationSubscriptions;
+    struct AccountPresentation {
+        QObject* subscriptions = nullptr;
+        QPointer<Backend> session;
+        QObject* sessionSubscriptions = nullptr;
+    };
+    QHash<Account*, AccountPresentation> _accountPresentations;
     QPointer<Backend> _profileBackend;
     QObject* _profileSubscriptions = nullptr;
     QFont _defaultProfileStatusFont;
@@ -179,9 +186,6 @@ private:
 	QToolButton*						unreadFilterButton = nullptr;
 	ChannelQuickList*					recentChannels = nullptr;
 	AttentionList*						attentionList = nullptr;
-    QPointer<PostCollectionView>         savedMessagesPage;
-    QPointer<PostCollectionView>         draftsPage;
-    QPointer<PostCollectionView>         recentMentionsPage;
     QPointer<PostCollectionView>         searchMessagesPage;
 	QString								retainedUnreadFilterChannelId;
     quint64                             semanticNavigationGeneration = 0;

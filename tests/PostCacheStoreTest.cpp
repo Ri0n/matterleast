@@ -99,7 +99,9 @@ void PostCacheStoreTest::selectsChannelRootsAndThreadReplies()
     QJsonObject posts;
     insertPost(posts, makePost(QStringLiteral("r1"), QStringLiteral("c1"), QString(), 10));
     insertPost(posts, makePost(QStringLiteral("r2"), QStringLiteral("c1"), QString(), 20));
-    insertPost(posts, makePost(QStringLiteral("r3"), QStringLiteral("c1"), QString(), 30));
+    auto rootWithoutId = makePost(QStringLiteral("r3"), QStringLiteral("c1"), QString(), 30);
+    rootWithoutId.remove(QStringLiteral("root_id"));
+    insertPost(posts, rootWithoutId);
     insertPost(posts, makePost(QStringLiteral("t1"), QStringLiteral("c1"),
                                QStringLiteral("r2"), 21));
     insertPost(posts, makePost(QStringLiteral("t2"), QStringLiteral("c1"),

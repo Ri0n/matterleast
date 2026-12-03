@@ -22,16 +22,14 @@
 #include <QEvent>
 
 #include "ChannelIcons.h"
-#include "ChannelItem.h"
 #include "RecentMentionsIcon.h"
 #include "backend/types/BackendChannel.h"
-#include "channel-tree/team-item/TeamItem.h"
 
 namespace Mattermost {
 
 void ChannelTree::changeEvent(QEvent* event)
 {
-    QTreeWidget::changeEvent(event);
+    SidebarTreeView::changeEvent(event);
     if (!event || (event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::ApplicationPaletteChange
                    && event->type() != QEvent::StyleChange)) {
@@ -46,38 +44,37 @@ void ChannelTree::changeEvent(QEvent* event)
 
 void ChannelTree::refreshPaletteDependentIcons()
 {
-    for (auto mapIt = channelToItemMap.cbegin(); mapIt != channelToItemMap.cend(); ++mapIt) {
-        for (QTreeWidgetItem* row : mapIt.value()) {
-            if (!row || row->data(0, ItemKindRole).toInt() != ChannelItemKind) {
+    for (auto mapIt = sidebarModel()->channelRows().cbegin(); mapIt != sidebarModel()->channelRows().cend(); ++mapIt) {
+        for (SidebarTreeNode* row : mapIt.value()) {
+            if (!row || row->data(ItemKindRole).toInt() != ChannelItemKind) {
                 continue;
             }
 
-            auto* channelItem = static_cast<ChannelItem*>(row);
-            const int type = row->data(0, ItemChannelTypeRole).toInt();
+            const int type = row->data(ItemChannelTypeRole).toInt();
             if (type == BackendChannel::groupChannel
                 || type == BackendChannel::privateChannel
                 || type == BackendChannel::publicChannel) {
-                channelItem->setIcon(ChannelIcons::conversation(type));
+                row->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
             }
         }
     }
 
-    // Local virtual destinations are direct TeamItem children and are not
-    // present in channelToItemMap. Refresh palette-derived icons explicitly so
+    // Local virtual destinations are direct SidebarTreeNode children and are not
+    // present in sidebarModel()->channelRows(). Refresh palette-derived icons explicitly so
     // theme changes do not leave the Recent Mentions @ glyph in the old colour.
-    for (TeamItem* teamItem : teamToItemMap) {
+    for (SidebarTreeNode* teamItem : sidebarModel()->teamRows()) {
         if (!teamItem) {
             continue;
         }
         for (int rowIndex = 0; rowIndex < teamItem->childCount(); ++rowIndex) {
-            QTreeWidgetItem* row = teamItem->child(rowIndex);
+            SidebarTreeNode* row = teamItem->childNode(rowIndex);
             if (!row
-                || row->data(0, ItemKindRole).toInt() != VirtualDestinationItemKind
-                || row->data(0, ItemDestinationRole).toInt()
+                || row->data(ItemKindRole).toInt() != VirtualDestinationItemKind
+                || row->data(ItemDestinationRole).toInt()
                     != SidebarItem::RecentMentionsDestination) {
                 continue;
             }
-            row->setIcon(0, recentMentionsIcon(palette()));
+            row->setData(Qt::DecorationRole, recentMentionsIcon(palette()));
         }
     }
 }

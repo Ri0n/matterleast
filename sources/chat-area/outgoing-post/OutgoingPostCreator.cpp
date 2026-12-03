@@ -26,7 +26,6 @@
 
 #include <QAbstractAnimation>
 #include <QColor>
-#include <QDateTime>
 #include <QDebug>
 #include <QDragMoveEvent>
 #include <QDynamicPropertyChangeEvent>
@@ -55,12 +54,16 @@
 #include <QVBoxLayout>
 
 #include "NewPollDialog.h"
+#include "LocalAttachmentMarkdown.h"
 #include "OutgoingAttachmentList.h"
 #ifdef MATTERLEAST_VOICE_RECORDING
 #include "VoiceMessageRecorder.h"
 #include "VoiceRecordingPolicy.h"
 #endif
+#include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/DraftService.h"
 #include "backend/PostCreateService.h"
@@ -255,11 +258,10 @@ struct OutgoingPostData {
 	QString replyToPostId;
 	QString pendingPostId;
     QString rootId;
-	QList<QString> attachmentPaths;
-    QList<QString> attachmentUploadIds;
-	QList<QString> attachmentIds;
-    qsizetype pendingUploadCount = 0;
-    QString uploadFailureText;
+    QJsonObject metadata;
+    QList<PendingAttachment> attachments;
+    // Freeze the wire fallback when the edit is submitted, not on retry.
+    QString editWireMessage;
 };
 
 OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
@@ -356,7 +358,7 @@ OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
 
 }
 
-void OutgoingPostCreator::init(Backend& backendInstance,
+void OutgoingPostCreator::init(Account& account,
                                BackendChannel& channelInstance,
                                ChatLogWidget& chatLogWidgetInstance,
                                QBoxLayout* attachmentParentLayout,
@@ -365,17 +367,22 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                                QPushButton& addEmojiButtonInstance,
                                QPushButton& sendButtonInstance)
 {
-	backend = &backendInstance;
+    draftService = &account.drafts();
+    repository_ = &account.posts();
+    outbox_ = &account.outbox();
+    channel = &channelInstance;
+    _emojiRegistry = &account.emojiRegistry();
     if (_emojiAddedConnection) {
         disconnect(_emojiAddedConnection);
     }
     _emojiAddedConnection = connect(
-        &backendInstance.emojiRegistry(),
+        _emojiRegistry.data(),
         &EmojiRegistry::customEmojiAdded,
         this,
         [this](const QString& name) {
             if (!rankedEmojiPopup || !rankedEmojiPopup->isVisible()
-                || !backend || !ReactionUsageTracker::instance(backend->networkSession().host())
+                || !_emojiRegistry || !channel
+                || !ReactionUsageTracker::instance(channel->storage.serverEndpoint())
                         .topNames(RankedEmojiCapacity)
                         .contains(name)) {
                 return;
@@ -389,25 +396,8 @@ void OutgoingPostCreator::init(Backend& backendInstance,
                 positionRankedEmojiPopup();
             });
         });
-	channel = &channelInstance;
 	chatLogWidget = &chatLogWidgetInstance;
 
-    auto& attachmentUploads =
-        AttachmentUploadService::instance(backendInstance);
-    connect(&attachmentUploads,
-            &AttachmentUploadService::changed,
-            this,
-            [this](const QString& uploadId) {
-        if (!attachmentList) {
-            return;
-        }
-        for (const OutgoingAttachmentItem& item : attachmentList->attachments()) {
-            if (item.id == uploadId) {
-                updateSendButtonState();
-                return;
-            }
-        }
-    });
 	attachmentParent = attachmentParentLayout;
 	statusLabel = &statusLabelInstance;
 	attachButton = &attachButtonInstance;
@@ -476,7 +466,11 @@ void OutgoingPostCreator::init(Backend& backendInstance,
 		editResidencyLease.reset();
 		setEditingVisual(false);
         suppressDraftPersistence = false;
-        discardPersistentDraft();
+        if (attachmentList) {
+            savePersistentDraftNow();
+        } else {
+            discardPersistentDraft();
+        }
 		emit postEditFinished();
 	});
 
@@ -502,8 +496,55 @@ void OutgoingPostCreator::init(Backend& backendInstance,
 	connect(addEmojiButton, &QPushButton::clicked,
             this, &OutgoingPostCreator::toggleEmbeddedEmojiPicker);
 
-	setEditingVisual(false);
-	updateSendButtonState();
+    setEditingVisual(false);
+    connect(&account, &Account::sessionChanged, this, &OutgoingPostCreator::bindSession);
+    bindSession(account.backend());
+    updateSendButtonState();
+}
+
+void OutgoingPostCreator::bindSession(Backend* session)
+{
+    if (backend == session && (session || !sessionEndingConnection_)) return;
+    ++sessionGeneration_;
+    disconnect(uploadConnection_);
+    disconnect(sessionEndingConnection_);
+    disconnect(sessionDestroyedConnection_);
+    uploadConnection_ = {};
+    sessionEndingConnection_ = {};
+    sessionDestroyedConnection_ = {};
+    backend = session;
+    if (embeddedEmojiPicker)
+        embeddedEmojiPicker->setContext(_emojiRegistry.data(), session);
+    if (!session) {
+        // The outbox owns ordinary sends. Only edits/polls can be waiting in
+        // this editor; preserve their exact retry snapshot on interruption.
+        if (outgoingPostData)
+            failSend(tr("Connection interrupted · retry after reconnect"));
+        updateSendButtonState();
+        return;
+    }
+    sessionEndingConnection_ = connect(session, &Backend::sessionEnding, this,
+                                      [this] { bindSession(nullptr); });
+    sessionDestroyedConnection_ = connect(session, &QObject::destroyed, this,
+                                         [this] { bindSession(nullptr); });
+    auto& uploads = AttachmentUploadService::instance(*session);
+    uploadConnection_ = connect(&uploads, &AttachmentUploadService::changed, this,
+        [this](const QString& uploadId) {
+            if (!attachmentList) return;
+            for (const auto& item : attachmentList->attachments()) {
+                if (item.id == uploadId) {
+                    updateSendButtonState();
+                    return;
+                }
+            }
+        });
+    // Local files in the unsent draft retain their IDs. Re-stage only files
+    // not handed to an in-flight edit/poll operation.
+    if (attachmentList && !outgoingPostData) {
+        for (const auto& item : attachmentList->attachments())
+            startAttachmentUpload(item.id, item.path);
+    }
+    updateSendButtonState();
 }
 
 OutgoingPostCreator::~OutgoingPostCreator()
@@ -551,8 +592,8 @@ void OutgoingPostCreator::onAttachButtonClick()
 
 void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 {
-	if (isCreatingPost()) {
-		qDebug() << "Post edit requested while creating post";
+	if (!repository_ || isCreatingPost()) {
+		qDebug() << "Post edit unavailable or already creating post";
 		emit postEditFinished();
 		return;
 	}
@@ -564,7 +605,7 @@ void OutgoingPostCreator::postEditInitiated(BackendPost& post)
     suppressDraftPersistence = true;
 	setProperty(PostProps::ReplyToPostId, QString());
 	postToEdit = &post;
-	editResidencyLease = PostRepository::instance(*backend).leasePost(post);
+	editResidencyLease = repository_->leasePost(post);
 	setPlainText(QuotedReplyFormat::stripFallback(post.message));
     suppressDraftPersistence = false;
 	setFocus();
@@ -624,29 +665,14 @@ bool OutgoingPostCreator::isEditingPost() const
 		|| (outgoingPostData && outgoingPostData->postToEdit);
 }
 
-static QString getStringInsideQuotes(const QString& str, int& nextPos)
-{
-	const int firstQuote = str.indexOf('"', nextPos);
-	if (firstQuote == -1) {
-		return QString();
-	}
-
-	const int lastQuote = str.indexOf('"', firstQuote + 1);
-	if (lastQuote == -1) {
-		return QString();
-	}
-
-	nextPos = lastQuote + 1;
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	return QStringRef(&str, firstQuote + 1, lastQuote - firstQuote - 1).toString();
-#else
-	QStringView view(str);
-	return view.sliced(firstQuote + 1, lastQuote - firstQuote - 1).toString();
-#endif
-}
-
 void OutgoingPostCreator::sendPostButtonAction()
 {
+    // Sending still requires a session. Leave the draft and any retry
+    // snapshot intact when the transport is absent.
+    if (!backend || !channel) {
+        setStatusLabelText(tr("Account is disconnected"));
+        return;
+    }
 #ifdef MATTERLEAST_VOICE_RECORDING
     if (voiceRecorder_ && (voiceRecorder_->active() || voiceRecorder_->finishing())) {
         return;
@@ -684,6 +710,10 @@ void OutgoingPostCreator::sendPostButtonAction()
 
 	const QString replyToPostId = property(PostProps::ReplyToPostId).toString();
 	if (message.startsWith("/poll")) {
+        if (attachmentList) {
+            setStatusLabelText(tr("Remove attachments before creating a poll"));
+            return;
+        }
 		if (!replyToPostId.isEmpty()) {
 			QMessageBox::warning(this, tr("Cannot quote poll"),
 			                     tr("Polls cannot be sent as quoted replies. Cancel the reply first."),
@@ -697,35 +727,15 @@ void OutgoingPostCreator::sendPostButtonAction()
 			return;
 		}
 
-		BackendNewPollData initialPollData;
-		int startPos = 6;
-		QString str = getStringInsideQuotes(message, startPos);
-		qDebug() << "got" << str << "pos" << startPos;
-
-		if (!str.isEmpty()) {
-			initialPollData.question = str;
-		}
-
-		str = getStringInsideQuotes(message, startPos);
-		while (!str.isEmpty()) {
-			initialPollData.options.push_back(str);
-			str = getStringInsideQuotes(message, startPos);
-		}
-
-		if (message.indexOf("--progress", startPos) != -1) {
-			initialPollData.showProgress = true;
-		}
-		if (message.indexOf("--anonymous", startPos) != -1) {
-			initialPollData.isAnonymous = true;
-		}
-		if (message.indexOf("--public-add-option", startPos) != -1) {
-			initialPollData.allowAddOptions = true;
-		}
+		const auto initialPollData = PostCreateService::parsePollCommand(
+            message, root_id, pollCommandTeamId());
 
 		auto* pollDialog = new NewPollDialog(this, initialPollData);
 		QPointer<NewPollDialog> pollDialogGuard(pollDialog);
-		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard] {
-			if (!pollDialogGuard) {
+		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard, message] {
+			if (!pollDialogGuard || !backend || outgoingPostData || postToEdit
+                || attachmentList || !property(PostProps::ReplyToPostId).toString().isEmpty()
+                || (!toPlainText().isEmpty() && toPlainText() != message)) {
 				return;
 			}
 			outgoingPostData = std::make_unique<OutgoingPostData>();
@@ -737,48 +747,37 @@ void OutgoingPostCreator::sendPostButtonAction()
 		return;
 	}
 
+    if (!postToEdit && !channel->storage.loginUser) {
+        setStatusLabelText(tr("Account is disconnected"));
+        return;
+    }
+
 	outgoingPostData = std::make_unique<OutgoingPostData>();
 	outgoingPostData->message = message;
 	outgoingPostData->postToEdit = postToEdit;
     outgoingPostData->rootId = root_id;
-	if (!outgoingPostData->postToEdit) {
-		outgoingPostData->replyToPostId = replyToPostId;
-		outgoingPostData->pendingPostId = backend->getLoginUser().id
-			+ QLatin1Char(':') + QString::number(QDateTime::currentMSecsSinceEpoch());
-	}
-	postToEdit = nullptr;
+    if (outgoingPostData->postToEdit) {
+        outgoingPostData->editWireMessage =
+            QuotedReplyFormat::fallbackPrefix(postToEdit->message) + message;
+    } else {
+        outgoingPostData->replyToPostId = replyToPostId;
+        if (root_id.isEmpty())
+            outgoingPostData->metadata = currentPostMetadata();
+        outgoingPostData->pendingPostId = outbox_ ? outbox_->newPendingPostId() : QString();
+    }
+    postToEdit = nullptr;
 
-	if (attachmentList) {
-        const QList<OutgoingAttachmentItem> items = attachmentList->attachments();
-        auto& uploads = AttachmentUploadService::instance(*backend);
-        for (const OutgoingAttachmentItem& item : items) {
-            outgoingPostData->attachmentPaths.push_back(item.path);
-            outgoingPostData->attachmentUploadIds.push_back(item.id);
-
-            const AttachmentUpload* upload = uploads.upload(item.id);
-            const QString readyFileId =
-                upload && upload->path == item.path
-                && upload->state == AttachmentUploadState::Ready
-                    ? upload->fileId
-                    : QString();
-            outgoingPostData->attachmentIds.push_back(readyFileId);
-
-            qCInfo(lcUploadTrace).nospace()
-                << "COMPOSER_SNAPSHOT itemId=" << item.id
-                << " file=" << item.path
-                << " uploadKnown=" << (upload != nullptr)
-                << " uploading="
-                << (upload && upload->state == AttachmentUploadState::Uploading)
-                << " fileId=" << readyFileId;
+    if (attachmentList) {
+        const auto& uploads = AttachmentUploadService::instance(*backend);
+        for (const auto& item : attachmentList->attachments()) {
+            const auto* upload = uploads.upload(item.id);
+            const QString fileId = upload && upload->channelId == channel->id
+                && upload->path == item.path && upload->state == AttachmentUploadState::Ready
+                ? upload->fileId : QString();
+            outgoingPostData->attachments.push_back({item.id, item.path, fileId});
         }
-		attachmentList->setDisableInput(true);
-	}
-
-    qCInfo(lcUploadTrace).nospace()
-        << "COMPOSER_SEND_START attachments="
-        << outgoingPostData->attachmentPaths.size()
-        << " rootId=" << outgoingPostData->rootId
-        << " replyTo=" << outgoingPostData->replyToPostId;
+        attachmentList->setDisableInput(true);
+    }
 
 	startSendPostSequence();
 }
@@ -810,9 +809,8 @@ void OutgoingPostCreator::setSendActivityText()
 
 	QString activityText;
     qsizetype remainingUploads = 0;
-    for (qsizetype i = 0; i < outgoingPostData->attachmentPaths.size(); ++i) {
-        if (i >= outgoingPostData->attachmentIds.size()
-            || outgoingPostData->attachmentIds.at(i).isEmpty()) {
+    for (const auto& attachment : outgoingPostData->attachments) {
+        if (attachment.fileId.isEmpty()) {
             ++remainingUploads;
         }
     }
@@ -832,218 +830,79 @@ void OutgoingPostCreator::setSendActivityText()
 
 void OutgoingPostCreator::prepareAndSendPost()
 {
-	if (!outgoingPostData) {
-		return;
-	}
-
-    while (outgoingPostData->attachmentIds.size()
-           < outgoingPostData->attachmentPaths.size()) {
-        outgoingPostData->attachmentIds.append(QString());
+    if (!outgoingPostData)
+        return;
+    if (!backend || !channel) {
+        failSend();
+        return;
     }
-    while (outgoingPostData->attachmentIds.size()
-           > outgoingPostData->attachmentPaths.size()) {
-        outgoingPostData->attachmentIds.removeLast();
-    }
-
-    QVector<qsizetype> missingIndexes;
-    missingIndexes.reserve(outgoingPostData->attachmentPaths.size());
-    for (qsizetype i = 0; i < outgoingPostData->attachmentPaths.size(); ++i) {
-        if (outgoingPostData->attachmentIds.at(i).isEmpty()) {
-            missingIndexes.push_back(i);
-        }
-    }
-
-    if (missingIndexes.isEmpty()) {
-        qCInfo(lcUploadTrace).nospace()
-            << "COMPOSER_UPLOADS_READY count="
-            << outgoingPostData->attachmentIds.size();
-        setSendActivityText();
+    if (!outgoingPostData->postToEdit || outgoingPostData->attachments.isEmpty()) {
         sendPost();
         return;
     }
-
-    qCInfo(lcUploadTrace).nospace()
-        << "COMPOSER_UPLOAD_RETRY_BATCH missing=" << missingIndexes.size()
-        << " total=" << outgoingPostData->attachmentPaths.size();
-
-    outgoingPostData->pendingUploadCount = missingIndexes.size();
-    outgoingPostData->uploadFailureText.clear();
-
     QPointer<OutgoingPostCreator> guard(this);
-    for (const qsizetype index : missingIndexes) {
-        const QString filePath = outgoingPostData->attachmentPaths.at(index);
-        qCInfo(lcUploadTrace).nospace()
-            << "COMPOSER_UPLOAD_RETRY index=" << index
-            << " file=" << filePath;
-        backend->uploadFile(
-            *channel,
-            filePath,
-            [guard, index](QString fileId, QString errorText) {
-                if (!guard || !guard->outgoingPostData
-                    || index < 0
-                    || index >= guard->outgoingPostData->attachmentIds.size()) {
-                    return;
-                }
-
-                qCInfo(lcUploadTrace).nospace()
-                    << "COMPOSER_UPLOAD_RETRY_RESULT index=" << index
-                    << " fileId=" << fileId
-                    << " error=" << errorText;
-
-                if (fileId.isEmpty()) {
-                    if (guard->outgoingPostData->uploadFailureText.isEmpty()) {
-                        guard->outgoingPostData->uploadFailureText =
-                            errorText.trimmed();
-                    }
-                } else {
-                    guard->outgoingPostData->attachmentIds[index] = fileId;
-                }
-
-                if (guard->outgoingPostData->pendingUploadCount > 0) {
-                    --guard->outgoingPostData->pendingUploadCount;
-                }
-
-                qsizetype uploadedCount = 0;
-                for (const QString& id : guard->outgoingPostData->attachmentIds) {
-                    if (!id.isEmpty()) {
-                        ++uploadedCount;
-                    }
-                }
-
-                if (guard->outgoingPostData->pendingUploadCount > 0) {
-                    guard->setStatusLabelText(
-                        guard->tr("Uploading attachments · %1 of %2 complete")
-                            .arg(uploadedCount)
-                            .arg(guard->outgoingPostData->attachmentPaths.size()));
-                    return;
-                }
-
-                for (const QString& id : guard->outgoingPostData->attachmentIds) {
-                    if (id.isEmpty()) {
-                        QString status = guard->tr(
-                            "Attachment upload failed · click Send to retry");
-                        if (!guard->outgoingPostData->uploadFailureText.isEmpty()) {
-                            status = guard->tr(
-                                "Attachment upload failed: %1 · click Send to retry")
-                                .arg(guard->outgoingPostData->uploadFailureText);
-                        }
-                        guard->failAttachmentUpload(status);
-                        return;
-                    }
-                }
-
-                guard->setSendActivityText();
-                guard->sendPost();
-            });
-    }
+    const auto generation = sessionGeneration_;
+    backend->attachmentUploads().resolveBatch(*channel, outgoingPostData->attachments, *this,
+        [guard, generation](QList<PendingAttachment> attachments, const QString& error) {
+            if (!guard || guard->sessionGeneration_ != generation || !guard->outgoingPostData)
+                return;
+            guard->outgoingPostData->attachments = std::move(attachments);
+            if (!error.isEmpty()) {
+                guard->failAttachmentUpload(guard->tr("Attachment upload failed: %1 · click Send to retry").arg(error));
+                return;
+            }
+            guard->setSendActivityText();
+            guard->sendPost();
+        });
 }
 
 void OutgoingPostCreator::sendPost()
 {
-	if (!outgoingPostData) {
-		return;
-	}
-
-    qCInfo(lcUploadTrace).nospace()
-        << "POST_SUBMIT attachmentPaths="
-        << outgoingPostData->attachmentPaths.size()
-        << " attachmentIds=" << outgoingPostData->attachmentIds
-        << " rootId=" << outgoingPostData->rootId
-        << " pendingPostId=" << outgoingPostData->pendingPostId;
-
-	const QString attachmentsLogStr(outgoingPostData->attachmentIds.isEmpty()
-	                                    ? "" : " (+attachments)");
-	QPointer<OutgoingPostCreator> guard(this);
-	auto& service = PostCreateService::instance(*backend);
-
-	if (outgoingPostData->postToEdit) {
-		qDebug() << "Send post edit" << attachmentsLogStr;
-		QString wireMessage = outgoingPostData->message;
-		const QString existingFallback =
-			QuotedReplyFormat::fallbackPrefix(outgoingPostData->postToEdit->message);
-		if (!existingFallback.isEmpty()) {
-			wireMessage.prepend(existingFallback);
-		}
-		service.editPost(outgoingPostData->postToEdit->id,
-		                 wireMessage,
-		                 outgoingPostData->attachmentIds,
-		                 [guard](BackendPost* post) {
-			if (!guard) {
-				return;
-			}
-			if (post) {
-				guard->finishSend(post->id);
-			} else {
-				guard->failSend();
-			}
-		});
-	} else if (outgoingPostData->pollData) {
-		service.submitPoll(*channel, *outgoingPostData->pollData,
-		                   [guard](bool success) {
-			if (!guard) {
-				return;
-			}
-			if (success) {
-				guard->finishSend();
-			} else {
-				guard->failSend();
-			}
-		});
-	} else {
-		qDebug() << "Send post" << attachmentsLogStr;
-		QJsonObject props;
-		QString wireMessage = outgoingPostData->message;
-		if (!outgoingPostData->replyToPostId.isEmpty()) {
-			props.insert(PostProps::ReplyToPostId, outgoingPostData->replyToPostId);
-
-			if (BackendPost* quotedPost = channel->postIdToPost.value(
-			        outgoingPostData->replyToPostId, nullptr)) {
-				wireMessage.prepend(QuotedReplyFormat::buildFallback(
-					quotedPost->id,
-					quotedPost->getDisplayAuthorName(),
-					quotedPost->message,
-					!quotedPost->files.empty()));
-			} else {
-				qWarning() << "Quoted reply target is not materialized:"
-				           << outgoingPostData->replyToPostId;
-			}
-		}
-        QList<PendingAttachment> pendingAttachments;
-        const qsizetype attachmentCount =
-            outgoingPostData->attachmentPaths.size();
-        pendingAttachments.reserve(attachmentCount);
-        for (qsizetype i = 0; i < attachmentCount; ++i) {
-            PendingAttachment attachment;
-            attachment.path = outgoingPostData->attachmentPaths.at(i);
-            if (i < outgoingPostData->attachmentUploadIds.size()) {
-                attachment.uploadId =
-                    outgoingPostData->attachmentUploadIds.at(i);
-            }
-            if (i < outgoingPostData->attachmentIds.size()) {
-                attachment.fileId =
-                    outgoingPostData->attachmentIds.at(i);
-            }
-            pendingAttachments.push_back(std::move(attachment));
-        }
-
-        const QString pendingPostId =
-            PendingPostService::instance(*backend).enqueue(
-                *channel,
-                wireMessage,
-                pendingAttachments,
-                outgoingPostData->rootId,
-                props,
-                outgoingPostData->pendingPostId);
+    if (!outgoingPostData)
+        return;
+    if (!backend || !channel) {
+        failSend();
+        return;
+    }
+    QPointer<OutgoingPostCreator> guard(this);
+    const auto generation = sessionGeneration_;
+    if (outgoingPostData->postToEdit) {
+        QList<QString> fileIds;
+        for (const auto& attachment : outgoingPostData->attachments)
+            fileIds.push_back(attachment.fileId);
+        backend->postCreator().editPost(outgoingPostData->postToEdit->id,
+            outgoingPostData->editWireMessage, fileIds, [guard, generation](BackendPost* post) {
+                if (!guard || guard->sessionGeneration_ != generation)
+                    return;
+                if (post)
+                    guard->finishSend(post->id);
+                else
+                    guard->failSend();
+            });
+    } else if (outgoingPostData->pollData) {
+        backend->postCreator().submitPoll(*channel, *outgoingPostData->pollData,
+            [guard, generation](bool success) {
+                if (!guard || guard->sessionGeneration_ != generation)
+                    return;
+                if (success)
+                    guard->finishSend();
+                else
+                    guard->failSend();
+            });
+    } else {
+        const QString pendingPostId = outbox_ ? outbox_->enqueueMessage(
+            *channel, outgoingPostData->message, outgoingPostData->attachments,
+            outgoingPostData->rootId, outgoingPostData->replyToPostId,
+            outgoingPostData->pendingPostId, outgoingPostData->metadata) : QString();
         if (pendingPostId.isEmpty()) {
             failSend();
             return;
         }
-
-        // The local outbox row is now the user's immediate acknowledgement.
-        // Release the composer before any network round trip; the outbox owns
-        // delivery/retry/correlation from this point on.
+        // The durable outbox owns upload/retry/correlation after admission.
+        if (outgoingPostData->rootId.isEmpty())
+            resetMessagePriority();
         finishSend(pendingPostId);
-	}
+    }
 }
 
 void OutgoingPostCreator::onDragEnterEvent(QDragEnterEvent* event)
@@ -1074,28 +933,6 @@ void OutgoingPostCreator::onDropEvent(QDropEvent* event)
 	createAttachmentList(files);
 }
 
-void OutgoingPostCreator::onPostReceived(BackendPost& post)
-{
-	if (!outgoingPostData) {
-		return;
-	}
-
-	if (outgoingPostData->postToEdit) {
-		if (post.id != outgoingPostData->postToEdit->id) {
-			return;
-		}
-	} else if (outgoingPostData->pollData) {
-		// Matterpoll's generated post has no composer correlation token. Its HTTP
-		// submit response is therefore the acknowledgement for this operation.
-		return;
-	} else if (outgoingPostData->pendingPostId.isEmpty()
-	           || post.pending_post_id != outgoingPostData->pendingPostId) {
-		return;
-	}
-
-	finishSend(post.id);
-}
-
 void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 {
 	if (!outgoingPostData) {
@@ -1111,20 +948,18 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	qCInfo(lcUploadTrace).nospace()
         << "COMPOSER_SEND_FINISH postId=" << confirmedPostId;
 
-#ifdef MATTERLEAST_VOICE_RECORDING
-    // The outbox has acknowledged the post. Do not delete the source file
-    // earlier: retrying a failed upload must retain its original path.
-    for (const QString& path : outgoingPostData->attachmentPaths) {
-        if (VoiceMessageRecorder::isOwnedVoiceFile(path)) {
-            QFile::remove(path);
-        }
+    if (wasEdit) {
+        releaseComposerAttachmentUploads();
+        for (const auto& attachment : outgoingPostData->attachments)
+            AttachmentUploadService::removeManagedLocalFile(attachment.path);
     }
-#endif
+    // Ordinary sends transfer generated files to the durable outbox; it
+    // releases them only after confirmation/cancellation is persisted.
 	outgoingPostData.reset();
 	editResidencyLease.reset();
 	sendFailed = false;
 
-    if (!wasEdit && backend && channel) {
+    if (!wasEdit && draftService && channel) {
         discardPersistentDraft();
     }
 
@@ -1220,6 +1055,9 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
                         << "COMPOSER_ATTACHMENT_ADDED itemId=" << itemId
                         << " file=" << path;
                     startAttachmentUpload(itemId, path);
+                    if (!suppressDraftPersistence) {
+                        syncInlineImageAttachmentReferences();
+                    }
                     schedulePersistentDraftSave();
                     emit previewAttachmentsChanged();
                 });
@@ -1233,12 +1071,9 @@ void OutgoingPostCreator::createAttachmentList(QStringList& files)
                     if (backend) {
                         AttachmentUploadService::instance(*backend).release(itemId);
                     }
-#ifdef MATTERLEAST_VOICE_RECORDING
-                    // Only our recorder's own files are disposable.
-                    if (VoiceMessageRecorder::isOwnedVoiceFile(path)) {
-                        QFile::remove(path);
-                    }
-#endif
+                    syncInlineImageAttachmentReferences(itemId);
+                    // The persisted draft may still reference this path until
+                    // autosave succeeds. Never unlink it before that boundary.
                     schedulePersistentDraftSave();
                     updateSendButtonState();
                     emit previewAttachmentsChanged();
@@ -1401,6 +1236,16 @@ void OutgoingPostCreator::updateSendButtonState()
 		attachButton->setToolTip(busyText.isEmpty() ? tooltipText : busyText);
 	}
 
+    if (!backend) {
+#ifdef MATTERLEAST_VOICE_RECORDING
+        if (!recording && !finishingVoice) {
+#endif
+            sendButtonEnabled = false;
+            tooltipText = tr("Account is offline");
+#ifdef MATTERLEAST_VOICE_RECORDING
+        }
+#endif
+    }
 	sendButton->setDisabled(!sendButtonEnabled);
 	sendButton->setToolTip(tooltipText);
 }
@@ -1408,7 +1253,7 @@ void OutgoingPostCreator::updateSendButtonState()
 #ifdef MATTERLEAST_VOICE_RECORDING
 bool OutgoingPostCreator::canOfferVoiceRecording() const
 {
-    return VoiceRecordingPolicy::canOfferMicrophone(
+    return backend && VoiceRecordingPolicy::canOfferMicrophone(
         !toPlainText().isEmpty(), attachmentList != nullptr,
         postToEdit != nullptr, outgoingPostData != nullptr)
         && !(voiceRecorder_ && (voiceRecorder_->active()
@@ -1637,15 +1482,15 @@ void OutgoingPostCreator::rebuildRankedEmojiButtons()
         static_cast<RankedEmojiFlowHost*>(rankedEmojiFlowHost.data());
     FlowLayout* layout = flowHost->flowLayout();
 
-    if (!backend) {
+    if (!_emojiRegistry || !channel) {
         return;
     }
 
     const QStringList rankedNames =
-        ReactionUsageTracker::instance(backend->networkSession().host()).topNames(RankedEmojiCapacity);
+        ReactionUsageTracker::instance(channel->storage.serverEndpoint()).topNames(RankedEmojiCapacity);
     const QStringList names =
         RankedEmojiPresentation::renderableNames(
-            backend->emojiRegistry(), rankedNames)
+            *_emojiRegistry, rankedNames)
             .mid(0, RankedEmojiCapacity);
 
     // Custom emoji can become available asynchronously just after startup.
@@ -1677,7 +1522,7 @@ void OutgoingPostCreator::rebuildRankedEmojiButtons()
         emojiButton->setCursor(Qt::PointingHandCursor);
 
         if (!RankedEmojiPresentation::configureButton(
-                backend->emojiRegistry(), *emojiButton, name)) {
+                *_emojiRegistry, *emojiButton, name)) {
             delete emojiButton;
             continue;
         }
@@ -1763,12 +1608,12 @@ void OutgoingPostCreator::toggleEmbeddedEmojiPicker()
 
 void OutgoingPostCreator::ensureEmbeddedEmojiPicker()
 {
-    if (embeddedEmojiPicker || !backend || !rankedEmojiPickerReveal) {
+    if (embeddedEmojiPicker || !_emojiRegistry || !rankedEmojiPickerReveal) {
         return;
     }
 
-    auto* picker =
-        new EmojiPickerWidget(*backend, rankedEmojiPickerReveal);
+    auto* picker = new EmojiPickerWidget(rankedEmojiPickerReveal);
+    picker->setContext(_emojiRegistry.data(), backend);
     embeddedEmojiPicker = picker;
     picker->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
@@ -2121,7 +1966,7 @@ bool OutgoingPostCreator::event(QEvent* event)
 
 void OutgoingPostCreator::schedulePersistentDraftSave()
 {
-    if (suppressDraftPersistence || !draftSaveTimer || !backend || !channel
+    if (suppressDraftPersistence || !draftSaveTimer || !draftService || !channel
         || isEditingPost()) {
         return;
     }
@@ -2130,33 +1975,30 @@ void OutgoingPostCreator::schedulePersistentDraftSave()
 
 void OutgoingPostCreator::savePersistentDraftNow()
 {
-    if (suppressDraftPersistence || !backend || !channel || isEditingPost()) {
+    if (suppressDraftPersistence || !draftService || !channel || isEditingPost()) {
         return;
     }
 
-    auto& drafts = DraftService::instance(*backend);
+    auto& drafts = *draftService;
     const QString message = toPlainText();
     const QString replyToPostId =
         property(PostProps::ReplyToPostId).toString();
+    QStringList attachmentPaths;
+    for (const auto& item : previewAttachments()) {
+        attachmentPaths.push_back(item.path);
+    }
     if (!activeRecoveredDraftKey.isEmpty()) {
-        QStringList attachmentPaths;
-        if (attachmentList) {
-            for (const OutgoingAttachmentItem& item : attachmentList->attachments()) {
-                attachmentPaths.push_back(item.path);
-            }
-        }
         drafts.updateRecoveredDraft(
-            activeRecoveredDraftKey, message, replyToPostId,
-            attachmentPaths);
+            activeRecoveredDraftKey, message, replyToPostId, attachmentPaths);
     } else {
         drafts.updateDraft(
-            channel->id, root_id, message, replyToPostId);
+            channel->id, root_id, message, replyToPostId, attachmentPaths);
     }
 }
 
 void OutgoingPostCreator::flushPersistentDraft()
 {
-    if (!backend || !channel || isEditingPost()) {
+    if (!draftService || !channel || isEditingPost()) {
         return;
     }
 
@@ -2166,7 +2008,7 @@ void OutgoingPostCreator::flushPersistentDraft()
     }
 
     if (activeRecoveredDraftKey.isEmpty()) {
-        DraftService::instance(*backend).flushDraft(channel->id, root_id);
+        draftService->flushDraft(channel->id, root_id);
     }
 }
 
@@ -2175,8 +2017,8 @@ void OutgoingPostCreator::discardPersistentDraft()
     if (draftSaveTimer) {
         draftSaveTimer->stop();
     }
-    if (backend && channel) {
-        auto& drafts = DraftService::instance(*backend);
+    if (draftService && channel) {
+        auto& drafts = *draftService;
         if (!activeRecoveredDraftKey.isEmpty()) {
             drafts.removeDraftByKey(activeRecoveredDraftKey);
             activeRecoveredDraftKey.clear();
@@ -2188,7 +2030,7 @@ void OutgoingPostCreator::discardPersistentDraft()
 
 void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 {
-    if (!backend || !channel || isEditingPost() || outgoingPostData) {
+    if (!draftService || !channel || isEditingPost() || outgoingPostData) {
         return;
     }
 
@@ -2199,7 +2041,7 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
     flushPersistentDraft();
 
     DraftEntry draft;
-    auto& drafts = DraftService::instance(*backend);
+    auto& drafts = *draftService;
     const bool requestedRecovered = !draftKey.isEmpty();
     const bool found = requestedRecovered
         ? drafts.findDraftByKey(draftKey, draft)
@@ -2216,13 +2058,19 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
     activeRecoveredDraftKey =
         found && draft.isRecovered() ? draft.key() : QString();
     if (found) {
-        setPlainText(draft.message);
-        setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
-        moveCursor(QTextCursor::End);
-        if (draft.isRecovered() && !draft.attachmentPaths.isEmpty()) {
+        QStringList attachmentIds;
+        if (!draft.attachmentPaths.isEmpty()) {
             QStringList paths = draft.attachmentPaths;
             createAttachmentList(paths);
+            for (const auto& item : previewAttachments()) {
+                attachmentIds.push_back(item.id);
+            }
         }
+        // Upload IDs are session/editor-scoped. Rebind restored inline markup
+        // to newly staged IDs using its persisted attachment ordering.
+        setPlainText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
+        setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
+        moveCursor(QTextCursor::End);
     } else {
         clear();
         setProperty(PostProps::ReplyToPostId, QString());

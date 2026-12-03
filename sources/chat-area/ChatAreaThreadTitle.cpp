@@ -63,10 +63,9 @@ void ChatArea::updateThreadWindowTitle()
 void ChatArea::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    backend.setTypingViewVisible(this, channel.id, root_id, true);
+    setSessionViewVisible(session(), true);
     updateTypingOverlay();
     focusComposer();
-    if (timelineRecoveryPending) requestTimelineRecovery();
 
     if (!isThread) {
         return;
@@ -98,7 +97,7 @@ void ChatArea::showEvent(QShowEvent* event)
 
 void ChatArea::hideEvent(QHideEvent* event)
 {
-    backend.setTypingViewVisible(this, channel.id, root_id, false);
+    setSessionViewVisible(session(), false);
     setTypingOverlayVisible(false, true);
     QWidget::hideEvent(event);
 }

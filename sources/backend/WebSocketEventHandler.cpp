@@ -30,13 +30,8 @@
 #include <QDateTime>
 #include <QTimer>
 #include "Backend.h"
-#include "PostRepository.h"
-#include "DraftService.h"
-#include "SidebarService.h"
-#include "FollowingModel.h"
 #include "ThreadFollowService.h"
 #include "Storage.h"
-#include "UserProfileService.h"
 #include "types/BackendTeam.h"
 #include "log.h"
 
@@ -77,9 +72,7 @@ void WebSocketEventHandler::handleEvent (const ChannelViewedEvent& event)
 	QString channelName = channel ? channel->name : event.channelId;
 
 	if (channel) {
-		PostRepository::instance(backend).recordChannelOpened(channel->id);
-        SidebarService::instance(backend).applyServerChannelViewed(
-            *channel, channel->last_post_at);
+        emit backend.serverChannelViewed(*channel, channel->last_post_at);
 		emit channel->onViewed ();
 		emit backend.onChannelViewed (*channel);
 	}
@@ -91,14 +84,13 @@ void WebSocketEventHandler::handleEvent(const MultipleChannelsViewedEvent& event
         return;
     }
 
-    auto& sidebar = SidebarService::instance(backend);
     for (auto it = event.channelTimes.cbegin(); it != event.channelTimes.cend(); ++it) {
         BackendChannel* channel = storage.getChannelById(it.key());
         if (!channel) {
             continue;
         }
 
-        sidebar.applyServerChannelViewed(*channel, it.value());
+        emit backend.serverChannelViewed(*channel, it.value());
 
         // Keep the existing semantic fan-out used by FollowingModel and other
         // consumers. Do not call recordChannelOpened(): a read action performed
@@ -124,15 +116,14 @@ void WebSocketEventHandler::handlePostUnreadEvent(
     if (channelId.isEmpty() || !storage.getChannelById(channelId)) {
         return;
     }
-    SidebarService::instance(backend).applyServerPostUnread(channelId, data);
-    FollowingModel::instance(backend).refresh();
+    emit backend.serverPostUnread(channelId, data);
 }
 
 void WebSocketEventHandler::handleDraftEvent(
     const QJsonObject& data,
     bool deleted)
 {
-    DraftService::instance(backend).applyRemoteDraftEvent(data, deleted);
+    emit backend.serverDraftChanged(data, deleted);
 }
 
 void WebSocketEventHandler::handleEvent(const ThreadUpdatedEvent& event)
@@ -145,10 +136,7 @@ void WebSocketEventHandler::handleEvent(const ThreadUpdatedEvent& event)
         return;
     }
 
-    // FollowingModel owns the canonical CRT snapshot/reconciliation logic.
-    // Coalesce server thread-state invalidations rather than duplicating that
-    // state machine in the websocket layer.
-    FollowingModel::instance(backend).noteThreadUpdated();
+    emit backend.serverThreadStateChanged();
 }
 
 void WebSocketEventHandler::handleEvent(const ThreadFollowChangedEvent& event)
@@ -175,17 +163,12 @@ void WebSocketEventHandler::handleEvent(const ThreadReadChangedEvent& event)
         return;
     }
 
-    // Mattermost emits this event for one thread, all threads in a channel,
-    // or all threads in a team. FollowingModel owns the canonical CRT snapshot
-    // and local manual-unread gating, so treat every form as one coalesced
-    // server-state invalidation instead of duplicating counter mutations here.
-    FollowingModel::instance(backend).noteThreadUpdated();
+    // A read change may cover one thread, a channel or a team.
+    emit backend.serverThreadStateChanged();
 }
 
 void WebSocketEventHandler::handleEvent (const PostEvent& event)
 {
-    auto& repository = PostRepository::instance(backend);
-
     // A posted event includes the IDs of all mentioned users, not a boolean
     // scoped to this websocket client. In particular, "[]" and a mention of
     // someone else must never create Attention for the logged-in user.
@@ -242,7 +225,7 @@ void WebSocketEventHandler::handleEvent (const PostEvent& event)
 	// Always record the resident observation so an older in-flight HTTP
 	// response cannot overwrite this event. PostRepository applies disk admission
 	// independently and persists only recently opened channels.
-	repository.cachePostObject(resolvedPost);
+	emit backend.serverPostBodyObserved(resolvedPost);
 
     BackendChannel* channel = storage.getChannelById(event.channelId);
     if (!channel) {
@@ -274,63 +257,7 @@ void WebSocketEventHandler::handleEvent (const PostEvent& event)
 void WebSocketEventHandler::deliverPost(const QString& channelId,
                                         const QJsonObject& postObject)
 {
-    BackendChannel* channel = storage.getChannelById(channelId);
-    if (!channel) {
-        return;
-    }
-
-    auto& repository = PostRepository::instance(backend);
-
-	// Timeline edge metadata must advance even when the channel is outside the
-	// resident-body admission horizon. last_post_at includes replies, while the
-	// root-only chat timeline uses last_root_post_at as its freshness marker.
-	const uint64_t createAt = postObject.value(QStringLiteral("create_at"))
-		.toVariant().toULongLong();
-	channel->last_post_at = std::max(channel->last_post_at, createAt);
-	const QString rootId = postObject.value(QStringLiteral("root_id")).toString();
-	if (rootId.isEmpty()) {
-		channel->last_root_post_at = std::max(channel->last_root_post_at, createAt);
-	}
-
-    // BackendChannel::addPost() returns an existing instance for duplicate
-    // identities. A reliable WebSocket replay must not turn that existing post
-    // into a fresh backend notification, even when the channel is memory-cold.
-    const QString postId = postObject.value(QStringLiteral("id")).toString();
-    if (!postId.isEmpty() && channel->postIdToPost.contains(postId)) {
-        LOG_DEBUG("Suppressing duplicate WebSocket posted event: channel="
-                  << channelId << " post=" << postId);
-        return;
-    }
-
-	// A detached/docked thread can remain visible while its parent channel is no
-	// longer Backend::currentChannel and its channel-open horizon has expired.
-	// ThreadPostSource already leases its root post for exactly that lifetime.
-	// Admit replies to such a leased root without turning the entire cold channel
-	// into a resident working set.
-	const bool openThreadReply = !rootId.isEmpty()
-		&& repository.isPostLeased(channelId, rootId);
-	if (!repository.shouldRetainChannelInMemory(channelId) && !openThreadReply) {
-		// Global unread/mention/desktop-notification consumers still need the
-		// event, but an inactive cold channel must not gain a durable BackendPost.
-		// Backend::onNewPost is currently a same-thread direct signal, so this
-		// transient object is valid for the complete synchronous fan-out.
-		BackendPost transientPost(postObject, storage);
-		LOG_DEBUG ("Transient post in cold channel '" << channel->getTeamAndChannelName()
-		           << "' by " << transientPost.getDisplayAuthorName() << ": "
-		           << transientPost.message);
-		emit backend.onNewPost (*channel, transientPost);
-		return;
-	}
-
-	BackendPost* post = channel->addPost(postObject);
-    if (!post) {
-        return;
-    }
-
-	LOG_DEBUG ("Post in '" << channel->getTeamAndChannelName() << "' by " << post->getDisplayAuthorName() << ": " << post->message);
-
-	emit channel->onNewPost (*post);
-	emit backend.onNewPost (*channel, *post);
+    emit backend.serverPostReady(channelId, postObject);
 }
 
 void WebSocketEventHandler::drainPendingDirectPosts(BackendChannel& channel)
@@ -349,10 +276,7 @@ void WebSocketEventHandler::drainPendingDirectPosts(BackendChannel& channel)
 
 void WebSocketEventHandler::handleEvent (const PostEditedEvent& event)
 {
-	auto& repository = PostRepository::instance(backend);
-	// See PostEvent: resident causality is unconditional; durable admission is
-	// decided inside PostRepository.
-	repository.cachePostObject(event.postObject);
+    emit backend.serverPostBodyObserved(event.postObject);
 
     if (event.postObject.value(QStringLiteral("type")).toString() == QLatin1String("custom_calls")
         && event.postObject.value(QStringLiteral("props")).toObject()
@@ -361,44 +285,14 @@ void WebSocketEventHandler::handleEvent (const PostEditedEvent& event)
                                    event.postObject.value(QStringLiteral("id")).toString());
     }
 
-	BackendTeam* team = storage.getTeamById (event.teamId);
-	QString teamName = team ? team->name : event.teamId;
-
-	BackendChannel* channel = storage.getChannelById (event.channelId);
-
-	if (!channel) {
-		return;
-	}
-
-	const QString postId = event.postObject.value(QStringLiteral("id")).toString();
-	if (!repository.shouldRetainChannelInMemory(event.channelId)
-		&& !channel->postIdToPost.contains(postId)) {
-		return;
-	}
-
-	QString channelName = channel ? channel->name : event.channelId;
-
-	//temporary post object. Used only to apply it's properties to the existing post, after edit
-	BackendPost post (event.postObject, storage);
-
-	channel->editPost (post);
-
-#if 0
-	BackendPost* post = channel->addPost (event.postObject);
-
-	LOG_DEBUG ("Post edited in  '" << teamName << "' : '" << channelName << "' by " << post->getDisplayAuthorName() << ": " << post->message);
-	if (channel) {
-		emit channel->onNewPost (*post);
-		emit backend.onNewPost (*channel, *post);
-	}
-#endif
+    emit backend.serverPostEdited(event.channelId, event.postObject);
 }
 
 void WebSocketEventHandler::handleEvent (const PostDeletedEvent& event)
 {
 	// Invalidations are never admission-gated: a cold channel may still have a
 	// previously cached row that is now known to be stale.
-	PostRepository::instance(backend).invalidateCachedPost(event.postId);
+	emit backend.serverPostBodyInvalidated(event.postId);
     emit backend.callPostEnded(event.channelId, event.postId);
 
 	BackendChannel* channel = storage.getChannelById (event.channelId);
@@ -408,8 +302,8 @@ void WebSocketEventHandler::handleEvent (const PostDeletedEvent& event)
 
 	if (channel) {
 		channel->deletePost(event.postId);
-        SidebarService::instance(backend).reconcileDeletedUnreadPost(
-            channel->id, event.createAt, event.authorId, !event.rootId.isEmpty());
+        emit backend.serverPostDeleted(
+            event.channelId, event.createAt, event.authorId, !event.rootId.isEmpty());
 	}
 }
 
@@ -418,7 +312,7 @@ void WebSocketEventHandler::handleEvent (const PostReactionAddedEvent& event)
 {
 	// Reaction events do not contain a lossless full post object. Invalidate the
 	// durable snapshot rather than persisting reaction metadata known to be stale.
-	PostRepository::instance(backend).invalidateCachedPost(event.postId);
+	emit backend.serverPostBodyInvalidated(event.postId);
 
 	BackendChannel* channel = storage.getChannelById (event.channelId);
 
@@ -433,7 +327,7 @@ void WebSocketEventHandler::handleEvent (const PostReactionAddedEvent& event)
 
 void WebSocketEventHandler::handleEvent (const PostReactionRemovedEvent& event)
 {
-	PostRepository::instance(backend).invalidateCachedPost(event.postId);
+	emit backend.serverPostBodyInvalidated(event.postId);
 
 	BackendChannel* channel = storage.getChannelById (event.channelId);
 
@@ -516,17 +410,10 @@ void WebSocketEventHandler::handleEvent (const UserUpdatedEvent& event)
 		LOG_DEBUG ("User updated: new user " << event.userID());
 		user = storage.addUser (event.userObject);
 	} else {
-		const uint64_t previousPictureVersion = user->last_picture_update;
-		const bool avatarWasLoaded = !user->avatar.isNull();
-
 		QString updatedPropertiesString;
 		user->updateFrom (BackendUser (event.userObject), updatedPropertiesString);
 		LOG_DEBUG ("User updated: existing user " << user->getDisplayName()
 		           << ". Modified properties:\n" << updatedPropertiesString);
-
-		if (avatarWasLoaded && previousPictureVersion != user->last_picture_update) {
-			UserProfileService::instance(backend).ensureAvatar(*user);
-		}
 	}
 
 	if (!user) {
@@ -554,7 +441,10 @@ void WebSocketEventHandler::handleEvent (const UserAddedToChannelEvent& event)
 
 	if (team && !channel) { //new channel
 		backend.retrieveChannel (*team, event.channelId);
-	}
+	} else if (team && channel && storage.loginUser && event.userId == storage.loginUser->id
+               && storage.confirmChannelMembership(channel->id)) {
+        emit team->onNewChannel(*channel);
+    }
 
     if (channel && channel->member_count >= 0) {
         ++channel->member_count;

@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include "NotificationTarget.h"
 
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
 #include <QMap>
@@ -15,23 +16,10 @@
 
 class QSystemTrayIcon;
 class QWidget;
+class QTimer;
+class QSoundEffect;
 
 namespace Mattermost {
-
-struct NotificationTarget {
-    QString channelId;
-    QString postId;
-    QString rootId;
-    QString callId = {};
-    // The exact originating connection; QPointer invalidates delayed clicks
-    // when that session disappears, even if its remote IDs are reused.
-    QPointer<QObject> accountSession;
-
-    bool isValid() const
-    {
-        return accountSession && !channelId.isEmpty() && !postId.isEmpty();
-    }
-};
 
 class NotificationManager : public QObject {
     Q_OBJECT
@@ -43,6 +31,7 @@ public:
     void closeIncomingCall(QObject& accountSession, const QString& callId);
     void clearAccountSession(QObject& accountSession);
     void requestTaskbarAttention(QWidget& window);
+    void setRinging(bool ringing);
 
 signals:
     void activated(const NotificationTarget& target);
@@ -69,6 +58,8 @@ private:
 
     QSystemTrayIcon& trayIcon;
     NotificationTarget fallbackTarget;
+    QTimer* ringtoneTimer_ = nullptr;
+    QSoundEffect* ringtone_ = nullptr;
 };
 
 } // namespace Mattermost

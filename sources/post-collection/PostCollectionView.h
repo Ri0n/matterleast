@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointer>
 
 #include <memory>
 #include <vector>
@@ -18,6 +19,7 @@ class QToolButton;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -30,9 +32,9 @@ class ThemeIconButton;
  *
  * Saved/Recent Mentions/Search entries own endpoint snapshots, Drafts owns
  * local synthetic snapshots, and all modes keep their original channel/thread
- * identity without becoming a fake BackendChannel timeline. Pinned mode borrows
- * the current channel's authoritative pinned-post objects; LongListWidget only
- * virtualizes collection presentation in all modes.
+ * identity without becoming a fake BackendChannel timeline. Pinned mode shares
+ * the channel's pinned-post snapshots; LongListWidget only virtualizes the
+ * collection presentation in all modes.
  *
  * Collection snapshots use shared ownership because LongListWidget destroys
  * evicted row widgets with deleteLater(). A materialized PostWidget therefore
@@ -51,11 +53,11 @@ public:
         Pinned,
     };
 
-    explicit PostCollectionView(Backend& backend, Mode mode, QWidget* parent = nullptr);
+    explicit PostCollectionView(Account& account, Mode mode, QWidget* parent = nullptr);
     ~PostCollectionView() override;
 
     Mode viewMode() const { return mode; }
-    Backend& backendInstance() const { return backend; }
+    Account* account() const;
 
     void activateSaved();
     void activateDrafts();
@@ -72,6 +74,7 @@ public:
     }
 
 signals:
+    void networkAvailabilityChanged(bool available);
     void postActivated(const QString& postId);
     void draftActivated(const QString& channelId,
                         const QString& rootId,
@@ -80,6 +83,7 @@ signals:
 private:
     class CollectionList;
 
+    void bindSession(Backend* session);
     void buildUi();
     void rebuildSearchScopes(const QString& preferredTeamId);
     void configureSearchCompletions();
@@ -100,7 +104,9 @@ private:
     void unpinPost(const QString& postId, QAbstractButton* button);
     void updateStatus();
 
-    Backend& backend;
+    QPointer<Account> _account;
+    QPointer<Backend> session_;
+    QObject* sessionConnections_ = nullptr;
     Mode mode;
     CollectionList* list = nullptr;
     QLabel* statusLabel = nullptr;
@@ -112,8 +118,7 @@ private:
     QLabel* _titleLabel = nullptr;
     ThemeIconButton* _refreshButton = nullptr;
 
-    std::vector<std::shared_ptr<BackendPost>> ownedPosts;
-    std::vector<BackendPost*> posts;
+    std::vector<std::shared_ptr<BackendPost>> posts;
     QSet<QString> postIds;
     QHash<QString, QString> draftKeyByPostId;
     QSet<QString> recoveredDraftPostIds;
@@ -130,6 +135,7 @@ private:
     int nextPage = 0;
     bool loading = false;
     bool serverHasMore = false;
+    bool retryPage_ = false;
 
     static constexpr int PageSize = 10;
 };

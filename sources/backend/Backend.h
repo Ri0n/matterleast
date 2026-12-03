@@ -25,6 +25,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -42,13 +43,11 @@
 #include "backend/types/BackendLoginData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
-#include "backend/emoji/EmojiRegistry.h"
 #include "backend/WebSocketConnector.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/Storage.h"
 #include "backend/ServerDialogsMap.h"
 #include "backend/RequestTracker.h"
-#include "backend/TypingActivityState.h"
 
 class QJsonObject;
 
@@ -56,11 +55,21 @@ namespace Mattermost {
 
 struct BackendNewPollData;
 
+class AttachmentUploadService;
+class PostCreateService;
+
 class Backend: public QObject
 {
     Q_OBJECT
 public:
 	explicit Backend (QObject *parent = nullptr);
+    // The composing owner supplies retained Storage; Backend has
+    // no dependency on the type or lifetime policy of that owner.
+    Backend(QObject* parent, std::shared_ptr<Storage> sharedStorage, QString expectedIdentity);
+    // End the session while preserving the externally supplied data store.
+    void suspendSession();
+    // Terminal shutdown: the object may await deleteLater but cannot start work.
+    void retire();
     ~Backend() override;
 
 	bool autoLoginEnabled ();
@@ -76,6 +85,10 @@ public:
 
 	//login to server (/users/login)
 	void login (const BackendLoginData& loginData, std::function<void(const QString&)> callback);
+    // Retry transient failures of a previously saved session token. Explicit
+    // credential submission uses the one-shot login API above.
+    void restoreLogin(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
 
     // Cancel an unfinished startup login without affecting stored credentials.
     void cancelPendingLogin();
@@ -93,6 +106,7 @@ public:
 	//get user's preferences (/users/{user_id}/preferences)
 	void retrieveUserPreferences ();
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
+    void setPostSaved(const QString& postId, bool saved);
 
 	void updateUserPreferences (const BackendUserPreferences& preferences);
 	void deleteUserPreferences (const BackendUserPreferences& preferences);
@@ -121,12 +135,6 @@ public:
 	//get all users (/users?per_page=200&page=pageIdx);
 	void retrieveAllUsers ();
 
-	//get user's avatar image (/users/userID/image). Emits BackendUser::onAvatarChanged
-	void retrieveUserAvatar (const QString& userID);
-
-	//get file (files/fileID)
-	void retrieveFile (const QString& fileID, std::function<void(const QByteArray&)> callback);
-
 	//get own teams (/users/me/teams)
 	void retrieveOwnTeams (std::function<void(BackendTeam&)> callback);
 
@@ -144,10 +152,12 @@ public:
 
 	//get one page of public channels for a team (/teams/{team_id}/channels)
 	void retrieveTeamPublicChannelsPage(QString teamID, int page, int perPage,
-	                                    std::function<void(QJsonArray)> callback);
+	                                    std::function<void(QJsonArray)> callback,
+                                        std::function<void()> failed = {});
 	//search channels in a team without preloading the public channel directory
 	void searchTeamPublicChannels(QString teamID, QString term,
-	                              std::function<void(QJsonArray)> callback);
+	                              std::function<void(QJsonArray)> callback,
+                                  std::function<void()> failed = {});
 
     // Get member counts for multiple channels in one request
     // (/channels/stats/member_count), matching Mattermost's Browse Channels UI.
@@ -156,6 +166,9 @@ public:
 
     // The account-wide catalog includes team channels and canonical DM/GM.
     void retrieveOwnChannelMemberships();
+    // Fetch the authenticated user's per-channel member/read metadata.
+    // Consumers own interpretation; a partial page never escapes.
+    void fetchChannelMemberships(std::function<void(bool, const QJsonArray&)> callback);
 
 	//get multiple team members (/teams/{teamID}/members)
 	void retrieveTeamMembers (BackendTeam& team, int page = 0);
@@ -165,7 +178,9 @@ public:
 
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
-	                     std::function<void(BackendChannel&)> callback = {});
+	                     std::function<void(BackendChannel&)> callback = {},
+                             bool membershipKnown = true);
+    void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
 	//get posts in a channel (/channels/{channel_id}/posts)
@@ -214,6 +229,7 @@ public:
 	// pin/unpin a post (/posts/{post_id}/pin, /posts/{post_id}/unpin)
 	void pinPost(const QString& postID, const QString& channelID);
 	void unpinPost(const QString& postID, const QString& channelID);
+    void setPostPinned(const QString& postId, const QString& channelId, bool pinned);
 
 	//add a poll (/actions/dialogs/submit /plugins/com.github.matterpoll.matterpoll/api/v1/polls/create)
 	void addPoll (BackendChannel& channel, const BackendNewPollData& pollData);
@@ -221,9 +237,12 @@ public:
 	//add/remove the logged-in user's reaction
 	void addPostReaction(const QString& postID, const QString& emojiName);
 	void removePostReaction(const QString& postID, const QString& emojiName);
+    // Pickers ensure a reaction exists; clicking a reaction chip toggles it.
+    enum class ReactionAction { EnsureAdded, Toggle };
+    void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
 
 	//send a post action (/posts/{post_id}/actions/{action})
-	void sendPostAction (const BackendPost& post, const QString& action);
+	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(
@@ -270,10 +289,16 @@ public:
     // Report failures and update canonical membership before completing.
     void addChannelMember(BackendChannel& channel, const QString& userId,
                           StatusUpdateResult callback);
+    // Sequential validated mutations. The receiver controls submission lifetime;
+    // retiring it stops the unsent suffix, not the already submitted request.
+    void addChannelMembers(BackendChannel& channel, QStringList userIds,
+                           QObject& receiver, std::function<void(const QString&)> added,
+                           StatusUpdateResult finished);
 
 	//add a user to a channel (/channels/{channel_id}/members)
 	void addUserToChannel (const BackendChannel& channel, const QString& userID,
-	                       std::function<void()> callback = {});
+	                       std::function<void()> callback = {},
+                               std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
 	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
@@ -296,45 +321,34 @@ public:
 
 	const BackendUser& getLoginUser () const;
 
-	void setCurrentChannel (BackendChannel& channel);
-
-	BackendChannel* getCurrentChannel () const;
-
     WebSocketConnector::ConnectionState webSocketConnectionState() const;
     void retryWebSocketConnectionNow();
     void probeWebSocketConnection();
+    // Platform connectivity hints are not proof that the server is reachable.
+    void onNetworkChanged();
     // Refresh HTTP-backed projections only after the connection controller has
     // verified a lossless Mattermost event replay.
     void reconcileAfterReliableReplay();
+    // Recover an authenticated stream whose event backlog is no longer available.
+    void reconcileAfterEventGap();
 
-    // Register only visible, active chat surfaces; inactive tabs never accumulate typing.
-    void setTypingViewVisible(QObject* view, const QString& channelId,
-                              const QString& parentId, bool visible);
-
-    // Transient typing activity, keyed independently for channel and thread.
+    // Protocol events, independent of presentation or subscription.
     void noteUserTyping(const QString& channelId, const QString& parentId,
                         const QString& userId);
     void noteUserPosted(const QString& channelId, const QString& parentId,
                         const QString& userId);
-    QStringList typingUsers(const QString& channelId, const QString& parentId) const;
     void publishUserTyping(const QString& channelId, const QString& parentId,
                            int channelMemberCount);
-
-	// A DM/GM has no intrinsic team, but actions and slash commands on older
-	// Mattermost servers still require the team from which the conversation was
-	// opened. Keep that UI execution context separate from BackendChannel::team.
-	void setCurrentTeamContextId(const QString& teamId) { currentTeamContextId = teamId; }
-	const QString& getCurrentTeamContextId() const { return currentTeamContextId; }
 
 	Storage& getStorage ();
 
     // Account-scoped transport. Ordinary services reuse this manager/queue;
     // independently cancellable services own a connector bound to the session.
     HTTPConnector& httpTransport() { return httpConnector; }
+    AttachmentUploadService& attachmentUploads();
+    PostCreateService& postCreator();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
-    EmojiRegistry& emojiRegistry() { return _emojiRegistry; }
-    const EmojiRegistry& emojiRegistry() const { return _emojiRegistry; }
     const QString& serverDomain() const { return loginData.domain; }
     QString callsConnectionId() const { return webSocketConnector.connectionId(); }
     QString serverVersion() const { return webSocketConnector.serverVersion(); }
@@ -356,12 +370,8 @@ public:
 	//retrieve list of users that have any relation with logged in user
 	void retrieveKnownUsers(std::function<void()> callback);
 
-    /**
-     * Offer raw websocket ephemeral data to synchronous transient UI handlers.
-     * Returns true only when a handler accepts it; unhandled text falls back
-     * to the regular ephemeral notification.
-     */
-    bool handleEphemeralMessage(const QJsonObject& data);
+    // Decode the websocket payload and publish the protocol event.
+    void handleEphemeralMessage(const QJsonObject& data);
 signals:
 
 	/**
@@ -375,6 +385,21 @@ signals:
 	 * @param channel channel
 	 */
 	void onChannelViewed (const BackendChannel& channel);
+    // Server-originated state changes. Application models decide how to
+    // project these into unread queues, drafts and conversation ordering.
+    void serverChannelViewed(const BackendChannel& channel, uint64_t viewedAt);
+    void serverChannelActivitySnapshot(const QJsonArray& memberships);
+    void serverPostUnread(const QString& channelId, const QJsonObject& data);
+    // Raw post observations are delivered synchronously and before model updates.
+    void serverPostBodyObserved(const QJsonObject& post);
+    void serverPostBodyInvalidated(const QString& postId);
+    void serverPostReady(const QString& channelId, const QJsonObject& post);
+    void serverPostEdited(const QString& channelId, const QJsonObject& post);
+    void serverDraftChanged(const QJsonObject& data, bool deleted);
+    void serverThreadStateChanged();
+    void serverPostDeleted(const QString& channelId, uint64_t createdAt,
+                           const QString& authorId, bool threadReply);
+    void groupChannelConverted();
 
 	/**
 	 * Called when new post arrives. Same notification as Channel::onNewPost
@@ -382,6 +407,8 @@ signals:
 	 * @param post post
 	 */
 	void onNewPost (BackendChannel& channel, const BackendPost& post);
+    // Successful local REST delivery, independent of incoming notifications.
+    void localPostAccepted(BackendChannel& channel, const BackendPost& post);
     void onAllUsers ();
 
     /**
@@ -389,6 +416,8 @@ signals:
      */
     void onAllTeamChannelsPopulated ();
     void ownTeamDiscovered(BackendTeam& team);
+    // Initial protocol catalog loading is about to start.
+    void accountDataStarting();
 
     /**
      * Called when the logged-in user was added to a team.
@@ -407,10 +436,12 @@ signals:
     void authenticationExpired();
 
     void onWebSocketConnect ();
-    // Transport reports authenticated hello + validated sequence continuity.
-    // The owning account connection controller decides whether to preserve or
-    // rebuild the session; no Backend is rebuilt by the protocol transport.
+    // Authenticated hello and replay verification are protocol observations.
     void realtimeStreamConfirmed(bool isReconnect, bool continuityVerified);
+    // This session cannot guarantee continuity; the owner may retire it.
+    void realtimeRecoveryFailed();
+    // The catalog has been reconciled in-place; refresh read cursors from scratch.
+    void realtimeGapCatalogRecovered();
     /** Socket reconnection warrants bounded recovery for materialized thread timelines. */
     void onRealtimeRecovered();
     void onWebSocketDisconnect ();
@@ -423,22 +454,40 @@ signals:
     void callPostEnded(const QString& channelId, const QString& postId);
     void onWebSocketConnectionStateChanged(WebSocketConnector::ConnectionState state);
     void serverVersionChanged();
-    void typingChanged(const QString& channelId, const QString& parentId);
+    void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
+    void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
+    void serverEphemeralPost(const QJsonObject& post);
+    void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
+                                 const QString& channelId, const QString& teamId);
+    void serverCustomEvent(const QString& eventName, const QJsonObject& data,
+                           const QJsonObject& broadcast);
 private:
+    void resetSession(bool clearStorage);
+    void recoverCatalogSnapshot(quint64 generation, int attempt);
+    void failGapRecovery();
+    void applyOwnChannelCatalog(const QJsonArray& channels);
+    void notifySessionEnding();
+    void fetchChannelMembershipPage(const QString& userId, int page, QJsonArray accumulated,
+                                    std::function<void(bool, const QJsonArray&)> callback);
+    void scheduleWebSocketRetry();
+    void stopWebSocketRetry(bool resetFailures = true);
+    void loginAttempt(const BackendLoginData& credentials,
+                      std::function<void(const QString&)> callback);
+    void retrySavedLogin();
+    void stopSavedLoginRetry();
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
-    void scheduleTypingExpiration();
     // A newly joined team is the only place we need a team-specific fetch.
     void retrieveNewTeamChannels(BackendTeam& team);
-    void clearTypingActivity();
-    bool hasVisibleTypingView(const QString& channelId,
-                              const QString& parentId) const;
-    void dropTypingView(QObject* view);
 private:
     NetworkSessionContext            _networkSession;
-    Storage							storage;
-    EmojiRegistry                   _emojiRegistry;
+    // Account owns the persistent store; this lease covers deferred teardown.
+    const std::shared_ptr<Storage>   _storage;
+    const QString                    _expectedIdentity;
+    Storage&                         storage;
+    QPointer<AttachmentUploadService> _attachmentUploads;
+    QPointer<PostCreateService>       _postCreator;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;
@@ -446,23 +495,28 @@ private:
     WebSocketConnector				webSocketConnector;
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
-    QPointer<BackendChannel>            currentChannel;
-    QString                             currentTeamContextId;
     QSet<QString> _flaggedPostIds;
-    TypingActivityState _typingActivity;
-    QHash<QString, QSet<QObject*>> _typingViews;
-    QSet<QObject*> _typingTrackedViews;
     QHash<QString, qint64> _lastTypingSentMs;
     QElapsedTimer _typingClock;
-    QTimer _typingExpiryTimer;
+    QTimer _savedLoginRetryTimer;
+    std::function<void(const QString&)> _savedLoginCompletion;
+    bool _restoringLogin = false;
+    quint64 _savedLoginGeneration = 0;
+    int _savedLoginFailures = 0;
+    QTimer _webSocketRetryTimer;
+    int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;
     bool							isLoggedIn;
     bool							autoLoginEnabledFlag;
     bool _accountDataStarted = false;
     bool _accountCatalogReady = false;
+    bool _gapRecoveryPending = false;
+    quint64 _gapRecoveryGeneration = 0;
+    quint64 _catalogEventRevision = 0;
     bool _lastLoginFailureTransient = false;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
+    bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;
 };

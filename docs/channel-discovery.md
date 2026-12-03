@@ -14,7 +14,7 @@ Category + controls are real `QToolButton` widgets installed in column 1 of the 
 
 ## Public-channel browser
 
-`TeamChannelsListDialog` uses `LongListWidget`; HTTP pagination is an input to the directory source, not a reason to use a table widget.
+`TeamChannelsListDialog` uses `LongListWidget` as a view of the session/team-scoped `PublicChannelDirectory`. The directory owns sparse range demand, coalesced HTTP pagination, member counts, debounced search, result replacement and retirement. An error is not evidence of the directory end. A late full page cannot reopen a known end. HTTP pagination is an input to the directory source, not a reason to use a table widget.
 
 Rows follow the same visual identity as the sidebar:
 
@@ -84,7 +84,7 @@ semantics. A pending mutation disables the editor and retains the canonical
 role until the server responds and membership is refreshed. Permission changes
 and successful role changes update only materialized rows, not the paged list.
 
-Adds run sequentially through `Backend::addChannelMember()`. A validated success updates canonical
+Adds run sequentially through the shared `Backend::addChannelMembers()` batch, using `addChannelMember()` for each validated mutation. `UserProfileService::searchChannelMembershipCandidates()` owns the paired search and membership classification. A validated success updates canonical
 membership and notifies the member list immediately. If a later addition fails, show the server error
 and retain the failed/unsubmitted chips; retry must not resend successful additions. Closing the picker
 stops further submissions without undoing an already submitted HTTP operation. Disconnect child
@@ -111,3 +111,9 @@ header menus update their action visibility on opening.
 Creation helpers in `Backend` materialize successful server responses into `Storage` before invoking UI callbacks. Navigation then goes through `AppNavigationService`, so opening a newly created DM/GM/team channel follows the same sidebar admission and semantic-navigation path as every other open operation.
 
 Do not add a second DM-only dialog path. Sidebar + actions, legacy TeamItem context menus, and other "start conversation" affordances should all enter through `UserSearchDialog::showConversationPicker()`.
+
+`ChannelMemberDirectory` is the shared source for member count, page demand, search and role permissions/mutations; it uses the canonical Storage membership and profile records, not a second membership cache. The desktop view maps semantic role kinds to labels and handles only materialization and controls. Session/channel retirement invalidates pending callbacks.
+
+`UserDiscovery` owns the reusable picker projection, remote search generations and GM hydration, exact/superset matching and DM/GM creation dispatch. The Widgets picker owns selection, participant chips, presentation and navigation; all channel/user identity remains in the canonical Storage catalog.
+
+Creation and GM conversion use the same QtCore `ChannelNamePolicy` for URL name generation and validation in both the form and the submitting Backend. Existing display-name metadata editing remains separate from URL name generation.

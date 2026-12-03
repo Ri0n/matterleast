@@ -46,14 +46,22 @@ private slots:
     void profileUpdateChangesPictureVersionButNotLoadedAvatarVersion()
     {
         BackendUser user(userJson(1234, 100));
+        user.avatar = AvatarData(QByteArrayLiteral("opaque encoded bytes"));
+        const QString digest = user.avatar.contentDigest();
         user.avatar_picture_update = 1234;
 
         BackendUser updated(userJson(5678, 200, QStringLiteral("Alicia")));
+        QSignalSpy pictureChanged(&user, &BackendUser::onPictureVersionChanged);
         QString changes;
         user.updateFrom(updated, changes);
+        QCOMPARE(pictureChanged.count(), 1);
+        user.updateFrom(updated, changes);
+        QCOMPARE(pictureChanged.count(), 1);
 
         QCOMPARE(user.last_picture_update, uint64_t(5678));
         QCOMPARE(user.avatar_picture_update, uint64_t(1234));
+        QCOMPARE(user.avatar.bytes(), QByteArrayLiteral("opaque encoded bytes"));
+        QCOMPARE(user.avatar.contentDigest(), digest);
         QCOMPARE(user.update_at, uint64_t(200));
         QCOMPARE(user.first_name, QStringLiteral("Alicia"));
         QVERIFY(changes.contains(QStringLiteral("last_picture_update")));
@@ -94,6 +102,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(BackendUserTest)
+QTEST_GUILESS_MAIN(BackendUserTest)
 
 #include "BackendUserTest.moc"

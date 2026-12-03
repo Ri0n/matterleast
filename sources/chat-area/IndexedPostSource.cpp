@@ -25,6 +25,68 @@ IndexedPostSource::IndexedPostSource(BackendChannel& channelInstance, QObject* p
     });
 }
 
+void IndexedPostSource::bindTypingContext(const QString& rootId)
+{
+    typingRootId_ = rootId;
+    typingClock_.start();
+    typingTimer_.setSingleShot(true);
+    connect(&typingTimer_, &QTimer::timeout, this, [this] {
+        if (!typingActivity_.expire(typingClock_.elapsed()).isEmpty())
+            emit typingChanged();
+        scheduleTypingExpiration();
+    });
+    connect(&channel, &BackendChannel::typingObserved, this,
+            [this](const QString& root, const QString& user, int lifetimeMs) {
+        if (!typingRequested_ || !channelGuard || root != typingRootId_)
+            return;
+        const bool added = typingActivity_.observe(channel.id, root, user,
+                                                  typingClock_.elapsed(), lifetimeMs);
+        scheduleTypingExpiration();
+        if (added)
+            emit typingChanged();
+    });
+    connect(&channel, &BackendChannel::typingEnded, this,
+            [this](const QString& root, const QString& user) {
+        if (!channelGuard || root != typingRootId_)
+            return;
+        if (typingActivity_.remove(channel.id, root, user)) {
+            scheduleTypingExpiration();
+            emit typingChanged();
+        }
+    });
+}
+
+void IndexedPostSource::setTypingRequested(bool requested)
+{
+    typingRequested_ = requested;
+    if (!requested)
+        clearTyping();
+}
+
+void IndexedPostSource::clearTyping()
+{
+    typingTimer_.stop();
+    if (!typingActivity_.clear().isEmpty())
+        emit typingChanged();
+}
+
+QStringList IndexedPostSource::typingUsers() const
+{
+    return channelGuard && typingRequested_
+        ? typingActivity_.users(channel.id, typingRootId_) : QStringList();
+}
+
+void IndexedPostSource::scheduleTypingExpiration()
+{
+    const qint64 next = typingActivity_.nextExpiryMs();
+    if (next == std::numeric_limits<qint64>::max()) {
+        typingTimer_.stop();
+        return;
+    }
+    const qint64 remaining = std::max<qint64>(1, next - typingClock_.elapsed());
+    typingTimer_.start(static_cast<int>(std::min<qint64>(remaining, 600000)));
+}
+
 bool IndexedPostSource::isAvailable(int index) const
 {
     return channelGuard

@@ -13,8 +13,6 @@
 
 #include "plugins/api/CallsTypes.h"
 
-class QAction;
-class QWidget;
 class QTemporaryDir;
 
 namespace MatterLeast::PluginApi { class CallsProviderInterface; }
@@ -23,6 +21,7 @@ namespace Mattermost {
 
 class Backend;
 class AccountManager;
+class ApplicationRuntime;
 class PluginHost;
 
 struct PluginInfo
@@ -49,19 +48,23 @@ class PluginManager final : public QObject
 public:
     // Optional: tests may construct widgets without the application plugin service.
     static PluginManager* instance();
-    static void restoreBackendConnections(Backend& backend);
-    explicit PluginManager(AccountManager& accounts, QObject* parent = nullptr);
+    explicit PluginManager(ApplicationRuntime* runtime);
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
 
-    QList<QAction*> createConversationMenuActions(
-        QObject* parent,
-        const QString& conversationId,
-        const QString& threadRootId);
-
-    /** Attach enabled window-overlay extensions to the application window once. */
-    void attachMainWindow(QWidget& window);
+    // Semantic action descriptors and invocation; no GUI objects are created.
+    struct ConversationMenuAction {
+        QString pluginId;
+        QString actionId;
+        QVariantHash descriptor;
+    };
+    QList<ConversationMenuAction> conversationMenuActions(
+        const QString& conversationId, const QString& threadRootId);
+    void triggerConversationMenuAction(const QString& pluginId, const QString& actionId,
+                                       const QString& conversationId, const QString& threadRootId,
+                                       bool checked);
+    QList<QObject*> enabledPluginObjects() const;
 
     QList<PluginInfo> pluginInfos() const;
     bool setPluginEnabled(const QString& pluginId, bool enabled);
@@ -86,6 +89,7 @@ public:
                             const QString& callId, bool accept);
 
 signals:
+    void pluginActivated(QObject* object);
     void callsAvailabilityChanged(bool available);
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
@@ -118,15 +122,14 @@ private:
     QHash<QString, quint64> incomingCallsAccountGeneration_;
 
     void connectBackendSignals(Backend& backend);
-    void attachWindowOverlay(PluginHost& host);
     void restorePluginSettings(const QString& pluginId, QObject& object);
     void loadStandardPlugins();
     bool loadPluginFile(const QString& filePath);
     void shutdown();
     MatterLeast::PluginApi::CallsProviderInterface* callsProvider() const;
 
-    AccountManager& accounts_;
-    QPointer<QWidget> _mainWindow;
+    AccountManager& accounts() const;
+    ApplicationRuntime* const runtime_;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;

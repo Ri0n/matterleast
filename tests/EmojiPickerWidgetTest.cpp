@@ -1,6 +1,8 @@
 #include <optional>
+#include <memory>
 
 #include <QApplication>
+#include <QImage>
 #include <QPointer>
 #include <QTemporaryDir>
 #include <QPushButton>
@@ -10,7 +12,9 @@
 
 #include "Settings.h"
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "choose-emoji-dialog/EmojiPickerWidget.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "options/MLOptions.h"
@@ -24,10 +28,13 @@ class EmojiPickerWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
-    void dialogRequestsRetainTheirOwnBackendAndRequester()
+    void dialogRequestsRetainTheirOwnAccountAndRequester()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("first"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("second"));
+        auto firstSession = AccountTestSession::create(first);
+        auto secondSession = AccountTestSession::create(second);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         first.emojiRegistry().addCustomEmoji("server_one", dir.filePath("one.png"));
@@ -57,7 +64,7 @@ private slots:
                     return true;
             return false;
         };
-        ChooseEmojiDialog::showFor(first, firstRequester,
+        ChooseEmojiDialog::showFor(first.emojiRegistry(), firstSession.get(), firstRequester,
                                     [&firstCalls](Emoji) { ++firstCalls; });
         auto* dialog = chooser();
         QVERIFY(dialog);
@@ -69,7 +76,7 @@ private slots:
         QVERIFY(!hasEmoji(customPage(picker), "server_two"));
         emit picker->emojiChosen({QStringLiteral("eyes"), QStringLiteral("eyes")});
         QCOMPARE(firstCalls, 1);
-        ChooseEmojiDialog::showFor(second, secondRequester,
+        ChooseEmojiDialog::showFor(second.emojiRegistry(), secondSession.get(), secondRequester,
                                     [&secondCalls](Emoji) { ++secondCalls; });
         QCOMPARE(chooser(), dialog);
         QCOMPARE(dialog->findChild<EmojiPickerWidget*>(), picker);
@@ -82,12 +89,49 @@ private slots:
         QCOMPARE(firstCalls, 1);
         QCOMPARE(secondCalls, 1);
         auto* temporaryRequester = new QWidget(&otherOwner);
-        ChooseEmojiDialog::showFor(second, *temporaryRequester,
+        ChooseEmojiDialog::showFor(second.emojiRegistry(), secondSession.get(), *temporaryRequester,
                                     [&secondCalls](Emoji) { ++secondCalls; });
         delete temporaryRequester;
         QVERIFY(!dialog->isVisible());
         emit picker->emojiChosen({QStringLiteral("eyes"), QStringLiteral("eyes")});
         QCOMPARE(secondCalls, 1);
+    }
+
+    void retainedCatalogSurvivesTransportReplacement()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("retained"));
+        auto& registry = account.emojiRegistry();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // A replacement resolver correctly drops missing cache files. The
+        // retained-catalog test needs a real cached image, not a dangling path.
+        const QString imagePath = dir.filePath("retained.png");
+        QImage image(16, 16, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(imagePath));
+        registry.addCustomEmoji("retained_emoji", imagePath);
+        EmojiPickerWidget picker;
+        auto first = AccountTestSession::create(account);
+        picker.setContext(&registry, first.get());
+        picker.prepare();
+        const auto pageName = QStringLiteral("tab") + QString::number(EmojiCategory::custom);
+        auto* page = picker.findChild<QWidget*>(pageName);
+        QVERIFY(page);
+        const auto hasRetained = [page] {
+            for (auto* button : page->findChildren<QPushButton*>())
+                if (button->property("mattermostEmojiName").toString() == QStringLiteral("retained_emoji"))
+                    return true;
+            return false;
+        };
+        QVERIFY(hasRetained());
+        first.reset();
+        QCOMPARE(picker.findChild<QWidget*>(pageName), page);
+        QVERIFY(hasRetained());
+        auto replacement = AccountTestSession::create(account);
+        picker.setContext(&registry, replacement.get());
+        QCOMPARE(picker.findChild<QWidget*>(pageName), page);
+        QVERIFY(hasRetained());
     }
 
     void reactionRankingIsIndependentPerServer()
@@ -139,8 +183,9 @@ private slots:
             EMOJI_DEFAULT_SKIN_TONE,
             EmojiSkinTone::medium);
 
-        Backend backend;
-        EmojiPickerWidget picker(backend);
+        EmojiRegistry registry;
+        EmojiPickerWidget picker;
+        picker.setContext(&registry, nullptr);
         picker.prepare();
         picker.resize(560, 420);
         picker.show();

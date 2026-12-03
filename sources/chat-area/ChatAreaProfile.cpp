@@ -1,6 +1,7 @@
 #include "ChatArea.h"
 
 #include "backend/Backend.h"
+#include "backend/types/BackendChannel.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendUser.h"
 #include "info-dialogs/UserProfileDialog.h"
@@ -13,12 +14,12 @@ void ChatArea::on_userAvatar_clicked()
         return;
     }
 
-    const BackendUser* user = backend.getStorage().getUserById(channel.name);
+    const BackendUser* user = channel.storage.getUserById(channel.name);
     if (!user) {
         return;
     }
 
-    UserProfileDialog::showTransient(backend, *user, this);
+    UserProfileDialog::showTransient(*account(), *user, this);
 }
 
 } // namespace Mattermost

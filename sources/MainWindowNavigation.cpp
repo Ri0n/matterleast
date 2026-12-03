@@ -8,6 +8,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
@@ -58,81 +59,26 @@ void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
 
     beginSemanticNavigation();
     const QPointer<Backend> sourceGuard(&source);
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
     const quint64 generation = semanticNavigationGeneration;
 
+    auto& navigation = NavigationUiController::instance(*this);
+    auto* account = navigationAccountForBackend(source);
+    auto* channel = source.getStorage().getChannelById(channelId);
+    if (!account || !channel) return;
     if (rootId.isEmpty()) {
-        auto completion = std::make_shared<QMetaObject::Connection>();
-        QPointer<MainWindow> guard(this);
-        *completion = connect(
-            ui->channelList, &ChannelTree::storedChannelOpenFinished, this,
-            [guard, completion, sourceGuard, accountId, channelId, draftKey, generation](
-                const QString& completedAccountId, const QString& completedChannelId,
-                bool opened) {
-                if (completedAccountId != accountId || completedChannelId != channelId) {
-                    return;
-                }
-                QObject::disconnect(*completion);
-                if (!guard || !sourceGuard || !opened || guard->semanticNavigationGeneration != generation) {
-                    return;
-                }
-                QTimer::singleShot(0, guard.data(),
-                                   [guard, sourceGuard, channelId, draftKey, generation] {
-                    if (!guard || !sourceGuard || guard->semanticNavigationGeneration != generation) {
-                        return;
-                    }
-                    ChatArea* area = guard->ui->channelList->getCurrentPage();
-                    if (area && &area->getBackend() == sourceGuard.data()
-                        && area->getChannel().id == channelId) {
-                        area->restoreDraftAndFocus(draftKey);
-                    }
-                });
-            });
-
-        ui->channelList->openStoredChannelForAccount(channelId, accountId);
-        ChatArea* area = ui->channelList->getCurrentPage();
-        if (area && &area->getBackend() == &source && area->getChannel().id == channelId) {
-            QObject::disconnect(*completion);
+        if (auto* area = navigation.activateChannel(*account, *channel)) {
+            navigation.presentChannel(area);
             area->restoreDraftAndFocus(draftKey);
         }
         return;
     }
 
-    auto completion = std::make_shared<QMetaObject::Connection>();
-    QPointer<MainWindow> guard(this);
-    *completion = connect(
-        ui->channelList, &ChannelTree::storedChannelOpenFinished, this,
-        [guard, completion, sourceGuard, accountId, channelId, rootId, draftKey, generation](
-            const QString& completedAccountId, const QString& completedChannelId,
-            bool opened) {
-            if (completedAccountId != accountId || completedChannelId != channelId) {
-                return;
-            }
-            QObject::disconnect(*completion);
-            if (!guard || !sourceGuard || !opened || guard->semanticNavigationGeneration != generation) {
-                return;
-            }
-            QTimer::singleShot(0, guard.data(),
-                               [guard, sourceGuard, channelId, rootId, draftKey, generation] {
-                if (!guard || !sourceGuard || guard->semanticNavigationGeneration != generation) {
-                    return;
-                }
-                if (ChatArea* thread = NavigationUiController::instance(*guard)
-                                           .findThreadForBackend(*sourceGuard, channelId, rootId)) {
-                    thread->restoreDraftAndFocus(draftKey);
-                }
-            });
-        });
-
     openChannelPostForBackend(source, channelId, {}, rootId, {}, false, false, false);
-    QTimer::singleShot(
-        0, this, [this, completion, sourceGuard, channelId, rootId, draftKey, generation] {
+    QTimer::singleShot(0, this, [this, sourceGuard, channelId, rootId, draftKey, generation] {
         if (!sourceGuard || generation != semanticNavigationGeneration) return;
-        if (ChatArea* thread = NavigationUiController::instance(*this)
-                                   .findThreadForBackend(*sourceGuard, channelId, rootId)) {
-            QObject::disconnect(*completion);
+        if (auto* thread = NavigationUiController::instance(*this)
+                               .findThreadForBackend(*sourceGuard, channelId, rootId))
             thread->restoreDraftAndFocus(draftKey);
-        }
     });
 }
 
@@ -155,8 +101,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                                            bool reachedOldest, bool reachedNewest,
                                            bool preserveIfOpen)
 {
-    if (!admitsNavigationBackend(source)) return;
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
+    auto* account = navigationAccountForBackend(source);
+    if (!account) return;
     const QPointer<Backend> sourceGuard(&source);
     const quint64 navigationGeneration = semanticNavigationGeneration;
     if (channelId.isEmpty()) {
@@ -164,7 +110,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     }
 
     BackendChannel* channel = source.getStorage().getChannelById(channelId);
-    if (!channel) {
+    if (!channel || source.getStorage().channelMembershipUnconfirmed(channelId)) {
         return;
     }
 
@@ -187,65 +133,21 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     }
 
     auto& navigationUi = NavigationUiController::instance(*this);
-    if (!navigationUi.canPresentBackend(source)) return;
-
-    // openStoredChannel() may have to join a public channel asynchronously.
-    // Preserve the complete semantic navigation request so the eventual channel
-    // admission resumes the original permalink/thread jump rather than merely
-    // leaving the newly joined channel open at its default position.
-    const auto armStoredChannelRetry = [this, sourceGuard, accountId, channelId, postId, rootId,
-                                        contextPostIds, reachedOldest,
-                                        reachedNewest, preserveIfOpen,
-                                        navigationGeneration] {
-        auto connection = std::make_shared<QMetaObject::Connection>();
-        QPointer<MainWindow> guard(this);
-        *connection = connect(ui->channelList, &ChannelTree::storedChannelOpenFinished,
-                              this,
-                              [guard, connection, sourceGuard, accountId, channelId, postId, rootId,
-                               contextPostIds, reachedOldest, reachedNewest,
-                               preserveIfOpen, navigationGeneration](const QString& completedAccountId,
-                                              const QString& completedChannelId,
-                                              bool opened) {
-            if (completedAccountId != accountId || completedChannelId != channelId) {
-                return;
-            }
-            QObject::disconnect(*connection);
-            if (!guard || !sourceGuard || !opened
-                || navigationGeneration != guard->semanticNavigationGeneration) {
-                return;
-            }
-
-            QTimer::singleShot(0, guard.data(),
-                [guard, sourceGuard, channelId, postId, rootId, contextPostIds,
-                 reachedOldest, reachedNewest, preserveIfOpen, navigationGeneration] {
-                    if (guard && sourceGuard && navigationGeneration == guard->semanticNavigationGeneration) {
-                        guard->openChannelPostForBackend(*sourceGuard, channelId, postId, rootId,
-                                               contextPostIds, reachedOldest,
-                                               reachedNewest, preserveIfOpen);
-                    }
-                });
-        });
-        return connection;
-    };
+    if (!navigationUi.canPresentAccount(*account)) return;
 
     // Contextual navigation first chooses the thread's parent channel tab,
     // irrespective of whether the active tab is pinned. Explicit thread-only
     // tabs (middle click / move to tab) and detached windows stay independent.
     if (!rootId.isEmpty()) {
-        navigationUi.selectContextualThreadTab(source, channelId, rootId);
+        navigationUi.selectContextualThreadTab(*account, channelId, rootId);
         const bool independentThread =
-            navigationUi.hasIndependentThreadPresentation(source, channelId, rootId);
+            navigationUi.hasIndependentThreadPresentation(*account, channelId, rootId);
         ChatArea* centralArea = ui->channelList->getCurrentPage();
         if (!independentThread
             && (!centralArea
-                || navigationUi.shouldOpenParentChannelForThread(source, channelId))) {
-            const auto retryConnection = armStoredChannelRetry();
-            ui->channelList->openStoredChannelForAccount(channelId, accountId);
-            centralArea = ui->channelList->getCurrentPage();
-            if (!centralArea || &centralArea->getChannel() != channel) {
-                return;
-            }
-            QObject::disconnect(*retryConnection);
+                || navigationUi.shouldOpenParentChannelForThread(*account, channelId))) {
+            centralArea = navigationUi.activateChannel(*account, *channel);
+            if (!centralArea) return;
 
             // ChannelTree records the newly activated main-channel location on
             // the next event-loop turn. Let that settle before presenting the
@@ -279,7 +181,9 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 parentArea = nullptr;
             }
 
-            threadArea = new ChatArea(source, *channel, rootId, parentArea);
+
+            threadArea = new ChatArea(account, *channel, rootId, parentArea,
+                                      ui->channelList->teamContextFor(*channel));
             if (parentArea) {
                 parentArea->threadsAreas.insert(threadArea);
             }
@@ -314,13 +218,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
         return;
     }
 
-    const auto retryConnection = armStoredChannelRetry();
-    ui->channelList->openStoredChannelForAccount(channelId, accountId);
-    ChatArea* area = ui->channelList->getCurrentPage();
-    if (!area || &area->getChannel() != channel) {
-        return;
-    }
-    QObject::disconnect(*retryConnection);
+    ChatArea* area = navigationUi.activateChannel(*account, *channel);
+    if (!area) return;
     navigationUi.presentChannel(area);
 
     if (postId.isEmpty()) {
@@ -331,7 +230,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
         return;
     }
 
-    // openStoredChannel() may synchronously activate/init the ChatArea and queue
+    // Channel activation may synchronously init the ChatArea and queue
     // its weak default "show newest" position. Invalidate that intent now,
     // before this function queues the actual semantic navigation work.
     area->preparePostNavigation();

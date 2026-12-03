@@ -53,17 +53,14 @@ QString pollActionTeamContextId(QWidget* origin, Backend& backend, const Backend
 		break;
 	}
 
-	return backend.getCurrentTeamContextId();
+	const auto& teams = backend.getStorage().teams;
+	return teams.empty() ? QString() : teams.begin()->second.id;
 }
 
 void sendPollAction(Backend& backend, QWidget* origin,
                     const BackendPost& post, const QString& actionId)
 {
-	const QString teamId = pollActionTeamContextId(origin, backend, post);
-	if (!teamId.isEmpty()) {
-		backend.setCurrentTeamContextId(teamId);
-	}
-	backend.sendPostAction(post, actionId);
+	backend.sendPostAction(post, actionId, pollActionTeamContextId(origin, backend, post));
 }
 
 bool isAddOptionAction(const QString& actionId)
@@ -79,10 +76,10 @@ bool isPollManagementAction(const QString& actionId)
 
 } // namespace
 
-PostPoll::PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll, QWidget *parent)
+PostPoll::PostPoll(Backend* backend, const BackendPost& post, BackendPoll& poll, QWidget* parent)
 :QFrame(parent)
 ,ui_(new Ui::PostPoll)
-,backend_(backend)
+,poll_(&poll)
 {
 	ui_->setupUi(this);
 
@@ -128,7 +125,7 @@ PostPoll::PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll
 		const QString actionId = option.actionID;
 		connect(pushButton, &QPushButton::released, this,
 		        [this, &post, actionId] {
-			sendPollAction(backend_, this, post, actionId);
+			if (backend_) sendPollAction(*backend_, this, post, actionId);
 		});
 
 		if (!actionId.isEmpty() && !actionId.startsWith(QStringLiteral("vote"))) {
@@ -195,9 +192,17 @@ PostPoll::PostPoll (Backend& backend, const BackendPost& post, BackendPoll& poll
 
 	// Request metadata only after the buttons and the lifetime-safe callback are
 	// in place. This also removes a needless race with very fast/local responses.
-	if (!poll.id.isEmpty()) {
-		backend_.retrievePollMetadata (poll);
-	}
+    setSession(backend);
+}
+
+void PostPoll::setSession(Backend* session)
+{
+    if (backend_ == session && session) return;
+    backend_ = session;
+    for (auto* button : optionButtons_)
+        button->setEnabled(session && poll_ && !poll_->hasEnded);
+    if (session && poll_ && !poll_->id.isEmpty())
+        session->retrievePollMetadata(*poll_);
 }
 
 PostPoll::~PostPoll()

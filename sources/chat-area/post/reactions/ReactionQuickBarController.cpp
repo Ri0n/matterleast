@@ -15,6 +15,7 @@
 #include <QWidget>
 
 #include "backend/Backend.h"
+#include "backend/Storage.h"
 #include "chat-area/post/PostWidget.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/RankedEmojiPresentation.h"
@@ -229,8 +230,8 @@ private:
 
         const QStringList quickNames =
             RankedEmojiPresentation::renderableNames(
-                post.getBackend().emojiRegistry(),
-                ReactionUsageTracker::instance(post.getBackend().networkSession().host()).topNames(10)).mid(0, 8);
+                post.emojiRegistry(),
+                ReactionUsageTracker::instance(post.storage().serverEndpoint()).topNames(10)).mid(0, 8);
         if (quickNames.isEmpty()) {
             clearQuickBar();
             return;
@@ -273,7 +274,7 @@ private:
             reaction->setFixedSize(28, 28);
             reaction->setCursor(Qt::PointingHandCursor);
             if (!RankedEmojiPresentation::configureButton(
-                    post.getBackend().emojiRegistry(), *reaction, name)) {
+                    post.emojiRegistry(), *reaction, name)) {
                 delete reaction;
                 continue;
             }
@@ -283,9 +284,9 @@ private:
 
             connect(reaction, &QPushButton::clicked, this,
                     [this, postGuard, name] {
-                if (postGuard && !postGuard->post.isDeleted) {
-                    postGuard->getBackend().addPostReaction(
-                        postGuard->post.id, name);
+                if (postGuard && !postGuard->post.isDeleted && postGuard->session()) {
+                    postGuard->session()->reactToPost(
+                        postGuard->post, name, Backend::ReactionAction::EnsureAdded);
                 }
                 animateSlot(false);
             });

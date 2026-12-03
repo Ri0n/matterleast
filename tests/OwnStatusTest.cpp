@@ -21,6 +21,8 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "AccountTestSession.h"
+#include "AvatarTestData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/CustomStatusValidation.h"
 #include "backend/NetworkRequest.h"
@@ -128,7 +130,8 @@ private slots:
 
     void profileDisplaysCustomStatusAndTracksEdits()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("profile"));
+        auto& [manager, account, session, backend] = fixture;
         const QJsonObject customStatus {
             {QStringLiteral("emoji"), QStringLiteral("coffee")},
             {QStringLiteral("text"), QStringLiteral("<focus & work>")},
@@ -144,12 +147,12 @@ private slots:
         QVERIFY(user);
         QCOMPARE(backend.getStorage().loginUser, user);
         // Prevent unrelated avatar HTTP work from the profile dialog.
-        user->avatar = QPixmap(16, 16);
-        user->avatar.fill(Qt::red);
+        user->avatar = makeAvatarTestData(Qt::red, 16);
+        QVERIFY(!user->avatar.isNull());
         user->avatar_picture_update = user->last_picture_update;
         user->status = QStringLiteral("away");
 
-        UserProfileDialog dialog(backend, *user);
+        UserProfileDialog dialog(account, *user);
         auto* customRow = dialog.findChild<QWidget*>(QStringLiteral("customStatusRow"));
         auto* customText = dialog.findChild<QLabel*>(QStringLiteral("customStatusText"));
         auto* customEmoji = dialog.findChild<QLabel*>(QStringLiteral("customStatusEmoji"));
@@ -181,7 +184,7 @@ private slots:
 
         // Opening a fresh profile while the saved status has only an emoji
         // must work too, not just updates to a dialog that showed text first.
-        UserProfileDialog emojiOnlyDialog(backend, *user);
+        UserProfileDialog emojiOnlyDialog(account, *user);
         emojiOnlyDialog.setModal(true);
         emojiOnlyDialog.show();
         QCoreApplication::processEvents();
@@ -241,8 +244,8 @@ private slots:
         QFETCH(QString, emoji);
         QFETCH(QString, text);
         QFETCH(QString, duration);
-        Backend backend;
-        CustomStatusEditorDialog editor(backend, {});
+        EmojiRegistry registry;
+        CustomStatusEditorDialog editor(registry, nullptr, {});
         editor.show();
         QCoreApplication::processEvents();
 
@@ -262,8 +265,8 @@ private slots:
 
     void recentStatusesAreSelectableAndRemovable()
     {
-        Backend backend;
-        CustomStatusEditorDialog editor(backend, {});
+        EmojiRegistry registry;
+        CustomStatusEditorDialog editor(registry, nullptr, {});
         BackendUserCustomStatus recent;
         recent.emoji = QStringLiteral("calendar");
         recent.text = QStringLiteral("In a meeting");
@@ -311,11 +314,11 @@ private slots:
 
     void inlineEmojiActionAndCompactScrollLayout()
     {
-        Backend backend;
+        EmojiRegistry registry;
         BackendUserCustomStatus initial;
         initial.emoji = QStringLiteral("calendar");
         initial.text = QStringLiteral("Working");
-        CustomStatusEditorDialog editor(backend, initial);
+        CustomStatusEditorDialog editor(registry, nullptr, initial);
         editor.show();
         QCoreApplication::processEvents();
 

@@ -33,6 +33,11 @@ struct UserSearchOptions {
     bool allowInactive = false;
 };
 
+struct ChannelMembershipSearchResult {
+    QVector<const BackendUser*> users;
+    QSet<QString> memberIds;
+};
+
 struct UserAutocompleteProfile {
     QString id;
     QString username;
@@ -69,11 +74,15 @@ public:
                               std::function<void(const BackendUser*)> callback = {});
     void ensureUsers(const QStringList& userIds,
                      std::function<void()> callback = {});
-    void ensureAvatar(const BackendUser& user);
     void ensureStatuses(const QStringList& userIds,
                         std::function<void()> callback = {});
+    static bool matchesUserSearch(const BackendUser& user, const QString& term);
     void searchUsers(const UserSearchOptions& options,
                      std::function<void(QVector<const BackendUser*>)> callback);
+    // Two bounded searches classify both selectable users and existing members
+    // without depending on the materialized channel-members cache.
+    void searchChannelMembershipCandidates(UserSearchOptions options,
+        std::function<void(ChannelMembershipSearchResult)> callback);
     void autocompleteUsers(const QString& name,
                            const QString& teamId,
                            const QString& channelId,
@@ -104,6 +113,9 @@ public:
     /** Load a group DM's small member set and rebuild its client-side title. */
     void ensureGroupChannelMembers(BackendChannel& channel,
                                    std::function<void()> callback = {});
+    // Idempotent title hydration for admitted sidebar conversations. Other
+    // consumers can still request a fresh membership page explicitly.
+    void ensureSidebarGroupDisplayName(BackendChannel& channel);
 
 signals:
     // A profile may arrive after the first lookup of an already-visible post.
@@ -116,7 +128,6 @@ private:
     void scheduleFlush();
     void flushProfiles();
     void requestProfileBatch(const QStringList& userIds, int attempt);
-    void requestAvatar(const QString& userId, uint64_t pictureVersion, int attempt);
     void finishProfile(const QString& userId, const BackendUser* user);
     void resolveReferences(BackendUser& user);
     void finishMemberProfiles(const QStringList& userIds,
@@ -128,7 +139,7 @@ private:
 
     QSet<QString> queuedUserIds;
     QSet<QString> inFlightUserIds;
-    QSet<QString> inFlightAvatarKeys;
+    QSet<const BackendChannel*> sidebarGroupTitles;
     quint64 _profileGeneration = 0;
     QMap<QString, QVector<std::function<void(const BackendUser*)>>> waiters;
     qint64 disconnectedAt = 0;

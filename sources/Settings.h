@@ -107,6 +107,12 @@ static constexpr bool UNREAD_VIEW_MUTED_DEFAULT = false;
 static constexpr const char* CACHE_SIZE_MB = "config/cacheSizeMB";
 static constexpr int CACHE_SIZE_MB_DEFAULT = 1000;
 
+// HTTP fallback intervals (seconds), used only without verified WebSocket delivery.
+static constexpr const char* REALTIME_FALLBACK_POST_SECONDS = "network/fallback/postSeconds";
+static constexpr int REALTIME_FALLBACK_POST_SECONDS_DEFAULT = 5;
+static constexpr const char* REALTIME_FALLBACK_ACTIVITY_SECONDS = "network/fallback/activitySeconds";
+static constexpr int REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT = 300;
+
 // Persistent post cache policy.
 static constexpr const char* POST_CACHE_DISK_CHANNEL_IDLE_HOURS =
     "cache/posts/disk/channelIdleHours";
@@ -134,10 +140,10 @@ static constexpr const char* POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES =
 static constexpr int POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT = 60;
 
 static constexpr const char* POST_CACHE_MEMORY_HARD_MB = "cache/posts/memory/hardMB";
-static constexpr int POST_CACHE_MEMORY_HARD_MB_DEFAULT = 500;
+static constexpr int POST_CACHE_MEMORY_HARD_MB_DEFAULT = 160;
 
 static constexpr const char* POST_CACHE_MEMORY_TARGET_MB = "cache/posts/memory/targetMB";
-static constexpr int POST_CACHE_MEMORY_TARGET_MB_DEFAULT = 400;
+static constexpr int POST_CACHE_MEMORY_TARGET_MB_DEFAULT = 128;
 
 static constexpr const char* POST_CACHE_MEMORY_POST_TTL_MINUTES =
     "cache/posts/memory/postTtlMinutes";

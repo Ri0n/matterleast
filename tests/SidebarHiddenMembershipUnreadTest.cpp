@@ -11,7 +11,8 @@
 
 
 #include "backend/Backend.h"
-#include "backend/SidebarService.h"
+#include "AccountTestSession.h"
+#include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -132,10 +133,11 @@ private slots:
     void invisibleMembershipEventDoesNotCreateUnread()
     {
         QFETCH(QString, type);
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
 
         // Even if the websocket mentions flag were set accidentally, an event
         // not visible in the timeline cannot create unread or mention state.
@@ -150,10 +152,11 @@ private slots:
 
     void membershipEventAboutCurrentUserIsStillVisible()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         publish(backend, *channel, QStringLiteral("system_join_channel"),
                 QStringLiteral("self"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));
@@ -164,15 +167,16 @@ private slots:
         ReadCheckpointHttpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
         channel->last_post_at = 2000;
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         QSignalSpy rewinds(&sidebar,
-                           &SidebarService::channelUnreadRewound);
+                           &ConversationsManager::channelUnreadRewound);
 
         bool checkpointFinished = false;
         bool checkpointSucceeded = false;
@@ -210,10 +214,11 @@ private slots:
 
     void postedMentionMetadataIsRecipientSpecific()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& following = FollowingModel::instance(backend);
+        auto& following = account.following();
 
         // Exercise the actual posted WebSocket event -> BackendPost ->
         // Following/Attention path, not a separately implemented parser.
@@ -274,7 +279,7 @@ private slots:
 
         // A real mention in a post already behind the read watermark is
         // still recipient-specific, but does not create fresh Attention.
-        SidebarService::instance(backend).applyServerChannelViewed(*channel, 2000);
+        account.conversations().applyServerChannelViewed(*channel, 2000);
         const auto sendAlreadyRead = [&](const QString& postId,
                                          const QString& authorId,
                                          double createAt) {
@@ -304,10 +309,11 @@ private slots:
 
     void unknownMentionCountDoesNotInventAttentionNavigation()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
 
         SidebarCategory category;
         category.id = QStringLiteral("joined");
@@ -328,16 +334,16 @@ private slots:
         QVERIFY(sidebar.hasUnreadMention(channel->id));
 
         AttentionList attention;
-        attention.initialize(backend);
+        attention.initialize(account);
         ChannelQuickList unread;
-        unread.initialize(backend);
+        unread.initialize(account);
 
-        auto countRows = [channel](const QTreeWidget& list, int kind) {
+        auto countRows = [channel](const SidebarTreeView& list, int kind) {
             int count = 0;
             for (int i = 0; i < list.topLevelItemCount(); ++i) {
-                const QTreeWidgetItem* item = list.topLevelItem(i);
-                if (item->data(0, SidebarItem::ChannelIdRole).toString() == channel->id
-                    && item->data(0, SidebarItem::KindRole).toInt() == kind) {
+                const SidebarTreeNode* item = list.topLevelItem(i);
+                if (item->data(SidebarItem::ChannelIdRole).toString() == channel->id
+                    && item->data(SidebarItem::KindRole).toInt() == kind) {
                     ++count;
                 }
             }
@@ -361,7 +367,7 @@ private slots:
         // Once the mention is acknowledged, no mention-specific Attention
         // entry remains, but a separate unread channel post still exists.
         sidebar.setChannelMentioned(channel->id, false);
-        FollowingModel::instance(backend).acknowledgeVisibleSyntheticMention(
+        account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
         QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
         QCOMPARE(countRows(attention, SidebarItem::Thread), 0);
@@ -370,11 +376,12 @@ private slots:
 
     void mentionedChannelRemainsInUnreadProjectionWhileUnread()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
         BackendChannel* channel = makeChannel(backend);
         QVERIFY(channel);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         SidebarCategory category;
         category.id = QStringLiteral("joined");
         category.teamId = QStringLiteral("team");
@@ -386,13 +393,13 @@ private slots:
         sidebar.applyLocalTeamState(category.teamId, state);
 
         ChannelQuickList unread;
-        unread.initialize(backend);
+        unread.initialize(account);
         auto countRows = [&unread, channel](bool thread) {
             int count = 0;
             for (int i = 0; i < unread.topLevelItemCount(); ++i) {
                 const auto* item = unread.topLevelItem(i);
-                if (item->data(0, SidebarItem::ChannelIdRole).toString() == channel->id
-                    && (item->data(0, SidebarItem::KindRole).toInt()
+                if (item->data(SidebarItem::ChannelIdRole).toString() == channel->id
+                    && (item->data(SidebarItem::KindRole).toInt()
                         == (thread ? SidebarItem::Thread : SidebarItem::Channel))) {
                     ++count;
                 }
@@ -402,7 +409,7 @@ private slots:
 
         QCOMPARE(countRows(false), 0);
         // A normal unread message makes the Channels row bold and adds the
-        // corresponding Unread row via the same SidebarService authority.
+        // corresponding Unread row via the same ConversationsManager authority.
         publish(backend, *channel, QString(), QStringLiteral("other"), 1000);
         QVERIFY(sidebar.isChannelTracked(channel->id));
         QVERIFY(sidebar.isChannelUnread(*channel));
@@ -419,7 +426,7 @@ private slots:
 
         // Clicking/acknowledging that particular mention removes its
         // Following post, not the unrelated unread channel conversation.
-        FollowingModel::instance(backend).acknowledgeVisibleSyntheticMention(
+        account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
         QCOMPARE(countRows(true), 0);
         QCOMPARE(countRows(false), 1);
@@ -448,10 +455,11 @@ private slots:
 
     void meaningfulSystemChangeIsNotSuppressed()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
         auto* channel = makeChannel(backend);
         QVERIFY(channel);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         publish(backend, *channel, QStringLiteral("system_header_change"),
                 QStringLiteral("other"), 2000);
         QVERIFY(sidebar.isChannelUnread(*channel));

@@ -287,5 +287,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(WorkspaceLayoutTest)
+QTEST_GUILESS_MAIN(WorkspaceLayoutTest)
 #include "WorkspaceLayoutTest.moc"

@@ -37,6 +37,7 @@ namespace Ui {
 class ChatArea;
 }
 
+class QAction;
 class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
@@ -54,6 +55,9 @@ class QToolButton;
 namespace Mattermost {
 
 class AbstractPostSource;
+class Account;
+class AppNavigationService;
+class EmojiRegistry;
 class Backend;
 class BackendChannel;
 class BackendPost;
@@ -67,12 +71,16 @@ class ViewChannelMembersListDialog;
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString teamContextId, QWidget* parent, bool initialize);
-	explicit ChatArea (Backend& backend, BackendChannel& channel, QString rootId, ChatArea* parentArea); //for thread window
+    // The Account and its channel data must outlive this view.
+    explicit ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize);
+    explicit ChatArea(Account* account, BackendChannel& channel, QString rootId, ChatArea* parentArea,
+                      QString teamContextId = {});
 	~ChatArea();
 public:
 	Ui::ChatArea* getUi ();
-	Backend& getBackend ();
+    Account* account() const;
+    Backend* session() const;
+    // Temporary accessor for navigation callers that still require a live session.
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     QString teamContextId() const;
@@ -138,13 +146,13 @@ public:
 
 	/** Re-evaluate read progress from the current concrete timeline viewport. */
 	void refreshReadState ();
-    /** Queue server tail reconciliation; hidden tabs defer it until shown. */
-    void requestTimelineRecovery();
+    // Preserve the source chain of an open semantic destination.
 
 signals:
     /** Emitted before an active channel timeline is detached. */
     void aboutToDeactivate();
     void searchInConversationRequested(const QString& channelId);
+    void headerActionsChanged();
 
 private slots:
     void on_userAvatar_clicked();
@@ -161,7 +169,15 @@ private:
 	void dragMoveEvent (QDragMoveEvent* event) override;
 	void dropEvent (QDropEvent* event) override;
 
+    AppNavigationService& navigation() const;
+    EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
+    void rebuildHeaderActions();
+    void setTeamContextId(const QString& teamId);
+    void bindSession(Backend* session);
+    void setSessionViewVisible(Backend* session, bool visible);
+    void bindComposerSession(QObject& context);
+    void setThreadFollowing(bool following);
     void refreshCallButton();
 	void refreshHeaderActionIcons();
 	void requestChannelMemberCount();
@@ -201,8 +217,6 @@ private:
 	QStackedWidget* contentStack = nullptr;
 	PostCollectionView* pinnedPostsView = nullptr;
 	int pendingMessageLoads = 0;
-    bool timelineRecoveryPending = false;
-    bool timelineRecoveryScheduled = false;
     int channelMemberCount = -1;
     int defaultOuterLeftMargin = 0;
     int defaultOuterRightMargin = 0;
@@ -211,9 +225,13 @@ private:
     QPropertyAnimation* _typingFade = nullptr;
     bool _typingVisibleDesired = false;
 
+    Account& account_;
+    QPointer<Backend> session_;
+    QObject* sessionConnections_ = nullptr;
+    QAction* composerKTalkAction_ = nullptr;
+
 public:
 	Ui::ChatArea* ui;
-	Backend& backend;
 	BackendChannel& channel;
 	QString lastReadPostId;
 	void init();

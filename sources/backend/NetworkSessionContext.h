@@ -21,6 +21,8 @@ public:
     void setToken(const QString& token) { token_ = token; }
     const QString& token() const { return token_; }
     void clearToken();
+    bool retired() const { return retired_; }
+    void retire() { retired_ = true; clearToken(); }
     // Stable opaque disk-cache namespace; never use a raw URL or login as a path.
     QString cachePartitionId(const QString& accountIdentity) const;
     void updateSessionCookies(const QList<QNetworkCookie>& cookies);
@@ -44,6 +46,7 @@ private:
     QString host_;
     QString token_;
     QList<QNetworkCookie> cookies_;
+    bool retired_ = false;
 };
 
 } // namespace Mattermost

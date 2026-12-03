@@ -10,6 +10,7 @@
 #include <QVariant>
 
 #include "ChatArea.h"
+#include "backend/Account.h"
 #include "QuotedPostPreview.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
@@ -86,7 +87,7 @@ void QuotedReplyController::begin(const BackendPost& post)
     }
 
     mode = Mode::Reply;
-    replyResidencyLease = PostRepository::instance(area.getBackend()).leasePost(post);
+    replyResidencyLease = area.account()->posts().leasePost(post);
     preview->setActivatedCallback({});
     preview->setPost(post);
     editor->setProperty(PostProps::ReplyToPostId, post.id);
@@ -185,7 +186,7 @@ void QuotedReplyController::restoreReply(const QString& postId)
         }
         mode = Mode::Reply;
         replyResidencyLease =
-            PostRepository::instance(area.getBackend()).leasePost(*post);
+            area.account()->posts().leasePost(*post);
         preview->setActivatedCallback({});
         preview->setPost(*post);
         syncVisibility();
@@ -203,7 +204,7 @@ void QuotedReplyController::restoreReply(const QString& postId)
     pendingReplyPostId = postId;
 
     QPointer<QuotedReplyController> guard(this);
-    PostRepository::instance(area.getBackend()).loadPost(
+    area.account()->posts().loadPost(
         postId,
         [guard, postId](const PostRepository::PostResult& result) {
             if (!guard || guard->pendingReplyPostId != postId) {
@@ -225,7 +226,7 @@ void QuotedReplyController::restoreReply(const QString& postId)
 
             guard->mode = Mode::Reply;
             guard->replyResidencyLease =
-                PostRepository::instance(guard->area.getBackend()).leasePost(*post);
+                guard->area.account()->posts().leasePost(*post);
             guard->preview->setActivatedCallback({});
             guard->preview->setPost(*post);
             guard->syncVisibility();

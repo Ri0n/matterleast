@@ -26,7 +26,6 @@
 #pragma once
 
 #include <QAbstractScrollArea>
-#include <QBitArray>
 #include <QColor>
 #include <QHash>
 #include <QPointer>
@@ -35,6 +34,7 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVector>
+#include "long-list/LongListCore.h"
 
 class QPaintEvent;
 
@@ -43,7 +43,8 @@ namespace Mattermost {
 /**
  * A virtualized widget list for very long, partially available sequences.
  *
- * LongListWidget owns all scroll geometry, materialization and viewport anchoring.
+ * LongListWidget applies the shared LongListCore geometry and navigation policy
+ * to the actual viewport and owns concrete widget materialization.
  * There are no placeholder/gap widgets: unavailable or unmaterialized items are
  * represented only by their estimated heights in the internal height index.
  *
@@ -101,22 +102,12 @@ public:
     };
     Q_ENUM(VisibilityChangeReason)
 
-    struct Range {
-        int first = -1;
-        int last = -1;
-
-        bool isValid() const { return first >= 0 && last >= first; }
-        int count() const { return isValid() ? last - first + 1 : 0; }
-        bool contains(int index) const
-        {
-            return isValid() && index >= first && index <= last;
-        }
-    };
+    using Range = LongListCore::Range;
 
     explicit LongListWidget(QWidget* parent = nullptr);
     ~LongListWidget() override;
 
-    int itemCount() const { return logicalCount; }
+    int itemCount() const { return core.size(); }
     void setItemCount(int count);
 
     /**
@@ -242,7 +233,7 @@ public:
     bool remapViewportLockedItem(int index);
 
     void clearViewportLock();
-    bool hasViewportLock() const { return viewportLock.index >= 0; }
+    bool hasViewportLock() const { return core.hasViewportLock(); }
 
 signals:
     /**
@@ -303,6 +294,10 @@ protected:
     /** Default destruction policy for an evicted materialized widget. */
     virtual void destroyItemWidget(int index, QWidget* widget);
 
+    // Terminal teardown, not a logical model reset. Derived destructors may
+    // call this while their row retirement hooks are still available.
+    void destroyMaterializedWidgets();
+
     /** Override when some unmeasured items have a better per-index estimate. */
     virtual int estimatedItemHeight(int index) const;
 
@@ -325,48 +320,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    class HeightIndex
-    {
-    public:
-        void reset(int count, int height);
-        void resize(int count, int height);
-        void insert(int first, int count, int height);
-        void remove(int first, int count);
-        int size() const { return static_cast<int>(values.size()); }
-        int value(int index) const;
-        void setValue(int index, int value);
-        qint64 prefixHeight(int count) const;
-        qint64 totalHeight() const { return prefixHeight(static_cast<int>(values.size())); }
-        int indexAtPixel(qint64 pixel) const;
-
-    private:
-        void add(int index, qint64 delta);
-        void rebuildFenwick();
-
-        QVector<int> values;
-        QVector<qint64> fenwick;
-    };
-
-    struct ViewAnchor {
-        enum Kind {
-            Invalid,
-            Item,
-            Bottom,
-        } kind = Invalid;
-        int index = -1;
-        qint64 offsetInsideItem = 0;
-    };
-
-    struct ViewportLock {
-        int index = -1;
-        long double itemTopFraction = 0.0L;
-        int itemHeight = 0;
-        Alignment alignment = Alignment::EnsureVisible;
-        bool explicitSemanticAnchor = false;
-        SemanticAnchorPoint semanticPoint = SemanticAnchorPoint::ItemCenter;
-        long double semanticFraction = 0.0L;
-        int quietPeriodMs = 0;
-    };
+    using ViewAnchor = LongListCore::ViewAnchor;
 
     void scheduleSync(RequestReason reason);
     void scheduleViewportSyncIfNeeded(RequestReason reason, int scrollValue = -1);
@@ -378,8 +332,6 @@ private:
 
     Range desiredRangeForViewport(int scrollValue = -1) const;
     Range desiredRangeForSeek() const;
-    Range boundedAround(int center, int count) const;
-    Range clampToBudget(const Range& range, int preferredCenter) const;
 
     void materializeAvailable(const Range& range);
     void evictOutside(const Range& keepRange, int preferredCenter);
@@ -403,12 +355,9 @@ private:
     void requestMissing(const Range& desired,
                         RequestReason reason,
                         quint64 generation);
-    void clearPendingRequest(int first, int last);
-    bool hasMissingItems(const Range& range) const;
-    bool hasMissingVisibleItems() const;
 
     ViewAnchor captureAnchor() const;
-    void restoreAnchor(const ViewAnchor& anchor);
+    void restoreViewport(const ViewAnchor& anchor, bool centerSeek = false);
     void restoreSeekTarget();
     qint64 alignedContentOffset(int index, Alignment alignment) const;
     void captureViewportLockFraction();
@@ -433,17 +382,13 @@ private:
     void emitRangeChanges(VisibilityChangeReason reason = VisibilityChangeReason::LayoutChange);
     void updateItemVisibilities(VisibilityChangeReason reason);
 
-    int logicalCount = 0;
     int defaultHeight = 96;
     int maxMaterializedItems = 200;
     int blockSize = 10;
     int bufferScreens = 0;
     int seekDebounceInterval = 100;
 
-    HeightIndex heights;
-    QBitArray measured;
-    QBitArray available;
-    QBitArray pendingRequest;
+    LongListCore core;
 
     QHash<int, QWidget*> materialized;
     QHash<QObject*, int> widgetIndexes;
@@ -461,25 +406,17 @@ private:
     bool synchronizing = false;
     bool committingGeometry = false;
     bool internalScrollChange = false;
-    bool endIntentWhenUnscrollable = false;
     bool wheelInProgress = false;
     bool userScrollActionPending = false;
     bool scrollAnimationApplying = false;
     bool hoverHighlightEnabled = true;
 
-    quint64 seekGeneration = 0;
-    int seekTarget = -1;
-    bool seekActive = false;
     int scrollAnimationStartValue = 0;
 
-    quint64 availabilityRevision = 0;
-    quint64 observedAvailabilityRevision = 0;
 
-    ViewportLock viewportLock;
 
     Range lastVisibleRange;
     Range lastMaterializedRange;
-    Range lastSynchronizedViewportRange;
     QHash<int, ItemVisibilities> lastItemVisibilities;
 };
 

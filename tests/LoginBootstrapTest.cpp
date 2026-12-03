@@ -11,6 +11,7 @@
 
 #include "backend/Backend.h"
 #include "login/LoginDialog.h"
+#include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "migrations/MigrationManager.h"
 #include "backend/LoginResponsePolicy.h"
@@ -207,9 +208,9 @@ private slots:
         settings->setValue(QStringLiteral("token"),
                            QStringLiteral("old-saved-token"));
 
-        Backend second;
+        AccountManager manager;
         {
-            LoginDialog addDialog(nullptr, second);
+            LoginDialog addDialog(nullptr);
             auto* host = addDialog.findChild<QLineEdit*>(
                 QStringLiteral("domain_lineEdit"));
             auto* progress = addDialog.findChild<QLabel*>(
@@ -218,8 +219,8 @@ private slots:
             QVERIFY(progress);
             QVERIFY(host->isEnabled());
             QVERIFY(progress->isHidden());
-            QVERIFY(!second.loggedIn());
-            QVERIFY(second.networkSession().host().isEmpty());
+            QVERIFY(manager.empty());
+            QVERIFY(manager.findChildren<Backend*>().isEmpty());
         }
         settings->setValue(QStringLiteral("domain"), oldDomain);
         settings->setValue(QStringLiteral("username"), oldUsername);
@@ -231,10 +232,11 @@ private slots:
         auto* settings = MLOptions::instance();
         const QString oldDomain = settings->value<QString>(QStringLiteral("domain"));
         const QString oldUser = settings->value<QString>(QStringLiteral("username"));
-        Backend backend;
-        LoginDialog editor(nullptr, backend,
-                           QStringLiteral("https://work.example.org/"),
-                           QStringLiteral("alice@example.org"), true);
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        LoginDialog editor(nullptr, QStringLiteral("https://work.example.org/"),
+                           QStringLiteral("alice@example.org"), account);
+        editor.configureExistingAccount(QStringLiteral("Work"), QStringLiteral("user-id"), false);
         auto* domain = editor.findChild<QLineEdit*>(QStringLiteral("domain_lineEdit"));
         auto* user = editor.findChild<QLineEdit*>(QStringLiteral("username_lineEdit"));
         auto* password = editor.findChild<QLineEdit*>(QStringLiteral("password_lineEdit"));
@@ -254,7 +256,77 @@ private slots:
         QVERIFY(password->echoMode() == QLineEdit::Password);
         QCOMPARE(settings->value<QString>(QStringLiteral("domain")), oldDomain);
         QCOMPARE(settings->value<QString>(QStringLiteral("username")), oldUser);
-        QVERIFY(!backend.loggedIn());
+        QVERIFY(!account->backend());
+        QVERIFY(!account->loginInProgress());
+    }
+
+    void accountLoginValidatesAndRetries()
+    {
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        int failed = 0, authenticated = 0;
+        const auto done = [&](bool ok, const QString&) { ok ? ++authenticated : ++failed; };
+        BackendLoginData credentials;
+        QVERIFY(Account::validateCredentials(credentials) == Account::CredentialError::InvalidServer);
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        QVERIFY(Account::validateCredentials(credentials) == Account::CredentialError::MissingCredentials);
+        account->login(credentials, {}, done);
+        QCOMPARE(failed, 1);
+        QVERIFY(!account->loginInProgress());
+        credentials.username = QStringLiteral("test-user");
+        credentials.token = QStringLiteral("test-token");
+        account->login(credentials, {}, done);
+        QCOMPARE(account->state(), AccountConnectionState::Connecting);
+        account->login(credentials, {}, done);
+        QCOMPARE(failed, 2);
+        QTRY_COMPARE(failed, 3);
+        QCOMPARE(server.identityRequests, 1);
+        QVERIFY(!account->loginInProgress());
+
+        server.offline = false;
+        account->login(credentials, {}, done, Account::TokenPersistence::AlreadyStored);
+        QTRY_COMPARE(authenticated, 1);
+        QCOMPARE(server.identityRequests, 2);
+        QCOMPARE(account->state(), AccountConnectionState::Connected);
+        QVERIFY(account->backend()->loggedIn());
+        account->login(credentials, {}, done);
+        QCOMPARE(failed, 4);
+    }
+
+    void accountLoginCancelsBeforeRetry()
+    {
+        LoginHttpServer stalled;
+        LoginHttpServer replacement;
+        stalled.holdResponses = true;
+        replacement.offline = false;
+        QVERIFY(stalled.listen(QHostAddress::LocalHost));
+        QVERIFY(replacement.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        int callbacks = 0;
+        bool authenticated = false;
+        const auto done = [&](bool ok, const QString&) { ++callbacks; authenticated = ok; };
+        BackendLoginData credentials;
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(stalled.serverPort());
+        credentials.username = QStringLiteral("old-user");
+        credentials.token = QStringLiteral("old-token");
+        account->login(credentials, {}, done);
+        QTRY_COMPARE(stalled.identityRequests, 1);
+        account->cancelLogin();
+        QVERIFY(!account->loginInProgress());
+        QVERIFY(!account->backend());
+
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(replacement.serverPort());
+        credentials.username = QStringLiteral("new-user");
+        credentials.token = QStringLiteral("new-token");
+        account->login(credentials, {}, done, Account::TokenPersistence::AlreadyStored);
+        QTRY_COMPARE(callbacks, 1);
+        QVERIFY(authenticated);
+        QCOMPARE(replacement.identityRequests, 1);
+        QCOMPARE(account->record()->loginName, credentials.username);
+        QVERIFY(account->backend()->loggedIn());
     }
 
     void canCancelInFlightSavedSessionAndConnectToAnotherServer()

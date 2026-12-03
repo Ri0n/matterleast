@@ -321,7 +321,8 @@ int PostCacheStore::storePosts(const QJsonObject& postsObject)
         query.bindValue(0, accountId);
         query.bindValue(1, postId);
         query.bindValue(2, channelId);
-        query.bindValue(3, post.value(QStringLiteral("root_id")).toString());
+        // Missing root_id denotes a channel root, not SQL NULL.
+        query.bindValue(3, post.value(QStringLiteral("root_id")).toString(QStringLiteral("")));
         query.bindValue(4, post.value(QStringLiteral("create_at")).toVariant().toLongLong());
         query.bindValue(5, post.value(QStringLiteral("update_at")).toVariant().toLongLong());
         query.bindValue(6, timestamp);

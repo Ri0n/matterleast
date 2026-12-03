@@ -1,6 +1,7 @@
 #include <memory>
 #include <QtTest>
 #include <QJsonArray>
+#include <QFile>
 #include <QAction>
 #include <QComboBox>
 #include <QTimer>
@@ -18,9 +19,9 @@
 #include <QScrollBar>
 #include <QScopedPointer>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QStackedWidget>
-#include <QTreeWidgetItemIterator>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -28,16 +29,26 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "AccountTestSession.h"
 #include "backend/AccountManager.h"
 #include "backend/types/BackendPost.h"
 #include "notifications/AccountNotifications.h"
 #include "notifications/NotificationManager.h"
-#include "plugins/PluginManager.h"
+#include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
-#include "backend/SidebarService.h"
+#include "backend/ThreadFollowService.h"
+#include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCreateService.h"
+#include "backend/AttachmentUploadService.h"
+#include "backend/PublicChannelDirectory.h"
+#include "backend/types/BackendNewPollData.h"
+#include "backend/types/BackendPoll.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree-dialogs/TeamChannelsListDialog.h"
+#include "channel-tree-dialogs/UserSearchDialog.h"
+#include "widgets/LongListWidget.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/SidebarItem.h"
@@ -47,10 +58,12 @@
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/ThreadPostSource.h"
+#include "post-collection/PostCollectionView.h"
 #include "mainwindow.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/ChannelPageHost.h"
 #include "navigation/NavigationUiController.h"
 #include "ui/IconUtils.h"
 #include "ui/AccountTrayBadgeMonitor.h"
@@ -136,13 +149,33 @@ public:
     int accountChannelResponses = 0;
     int sidebarCategoryRequests = 0;
     int delayMs = 0;
+    int pollCommands = 0;
+    int attachmentUploads = 0;
+    bool publicDirectoryFixture = false;
+    int publicJoinRequests = 0;
+    bool failPublicPage = false;
+    QList<int> publicPageRequests;
+    QStringList publicSearchTerms;
+    int publicSearchResponses = 0;
+    QStringList postActionRequests;
+    bool rejectPin = false;
     int replyCount = 3;
     int returnedReplies = 0;
     bool failPost = false;
+    QJsonObject createdPostResponse;
     bool startupChannels = false;
     bool secondChannel = false;
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
+    QString unreadRootTarget;
+    QList<QUrl> unreadPostRequests;
+    bool threadSnapshotFixture = false;
+    bool failUnreadThreadSnapshot = false;
+    bool emptyThreadSnapshot = false;
+    bool malformedCategorySnapshot = false;
+    bool rejectSidebarMutation = false;
+    QJsonObject sidebarMutationSnapshot;
+    QList<QJsonDocument> sidebarMutations;
     Server()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -153,8 +186,26 @@ public:
                     const QByteArray input = socket->property("input").toByteArray() + socket->readAll();
                     socket->setProperty("input", input);
                     if (!input.contains("\r\n\r\n") || socket->property("replied").toBool()) return;
-                    socket->setProperty("replied", true);
                     const QUrl url(QString::fromUtf8(input.split(' ').value(1)));
+                    const bool sidebarPut = !sidebarMutationSnapshot.isEmpty()
+                        && input.startsWith("PUT ") && url.path().contains("/channels/categories");
+                    QJsonDocument sidebarPayload;
+                    const bool publicSearch = publicDirectoryFixture
+                        && url.path() == "/api/v4/teams/team/channels/search";
+                    if (sidebarPut || publicSearch || url.path() == "/api/v4/files"
+                        || url.path() == "/api/v4/commands/execute") {
+                        const int end = input.indexOf("\r\n\r\n");
+                        int length = 0;
+                        for (const auto& line : input.left(end).split('\n')) {
+                            if (line.toLower().startsWith("content-length:"))
+                                length = line.mid(line.indexOf(':') + 1).trimmed().toInt();
+                        }
+                        if (input.size() < end + 4 + length) return;
+                        if (sidebarPut || publicSearch) {
+                            sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
+                        }
+                    }
+                    socket->setProperty("replied", true);
                     const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
                     QByteArray body = "[]";
                     bool failed = false;
@@ -162,9 +213,100 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (unreadReplyFixture
+                    if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
+                        && url.path() == "/api/v4/posts") {
+                        body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && input.startsWith("POST ")
+                               && url.path() == "/api/v4/channels/public-0/members") {
+                        ++publicJoinRequests;
+                        body = R"({"channel_id":"public-0","user_id":"user"})";
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/public-0") {
+                        body = R"({"id":"public-0","team_id":"team","type":"O","name":"public-0","display_name":"public-0"})";
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
+                        const int page = QUrlQuery(url).queryItemValue("page").toInt();
+                        publicPageRequests.append(page);
+                        failed = failPublicPage;
+                        QJsonArray rows;
+                        const int count = page == 0 ? PublicChannelsPerPage : (page == 1 ? 3 : 0);
+                        for (int i = 0; i < count; ++i) {
+                            const auto id = QStringLiteral("public-%1").arg(page * PublicChannelsPerPage + i);
+                            rows.append(QJsonObject{{"id", id}, {"type", "O"},
+                                {"team_id", "team"}, {"display_name", id}});
+                        }
+                        body = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+                    } else if (publicSearch) {
+                        const auto term = sidebarPayload.object().value("term").toString();
+                        publicSearchTerms.append(term);
+                        body = QJsonDocument(QJsonArray{QJsonObject{
+                            {"id", term}, {"type", "O"}, {"team_id", "team"},
+                            {"display_name", term}}}).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/stats/member_count") {
+                        body = R"({"public-0":42,"fresh":17})";
+                    } else if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
+                        body = R"({"trigger":"poll"})";
+                    } else if (url.path() == "/api/v4/commands/execute") {
+                        ++pollCommands;
+                        body = "{}";
+                    } else if (url.path() == "/api/v4/files") {
+                        ++attachmentUploads;
+                        body = R"({"file_infos":[{"id":"file-1"}]})";
+                    } else if (url.path() == "/api/v4/reactions"
+                               || url.path().contains("/reactions/")
+                               || url.path().endsWith("/pin") || url.path().endsWith("/unpin")
+                               || (url.path().contains("/preferences")
+                                   && !input.startsWith("GET "))) {
+                        postActionRequests.push_back(QString::fromUtf8(input.split(' ').value(0))
+                                                     + QLatin1Char(' ') + url.path());
+                        failed = rejectPin && url.path().endsWith("/pin");
+                        body = "{}";
+                    } else if (url.path().endsWith("/pinned")) {
+                        body = R"({"order":[],"posts":{}})";
+                    } else if (sidebarPut) {
+                        sidebarMutations.append(sidebarPayload);
+                        failed = rejectSidebarMutation;
+                        if (!failed) {
+                            if (url.path().endsWith("/order")) {
+                                sidebarMutationSnapshot.insert("order", sidebarPayload.array());
+                            } else {
+                                QJsonArray categories = sidebarMutationSnapshot.value("categories").toArray();
+                                const QJsonArray updates = sidebarPayload.isArray()
+                                    ? sidebarPayload.array() : QJsonArray{sidebarPayload.object()};
+                                for (const auto& update : updates) {
+                                    const QString id = update.toObject().value("id").toString();
+                                    for (int i = 0; i < categories.size(); ++i) {
+                                        if (categories.at(i).toObject().value("id").toString() == id)
+                                            categories.replace(i, update);
+                                    }
+                                }
+                                sidebarMutationSnapshot.insert("categories", categories);
+                            }
+                        }
+                        body = sidebarPayload.toJson(QJsonDocument::Compact);
+                    } else if (threadSnapshotFixture && url.path().endsWith("/threads")) {
+                        const bool unread = QUrlQuery(url).queryItemValue("unread") == "true";
+                        failed = unread && failUnreadThreadSnapshot;
+                        QJsonArray threads;
+                        if (!emptyThreadSnapshot) {
+                            threads.append(QJsonObject{
+                                {"id", rootId(101)}, {"post", post(101)},
+                                {"unread_replies", unread ? 2 : 0}});
+                        }
+                        body = QJsonDocument(QJsonObject{{"threads", threads}})
+                            .toJson(QJsonDocument::Compact);
+                    } else if ((unreadReplyFixture || !unreadRootTarget.isEmpty())
                         && url.path() == "/api/v4/users/me/channels/channel/posts/unread") {
-                        body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        unreadPostRequests.append(url);
+                        if (!unreadRootTarget.isEmpty()
+                            && QUrlQuery(url).queryItemValue("collapsedThreads") == "true") {
+                            const auto target = channelPost(unreadRootTarget.mid(
+                                QStringLiteral("channel_post_").size()).toInt());
+                            body = QJsonDocument(QJsonObject{
+                                {"order", QJsonArray{unreadRootTarget}},
+                                {"posts", QJsonObject{{unreadRootTarget, target}}}
+                            }).toJson(QJsonDocument::Compact);
+                        } else {
+                            body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        }
                     } else if (crtMentionFixture && url.path() == "/api/v4/config/client") {
                         body = R"({"CollapsedThreads":"always_on"})";
                     } else if (crtMentionFixture
@@ -190,7 +332,10 @@ public:
                         body = QJsonDocument(channels).toJson(QJsonDocument::Compact);
                     } else if (startupChannels && url.path().endsWith("/channels/categories")) {
                         ++sidebarCategoryRequests;
-                        body = secondChannel
+                        if (!sidebarMutationSnapshot.isEmpty())
+                            body = QJsonDocument(sidebarMutationSnapshot).toJson(QJsonDocument::Compact);
+                        else
+                            body = malformedCategorySnapshot ? R"({"categories":[{"type":"custom"}],"order":[]})" : secondChannel
                             ? R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel","channel_other"]}],"order":["dm"]})"
                             : R"({"categories":[{"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}],"order":["dm"]})";
                     }
@@ -277,10 +422,11 @@ public:
                     const QByteArray response = "HTTP/1.1 " + QByteArray(failed ? "500 Failed" : "200 OK")
                         + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
                         + QByteArray::number(body.size()) + "\r\n\r\n" + body;
-                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels] {
+                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels, publicSearch] {
                         socket->write(response);
                         socket->disconnectFromHost();
                         if (accountChannels) ++accountChannelResponses;
+                        if (publicSearch) ++publicSearchResponses;
                     });
                 });
             }
@@ -292,10 +438,9 @@ public:
 // account-qualified View persistence format is implemented. They attach a
 // real account through the normal MainWindow path; only their snapshot
 // readiness gate is a fixture concern.
-bool attachSnapshotFixture(MainWindow& window, Backend& backend)
+bool attachSnapshotFixture(MainWindow& window, Account& account)
 {
-    const auto* account = qobject_cast<const Account*>(backend.parent());
-    if (!account) return false;
+    Backend& backend = *account.backend();
     auto* tree = window.findChild<ChannelTree*>(QStringLiteral("channelList"));
     if (!tree) return false;
 
@@ -321,10 +466,10 @@ bool attachSnapshotFixture(MainWindow& window, Backend& backend)
         state->populatedTeams.insert(teamId);
         restore();
     });
-    window.setVisibleAccounts({account->id()}, {}, QStringLiteral("recent"));
-    if (!window.attachNavigationBackend(backend)) return false;
+    window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
+    if (!AccountTestSession::present(window, account)) return false;
     window.selectPresentationBackend(&backend);
-    SidebarService::instance(backend).retrieveChannelMemberships([state, restore] {
+    account.conversations().retrieveChannelMemberships([state, restore] {
         state->membershipsReady = true;
         restore();
     });
@@ -336,6 +481,317 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void publicChannelDirectoryOwnsRangeAndSearchWithoutWidgets()
+    {
+        Server server;
+        server.publicDirectoryFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("public-directory"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        backend.getStorage().addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* team = backend.getStorage().addTeam(
+            QJsonObject{{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        PublicChannelDirectory directory(backend, *team);
+        QSignalSpy completed(&directory, &PublicChannelDirectory::rangeFinished);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = true;
+        directory.requestRange(0, 20);
+        QTRY_COMPARE(completed.size(), 1);
+        QVERIFY(directory.failed());
+        QVERIFY(directory.hasMore());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = false;
+        directory.requestRange(0, 20);
+        directory.requestRange(15, 50);
+        QTRY_COMPARE(completed.size(), 3);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+        QCOMPARE(directory.itemCount(), 2 * PublicChannelsPerPage);
+        QVERIFY(!directory.failed());
+        QVERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 42);
+
+        directory.requestRange(PublicChannelsPerPage, 2 * PublicChannelsPerPage - 1);
+        QTRY_COMPARE(completed.size(), 4);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QVERIFY(!directory.hasMore());
+        QVERIFY(!directory.channelAt(PublicChannelsPerPage + 3));
+
+        server.delayMs = 750;
+        directory.setSearchText(QStringLiteral("stale"));
+        QTRY_COMPARE(server.publicSearchTerms.size(), 1);
+        server.delayMs = 0;
+        directory.setSearchText(QStringLiteral("fresh"));
+        QTRY_COMPARE(server.publicSearchResponses, 2);
+        QTRY_VERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("fresh"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 17);
+        QPointer<BackendChannel> oldSearchRow(directory.channelAt(0));
+
+        directory.setSearchText({});
+        QVERIFY(oldSearchRow.isNull());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        directory.requestRange(0, 20);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+
+        emit backend.sessionEnding();
+        QVERIFY(!directory.active());
+        QVERIFY(!directory.channelAt(0));
+    }
+
+    void sharedPostActionsUseAccountStateAndWireIdentity()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("post-actions"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto* item = channel->addPost(post(1));
+        QVERIFY(item);
+        const QString emoji = QStringLiteral("custom-reaction");
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::EnsureAdded);
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/reactions")));
+        item->addReaction(QStringLiteral("user"), emoji);
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::EnsureAdded);
+        backend.reactToPost(*item, emoji, Backend::ReactionAction::Toggle);
+        const QString removal = QStringLiteral("DELETE /api/v4/users/user/posts/")
+            + item->id + QStringLiteral("/reactions/") + emoji;
+        QTRY_VERIFY(server.postActionRequests.contains(removal));
+        QCOMPARE(server.postActionRequests.count(QStringLiteral("POST /api/v4/reactions")), 1);
+
+        backend.setPostSaved(item->id, true);
+        QVERIFY(backend.isPostFlagged(item->id));
+        backend.setPostSaved(item->id, true);
+        backend.setPostSaved(item->id, false);
+        QVERIFY(!backend.isPostFlagged(item->id));
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/users/user/preferences/delete")));
+        QCOMPARE(server.postActionRequests.count(QStringLiteral("PUT /api/v4/users/user/preferences")), 1);
+
+        server.rejectPin = true;
+        backend.setPostPinned(item->id, channel->id, true);
+        QTRY_VERIFY(server.postActionRequests.contains(QStringLiteral("POST /api/v4/posts/") + item->id + "/pin"));
+        QTest::qWait(100);
+        QVERIFY(!item->is_pinned);
+    }
+
+    void pollSubmissionIsConfirmedByServiceWithoutComposer()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("poll-service"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto data = PostCreateService::parsePollCommand(
+            QStringLiteral(R"(/poll "Question --anonymous" "one" "two" --anonymous-creator --progress --votes=2)"),
+            rootId(1), QStringLiteral("team"));
+        QCOMPARE(data.question, QStringLiteral("Question --anonymous"));
+        QVERIFY(!data.isAnonymous);
+        QVERIFY(data.isAnonymousCreator);
+        QVERIFY(data.showProgress);
+        QCOMPARE(data.maxVotes, 2);
+        QCOMPARE(data.options.size(), 2);
+        int completions = 0;
+        bool success = false;
+        backend.postCreator().submitPoll(*channel, data, [&](bool ok) {
+            ++completions;
+            success = ok;
+        });
+        QTRY_COMPARE(server.pollCommands, 1);
+        bool duplicateRejected = false;
+        backend.postCreator().submitPoll(*channel, data, [&](bool ok) {
+            duplicateRejected = !ok;
+        });
+        QVERIFY(duplicateRejected);
+        QTest::qWait(50);
+        QCOMPARE(completions, 0); // Command HTTP 200 is not acknowledgement.
+        auto* generated = channel->addPost(post(1, 1));
+        QVERIFY(generated);
+        generated->poll = std::make_unique<BackendPoll>(QStringLiteral("poll-id"), QJsonObject{});
+        generated->poll->title = data.question;
+        generated->poll->options = {{QStringLiteral("one (0)"), {}, {}},
+                                    {QStringLiteral("two (0)"), {}, {}}};
+        generated->root_id = rootId(2);
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 0);
+        generated->root_id = data.rootId;
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 1);
+        QVERIFY(success);
+        emit channel->onNewPost(*generated);
+        QCOMPARE(completions, 1);
+    }
+
+    void attachmentBatchReusesStagedUploadWithoutComposer()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("upload-batch"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("attachment.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("attachment"), qint64(10));
+        file.close();
+        auto& uploads = backend.attachmentUploads();
+        const QString id = uploads.stage(*channel, path);
+        QVERIFY(!id.isEmpty());
+        QObject receiver;
+        int completions = 0;
+        QString error;
+        QList<PendingAttachment> result;
+        uploads.resolveBatch(*channel, {{id, path, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 1);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(result.size(), 1);
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 1);
+        uploads.resolveBatch(*channel, {{id, path, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 1);
+
+        const QString retryPath = directory.filePath("retry.txt");
+        const QString retryId = uploads.stage(*channel, retryPath);
+        QVERIFY(!retryId.isEmpty());
+        QTRY_VERIFY(uploads.upload(retryId)->state == AttachmentUploadState::Failed);
+        QFile retryFile(retryPath);
+        QVERIFY(retryFile.open(QIODevice::WriteOnly));
+        QCOMPARE(retryFile.write("retry"), qint64(5));
+        retryFile.close();
+        uploads.resolveBatch(*channel, {{retryId, retryPath, {}}}, receiver,
+            [&](QList<PendingAttachment> ready, QString failure) {
+                ++completions;
+                result = std::move(ready);
+                error = failure;
+            });
+        QTRY_COMPARE(completions, 3);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(result.first().fileId, QStringLiteral("file-1"));
+        QCOMPARE(server.attachmentUploads, 2);
+
+        auto* retired = new QObject;
+        uploads.resolveBatch(*channel, {{retryId, retryPath, {}}}, *retired,
+            [&](QList<PendingAttachment>, QString) { ++completions; });
+        delete retired;
+        QTest::qWait(50);
+        QCOMPARE(completions, 3);
+    }
+
+    void navigationServiceUsesOptionalPresentationBinding()
+    {
+        Backend backend;
+        backend.networkSession().setHost(QStringLiteral("https://example.test/"));
+        PostRepository repository(backend.getStorage());
+        repository.setBackend(&backend);
+        AppNavigationService service(backend.getStorage(), repository);
+        service.setBackend(&backend);
+        QSignalSpy external(&service, &AppNavigationService::externalUrlRequested);
+        const QUrl url(QStringLiteral("https://external.example.test/page"));
+        service.openUrl(url);
+        QCOMPARE(external.size(), 1);
+        QCOMPARE(external.takeFirst().at(0).toUrl(), url);
+
+        auto owner = std::make_unique<QObject>();
+        int activated = 0;
+        QVERIFY(service.bindPresentation(*owner, [&](const QString&, const QString&, bool) {
+            ++activated;
+            return true;
+        }));
+        QVERIFY(!service.bindPresentation(*owner, {}));
+        const auto generation = service.beginNavigation();
+        owner.reset();
+        QVERIFY(!service.isNavigationCurrent(generation));
+        QCOMPARE(activated, 0);
+
+        QObject replacement;
+        QVERIFY(service.bindPresentation(replacement, {}));
+        const auto second = service.beginNavigation();
+        service.unbindPresentation(replacement);
+        QVERIFY(!service.isNavigationCurrent(second));
+    }
+
+    void retainedNavigationResolvesCachedChannelsWithoutBackend()
+    {
+        AccountManager accountManager;
+        Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("cached"));
+        Account& other = AccountTestSession::createAccount(accountManager, QStringLiteral("other"));
+        // A retained group channel belongs to an already identified account.
+        // Storage needs the login user to normalize the group display name.
+        QVERIFY(account.storage()->addUser(
+            QJsonObject{{"id", "cached-user"}, {"username", "cached"}}, true));
+        auto* channel = account.storage()->addGroupChannel(
+            QJsonObject{{"id", "cached-channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto& service = account.navigation();
+        // Registry metadata is account-local even before either account has
+        // an authenticated transport.
+        QTemporaryDir emojiDir;
+        QVERIFY(emojiDir.isValid());
+        account.emojiRegistry().addCustomEmoji(QStringLiteral("cached_emoji"),
+            emojiDir.filePath(QStringLiteral("emoji.png")));
+        QVERIFY(account.emojiRegistry().resolveByName(QStringLiteral("cached_emoji")).has_value());
+        QVERIFY(!other.emojiRegistry().resolveByName(QStringLiteral("cached_emoji")).has_value());
+        QSignalSpy requested(&service, &AppNavigationService::channelRequested);
+        service.openChannel(channel->id);
+        QCOMPARE(requested.size(), 1);
+        service.openThread(channel->id, QStringLiteral("root"));
+        QCOMPARE(requested.size(), 2);
+        service.openChannel(QStringLiteral("unknown"));
+        QCOMPARE(requested.size(), 2);
+        QSignalSpy unrelated(&other.navigation(), &AppNavigationService::channelRequested);
+        other.navigation().openChannel(channel->id);
+        QVERIFY(unrelated.isEmpty());
+        Backend standalone;
+        PostRepository repository(standalone.getStorage());
+        repository.setBackend(&standalone);
+        AppNavigationService local(standalone.getStorage(), repository);
+        local.setBackend(&standalone);
+        QObject owner;
+        int activated = 0;
+        QVERIFY(local.bindPresentation(owner, [&](const QString&, const QString&, bool) {
+            ++activated;
+            return true;
+        }));
+        const auto generation = local.beginNavigation();
+        standalone.prepareForLogout();
+        QVERIFY(!local.isNavigationCurrent(generation));
+        QVERIFY(!local.bindPresentation(owner, {}));
+        QCOMPARE(activated, 0);
+    }
+
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()
     {
         Backend first;
@@ -370,8 +826,8 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -380,8 +836,8 @@ private slots:
         backend.startAccountData();
         backend.startAccountData();
         QTRY_VERIFY(backend.accountCatalogReady());
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-            && SidebarService::instance(backend).teamState("team")->category("dm"));
+        QTRY_VERIFY(account.conversations().teamState("team")
+            && account.conversations().teamState("team")->category("dm"));
         QCOMPARE(server.accountChannelLookups.size(), 1);
         QCOMPARE(server.sidebarCategoryRequests, 1);
 
@@ -389,15 +845,15 @@ private slots:
             QJsonObject {{"id", "new-dm"}, {"type", "G"}, {"display_name", "New DM"}});
         QVERIFY(group);
         emit backend.getStorage().groupChannels.onNewChannel(*group);
-        QVERIFY(SidebarService::instance(backend).teamState("team")->category("dm")
+        QVERIFY(account.conversations().teamState("team")->category("dm")
                     ->channelIds.contains("new-dm"));
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
-        AppNavigationService::instance(backend).openChannel("channel");
+        account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(server.accountChannelLookups.size(), 1);
         QCOMPARE(server.sidebarCategoryRequests, 1);
@@ -408,8 +864,8 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -433,8 +889,8 @@ private slots:
         auto* tabs = window.findChild<QTabBar*>("navigationTabs");
         QVERIFY(tabs);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backend));
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(AccountTestSession::present(window, account));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         QCOMPARE(window.backendOrNull(), &backend);
         QCOMPARE(window.findChild<ChannelTree*>("channelList"), tree);
@@ -443,11 +899,11 @@ private slots:
         QCOMPARE(window.findChildren<QSplitter*>(), splitters);
         QCOMPARE(&NavigationUiController::instance(window), &navigation);
         QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                    && SidebarService::instance(backend).teamState("team")->category("dm"));
-        AppNavigationService::instance(backend).openChannel("channel");
+        QTRY_VERIFY(account.conversations().teamState("team")
+                    && account.conversations().teamState("team")->category("dm"));
+        account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+        QCOMPARE(tree->getCurrentPage()->session(), &backend);
     }
 
     void serverUnreadReplyCannotRedirectRootOnlyConversation()
@@ -472,11 +928,133 @@ private slots:
             [&rootOnlyTarget](const QString& id) { rootOnlyTarget = id; }, true);
         QTRY_VERIFY(rootOnlyTarget != QStringLiteral("unresolved"));
         QVERIFY(rootOnlyTarget.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.last()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
 
         QString legacyTarget;
         backend.retrieveChannelUnreadPost(*channel,
             [&legacyTarget](const QString& id) { legacyTarget = id; });
         QTRY_COMPARE(legacyTarget, QStringLiteral("reply-1"));
+        QVERIFY(!QUrlQuery(server.unreadPostRequests.last()).hasQueryItem("collapsedThreads"));
+
+        // The response must not dereference a retired channel or announce an
+        // unread target for a new object reusing the same remote identity.
+        int startupCount = 0;
+        connect(&backend, &Backend::onUnreadPostsAtStartup, &backend,
+            [&startupCount](const BackendChannel&) { ++startupCount; });
+        QString retiredTarget = QStringLiteral("unresolved");
+        backend.retrieveChannelUnreadPost(*channel,
+            [&retiredTarget](const QString& id) { retiredTarget = id; });
+        backend.getStorage().eraseChannel(*channel);
+        QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
+        QVERIFY(retiredTarget.isEmpty());
+        QCOMPARE(startupCount, 0);
+    }
+
+    void leavingMaterializedChannelDoesNotEmitTeardownRangeChanges()
+    {
+        Server server;
+        server.channelRootCount = 3;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("channel-leave-teardown"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"},
+            {"total_msg_count", 3}, {"total_msg_count_root", 3},
+            {"last_post_at", channelPost(3).value("create_at")},
+            {"last_root_post_at", channelPost(3).value("create_at")}});
+        QVERIFY(channel);
+        QStackedWidget stack;
+        stack.resize(900, 700);
+        stack.show();
+        auto& host = ChannelPageHost::instance(stack);
+        QPointer<ChatArea> page(host.activate(account, *channel, team->id));
+        QVERIFY(page);
+        page->goToNewest();
+        auto* log = page->findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(log);
+        QTRY_VERIFY(log->materializedCount() > 0);
+        QTRY_VERIFY(log->visibleRange().isValid());
+        QSignalSpy visibleChanges(log, &LongListWidget::visibleRangeChanged);
+        QSignalSpy materializedChanges(log, &LongListWidget::materializedRangeChanged);
+        // The real membership-removal path destroys the page synchronously,
+        // before Storage removes the channel.
+        emit channel->onLeave();
+        QVERIFY(page.isNull());
+        QVERIFY(!host.pageFor(*channel));
+        QCOMPARE(visibleChanges.count(), 0);
+        QCOMPARE(materializedChanges.count(), 0);
+        storage.eraseChannel(*channel);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail()
+    {
+        Server server;
+        server.crtMentionFixture = true;
+        server.channelRootCount = 48;
+        server.unreadRootTarget = channelPostId(6);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("unread-channel-cursor"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"},
+            {"total_msg_count", 48}, {"total_msg_count_root", 48},
+            {"last_post_at", channelPost(48).value("create_at")},
+            {"last_root_post_at", channelPost(48).value("create_at")}});
+        QVERIFY(channel);
+        QJsonObject cachedTail = channelPost(48);
+        cachedTail.insert("user_id", "peer");
+        QVERIFY(channel->addPost(cachedTail));
+        SidebarCategory category;
+        category.id = QStringLiteral("channels");
+        category.teamId = team->id;
+        category.type = QStringLiteral("channels");
+        category.channelIds = QStringList{channel->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        sidebar.retrieveClientConfig();
+        sidebar.retrieveChannelMemberships();
+        QTRY_VERIFY(sidebar.usesRootUnreadCounts(*channel));
+        QVERIFY(sidebar.isChannelTracked(channel->id));
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        QVERIFY(!account.following().findEntry(channel->id));
+        QCOMPARE(firstCachedUnreadRootPostId(*channel, sidebar.channelLastViewedTime(channel->id)),
+                 channelPostId(48));
+
+        ChannelQuickList list;
+        list.setUnreadFilters({false, true, false});
+        list.setAccounts({{account.id(), &account}});
+        QCOMPARE(list.topLevelItemCount(), 1);
+        list.setCurrentItem(list.topLevelItem(0));
+        QSignalSpy navigation(&account.navigation(), &AppNavigationService::channelRequested);
+        QTest::keyClick(&list, Qt::Key_Return);
+        QTRY_VERIFY(!server.unreadPostRequests.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.first()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(0).toString(), channel->id);
+        QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
+        QVERIFY(navigation.first().at(2).toString().isEmpty());
+        QVERIFY(server.channelContextRequests.contains(server.unreadRootTarget));
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
@@ -490,7 +1068,9 @@ private slots:
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = storage.addGroupChannel(QJsonObject {{"id", "channel"}, {"type", "G"}});
         auto* root = channel->addPost(post(300));
-        auto& repository = PostRepository::instance(backend);
+        auto repositoryOwner = std::make_unique<PostRepository>(storage);
+        auto& repository = *repositoryOwner;
+        repository.setBackend(&backend);
         auto lease = std::make_shared<PostResidencyLease>(repository.leasePost(*root));
         std::weak_ptr<PostResidencyLease> callbackLease(lease);
         int delivered = 0;
@@ -499,7 +1079,7 @@ private slots:
         lease.reset();
         QVERIFY(!callbackLease.expired());
         QVERIFY(repository.isPostLeased(channel->id, root->id));
-        delete &repository;
+        repositoryOwner.reset();
         QVERIFY(callbackLease.expired());
         QCOMPARE(delivered, 0);
         QCOMPARE(channel->postIdToPost.value(root->id), root);
@@ -510,14 +1090,14 @@ private slots:
         Server server;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         QTRY_VERIFY(backend.getStorage().getChannelById(QStringLiteral("channel")));
         QTRY_COMPARE(server.accountChannelLookups.size(), 1);
@@ -570,8 +1150,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {
@@ -593,7 +1173,7 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         auto* sidebar = window.findChild<QMenu*>(
             QStringLiteral("sidebarMainMenu"));
         QVERIFY(sidebar);
@@ -625,8 +1205,7 @@ private slots:
         verifyAllIcons(file);
         verifyAllIcons(help);
 
-        ChatArea area(backend, *channel, QString(),
-                      nullptr, false);
+        ChatArea area(&account, *channel, QString(), false);
         auto* attachMenu = area.findChild<QMenu*>(
             QStringLiteral("composerAttachMenu"));
         QVERIFY(attachMenu);
@@ -661,19 +1240,19 @@ private slots:
         MLOptions::instance()->setValue(key, QByteArray());
         QSystemTrayIcon tray;
         {
-            Account account(QStringLiteral("fixture-account"), nullptr);
-            Backend backend(&account);
+            SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+            auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
-            QVERIFY(attachSnapshotFixture(window, backend));
+            QVERIFY(attachSnapshotFixture(window, account));
             window.show();
             QTRY_VERIFY(window.findChild<QTabBar*>(QStringLiteral("navigationTabs")));
             QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
-            QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                        && SidebarService::instance(backend).teamState("team")->category("dm"));
+            QTRY_VERIFY(account.conversations().teamState("team")
+                        && account.conversations().teamState("team")->category("dm"));
             auto& ui = NavigationUiController::instance(window);
-            auto& navigation = AppNavigationService::instance(backend);
+            auto& navigation = account.navigation();
             navigation.openChannelInTab("channel");
             // A checkable menu action adds a checkmark column that shifts all
             // header-menu icons. Pin state must be expressed by icon + label.
@@ -695,9 +1274,9 @@ private slots:
             tabs->setCurrentIndex(1);
             auto* channel = backend.getStorage().getChannelById("channel");
             QVERIFY(channel);
-            auto* dock = new ChatArea(backend, *channel, rootId(203), nullptr);
+            auto* dock = new ChatArea(&account, *channel, rootId(203), nullptr);
             ui.presentThread(dock);
-            auto* detached = new ChatArea(backend, *channel, rootId(204), nullptr);
+            auto* detached = new ChatArea(&account, *channel, rootId(204), nullptr);
             detached->setProperty("threadDetached", true);
             detached->resize(640, 480);
             ui.presentThread(detached);
@@ -713,12 +1292,12 @@ private slots:
             delete detached;
         }
         {
-            Account account(QStringLiteral("fixture-account"), nullptr);
-            Backend backend(&account);
+            SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+            auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
             backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             MainWindow window(nullptr, tray);
-            QVERIFY(attachSnapshotFixture(window, backend));
+            QVERIFY(attachSnapshotFixture(window, account));
             window.show();
             // No manual restore call: exercise the real startup readiness path.
             QTRY_VERIFY(NavigationUiController::instance(window).findThread("channel", rootId(204)));
@@ -757,8 +1336,8 @@ private slots:
         // fixture. saveSession() otherwise intentionally refuses to write
         // before the one-time restoreSession() readiness gate has run.
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(
@@ -768,15 +1347,15 @@ private slots:
         QVERIFY(channel);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
         controller.restoreSession();
-        QPointer<ChatArea> old = new ChatArea(backend, *channel, rootId(401), nullptr);
+        QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
-        auto* replacement = new ChatArea(backend, *channel, rootId(402), nullptr);
+        auto* replacement = new ChatArea(&account, *channel, rootId(402), nullptr);
         controller.presentThread(replacement);
         QTRY_VERIFY(old.isNull());
         QCOMPARE(controller.findThread("channel", rootId(402)), replacement);
@@ -788,6 +1367,76 @@ private slots:
         const QJsonObject persisted = QJsonDocument::fromJson(
             MLOptions::instance()->value<QByteArray>(sessionKey(serverBaseUrl(server)))).object();
         QCOMPARE(persisted.value("threads").toArray().size(), 1);
+    }
+
+    void replacingDockRetainsConfirmedPartialThreadHistory()
+    {
+        Server server;
+        server.replyCount = 107;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [manager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(
+            QJsonObject {{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        for (int number : {401, 402}) {
+            auto root = post(number);
+            root.insert("reply_count", server.replyCount);
+            root.insert("last_reply_at", 1000000000000LL + number * 1000 + server.replyCount);
+            channel->addPost(root);
+        }
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        QVERIFY(attachSnapshotFixture(window, account));
+        window.resize(1000, 700);
+        window.show();
+        auto& controller = NavigationUiController::instance(window);
+        controller.restoreSession();
+
+        const auto present = [&](int number) {
+            auto* area = new ChatArea(&account, *channel, rootId(number), nullptr);
+            controller.presentThread(area);
+            return area;
+        };
+        QPointer<ChatArea> first = present(401);
+        auto* firstLog = first->findChild<ChatLogWidget*>("listWidget");
+        QVERIFY(firstLog);
+        QTRY_VERIFY(firstLog->findPost(replyId(401, server.replyCount)));
+        QTRY_VERIFY(firstLog->source()->authoritativeSource()
+                        ->isPostPositionAuthoritative(replyId(401, server.replyCount)));
+        QPointer<AbstractPostSource> firstSource = firstLog->source();
+        QTRY_VERIFY(server.threadLookups.contains(rootId(401)));
+        // Demand completion and geometry settling can follow first paint.
+        QTest::qWait(200);
+
+        QPointer<ChatArea> second = present(402);
+        auto* secondLog = second->findChild<ChatLogWidget*>("listWidget");
+        QVERIFY(secondLog);
+        QTRY_VERIFY(first.isNull());
+        QTRY_VERIFY(secondLog->findPost(replyId(402, server.replyCount)));
+        QTRY_VERIFY(secondLog->source()->authoritativeSource()
+                        ->isPostPositionAuthoritative(replyId(402, server.replyCount)));
+        QPointer<AbstractPostSource> secondSource = secondLog->source();
+        QTest::qWait(200);
+        QVERIFY(firstSource);
+        const int firstRequests = server.threadLookups.count(rootId(401));
+        const int secondRequests = server.threadLookups.count(rootId(402));
+
+        for (int number : {401, 402, 401, 402}) {
+            QPointer<ChatArea> reopened = present(number);
+            auto* log = reopened->findChild<ChatLogWidget*>("listWidget");
+            QVERIFY(log);
+            QCOMPARE(log->source(), number == 401 ? firstSource.data() : secondSource.data());
+            QTRY_VERIFY(log->findPost(replyId(number, server.replyCount)));
+            QTest::qWait(100);
+        }
+        QCOMPARE(server.threadLookups.count(rootId(401)), firstRequests);
+        QCOMPARE(server.threadLookups.count(rootId(402)), secondRequests);
+        QCOMPARE(window.findChild<QStackedWidget*>("threadStack")->count(), 1);
     }
 
     void startupOnlyMaterializesSelectedTabAndVisibleDock()
@@ -810,14 +1459,14 @@ private slots:
         MLOptions::instance()->setValue(
             sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -862,14 +1511,14 @@ private slots:
                 {"active_tab", destination}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1000, 700);
         window.show();
         // The navigation controller owns the tab bar and is constructed lazily.
@@ -929,14 +1578,14 @@ private slots:
                 {"active_tab", destination}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1000, 700);
         window.show();
         auto& ui = NavigationUiController::instance(window);
@@ -1020,14 +1669,14 @@ private slots:
                 {"focused_window", detached}})
                 .toJson(QJsonDocument::Compact));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -1152,13 +1801,13 @@ private slots:
         const QJsonObject snapshot {{"version", 1}, {"tabs", QJsonArray {destination}},
                                     {"active_tab", destination}};
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QJsonDocument(snapshot).toJson());
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
         auto& ui = NavigationUiController::instance(window);
         QTRY_VERIFY(ui.findThread("channel", rootId(205)));
@@ -1184,16 +1833,16 @@ private slots:
         const QByteArray original = QJsonDocument(QJsonObject {{"version", 1},
             {"tabs", QJsonArray {destination}}, {"active_tab", destination}}).toJson();
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), original);
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "other-user"}, {"username", "other"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.show();
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team")
-                    && SidebarService::instance(backend).teamState("team")->category("dm"));
+        QTRY_VERIFY(account.conversations().teamState("team")
+                    && account.conversations().teamState("team")->category("dm"));
         auto& ui = NavigationUiController::instance(window);
         QVERIFY(!ui.findThread("channel", rootId(299)));
         ui.saveSession();
@@ -1236,6 +1885,18 @@ private slots:
                  QStringLiteral("root-latest"));
         QVERIFY(firstCachedUnreadRootPostId(*channel, 165).isEmpty());
         QVERIFY(firstCachedUnreadRootPostId(*channel, 110, 160, "root-latest").isEmpty());
+
+        FollowingModel::Entry cursor;
+        cursor.resumeState = FollowingModel::ResumeState::FirstUnread;
+        cursor.firstUnreadPostId = QStringLiteral("reply-newer");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("root-first");
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, true), cursor.firstUnreadPostId);
+        cursor.firstUnreadPostId = QStringLiteral("not-cached");
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
+        QVERIFY(followingConversationResumePostId(*channel, cursor, false, true).isEmpty());
+        QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
     }
 
     void crtReplyMentionDoesNotMakeParentDmUnread()
@@ -1244,8 +1905,8 @@ private slots:
         server.crtMentionFixture = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1257,10 +1918,10 @@ private slots:
         });
         QVERIFY(channel);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         sidebar.retrieveChannelMemberships();
         QTRY_VERIFY(sidebar.usesRootUnreadCounts(*channel));
         QVERIFY(!sidebar.isChannelUnread(*channel));
@@ -1289,12 +1950,147 @@ private slots:
         QVERIFY(sidebar.hasUnreadMention(channel->id));
     }
 
+    void invalidCategorySnapshotKeepsCachedSidebar()
+    {
+        Server server;
+        server.startupChannels = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("sidebar-fixture"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        auto& storage = session->getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+        auto& conversations = account.conversations();
+        bool loaded = false;
+        conversations.retrieveCategories(*team, [&](const SidebarTeamState&) { loaded = true; });
+        QTRY_VERIFY(loaded);
+        QVERIFY(conversations.teamState("team")->category("dm"));
+
+        server.malformedCategorySnapshot = true;
+        bool rejected = false;
+        bool accepted = false;
+        conversations.retrieveCategories(*team,
+            [&](const SidebarTeamState&) { accepted = true; },
+            [&] { rejected = true; });
+        QTRY_VERIFY(rejected || accepted);
+        QVERIFY(rejected);
+        QVERIFY(!accepted);
+        QVERIFY(conversations.teamState("team")->category("dm"));
+    }
+
+    void sidebarDropTransactionsDoNotDependOnAWidget()
+    {
+        Server server;
+        server.startupChannels = true;
+        server.sidebarMutationSnapshot = QJsonDocument::fromJson(R"({
+            "categories":[
+                {"id":"source","team_id":"team","type":"custom","sorting":"manual","channel_ids":["channel"]},
+                {"id":"target","team_id":"team","type":"custom","sorting":"manual","channel_ids":["channel_other"]}
+            ],"order":["source","target"]})").object();
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-mutation"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel_other"}, {"type", "G"}}));
+        auto& sidebar = account.conversations();
+        bool loaded = false;
+        sidebar.retrieveCategories(*team, [&](const SidebarTeamState&) { loaded = true; });
+        QTRY_VERIFY(loaded);
+        QSignalSpy changes(&sidebar, &ConversationsManager::categoriesChanged);
+
+        QVERIFY(sidebar.moveChannelRelative("team", "source", "target",
+                                            "channel", "channel_other", false, true));
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel", "channel_other"}));
+        QVERIFY(sidebar.teamState("team")->category("source")->channelIds.isEmpty());
+        QTRY_COMPARE(server.sidebarMutations.size(), 1);
+        QTRY_VERIFY(changes.size() >= 2); // optimistic state and verified GET
+        const auto move = server.sidebarMutations.first().array();
+        QCOMPARE(move.size(), 2);
+        QCOMPARE(move.at(0).toObject().value("channel_ids").toArray().size(), 0);
+        QCOMPARE(move.at(1).toObject().value("channel_ids").toArray(),
+                 (QJsonArray{"channel", "channel_other"}));
+
+        changes.clear();
+        server.rejectSidebarMutation = true;
+        QVERIFY(sidebar.moveChannelRelative("team", "target", "target",
+                                            "channel", "channel_other", true, true));
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel_other", "channel"}));
+        QTRY_COMPARE(server.sidebarMutations.size(), 2);
+        QTRY_VERIFY(changes.size() >= 3); // optimistic, immediate rollback, GET
+        QCOMPARE(sidebar.teamState("team")->category("target")->channelIds,
+                 (QStringList{"channel", "channel_other"}));
+
+        changes.clear();
+        server.rejectSidebarMutation = false;
+        QVERIFY(sidebar.moveCategoryRelative("team", "target", "source", false));
+        QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
+        QTRY_COMPARE(server.sidebarMutations.size(), 3);
+        QTRY_VERIFY(changes.size() >= 2);
+        QCOMPARE(server.sidebarMutations.last().array(), (QJsonArray{"target", "source"}));
+        QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
+    }
+
+    void failedThreadSnapshotDoesNotDiscardUnreadState()
+    {
+        Server server;
+        server.threadSnapshotFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("snapshot"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        auto& storage = session->getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}}));
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+
+        auto& model = account.following();
+        emit session->onAllTeamChannelsPopulated();
+        model.refreshThreads();
+        QTRY_VERIFY(model.findEntry("channel", rootId(101))
+                    && model.findEntry("channel", rootId(101))->unreadReplies == 2);
+
+        server.failUnreadThreadSnapshot = true;
+        // The protocol callback must distinguish an incomplete snapshot from
+        // a successful empty response, even after its followed page succeeded.
+        bool completed = false;
+        bool succeeded = true;
+        ThreadFollowService::instance(*session).queryFollowingThreads(
+            [&](bool success, QVector<ThreadFollowService::ThreadSummary>) {
+                succeeded = success;
+                completed = true;
+            });
+        model.refreshThreads();
+        QTRY_VERIFY(completed);
+        QVERIFY(!succeeded);
+        QTest::qWait(100);
+        const auto* retained = model.findEntry("channel", rootId(101));
+        QVERIFY(retained);
+        QCOMPARE(retained->unreadReplies, 2);
+
+        server.failUnreadThreadSnapshot = false;
+        server.emptyThreadSnapshot = true;
+        model.refreshThreads();
+        QTRY_VERIFY(!model.findEntry("channel", rootId(101)));
+    }
+
     void threadTabAttentionIsIndependentFromParentChannel()
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1303,21 +2099,21 @@ private slots:
                                                             {"display_name", "Test chat"}});
         auto* root = channel->addPost(post(101));
         auto* sibling = channel->addPost(post(102));
-        auto& model = FollowingModel::instance(backend);
+        auto& model = account.following();
         model.markPostUnread(channel->id, root->id, root->id, root->create_at);
         model.observeReadThrough(channel->id, root->id, *root, true);
         model.markThreadRead(team->id, root->id);
         QVERIFY(!model.findEntry(channel->id, root->id)->requiresAttention());
         model.markPostUnread(channel->id, sibling->id, sibling->id, sibling->create_at);
 
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         NavigationUiController::instance(window);
         sidebar.setChannelMentioned(channel->id, true);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, root->id);
         navigation.openThreadInTab(channel->id, sibling->id);
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
@@ -1362,20 +2158,20 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, false);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getTeamById(QStringLiteral("team")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team")));
+        QTRY_VERIFY(account.conversations().teamState(QStringLiteral("team")));
         BackendChannel* channel = storage.getChannelById(QStringLiteral("channel"));
         QVERIFY(channel);
         channel->addPost(post(110));
@@ -1394,7 +2190,7 @@ private slots:
         other->addPost(otherRoot);
 
         auto& navigationUi = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openChannel(channel->id);
         QTRY_VERIFY(window.findChild<ChannelTree*>(QStringLiteral("channelList"))->getCurrentPage());
 
@@ -1440,8 +2236,8 @@ private slots:
         // Fully measured compact replies must still exceed the viewport.
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1463,13 +2259,13 @@ private slots:
         QSystemTrayIcon tray;
         qInfo("Viewport restore: construct window");
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
         qInfo("Viewport restore: show window");
         window.show();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         qInfo("Viewport restore: open first thread");
         navigation.openThreadInTab(channel->id, rootId(41));
         qInfo("Viewport restore: wait for first timeline");
@@ -1552,8 +2348,8 @@ private slots:
         QFETCH(int, height);
         server.replyCount = replies;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -1574,14 +2370,14 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
         ui.restoreSession();
         window.resize(1000, height);
         window.show();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, rootId(41));
         QTRY_VERIFY(ui.findThread(channel->id, rootId(41)));
         auto* first = ui.findThread(channel->id, rootId(41));
@@ -1658,18 +2454,18 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto& ui = NavigationUiController::instance(window);
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
@@ -1682,8 +2478,8 @@ private slots:
         QVERIFY(dock);
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(account.conversations().teamState(QStringLiteral("team"))
+            && account.conversations().teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         auto* foreign = storage.getChannelById(QStringLiteral("channel_other"));
@@ -1808,19 +2604,19 @@ private slots:
         } restore {original};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
         auto* tabs = window.findChild<QTabBar*>(
@@ -1832,8 +2628,8 @@ private slots:
         QVERIFY(dock);
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(account.conversations().teamState(QStringLiteral("team"))
+            && account.conversations().teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         auto* foreign = storage.getChannelById(QStringLiteral("channel_other"));
@@ -1936,19 +2732,19 @@ private slots:
         } restore {originalPolicy};
         MLOptions::instance()->setValue(THREAD_SIDEBAR_FOLLOWS_CHANNEL, true);
 
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.resize(1100, 700);
         window.show();
 
         auto& controller = NavigationUiController::instance(window);
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         auto* channels = window.findChild<ChannelTree*>(
             QStringLiteral("channelList"));
         auto* dock = window.findChild<QStackedWidget*>(
@@ -1964,8 +2760,8 @@ private slots:
 
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(storage.getChannelById(QStringLiteral("channel_other")));
-        QTRY_VERIFY(SidebarService::instance(backend).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backend).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(account.conversations().teamState(QStringLiteral("team"))
+            && account.conversations().teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
         navigation.openChannel(QStringLiteral("channel"));
@@ -2018,8 +2814,8 @@ private slots:
         // Fully measured compact replies must still exceed the viewport.
         server.replyCount = 48;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2040,13 +2836,13 @@ private slots:
 
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
         window.show();
 
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         navigation.openThreadInTab(channel->id, rootId(41));
         QTRY_VERIFY(ui.findThread(channel->id, rootId(41)));
         auto* log = ui.findThread(channel->id, rootId(41))
@@ -2092,8 +2888,8 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("fixture-account"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2104,7 +2900,7 @@ private slots:
         channel->addPost(post(1)); // Only the first Following entry has a resident root.
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
-        QVERIFY(attachSnapshotFixture(window, backend));
+        QVERIFY(attachSnapshotFixture(window, account));
         window.findChild<ChannelTree*>(QStringLiteral("channelList"))->addTeam(backend, *team);
         auto& ui = NavigationUiController::instance(window);
         window.resize(1000, 700);
@@ -2112,7 +2908,7 @@ private slots:
         auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
         QVERIFY(tabs);
         const int initialTabs = tabs->count();
-        auto& navigation = AppNavigationService::instance(backend);
+        auto& navigation = account.navigation();
         for (int thread = 1; thread <= 8; ++thread) {
             navigation.openThreadInTab(channel->id, rootId(thread));
             QTRY_VERIFY(ui.findThread(channel->id, rootId(thread)));
@@ -2183,12 +2979,13 @@ private slots:
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("missingRootFailureCanBeRetried"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
-        ThreadPostSource source(backend, *channel, rootId(90));
+        ThreadPostSource source(account.posts(), *channel, rootId(90));
         QCOMPARE(source.itemCount(), 1);
         QCOMPARE(source.indexOfPost(rootId(90)), 0);
         QVERIFY(!source.isAvailable(0));
@@ -2212,20 +3009,21 @@ private slots:
 
     void rootDeliveredByAnotherRequestResolvesSummary()
     {
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("rootDeliveredByAnotherRequestResolvesSummary"));
+        auto& [manager, account, session, backend] = fixture;
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const QString root = rootId(94);
         {
-            ThreadPostSource source(backend, *channel, root);
+            ThreadPostSource source(account.posts(), *channel, root);
             QCOMPARE(source.itemCount(), 1);
             channel->addPost(post(94));
             QCOMPARE(source.itemCount(), 4);
             QVERIFY(source.isAvailable(0));
-            QVERIFY(PostRepository::instance(backend).isPostLeased(channel->id, root));
+            QVERIFY(account.posts().isPostLeased(channel->id, root));
         }
-        QVERIFY(!PostRepository::instance(backend).isPostLeased(channel->id, root));
+        QVERIFY(!account.posts().isPostLeased(channel->id, root));
     }
 
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
@@ -2235,7 +3033,8 @@ private slots:
         const bool originalFormat = formatOption->value().toBool();
         formatOption->setValue(true);
 
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         auto& storage = backend.getStorage();
         storage.addUser(
             QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
@@ -2270,7 +3069,7 @@ private slots:
         second.insert("update_at", double(secondReplyTime));
         channel->addPost(second);
 
-        ChatArea area(backend, *channel, rootId(thread), nullptr);
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
         area.resize(850, 650);
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(
@@ -2378,13 +3177,14 @@ private slots:
         server.delayMs = 20;
         server.replyCount = 731;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const int thread = explicitRoot ? 93 : 92;
-        ChatArea area(backend, *channel, rootId(thread), nullptr);
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
         area.resize(1000, 700);
         area.show();
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
@@ -2411,12 +3211,13 @@ private slots:
         Server server;
         server.delayMs = 50;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("closingSourceDuringRootRetrievalIsSafe"));
+        auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
-        auto source = std::make_unique<ThreadPostSource>(backend, *channel, rootId(91));
+        auto source = std::make_unique<ThreadPostSource>(account.posts(), *channel, rootId(91));
         source->requestRange(0, 0, AbstractPostSource::RequestReason::EnsureVisible, 0);
         QTRY_COMPARE(server.postLookups.size(), 1);
         source.reset();
@@ -2427,10 +3228,14 @@ private slots:
     // so its process-global presentation state cannot affect scroll tests.
     void accountNotificationsObserveOnlyRegisteredSessions()
     {
-        AccountManager accounts;
-        PluginManager plugins(accounts);
-        Backend first;
-        Backend second;
+        ApplicationRuntime runtime;
+        auto& plugins = runtime.plugins();
+        auto& accountA = AccountTestSession::createAccount(runtime.accounts(), QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(runtime.accounts(), QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (auto* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2439,17 +3244,22 @@ private slots:
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
-        QSystemTrayIcon tray;
         QVector<Backend*> queried;
-        AccountNotifications notifications(NotificationManager::instance(tray), plugins,
-            [&queried](Backend& owner, const QString& channelId, const QString& root) {
+        QVector<NotificationTarget> delivered;
+        AccountNotifications notifications(plugins,
+            [&queried, &first](Backend& owner, const QString& channelId, const QString& root) {
                 if (channelId == "channel" && root.isEmpty())
                     queried.append(&owner);
-                return true; // No actual desktop popup required by the test.
-            }, {});
-        notifications.watch(first);
-        notifications.watch(first); // Repeated registration is idempotent.
-        notifications.watch(second);
+                return &owner == &first;
+            });
+        connect(&notifications, &AccountNotifications::notificationRequested, &notifications,
+                [&delivered](const QString&, const QString&, const NotificationTarget& target, bool attention) {
+            QVERIFY(attention);
+            delivered.append(target);
+        });
+        notifications.watch(accountA);
+        notifications.watch(accountA); // Repeated registration is idempotent.
+        notifications.watch(accountB);
         const auto send = [](Backend& owner) {
             const double now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
             BackendPost post(QJsonObject {{"id", "same-post"}, {"channel_id", "channel"},
@@ -2462,17 +3272,26 @@ private slots:
         QCOMPARE(queried.size(), 2);
         QCOMPARE(queried.at(0), &first);
         QCOMPARE(queried.at(1), &second);
+        QCOMPARE(delivered.size(), 1);
+        QCOMPARE(delivered.front().accountSession.data(), static_cast<QObject*>(&second));
         notifications.unwatch(&first);
         send(first);
         send(second);
         QCOMPARE(queried.size(), 3);
         QCOMPARE(queried.last(), &second);
+        QCOMPARE(delivered.size(), 2);
+        QCOMPARE(delivered.last().accountSession.data(), static_cast<QObject*>(&second));
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& accountA = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2481,56 +3300,140 @@ private slots:
         }
         QSystemTrayIcon tray;
         AccountTrayBadgeMonitor monitor(tray);
-        monitor.watch(first);
-        monitor.watch(second);
-        FollowingModel::instance(first).markPostUnread("channel", "same-thread", "first-post", 1000);
-        FollowingModel::instance(second).markPostUnread("channel", "same-thread", "second-post", 2000);
+        monitor.watch(accountA);
+        monitor.watch(accountB);
+        accountA.following().markPostUnread("channel", "same-thread", "first-post", 1000);
+        accountB.following().markPostUnread("channel", "same-thread", "second-post", 2000);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
 
         AttentionList visible;
-        visible.setAccounts({{"a", &first}});
+        visible.setAccounts({{"a", &accountA}});
         QCOMPARE(visible.topLevelItemCount(), 1);
         QCOMPARE(monitor.aggregate().attentionCount, 2u);
-        FollowingModel::instance(second).markPostUnread("channel", "other-thread", "other-post", 3000);
+        accountB.following().markPostUnread("channel", "other-thread", "other-post", 3000);
         QCOMPARE(monitor.aggregate().attentionCount, 3u);
         QCOMPARE(visible.topLevelItemCount(), 1);
         monitor.unwatch(&second);
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
-        FollowingModel::instance(second).markPostUnread("channel", "hidden-thread", "hidden-post", 4000);
+        accountB.following().markPostUnread("channel", "hidden-thread", "hidden-post", 4000);
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
+    }
+
+    void consumedRootMentionKeepsOnlyReadSelection()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("root-mention-retention"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"}});
+        QVERIFY(channel);
+        auto& following = account.following();
+        AttentionList attention;
+        attention.setAccounts({{account.id(), &account}});
+        qRegisterMetaType<uint32_t>("uint32_t");
+        QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
+        const auto addMention = [&](int number) {
+            QJsonObject data = post(number);
+            data.insert("user_id", "peer");
+            data.insert("message", "@channel test mention");
+            data.insert("_mmqt_current_user_mentioned", true);
+            auto* body = channel->addPost(data);
+            if (body)
+                emit backend.onNewPost(*channel, *body);
+            return body;
+        };
+        auto* first = addMention(101);
+        auto* second = addMention(102);
+        QVERIFY(first && second);
+        const auto* entry = following.findEntry(channel->id, first->id);
+        QVERIFY(entry && entry->synthetic && entry->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 2u);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            for (int i = 0; i < attention.topLevelItemCount(); ++i) {
+                auto* row = attention.topLevelItem(i);
+                if (row->data(SidebarItem::ThreadIdRole).toString() == id)
+                    return row;
+            }
+            return nullptr;
+        };
+        auto* selected = rowFor(first->id);
+        QVERIFY(selected && rowFor(second->id));
+        attention.setCurrentItem(selected);
+        QVERIFY(selected->data(SidebarItem::MentionedRole).toBool());
+        // The viewport's post-scoped acknowledgement removes just this
+        // synthetic entry; the selected row must remain, but not in bold.
+        following.acknowledgeVisibleSyntheticMention(channel->id, first->id);
+        QVERIFY(!following.findEntry(channel->id, first->id));
+        QVERIFY(following.findEntry(channel->id, second->id)->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 1u);
+        QTRY_VERIFY(rowFor(first->id) && !rowFor(first->id)->data(SidebarItem::MentionedRole).toBool());
+        QCOMPARE(rowFor(first->id), selected);
+        QVERIFY(!selected->data(SidebarItem::UnreadRole).toBool());
+        QCOMPARE(attention.currentItem(), selected);
+        QVERIFY(rowFor(second->id)->data(SidebarItem::MentionedRole).toBool());
+        attention.releaseSelectionRetention();
+        QTRY_VERIFY(!rowFor(first->id));
+        QVERIFY(rowFor(second->id));
     }
 
     void queueProjectionsPreserveAccountQualifiedRows()
     {
-        Backend first;
-        Backend second;
+        AccountManager manager;
+        auto& accountA = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& accountB = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(accountA);
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& first = *firstSession;
+        Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
-        auto& firstModel = FollowingModel::instance(first);
-        auto& secondModel = FollowingModel::instance(second);
+        auto& firstModel = accountA.following();
+        auto& secondModel = accountB.following();
         firstModel.markPostUnread("channel", "same-thread", "first-post", 1000);
         secondModel.markPostUnread("channel", "same-thread", "second-post", 2000);
+        SidebarTreeModel queueModel;
+        SidebarQueueSources projection(nullptr, queueModel, [] {}, [](const QString&, const BackendUser&) {});
+        projection.setAccounts({{"a", &accountA}, {"b", &accountB}});
+        const auto unreadProjection = projection.projectUnread({true, false, false}, {}, nullptr);
+        QCOMPARE(unreadProjection.count, 2u);
+        projection.reconcile(unreadProjection);
+        QCOMPARE(queueModel.rowCount(), 2);
+        QCOMPARE(queueModel.index(0, 0).data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QCOMPARE(queueModel.index(0, 0).data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
+        const auto attentionProjection = projection.projectAttention({}, nullptr);
+        QCOMPARE(attentionProjection.count, 2u);
+        projection.reconcile(attentionProjection);
+        QCOMPARE(queueModel.rowCount(), 2);
         ChannelQuickList list;
         list.setUnreadFilters({true, false, false});
-        list.setAccounts({{"a", &first}, {"b", &second}});
+        list.setAccounts({{"a", &accountA}, {"b", &accountB}});
         AttentionList attention;
         qRegisterMetaType<uint32_t>("uint32_t");
         QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
-        attention.setAccounts({{"a", &first}, {"b", &second}});
+        attention.setAccounts({{"a", &accountA}, {"b", &accountB}});
         QCOMPARE(list.topLevelItemCount(), 2);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
-        const auto findRow = [](const QTreeWidget& queue, const QString& account) {
+        const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
             for (int i = 0; i < queue.topLevelItemCount(); ++i) {
                 auto* row = queue.topLevelItem(i);
-                if (row->data(0, SidebarItem::AccountIdRole).toString() == account)
+                if (row->data(SidebarItem::AccountIdRole).toString() == account)
                     return row;
             }
-            return static_cast<QTreeWidgetItem*>(nullptr);
+            return static_cast<SidebarTreeNode*>(nullptr);
         };
         auto* a = findRow(list, "a");
         auto* b = findRow(list, "b");
@@ -2538,6 +3441,8 @@ private slots:
         auto* attentionB = findRow(attention, "b");
         QVERIFY(attentionA && attentionB && attentionA != attentionB);
         QVERIFY(a && b && a != b);
+        const QPersistentModelIndex unreadA(list.indexFromItem(a));
+        const QPersistentModelIndex attentionIndex(attention.indexFromItem(attentionA));
         list.setCurrentItem(a);
         firstModel.markPostUnread("channel", "same-thread", "new-post", 3000);
         QCOMPARE(findRow(list, "a"), a);
@@ -2545,8 +3450,24 @@ private slots:
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(findRow(attention, "b"), attentionB);
         QCOMPARE(list.currentItem(), a);
-        list.setAccounts({{"a", &first}});
-        attention.setAccounts({{"a", &first}});
+        QCOMPARE(list.itemFromIndex(unreadA), a);
+        QCOMPARE(attention.itemFromIndex(attentionIndex), attentionA);
+
+        // Suspending one account must preserve its queue rows, selection and
+        // account-qualified model subscriptions even after session destruction.
+        firstSession.reset();
+        QVERIFY(!accountA.backend());
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
+        QCOMPARE(list.currentItem(), a);
+        firstModel.markPostUnread("channel", "same-thread", "offline-post", 3500);
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
+        firstSession = AccountTestSession::create(accountA);
+        QCOMPARE(findRow(list, "a"), a);
+        QCOMPARE(findRow(attention, "a"), attentionA);
+        list.setAccounts({{"a", &accountA}});
+        attention.setAccounts({{"a", &accountA}});
         QCOMPARE(attention.topLevelItemCount(), 1);
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(counts.last().at(0).toUInt(), 1u);
@@ -2589,9 +3510,10 @@ private slots:
         Server server;
         server.startupChannels = true;
         server.secondChannel = true;
+        server.publicDirectoryFixture = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account("a", nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture("a");
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         QSystemTrayIcon tray;
         ViewNavigationSession view("single");
@@ -2611,15 +3533,14 @@ private slots:
         backend.getStorage().addUser(
             QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
         backend.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         QTRY_VERIFY(backend.accountCatalogReady());
-        QTRY_VERIFY(SidebarService::instance(backend).teamState("team"));
-        auto findRow = [tree](const QString& channelId) -> QTreeWidgetItem* {
-            for (QTreeWidgetItemIterator it(tree); *it; ++it) {
-                auto* row = *it;
-                if (row->data(0, SidebarItem::KindRole).toInt() == SidebarItem::Channel
-                    && row->data(0, SidebarItem::IdRole).toString() == channelId)
+        QTRY_VERIFY(account.conversations().teamState("team"));
+        auto findRow = [tree](const QString& channelId) -> SidebarTreeNode* {
+            for (auto* row : tree->allItems()) {
+                if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+                    && row->data(SidebarItem::IdRole).toString() == channelId)
                     return row;
             }
             return nullptr;
@@ -2637,16 +3558,170 @@ private slots:
             QTRY_VERIFY(tree->getCurrentPage()->isVisible()
                 && tree->getCurrentPage()->width() > 200
                 && tree->getCurrentPage()->height() > 200);
-            QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+            QCOMPARE(tree->getCurrentPage()->session(), &backend);
         }
+
+        // The actual dialog must deliver the join result to the visible
+        // central surface, not merely populate Storage or the sidebar.
+        auto* tabs = window.findChild<QTabBar*>("navigationTabs");
+        auto* mainStack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
+        QVERIFY(tabs && mainStack);
+        QTRY_COMPARE(tabs->count(), 1);
+        auto* team = backend.getStorage().getTeamById("team");
+        QVERIFY(team);
+        QPointer<TeamChannelsListDialog> directory(
+            TeamChannelsListDialog::showForTeam(account, *team, &window));
+        QVERIFY(directory);
+        auto* list = directory->findChild<LongListWidget*>();
+        QVERIFY(list);
+        QTRY_VERIFY(list->itemWidget(0));
+        QVERIFY(!backend.getStorage().getChannelById("public-0"));
+        QTest::mouseDClick(list->itemWidget(0), Qt::LeftButton);
+        QTRY_COMPARE(server.publicJoinRequests, 1);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "public-0");
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QCOMPARE(surface->currentWidget(), static_cast<QWidget*>(mainStack));
+        QCOMPARE(mainStack->currentWidget(), static_cast<QWidget*>(tree->getCurrentPage()));
+        QTRY_COMPARE(tabs->count(), 1);
+        QTRY_VERIFY(!directory || !directory->isVisible());
+
+        auto* publicPage = tree->getCurrentPage();
+        auto* pin = publicPage->findChild<QAction*>("tabPinAction");
+        QVERIFY(pin);
+        pin->trigger();
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+
+        // An old DM has a valid canonical identity without a sidebar row.
+        // With the only channel tab pinned it must get a new tab.
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* dm = storage.addDirectChannel({
+            {"id", "old-dm"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        QVERIFY(!findRow(dm->id));
+        QPointer<UserSearchDialog> picker(UserSearchDialog::showConversationPicker(account, &window));
+        QVERIFY(picker);
+        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* open = picker->findChild<QPushButton*>("openConversationButton");
+        QVERIFY(table && open);
+        int dmRow = -1;
+        for (int row = 0; row < table->rowCount(); ++row)
+            if (auto* item = table->item(row, 0); item
+                && item->data(Qt::UserRole + 1).toString() == dm->id) {
+                dmRow = row;
+                break;
+            }
+        QVERIFY(dmRow >= 0);
+        table->selectRow(dmRow);
+        QVERIFY(open->isVisible() && open->isEnabled());
+        QTest::mouseClick(open, Qt::LeftButton);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && &tree->getCurrentPage()->getChannel() == dm);
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QTRY_COMPARE(tabs->count(), 2);
+        QVERIFY(!findRow(dm->id));
+        QCOMPARE(tabs->currentIndex(), 1);
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+        QTRY_VERIFY(!picker || !picker->isVisible());
+
+        // A further semantic open reuses the unpinned tab, preserving the
+        // pinned destination. Neither needs a sidebar selection change.
+        account.navigation().openChannel("channel_other");
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "channel_other");
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 1);
+        tabs->setCurrentIndex(0);
+        QTRY_COMPARE(tree->getCurrentPage(), publicPage);
+        QTRY_VERIFY(publicPage->isVisible());
     }
 
-    void restoringStoredGroupConversationDoesNotReenterOnCategoryAdmission()
+    void acceptedGroupPostPromotesExistingAndHiddenConversations()
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
-        Account account(QStringLiteral("a"), nullptr);
-        Backend backend(&account);
+        SingleAccountTestSession fixture(QStringLiteral("group-activity"));
+        auto& backend = fixture.backend;
+        auto& account = fixture.account;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        const auto addGroup = [&](const QString& id, int time) {
+            return storage.addGroupChannel({{"id", id}, {"type", "G"},
+                {"display_name", id}, {"last_post_at", time}});
+        };
+        auto* old = addGroup(QStringLiteral("old"), 100);
+        auto* recent = addGroup(QStringLiteral("recent"), 200);
+        auto* hidden = addGroup(QStringLiteral("hidden"), 50);
+        QVERIFY(old && recent && hidden);
+        SidebarCategory category;
+        category.id = QStringLiteral("dm");
+        category.teamId = team->id;
+        category.type = QStringLiteral("direct_messages");
+        category.sorting = QStringLiteral("recent");
+        category.channelIds = QStringList{old->id, recent->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        QStackedWidget stack;
+        ChannelTree tree;
+        tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
+        tree.addTeam(backend, *team);
+        sidebar.applyLocalTeamState(team->id, state);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            const auto rows = tree.sidebarModel()->channelRows().value({account.id(), id});
+            return rows.isEmpty() ? nullptr : rows.front();
+        };
+        auto* oldRow = rowFor(old->id);
+        QVERIFY(oldRow && rowFor(recent->id));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 1);
+        tree.openStoredChannel(hidden->id);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!rowFor(hidden->id));
+        QVERIFY(!tree.currentItem());
+        QSignalSpy incoming(&backend, &Backend::onNewPost);
+        QSignalSpy accepted(&backend, &Backend::localPostAccepted);
+        server.createdPostResponse = {{"id", "sent-old"}, {"channel_id", old->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 500}};
+        PostCreateService::instance(backend).createPost(*old, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 1);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(old->last_post_at, uint64_t(500));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!tree.currentItem());
+        // A subsequent echo of the already acknowledged post must not create
+        // a second incoming notification or undo the new ordering.
+        emit backend.serverPostReady(old->id, server.createdPostResponse);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
+
+        server.createdPostResponse = {{"id", "sent-hidden"}, {"channel_id", hidden->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 600}};
+        PostCreateService::instance(backend).createPost(*hidden, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 2);
+        QCOMPARE(incoming.size(), 0);
+        auto* hiddenRow = rowFor(hidden->id);
+        QVERIFY(hiddenRow);
+        QCOMPARE(hiddenRow->parentNode()->indexOfChild(hiddenRow), 0);
+        QCOMPARE(tree.currentItem(), hiddenRow);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+    }
+
+    void restoringStoredGroupConversationDoesNotRequireCategoryAdmission()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("a"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
         storage.addUser({{"id", "user"}, {"username", "tester"}}, true);
@@ -2662,7 +3737,7 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         window.bindViewNavigation(&view);
-        QVERIFY(window.attachNavigationBackend(backend));
+        QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
@@ -2671,7 +3746,7 @@ private slots:
         auto* group = storage.addOwnChannel({
             {"id", "channel"}, {"type", "G"}, {"display_name", "Test chat"}});
         QVERIFY(group);
-        auto& sidebar = SidebarService::instance(backend);
+        auto& sidebar = account.conversations();
         SidebarCategory direct;
         direct.id = QStringLiteral("dm");
         direct.teamId = QStringLiteral("team");
@@ -2680,15 +3755,14 @@ private slots:
         state.categories.insert(direct.id, direct);
         state.order << direct.id;
         // The retained destination is known to Storage but is not in the
-        // category yet. Restoring it emits another categoriesChanged inline.
+        // category. Restoration must not mutate the category.
         sidebar.applyLocalTeamState(direct.teamId, state);
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getChannel(), group);
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backend);
+        QCOMPARE(tree->getCurrentPage()->session(), &backend);
         QCOMPARE(view.tabs().count(), 1);
         QCOMPARE(view.activeTab(), 0);
-        QCOMPARE(sidebar.teamState("team")->category("dm")->channelIds,
-                 (QStringList {group->id}));
+        QVERIFY(sidebar.teamState("team")->category("dm")->channelIds.isEmpty());
     }
 
     void permanentWindowSurvivesAccountDetachAndViewSwitch()
@@ -2699,10 +3773,13 @@ private slots:
         serverB.startupChannels = true;
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
-        Account accountA("a", nullptr);
-        Account accountB("b", nullptr);
-        Backend first(&accountA);
-        Backend second(&accountB);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, "a");
+        Account& accountB = AccountTestSession::createAccount(accountManager, "b");
+        auto firstSession = AccountTestSession::create(accountA);
+        Backend& first = *firstSession;
+        auto secondSession = AccountTestSession::create(accountB);
+        Backend& second = *secondSession;
         first.networkSession().setHost(serverBaseUrl(serverA));
         second.networkSession().setHost(serverBaseUrl(serverB));
         for (auto* owner : {&first, &second}) {
@@ -2715,6 +3792,12 @@ private slots:
         combined.setAllowedAccounts({"a", "b"});
         ViewNavigationSession onlyA("only-a");
         onlyA.setAllowedAccounts({"a"});
+        ViewNavigationSession onlyB("only-b");
+        onlyB.setAllowedAccounts({"b"});
+        ViewNavigationSession::Location savedChannel;
+        savedChannel.accountId = accountB.id();
+        savedChannel.channelId = QStringLiteral("channel");
+        QCOMPARE(onlyB.openTab(savedChannel), 0);
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
@@ -2723,36 +3806,76 @@ private slots:
         auto* stack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
         QVERIFY(tree && tabs && stack);
         const auto splitters = window.findChildren<QSplitter*>();
-        QVERIFY(window.attachNavigationBackend(first));
-        QVERIFY(window.attachNavigationBackend(second));
+        QVERIFY(AccountTestSession::present(window, accountA));
+
+        // The incoming profile's View can be restored before its session is
+        // admitted to Widgets, even with a fully cached server catalog.
+        QTRY_VERIFY(accountB.conversations().teamState("team"));
+        QTRY_VERIFY(accountB.storage()->getChannelById("channel"));
+        window.setVisibleAccounts({"b"}, {}, "recent");
+        window.bindViewNavigation(&onlyB);
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(tabs->currentIndex(), 0);
+        QVERIFY(!tree->getCurrentPage());
+        QVERIFY(AccountTestSession::present(window, accountB));
+        // No tab click or subsequent network signal may be required.
+        QVERIFY(tree->getCurrentPage());
+        QCOMPARE(tree->getCurrentPage()->account(), &accountB);
+        QCOMPARE(tree->getCurrentPage()->getChannel().id, savedChannel.channelId);
+        QCOMPARE(onlyB.activeTab(), 0);
+        QCOMPARE(onlyB.tabs().count(), 1);
+        QVERIFY(onlyB.currentLocation().sameDestination(savedChannel));
+
+        window.setVisibleAccounts({"a", "b"}, {}, "recent");
+        window.bindViewNavigation(&combined);
         window.selectPresentationBackend(&first);
         window.resize(1100, 700);
         window.show();
-        QTRY_VERIFY(SidebarService::instance(first).teamState("team"));
-        QTRY_VERIFY(SidebarService::instance(second).teamState("team"));
-        AppNavigationService::instance(first).openChannelInTab("channel");
+        QTRY_VERIFY(accountA.conversations().teamState("team"));
+        QTRY_VERIFY(accountB.conversations().teamState("team"));
+        accountA.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &first);
+            && tree->getCurrentPage()->session() == &first);
         QPointer<ChatArea> firstPage(tree->getCurrentPage());
-        AppNavigationService::instance(second).openChannelInTab("channel");
+        accountB.navigation().openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &second);
+            && tree->getCurrentPage()->session() == &second);
         QPointer<ChatArea> secondPage(tree->getCurrentPage());
         QCOMPARE(window.backendOrNull(), &first);
 
         window.setVisibleAccounts({"a"}, {}, "recent");
         window.bindViewNavigation(&onlyA);
-        AppNavigationService::instance(first).openChannel("channel");
+        accountA.navigation().openChannel("channel");
         QTRY_COMPARE(tree->getCurrentPage(), firstPage.data());
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
-        window.detachNavigationBackend(second);
-        QVERIFY(secondPage.isNull());
+        const auto teamRow = [tree] {
+            for (auto* row : tree->allItems()) {
+                if (row->data(ChannelTree::ItemKindRole).toInt() == ChannelTree::TeamItemKind
+                    && row->data(ChannelTree::ItemAccountIdRole).toString() == QStringLiteral("b"))
+                    return row;
+            }
+            return static_cast<SidebarTreeNode*>(nullptr);
+        };
+        auto* retainedTeam = teamRow();
+        QVERIFY(retainedTeam);
+        // A materialized collection belongs to Account, not its transport.
+        window.openAccountDestination(accountB, SidebarItem::DraftsDestination, {});
+        QPointer<PostCollectionView> retainedDrafts(
+            qobject_cast<PostCollectionView*>(stack->currentWidget()));
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->viewMode(), PostCollectionView::Mode::Drafts);
+        window.releaseSessionViews(accountB, second, true);
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
+        QCOMPARE(teamRow(), retainedTeam);
+        QVERIFY(secondPage);
+        QCOMPARE(secondPage->account(), &accountB);
         QVERIFY(firstPage);
         QVERIFY(!window.admitsNavigationBackend(second));
         QCOMPARE(combined.tabs().count(), 2);
-        AppNavigationService::instance(first).openChannel("channel");
+        accountA.navigation().openChannel("channel");
         QTRY_COMPARE(tree->getCurrentPage(), firstPage.data());
         QCOMPARE(window.findChild<ChannelTree*>("channelList"), tree);
         QCOMPARE(window.findChild<QTabBar*>("navigationTabs"), tabs);
@@ -2760,6 +3883,119 @@ private slots:
         QCOMPARE(window.findChildren<QSplitter*>(), splitters);
         QCOMPARE(serverA.accountChannelLookups.size(), 1);
         QCOMPARE(serverB.accountChannelLookups.size(), 1);
+
+        // Reuse the same account-owned navigation binding after the session
+        // has actually been destroyed, not merely disconnected from Widgets.
+        auto* retainedNavigation = &accountB.navigation();
+        const auto generation = retainedNavigation->beginNavigation();
+        secondSession.reset();
+        QVERIFY(!accountB.backend());
+        QVERIFY(secondPage);
+        QVERIFY(!secondPage->session());
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
+        window.openAccountDestination(accountB, SidebarItem::DraftsDestination, {});
+        QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(retainedDrafts.data()));
+        window.openAccountDestination(accountB, SidebarItem::SavedDestination, {});
+        auto* saved = qobject_cast<PostCollectionView*>(stack->currentWidget());
+        QVERIFY(saved && saved->account() == &accountB);
+        QCOMPARE(saved->viewMode(), PostCollectionView::Mode::Saved);
+        window.openAccountDestination(accountB, SidebarItem::RecentMentionsDestination, {});
+        auto* mentions = qobject_cast<PostCollectionView*>(stack->currentWidget());
+        QVERIFY(mentions && mentions->account() == &accountB);
+        QCOMPARE(mentions->viewMode(), PostCollectionView::Mode::RecentMentions);
+        QCOMPARE(teamRow(), retainedTeam);
+
+        // Cached category reconciliation and filtering must not depend on a
+        // Backend. Both accounts deliberately use the same remote team ID.
+        auto& offlineSidebar = accountB.conversations();
+        const auto* originalState = offlineSidebar.teamState("team");
+        QVERIFY(originalState);
+        const SidebarTeamState original = *originalState;
+        SidebarTeamState cached = original;
+        SidebarCategory local;
+        local.id = QStringLiteral("offline-category");
+        local.teamId = QStringLiteral("team");
+        local.type = QStringLiteral("custom");
+        local.displayName = QStringLiteral("Offline cached category");
+        cached.categories.insert(local.id, local);
+        cached.order.append(local.id);
+        offlineSidebar.applyLocalTeamState("team", cached);
+        auto* offlineCategory = static_cast<SidebarTreeNode*>(nullptr);
+        for (int i = 0; i < retainedTeam->childCount(); ++i) {
+            auto* row = retainedTeam->childNode(i);
+            if (row->data(SidebarItem::IdRole).toString() == local.id)
+                offlineCategory = row;
+        }
+        QVERIFY(offlineCategory);
+        QCOMPARE(offlineCategory->data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
+        QVERIFY(!accountA.conversations().teamState("team")->category(local.id));
+        tree->setConversationSearchTerm(QStringLiteral("offline query"));
+        QVERIFY(offlineSidebar.conversationSearchActive());
+        QVERIFY(accountA.conversations().conversationSearchActive());
+        tree->setConversationSearchTerm({});
+        QVERIFY(!offlineSidebar.conversationSearchActive());
+        QVERIFY(!accountA.conversations().conversationSearchActive());
+        offlineSidebar.applyLocalTeamState("team", original);
+        QCOMPARE(teamRow(), retainedTeam);
+        QVERIFY(!retainedNavigation->isNavigationCurrent(generation));
+        QVERIFY(window.navigationAccounts().contains(&accountB));
+
+        // The offline account can reuse a channel tab and create an explicit
+        // thread tab without contacting the other account's server.
+        retainedNavigation->openChannel("channel");
+        QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
+        auto& navigation = NavigationUiController::instance(window);
+        const QString retainedRoot = rootId(906);
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        QPointer<ChatArea> retainedThread(
+            navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        QVERIFY(!retainedThread->session());
+        QVERIFY(!navigation.findThreadForAccount(accountA, "channel", retainedRoot));
+        // Switching tabs still retires an inactive thread presentation.
+        retainedNavigation->openChannel("channel");
+        QTRY_VERIFY(retainedThread.isNull());
+        QTRY_COMPARE(tree->getCurrentPage(), secondPage.data());
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        retainedThread = navigation.findThreadForAccount(accountB, "channel", retainedRoot);
+        QVERIFY(!retainedThread->session());
+
+        secondSession = AccountTestSession::create(accountB);
+        auto& replacement = *secondSession;
+        replacement.networkSession().setHost(serverBaseUrl(serverB));
+        QVERIFY(AccountTestSession::present(window, accountB));
+        QCOMPARE(teamRow(), retainedTeam);
+        QCOMPARE(&accountB.navigation(), retainedNavigation);
+        QVERIFY(retainedDrafts);
+        QCOMPARE(retainedDrafts->account(), &accountB);
+        QVERIFY(retainedThread);
+        QCOMPARE(navigation.findThreadForAccount(accountB, "channel", retainedRoot),
+                 retainedThread.data());
+        QCOMPARE(retainedThread->session(), &replacement);
+        retainedNavigation->openChannelInTab("channel");
+        QTRY_VERIFY(tree->getCurrentPage()
+            && tree->getCurrentPage()->account() == &accountB
+            && tree->getCurrentPage()->session() == &replacement);
+        QCOMPARE(tree->getCurrentPage(), secondPage.data());
+        QCOMPARE(secondPage->session(), &replacement);
+        auto* pin = secondPage->findChild<QAction*>(QStringLiteral("tabPinAction"));
+        QVERIFY(pin && secondPage->headerActionsMenu()->actions().contains(pin));
+        QTRY_VERIFY(retainedThread.isNull());
+        QVERIFY(firstPage);
+        QCOMPARE(combined.tabs().count(), 3);
+
+        // Retire a real session while the thread itself is the active surface.
+        retainedNavigation->openThreadInTab("channel", retainedRoot);
+        QTRY_VERIFY(navigation.findThreadForAccount(accountB, "channel", retainedRoot));
+        retainedThread = navigation.findThreadForAccount(accountB, "channel", retainedRoot);
+        window.releaseSessionViews(accountB, replacement, true);
+        secondSession.reset();
+        QVERIFY(retainedThread);
+        QCOMPARE(navigation.findThreadForAccount(accountB, "channel", retainedRoot),
+                 retainedThread.data());
+        QVERIFY(!retainedThread->session());
     }
 
     void oneCentralSurfaceAdmitsTwoAccountsWithCollidingIds()
@@ -2771,10 +4007,13 @@ private slots:
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
 
-        Account accountA(QStringLiteral("a"), nullptr);
-        Account accountB(QStringLiteral("b"), nullptr);
-        Backend backendA(&accountA);
-        Backend backendB(&accountB);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, QStringLiteral("a"));
+        Account& accountB = AccountTestSession::createAccount(accountManager, QStringLiteral("b"));
+        auto backendASession = AccountTestSession::create(accountA);
+        Backend& backendA = *backendASession;
+        auto backendBSession = AccountTestSession::create(accountB);
+        Backend& backendB = *backendBSession;
         for (Backend* owner : {&backendA, &backendB}) {
             owner->getStorage().addUser(
                 QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
@@ -2787,15 +4026,15 @@ private slots:
         MainWindow window(nullptr, tray);
         window.setVisibleAccounts({"a", "b"}, {}, "recent");
         backendA.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backendA));
+        QVERIFY(AccountTestSession::present(window, accountA));
         window.selectPresentationBackend(&backendA);
         window.resize(1100, 700);
         window.show();
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
         QTRY_VERIFY(backendA.getStorage().getChannelById("channel"));
-        QTRY_VERIFY(SidebarService::instance(backendA).teamState("team")
-            && SidebarService::instance(backendA).teamState("team")->category("dm"));
+        QTRY_VERIFY(accountA.conversations().teamState("team")
+            && accountA.conversations().teamState("team")->category("dm"));
 
         // Simulate the account-owned startup snapshot without creating a
         // second MainWindow. The two storage objects intentionally share IDs.
@@ -2804,31 +4043,31 @@ private slots:
         QVERIFY(teamB);
         QVERIFY(backendB.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Chat B"}}));
-        QVERIFY(window.attachNavigationBackend(backendB));
+        QVERIFY(AccountTestSession::present(window, accountB));
         tree->addTeam(backendB, *teamB);
-        SidebarService::instance(backendB).retrieveCategories(*teamB);
-        QTRY_VERIFY(SidebarService::instance(backendB).teamState("team")
-            && SidebarService::instance(backendB).teamState("team")->category("dm"));
+        accountB.conversations().retrieveCategories(*teamB);
+        QTRY_VERIFY(accountB.conversations().teamState("team")
+            && accountB.conversations().teamState("team")->category("dm"));
         tree->synchronizeAccountSidebar("b");
 
-        auto& navA = AppNavigationService::instance(backendA);
-        auto& navB = AppNavigationService::instance(backendB);
+        auto& navA = accountA.navigation();
+        auto& navB = accountB.navigation();
         auto& navigation = NavigationUiController::instance(window);
         ViewNavigationSession combined("combined");
         combined.setAllowedAccounts({"a", "b"});
         window.bindViewNavigation(&combined);
         navA.openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendA);
+            && tree->getCurrentPage()->session() == &backendA);
         navB.openChannelInTab("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendB);
+            && tree->getCurrentPage()->session() == &backendB);
         auto* tabs = window.findChild<QTabBar*>("navigationTabs");
         QVERIFY(tabs);
         QCOMPARE(tabs->count(), 2);
         navA.openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage()
-            && &tree->getCurrentPage()->getBackend() == &backendA);
+            && tree->getCurrentPage()->session() == &backendA);
         navB.openThreadInTab("channel", rootId(905));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, "channel", rootId(905)));
         QVERIFY(!navigation.findThreadForBackend(backendA, "channel", rootId(905)));
@@ -2846,7 +4085,7 @@ private slots:
         QTRY_COMPARE(onlyA.tabs().count(), 1);
         navB.openChannel("channel");
         QCoreApplication::processEvents();
-        QCOMPARE(&tree->getCurrentPage()->getBackend(), &backendA);
+        QCOMPARE(tree->getCurrentPage()->session(), &backendA);
         QCOMPARE(onlyA.tabs().count(), 1);
         window.bindViewNavigation(&combined);
         QTRY_COMPARE(tabs->count(), 3);
@@ -2863,10 +4102,13 @@ private slots:
         QVERIFY(serverA.listen(QHostAddress::LocalHost));
         QVERIFY(serverB.listen(QHostAddress::LocalHost));
 
-        Account accountA(QStringLiteral("a"), nullptr);
-        Account accountB(QStringLiteral("b"), nullptr);
-        Backend backendA(&accountA);
-        Backend backendB(&accountB);
+        AccountManager accountManager;
+        Account& accountA = AccountTestSession::createAccount(accountManager, QStringLiteral("a"));
+        Account& accountB = AccountTestSession::createAccount(accountManager, QStringLiteral("b"));
+        auto backendASession = AccountTestSession::create(accountA);
+        Backend& backendA = *backendASession;
+        auto backendBSession = AccountTestSession::create(accountB);
+        Backend& backendB = *backendBSession;
         backendA.networkSession().setHost(serverBaseUrl(serverA));
         backendB.networkSession().setHost(serverBaseUrl(serverB));
         backendA.getStorage().addUser(
@@ -2885,20 +4127,20 @@ private slots:
         window.bindViewNavigation(&view);
         backendA.startAccountData();
         backendB.startAccountData();
-        QVERIFY(window.attachNavigationBackend(backendA));
-        QVERIFY(window.attachNavigationBackend(backendB));
+        QVERIFY(AccountTestSession::present(window, accountA));
+        QVERIFY(AccountTestSession::present(window, accountB));
         window.selectPresentationBackend(&backendA);
         window.show();
         QTRY_VERIFY(backendA.getStorage().getChannelById(QStringLiteral("channel")));
         QTRY_VERIFY(backendB.getStorage().getChannelById(QStringLiteral("channel")));
-        QTRY_VERIFY(SidebarService::instance(backendA).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backendA).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(accountA.conversations().teamState(QStringLiteral("team"))
+            && accountA.conversations().teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
-        QTRY_VERIFY(SidebarService::instance(backendB).teamState(QStringLiteral("team"))
-            && SidebarService::instance(backendB).teamState(QStringLiteral("team"))
+        QTRY_VERIFY(accountB.conversations().teamState(QStringLiteral("team"))
+            && accountB.conversations().teamState(QStringLiteral("team"))
                    ->category(QStringLiteral("dm")));
 
-        auto& navA = AppNavigationService::instance(backendA);
+        auto& navA = accountA.navigation();
         auto& navigation = NavigationUiController::instance(window);
         navA.openChannel(QStringLiteral("channel"));
         auto* channelsA = window.findChild<ChannelTree*>(
@@ -2919,7 +4161,7 @@ private slots:
         QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(902)));
 
         window.selectPresentationBackend(&backendB);
-        auto& navB = AppNavigationService::instance(backendB);
+        auto& navB = accountB.navigation();
         navB.openThreadInTab(QStringLiteral("channel"), rootId(903));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(903)));
         QVERIFY(!navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(903)));
@@ -2930,7 +4172,7 @@ private slots:
         auto* channelA = backendA.getStorage().getChannelById("channel");
         QVERIFY(channelA);
         QScopedPointer<ChatArea> detached(new ChatArea(
-            backendA, *channelA, rootId(904), nullptr));
+            &accountA, *channelA, rootId(904), nullptr));
         detached->setProperty("threadDetached", true);
         navigation.presentThread(detached.data());
         QTRY_VERIFY(detached->isVisible());
@@ -2938,14 +4180,46 @@ private slots:
                  detached.data());
         QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904)));
 
+        // A cached detached thread may exist without any transport. Looking
+        // for another account's thread must not dereference a missing Backend.
+        Account& offline = AccountTestSession::createAccount(accountManager, QStringLiteral("offline"));
+        QVERIFY(offline.storage()->addUser(
+            QJsonObject{{"id", "user"}, {"username", "cached"}}, true));
+        auto* cached = offline.storage()->addGroupChannel(
+            QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(cached);
+        QScopedPointer<ChatArea> offlineThread(new ChatArea(
+            &offline, *cached, rootId(905), nullptr));
+        offlineThread->setProperty("threadDetached", true);
+        offlineThread->show();
+        QVERIFY(!offlineThread->session());
+        QVERIFY(!navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(905)));
+        QVERIFY(!navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(905)));
+
         navB.openThreadInTab(QStringLiteral("channel"), rootId(904));
         QTRY_VERIFY(navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904)));
         auto* tab = navigation.findThreadForBackend(backendB, QStringLiteral("channel"), rootId(904));
         QVERIFY(tab != detached.data());
-        QCOMPARE(&tab->getBackend(), &backendB);
+        QCOMPARE(tab->session(), &backendB);
         QVERIFY(detached->property("threadDetached").toBool());
         QCOMPARE(navigation.findThreadForBackend(backendA, QStringLiteral("channel"), rootId(904)),
                  detached.data());
+
+        // A gap reconciliation can revoke a channel while its thread tab
+        // and another detached thread are still materialized.
+        QPointer<ChatArea> revokedTab(tab);
+        auto* channelB = accountB.storage()->getChannelById("channel");
+        QVERIFY(channelB);
+        QPointer<ChatArea> revokedWindow(new ChatArea(&accountB, *channelB, rootId(906), nullptr));
+        revokedWindow->setProperty("threadDetached", true);
+        navigation.presentThread(revokedWindow);
+        QVERIFY(revokedWindow);
+        accountB.storage()->reconcileOwnChannels(QJsonArray{});
+        QVERIFY(!accountB.storage()->getChannelById("channel"));
+        QVERIFY(revokedTab.isNull());
+        QVERIFY(revokedWindow.isNull());
+        QVERIFY(detached);
+        QCOMPARE(accountA.storage()->getChannelById("channel"), channelA);
     }
 
 };

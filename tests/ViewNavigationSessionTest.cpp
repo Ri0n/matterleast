@@ -462,5 +462,5 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(ViewNavigationSessionTest)
+QTEST_GUILESS_MAIN(ViewNavigationSessionTest)
 #include "ViewNavigationSessionTest.moc"

@@ -1,28 +1,35 @@
 #include "PostCreateService.h"
 
+#include <algorithm>
+
 #include <QDebug>
-#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QStringList>
+#include <QRegularExpression>
 #include <QTimer>
+#include <utility>
 
 #include "Backend.h"
 #include "NetworkRequest.h"
-#include "PostRepository.h"
 #include "QByteArrayCreator.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/BackendPoll.h"
+#include "backend/types/BackendTeam.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/post/PostForwardPolicy.h"
+#include "chat-area/post/PostPermalinkService.h"
+#include "backend/types/BackendUser.h"
+#include "Storage.h"
 
 namespace Mattermost {
 namespace {
-
-constexpr int PendingMetadataLifetimeMs = 10 * 60 * 1000;
 
 QString quoteMatterpollArgument(QString value)
 {
@@ -55,16 +62,48 @@ QString buildMatterpollCommand(const QString& trigger, const BackendNewPollData&
     return parts.join(QLatin1Char(' '));
 }
 
+// The service owns acknowledgement even when the initiating widget disappears.
+class PollSubmission final : public QObject
+{
+public:
+    PollSubmission(QObject* parent, PostCreateService::ResultCallback callback)
+        : QObject(parent), callback_(std::move(callback)) {}
+    bool finished = false;
+    void finish(bool success)
+    {
+        if (finished)
+            return;
+        finished = true;
+        auto callback = std::move(callback_);
+        deleteLater();
+        if (callback)
+            callback(success);
+    }
+private:
+    PostCreateService::ResultCallback callback_;
+};
+
+bool matchesPoll(const BackendPost& post, const QString& channelId,
+                 const BackendNewPollData& data)
+{
+    if (post.channel_id != channelId || post.root_id != data.rootId
+        || !post.poll || post.poll->title != data.question
+        || post.poll->options.size() < data.options.size())
+        return false;
+    for (int i = 0; i < data.options.size(); ++i) {
+        const QString expected = data.options.at(i)
+            + (data.showProgress ? QStringLiteral(" (0)") : QString());
+        if (post.poll->options.at(i).name != expected)
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 PostCreateService& PostCreateService::instance(Backend& backend)
 {
-    static QHash<Backend*, QPointer<PostCreateService>> instances;
-    QPointer<PostCreateService>& service = instances[&backend];
-    if (!service) {
-        service = new PostCreateService(backend);
-    }
-    return *service;
+    return backend.postCreator();
 }
 
 PostCreateService::PostCreateService(Backend& sourceBackend)
@@ -73,28 +112,6 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     , httpConnector(sourceBackend.httpTransport())
 {
     // Backend already forwards errors from the shared network transport.
-}
-
-void PostCreateService::stagePendingPostMetadata(
-    const QString& pendingPostId,
-    const QJsonObject& metadata)
-{
-    if (pendingPostId.isEmpty()) {
-        return;
-    }
-    if (metadata.isEmpty()) {
-        pendingPostMetadata.remove(pendingPostId);
-        return;
-    }
-
-    pendingPostMetadata.insert(pendingPostId, metadata);
-    QPointer<PostCreateService> guard(this);
-    QTimer::singleShot(PendingMetadataLifetimeMs, this,
-                       [guard, pendingPostId] {
-        if (guard) {
-            guard->pendingPostMetadata.remove(pendingPostId);
-        }
-    });
 }
 
 void PostCreateService::createPost(BackendChannel& channel,
@@ -121,7 +138,8 @@ void PostCreateService::createPostDetailed(
     const QString& rootId,
     const QJsonObject& props,
     const QString& pendingPostId,
-    CreatePostCallback callback)
+    CreatePostCallback callback,
+    const QJsonObject& metadata)
 {
     QString wireMessage;
     QString localReferenceError;
@@ -148,7 +166,6 @@ void PostCreateService::createPostDetailed(
     if (!props.isEmpty()) {
         json.insert(QStringLiteral("props"), props);
     }
-    const QJsonObject metadata = pendingPostMetadata.value(pendingPostId);
     if (!metadata.isEmpty()) {
         json.insert(QStringLiteral("metadata"), metadata);
     }
@@ -168,7 +185,7 @@ void PostCreateService::createPostDetailed(
     httpConnector.post(
         request, payload,
         HttpResponseCallback(
-            [guard, pendingPostId, callback = std::move(callback)](
+            [guard, callback = std::move(callback)](
                 QVariant status,
                 QByteArray response,
                 const QNetworkReply& reply) mutable {
@@ -188,11 +205,6 @@ void PostCreateService::createPostDetailed(
             && parseError.error == QJsonParseError::NoError
             && document.isObject()) {
             result.post = guard->ingestCreatedPost(document.object());
-        }
-
-        if (guard && !pendingPostId.isEmpty()
-            && (result.success() || !result.retryable())) {
-            guard->pendingPostMetadata.remove(pendingPostId);
         }
 
         if (callback) {
@@ -248,98 +260,272 @@ void PostCreateService::editPost(const QString& postId,
         }));
 }
 
+void PostCreateService::editPost(const BackendPost& post, const QString& message,
+                                 const QList<QString>& attachments, PostCallback callback)
+{
+    editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
+             attachments, std::move(callback));
+}
+
+PostCreateService::ForwardSource PostCreateService::forwardSource(
+    const BackendPost& post, const QString& teamContextId)
+{
+    ForwardSource source;
+    source.channelId = post.channel_id;
+    source.postId = post.id;
+    source.message = post.message;
+    source.authorId = post.user_id;
+    source.hasAttachments = !post.files.empty();
+    auto& storage = backend.getStorage();
+    const auto* channel = storage.getChannelById(post.channel_id);
+    source.channelType = channel ? channel->type : BackendChannel::unknown;
+    source.teamId = channel && channel->team ? channel->team->id : QString();
+    const auto* context = storage.getTeamById(teamContextId);
+    source.executionTeamId = context ? context->id : QString();
+    source.teamSlug = PostPermalinkService::teamSlugForPost(backend, post, teamContextId);
+    return source;
+}
+
+void PostCreateService::forwardPost(const ForwardSource& source, const QString& targetChannelId,
+    const QString& newDirectUserId, const QString& comment, bool usePermalink,
+    ForwardCallback callback)
+{
+    if (!callback) {
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    if (backend.networkSession().retired() || !origin || origin->delete_at
+        || source.postId.isEmpty() || origin->type != source.channelType
+        || (!newDirectUserId.isEmpty() && origin->type != BackendChannel::publicChannel)
+        || (newDirectUserId.isEmpty() && !canForwardPostTo(origin->type, origin->id, targetChannelId))) {
+        callback({}, tr("The source or destination conversation is no longer available."));
+        return;
+    }
+    if (!usePermalink) {
+        if (source.hasAttachments) {
+            callback({}, tr("This message has attachments. Standalone forwarding requires copying files; "
+                            "enable permalink forwarding in Settings to forward it."));
+            return;
+        }
+        if (source.message.isEmpty() || source.authorId.isEmpty()) {
+            callback({}, tr("The source message or original author is unavailable."));
+            return;
+        }
+        deliverForward(source, targetChannelId, newDirectUserId, comment, false, {}, std::move(callback));
+        return;
+    }
+    const QPointer<PostCreateService> guard(this);
+    PostPermalinkService::instance(backend).resolve(source.postId, source.teamSlug, true,
+        [guard, source, targetChannelId, newDirectUserId, comment, callback = std::move(callback)](
+            const QString& link, const QString& error) mutable {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (link.isEmpty()) {
+                callback({}, error + PostCreateService::tr(" No message was sent."));
+                return;
+            }
+            guard->deliverForward(source, targetChannelId, newDirectUserId, comment, true,
+                                  link, std::move(callback));
+        });
+}
+
+void PostCreateService::deliverForward(const ForwardSource& source, const QString& targetChannelId,
+    const QString& newDirectUserId, const QString& comment, bool usePermalink,
+    const QString& permalink, ForwardCallback callback)
+{
+    if (backend.networkSession().retired()) {
+        return;
+    }
+    if (newDirectUserId.isEmpty()) {
+        sendForward(source, targetChannelId, comment, usePermalink, permalink, std::move(callback));
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    if (!origin || origin->delete_at || origin->type != BackendChannel::publicChannel) {
+        callback({}, tr("The source conversation is no longer available."));
+        return;
+    }
+    if (auto* existing = backend.getStorage().getDirectChannelByUserId(newDirectUserId)) {
+        sendForward(source, existing->id, comment, usePermalink, permalink, std::move(callback));
+        return;
+    }
+    const auto* user = backend.getStorage().getUserById(newDirectUserId);
+    if (!user) {
+        callback({}, tr("The selected user is no longer available."));
+        return;
+    }
+    const QPointer<PostCreateService> guard(this);
+    backend.createDirectChannelDetailed(*user,
+        [guard, source, comment, usePermalink, permalink, callback = std::move(callback)](
+            BackendChannel* channel, const QString& error) mutable {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (!channel) {
+                callback({}, error.isEmpty() ? PostCreateService::tr("Cannot create direct conversation.") : error);
+                return;
+            }
+            guard->sendForward(source, channel->id, comment, usePermalink, permalink, std::move(callback));
+        });
+}
+
+void PostCreateService::sendForward(const ForwardSource& source, const QString& targetChannelId,
+    const QString& comment, bool usePermalink, const QString& permalink, ForwardCallback callback)
+{
+    if (backend.networkSession().retired()) {
+        return;
+    }
+    const auto* origin = backend.getStorage().getChannelById(source.channelId);
+    auto* target = backend.getStorage().getChannelById(targetChannelId);
+    if (!origin || origin->delete_at || origin->type != source.channelType
+        || !target || target->delete_at
+        || !canForwardPostTo(origin->type, origin->id, targetChannelId)) {
+        callback({}, tr("The destination conversation is no longer available."));
+        return;
+    }
+    const QString message = usePermalink
+        ? forwardedPostText(comment, permalink) : forwardedCopyText(comment, source.message);
+    QJsonObject props;
+    if (!usePermalink) {
+        const QString teamId = !source.executionTeamId.isEmpty() ? source.executionTeamId
+            : target->team ? target->team->id : source.teamId;
+        props = forwardedCopyProps(source.postId, source.authorId, teamId);
+    }
+    const QPointer<PostCreateService> guard(this);
+    createPostDetailed(*target, message, {}, {}, props, {},
+        [guard, targetChannelId, callback = std::move(callback)](CreatePostResult result) {
+            if (!guard || guard->backend.networkSession().retired()) {
+                return;
+            }
+            if (result.success()) {
+                callback(targetChannelId, {});
+            } else {
+                callback({}, result.errorText.isEmpty()
+                    ? PostCreateService::tr("The server could not forward this message (HTTP %1).")
+                          .arg(result.httpStatus) : result.errorText);
+            }
+        });
+}
+
+BackendNewPollData PostCreateService::parsePollCommand(
+    const QString& command, const QString& rootId, const QString& teamId)
+{
+    BackendNewPollData data;
+    data.rootId = rootId;
+    data.commandTeamId = teamId;
+    int position = 5;
+    // Preserve the existing quoted question/options syntax. Flags are parsed
+    // outside the quoted arguments, never from the question itself.
+    while (true) {
+        const int first = command.indexOf(QLatin1Char('"'), position);
+        const int last = first < 0 ? -1 : command.indexOf(QLatin1Char('"'), first + 1);
+        if (first < 0 || last < 0)
+            break;
+        const QString argument = command.mid(first + 1, last - first - 1);
+        position = last + 1;
+        if (argument.isEmpty())
+            break;
+        if (data.question.isEmpty())
+            data.question = argument;
+        else
+            data.options.push_back(argument);
+    }
+    const QString flags = command.mid(position);
+    const auto hasFlag = [&flags](const QString& flag) {
+        return QRegularExpression(QStringLiteral("(?:^|\\s)--%1(?:\\s|$)")
+            .arg(QRegularExpression::escape(flag))).match(flags).hasMatch();
+    };
+    data.isAnonymous = hasFlag(QStringLiteral("anonymous"));
+    data.isAnonymousCreator = hasFlag(QStringLiteral("anonymous-creator"));
+    data.showProgress = hasFlag(QStringLiteral("progress"));
+    data.allowAddOptions = hasFlag(QStringLiteral("public-add-option"));
+    const auto votes = QRegularExpression(QStringLiteral("(?:^|\\s)--votes=(\\d+)(?:\\s|$)")).match(flags);
+    if (votes.hasMatch())
+        data.maxVotes = votes.captured(1).toInt();
+    return data;
+}
+
 void PostCreateService::submitPoll(BackendChannel& channel,
                                    const BackendNewPollData& pollData,
                                    ResultCallback callback)
 {
-    // Matterpoll's interactive-dialog API is intentionally not used here: its
-    // create handler is hard-coded to option1..option3. The slash-command path
-    // accepts an arbitrary option list and supports the same poll settings.
     const QString channelId = channel.id;
-    QString teamId = pollData.commandTeamId;
-    if (teamId.isEmpty() && channel.team) {
-        teamId = channel.team->id;
-    }
-    if (teamId.isEmpty()) {
-        qWarning().noquote() << "Poll command has no team execution context: channel="
-                             << channelId;
-        if (callback) {
+    QString teamId = channel.team ? channel.team->id : pollData.commandTeamId;
+    const QString key = channelId + QLatin1Char('/') + pollData.rootId;
+    QSet<QString> uniqueOptions;
+    for (const QString& option : pollData.options)
+        if (!option.trimmed().isEmpty())
+            uniqueOptions.insert(option.trimmed());
+    if (&channel.storage != &backend.getStorage() || channelId.isEmpty()
+        || teamId.isEmpty() || pollData.question.trimmed().isEmpty()
+        || uniqueOptions.size() != pollData.options.size() || uniqueOptions.size() < 2
+        || activePolls_.contains(key)) {
+        if (callback)
             callback(false);
-        }
         return;
     }
 
-    const BackendNewPollData commandPollData = pollData;
-    QPointer<PostCreateService> guard(this);
-
+    // Matterpoll has no pending_post_id. Serialize submissions in one thread
+    // so two local requests cannot consume the same matching bot post.
+    activePolls_.insert(key);
+    auto* operation = new PollSubmission(this,
+        [this, key, callback = std::move(callback)](bool success) mutable {
+            activePolls_.remove(key);
+            if (callback)
+                callback(success);
+        });
+    QPointer<PollSubmission> pending(operation);
+    QPointer<BackendChannel> channelGuard(&channel);
+    connect(&backend, &Backend::sessionEnding, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
+    connect(&channel, &QObject::destroyed, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
+    QTimer::singleShot(60000, operation, [pending] {
+        if (pending)
+            pending->finish(false);
+    });
     NetworkRequest configurationRequest(backend.networkSession(), NetworkRequest::matterpoll,
                                         QStringLiteral("configuration"));
     httpConnector.get(configurationRequest, HttpResponseCallback(
-        [guard, channelId, teamId, commandPollData,
-         callback = std::move(callback)](QVariant configurationStatus,
-                                         const QJsonDocument& configurationDocument) mutable {
-            if (!guard) {
+        [this, pending, channelGuard, channelId, teamId, pollData](
+            QVariant status, const QJsonDocument& document) {
+            if (!pending || pending->finished || !channelGuard)
                 return;
-            }
-            if (configurationStatus.toInt() != QNetworkReply::NoError
-                || !configurationDocument.isObject()) {
-                qWarning().noquote()
-                    << "Matterpoll configuration request failed: networkError="
-                    << configurationStatus.toInt();
-                if (callback) {
-                    callback(false);
-                }
+            const QString trigger = document.object().value(QStringLiteral("trigger")).toString().trimmed();
+            if (status.toInt() != QNetworkReply::NoError || trigger.isEmpty()) {
+                pending->finish(false);
                 return;
             }
 
-            const QString trigger = configurationDocument.object()
-                .value(QStringLiteral("trigger")).toString().trimmed();
-            if (trigger.isEmpty()) {
-                qWarning() << "Matterpoll configuration returned an empty trigger";
-                if (callback) {
-                    callback(false);
-                }
-                return;
-            }
-
-            NetworkRequest request(guard->backend.networkSession(), QStringLiteral("commands/execute"));
-            QJsonObject json {
+            // Arm before issuing the command: the websocket post may win the
+            // race with its HTTP response. A 200 alone proves no poll creation.
+            connect(channelGuard.data(), &BackendChannel::onNewPost, pending.data(),
+                    [pending, channelId, pollData](const BackendPost& post) {
+                        if (pending && !pending->finished && matchesPoll(post, channelId, pollData))
+                            pending->finish(true);
+                    });
+            NetworkRequest request(backend.networkSession(), QStringLiteral("commands/execute"));
+            const QJsonObject json {
                 {QStringLiteral("channel_id"), channelId},
-                {QStringLiteral("command"), buildMatterpollCommand(trigger, commandPollData)},
-                {QStringLiteral("root_id"), commandPollData.rootId},
+                {QStringLiteral("command"), buildMatterpollCommand(trigger, pollData)},
+                {QStringLiteral("root_id"), pollData.rootId},
                 {QStringLiteral("team_id"), teamId},
             };
-
-            qInfo().noquote() << "Poll command submit: channel=" << channelId
-                              << "root=" << commandPollData.rootId
-                              << "team=" << teamId
-                              << "trigger=/" << trigger
-                              << "options=" << commandPollData.options.size();
-
             const QByteArrayCreator payload(json);
-            guard->httpConnector.post(request, payload, HttpResponseCallback(
-                [callback = std::move(callback)](QVariant status,
-                                                 QByteArray response,
-                                                 const QNetworkReply& reply) mutable {
-                    const bool transportSuccess = status.toInt() == QNetworkReply::NoError;
-                    const int httpStatus = reply.attribute(
-                        QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                    qInfo().noquote() << "Poll command submit finished: networkError="
-                                      << status.toInt()
-                                      << "httpStatus=" << httpStatus
-                                      << "bytes=" << response.size()
-                                      << "transportSuccess=" << transportSuccess;
-                    if (!transportSuccess && !response.trimmed().isEmpty()) {
-                        qWarning().noquote() << "Poll command submit response:"
+            httpConnector.post(request, payload, HttpResponseCallback(
+                [pending](QVariant status, QByteArray response, const QNetworkReply& reply) {
+                    if (!pending || pending->finished)
+                        return;
+                    const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                    if (status.toInt() != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
+                        qWarning().noquote() << "Matterpoll command failed:" << httpStatus
                                              << QString::fromUtf8(response.left(1024));
-                    }
-
-                    // A successful command HTTP response is not a reliable poll
-                    // acknowledgement: plugins may return HTTP 200 while posting
-                    // an ephemeral error. Successful creation is confirmed by the
-                    // correlated Matterpoll bot post in OutgoingPostCreator.
-                    if (!transportSuccess && callback) {
-                        callback(false);
+                        pending->finish(false);
                     }
                 }));
         }));
@@ -353,7 +539,7 @@ BackendPost* PostCreateService::ingestCreatedPost(const QJsonObject& postObject)
         return nullptr;
     }
 
-    PostRepository::instance(backend).cachePostObject(postObject);
+    emit backend.serverPostBodyObserved(postObject);
 
     BackendChannel* channel = backend.getStorage().getChannelById(channelId);
     if (!channel) {
@@ -362,11 +548,16 @@ BackendPost* PostCreateService::ingestCreatedPost(const QJsonObject& postObject)
 
     const bool alreadyKnown = channel->postIdToPost.contains(postId);
     BackendPost* post = channel->addPost(postObject);
-    if (post && !alreadyKnown) {
-        // This is the sender-side local delivery corresponding to the HTTP
-        // acknowledgement. Do not emit Backend::onNewPost here: notification
-        // semantics remain owned by the realtime/fallback incoming path.
-        emit channel->onNewPost(*post);
+    if (post) {
+        channel->last_post_at = std::max(channel->last_post_at, post->create_at);
+        if (post->root_id.isEmpty())
+            channel->last_root_post_at = std::max(channel->last_root_post_at, post->create_at);
+        if (!alreadyKnown)
+            emit channel->onNewPost(*post);
+        // Realtime may already have delivered the body, or may never deliver
+        // onNewPost because this acknowledgement made it resident first.
+        // Activity is idempotent and must not depend on that delivery order.
+        emit backend.localPostAccepted(*channel, *post);
     }
     return post;
 }
@@ -379,7 +570,7 @@ BackendPost* PostCreateService::ingestEditedPost(const QJsonObject& postObject)
         return nullptr;
     }
 
-    PostRepository::instance(backend).cachePostObject(postObject);
+    emit backend.serverPostBodyObserved(postObject);
 
     BackendChannel* channel = backend.getStorage().getChannelById(channelId);
     if (!channel) {

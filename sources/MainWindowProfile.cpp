@@ -1,4 +1,8 @@
 #include "mainwindow.h"
+#include "graphics/AvatarImage.h"
+#include "graphics/AvatarService.h"
+#include "backend/Account.h"
+#include "backend/emoji/EmojiInfo.h"
 
 #include <QActionGroup>
 #include <QComboBox>
@@ -34,8 +38,10 @@ void MainWindow::setProfileBackend(Backend* source)
     // owner, so choosing a server need not change the current conversation.
     delete _profileSubscriptions;
     _profileSubscriptions = nullptr;
-    _profileBackend = source;
     auto* avatar = ui->usericon_label;
+    if (_profileBackend != source)
+        avatar->setPixmap(QPixmap());
+    _profileBackend = source;
     avatar->setConnectionIndicatorState(PresenceAvatarLabel::ConnectionIndicatorState::None);
     if (!source || !source->getStorage().loginUser) {
         avatar->setPixmap(QPixmap());
@@ -56,7 +62,8 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(user, &BackendUser::onStatusChanged, context, refresh);
     connect(user, &BackendUser::onAvatarChanged, context, refresh);
     connect(source, &Backend::onOwnCustomStatusChanged, context, refresh);
-    connect(&source->emojiRegistry(), &EmojiRegistry::customEmojiAdded, context, refresh);
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source)))
+        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, context, refresh);
     connect(source, &QObject::destroyed, context, [this] { setProfileBackend(nullptr); });
     const auto connectionChanged = [avatar](WebSocketConnector::ConnectionState state) {
         using Indicator = PresenceAvatarLabel::ConnectionIndicatorState;
@@ -70,6 +77,8 @@ void MainWindow::setProfileBackend(Backend* source)
     connect(source, &Backend::onWebSocketConnectionStateChanged, context, connectionChanged);
     connectionChanged(source->webSocketConnectionState());
     refreshProfileHeader();
+    if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source)); account)
+        AvatarService::forAccount(*account)->ensureAvatar(*user);
 }
 
 void MainWindow::refreshProfileHeader()
@@ -79,7 +88,9 @@ void MainWindow::refreshProfileHeader()
     if (!user) return;
     auto* avatar = ui->usericon_label;
     avatar->setStatus(user->status);
-    avatar->setPixmap(user->avatar);
+    const QPixmap pixmap = avatarPixmap(user->avatar);
+    if (!pixmap.isNull() || user->avatar.isNull())
+        avatar->setPixmap(pixmap);
     ui->usernameLabel->setText(user->username);
     const QString displayName = user->getDisplayName().trimmed();
     const QString accountName = user->username.trimmed();
@@ -101,15 +112,17 @@ void MainWindow::refreshProfileHeader()
         ui->statusLabel->setText(custom.text.isEmpty() ? user->status : custom.text);
         return;
     }
-    auto& registry = source->emojiRegistry();
-    const auto presentation = registry.resolveByName(custom.emoji);
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(source));
+    auto* registry = account ? &account->emojiRegistry() : nullptr;
+    const auto presentation = registry ? registry->resolveByName(custom.emoji)
+                                       : EmojiInfo::resolveBuiltInByName(custom.emoji);
     QString icon = presentation ? presentation->unicodeString
                                 : QStringLiteral(":%1:").arg(custom.emoji.toHtmlEscaped());
     if (icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
         icon = EmojiPresentation::normalizeHtml(
             icon, _defaultProfileStatusFont,
             emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::Reaction,
-            &registry);
+            registry);
     } else {
         icon = icon.toHtmlEscaped();
     }
@@ -186,9 +199,12 @@ void MainWindow::on_usericon_label_clicked()
     QAction* setCustom = menu.addAction(tr("Set a custom status…"));
     connect(setCustom, &QAction::triggered, this, [this, source] {
         if (!source || !source->getStorage().loginUser) return;
-        CustomStatusEditorDialog editor(*source,
+        auto* account = navigationAccount(ui->channelList->accountIdForBackend(source.data()));
+        if (!account) return;
+        CustomStatusEditorDialog editor(account->emojiRegistry(), source.data(),
                                         source->getLoginUser().props.customStatus, this);
         connect(source, &QObject::destroyed, &editor, &QDialog::reject);
+        connect(source, &Backend::sessionEnding, &editor, &QDialog::reject);
         QPointer<CustomStatusEditorDialog> editorGuard(&editor);
         QPointer<MainWindow> mainWindowGuard(this);
         editor.setRemoveRecentCallback(
@@ -237,8 +253,10 @@ void MainWindow::on_usericon_label_clicked()
     menu.addSeparator();
     QAction* profile = menu.addAction(tr("View profile…"));
     connect(profile, &QAction::triggered, this, [this, source] {
-        if (source && source->getStorage().loginUser)
-            UserProfileDialog::showTransient(*source, source->getLoginUser(), this);
+        if (source && source->getStorage().loginUser) {
+            if (auto* account = navigationAccount(ui->channelList->accountIdForBackend(source.data())))
+                UserProfileDialog::showTransient(*account, source->getLoginUser(), this);
+        }
     });
 
     menu.exec(ui->usericon_label->mapToGlobal(QPoint(0, ui->usericon_label->height())));

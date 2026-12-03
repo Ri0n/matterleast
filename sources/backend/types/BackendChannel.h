@@ -68,6 +68,7 @@ public:
 	};
 	BackendChannel (Storage& storage, const QJsonObject& jsonObject);
 	virtual ~BackendChannel ();
+    void updateMetadata(const QJsonObject& jsonObject);
 public:
 	static uint32_t getChannelType (const QJsonObject& jsonObject);
 
@@ -81,7 +82,7 @@ public:
 
 	BackendPost* addPost (const QJsonObject& postObject);
 
-	/** Whether removing this resident body would leave no raw root dependency dangling. */
+	/** A resident body can be evicted only when the channel is its sole owner. */
 	bool canEvictPostBody(const QString& postId) const;
 	/** Remove one resident body while preserving all external logical source identities. */
 	bool evictPostBody(QString postId);
@@ -94,7 +95,10 @@ public:
 	// addPosts(), this does not assume that the response is the newest channel
 	// edge and therefore does not infer deletions from gaps. It is used by
 	// pinned/Attention navigation around a specific post.
-	void mergePostContext (const QJsonArray& orderArray, const QJsonObject& postsObject);
+	// Historical hydration may suppress new-row announcements, but must
+	// still notify existing observers about edits and newly available bodies.
+	void mergePostContext (const QJsonArray& orderArray, const QJsonObject& postsObject,
+	                       bool announceNewPosts = true);
 	void addPinnedPosts (const QJsonArray& orderArray, const QJsonObject& postsObject);
 	void editPost (BackendPost& newPost);
 	void setPostPinned(const QString& postId, bool pinned);
@@ -157,12 +161,15 @@ signals:
 	void onPostBodyAvailabilityChanged(const QString& postId, bool available);
 
 	void onUserTyping (const BackendUser& user);
+    // Transient events routed by account and qualified by thread root.
+    void typingObserved(const QString& rootId, const QString& userId, int lifetimeMs);
+    void typingEnded(const QString& rootId, const QString& userId);
 	void onMissedPosts ();
 	void onLeave ();
 	void onUserAdded (const BackendUser& user);
 	void onUserRemoved (const BackendUser& user);
 private:
-	void addPost (const QJsonObject& postObject, std::list<BackendPost>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks, bool initialLoad);
+	void addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks, bool initialLoad);
 	BackendPost* findPostById (QString postID);
 public:
 	const Storage&					storage;
@@ -199,8 +206,8 @@ public:
 
     QMap<QString, BackendPost*>		postIdToPost;
     QSet<QString>			missingRootPostIds;
-    std::list<BackendPost>			posts;
-    std::list<BackendPost>			pinnedPosts;
+    std::list<std::shared_ptr<BackendPost>>			posts;
+    std::list<std::shared_ptr<BackendPost>> pinnedPosts;
 
     QVector<QPair<QString, QString>> rootIdAndPostList;
 };

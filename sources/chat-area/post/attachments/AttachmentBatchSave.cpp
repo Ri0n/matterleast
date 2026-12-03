@@ -13,18 +13,19 @@
 
 #include "AttachmentSavePaths.h"
 #include "backend/AttachmentService.h"
-#include "backend/Backend.h"
 #include "options/MLOptions.h"
 #include "Settings.h"
 
 namespace Mattermost {
 
 void AttachmentBatchSave::chooseFolderAndSave(
-    Backend& backend, std::list<BackendFile> files, QWidget* parent)
+    AttachmentService& attachments, std::list<BackendFile> files, QWidget* parent)
 {
     if (files.size() < 2) {
         return;
     }
+    const QPointer<AttachmentService> owner(&attachments);
+    const auto generation = attachments.dataGeneration();
     const QString downloadDir =
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     const QString preferred = MLOptions::instance()
@@ -32,18 +33,18 @@ void AttachmentBatchSave::chooseFolderAndSave(
 
     const QString directory = QFileDialog::getExistingDirectory(
         parent, tr("Save all attachments to…"), preferred);
-    if (directory.isEmpty()) {
+    if (directory.isEmpty() || !owner || owner->dataGeneration() != generation) {
         return;
     }
 
-    auto* job = new AttachmentBatchSave(backend, std::move(files), directory);
+    auto* job = new AttachmentBatchSave(*owner, std::move(files), directory);
     QTimer::singleShot(0, job, [job] { job->startNext(); });
 }
 
 AttachmentBatchSave::AttachmentBatchSave(
-    Backend& backend, std::list<BackendFile> files, QString directory)
-    : QObject(&backend)
-    , _backend(backend)
+    AttachmentService& attachments, std::list<BackendFile> files, QString directory)
+    : QObject(&attachments)
+    , _attachments(attachments)
     , _files(std::move(files))
     , _directory(std::move(directory))
 {
@@ -58,6 +59,12 @@ AttachmentBatchSave::AttachmentBatchSave(
     _dialog->setAutoReset(false);
     QObject::connect(_dialog, &QProgressDialog::canceled,
                      this, [this] { cancel(); });
+    connect(&attachments, &AttachmentService::sessionChanged, this, [this] {
+        if (_attachments.online()) return;
+        _reply.clear();
+        _cancelled = true;
+        finish();
+    });
     _dialog->show();
 }
 
@@ -98,7 +105,7 @@ void AttachmentBatchSave::startNext()
                 .arg(_dialog->maximum()));
     }
 
-    _reply = AttachmentService::instance(_backend).downloadToFile(
+    _reply = _attachments.downloadToFile(
         file.id, target,
         {}, [this, file, target](const QString& error) {
             _reply = nullptr;
@@ -110,7 +117,7 @@ void AttachmentBatchSave::startNext()
                 }
                 ++_completed;
                 if (error.isEmpty() && !_cancelled) {
-                    AttachmentService::instance(_backend).rememberLocalFile(file.id, target);
+                    _attachments.rememberLocalFile(file.id, target);
                     ++_saved;
                 } else if (!_cancelled) {
                     _errors.append(tr("%1: %2").arg(file.name, error));

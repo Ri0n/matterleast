@@ -11,7 +11,7 @@ three compact, independently persisted checkboxes directly above the list:
 | Checkbox | Default | Meaning |
 | --- | --- | --- |
 | **Following** | On | Existing `FollowingModel` queue, including unread DMs/GMs, explicitly followed threads even when read, and synthetic root mentions. Its sorting, thread navigation, read/resume cursors and selection retention remain unchanged. |
-| **Channels** | On | Additional public/private channels that are joined/tracked and currently unread according to `SidebarService`, **including channels with outstanding personal mentions**. No new persistent Following membership or read cursor is created. DMs/GMs are not introduced by this source. |
+| **Channels** | On | Additional public/private channels that are joined/tracked and currently unread according to `ConversationsManager`, **including channels with outstanding personal mentions**. No new persistent Following membership or read cursor is created. DMs/GMs are not introduced by this source. |
 | **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels unchecked. The old explicit-followed-thread exception remains unchanged. |
 
 The checkboxes are stored in `MLOptions` under
@@ -36,7 +36,7 @@ The projection is a union with **three priority groups**, top to bottom:
 Within a group, sorting is descending by activity timestamp. Following
 unread uses `attentionSince` when available, otherwise `lastReplyAt`;
 read Following uses `lastReplyAt`; channel-only and muted entries use
-`SidebarService::channelActivityTime()`. Equal timestamps break ties by the
+`ConversationsManager::channelActivityTime()`. Equal timestamps break ties by the
 stable semantic key, and unknown timestamps sort last within their group.
 
 Stable identity is `c:<channelId>` for conversations and `t:<threadId>`
@@ -45,7 +45,7 @@ for threads. When an unread channel is already represented by Following
 model-backed Following entry wins and retains its existing resume semantics.
 A personal mention may instead be represented by a Following post/thread row,
 not by the channel's `c:<channelId>` identity. That separate row does not
-replace the ordinary unread channel: it stays visible while `SidebarService`
+replace the ordinary unread channel: it stays visible while `ConversationsManager`
 still reports unread posts, even if the mention is opened or acknowledged.
 Neither tab computes its own unread state.
 The Unread tab label counts the unread entries in this deduplicated projection,
@@ -91,7 +91,7 @@ The active channel can temporarily remain visible even when it is read, to
 prevent its selected row from disappearing mid-click. Virtual destinations are
 not removed by the unread gate, but still obey the explicit text filter.
 
-`SidebarService` owns authoritative channel unread/mute state;
+`ConversationsManager` owns authoritative channel unread/mute state;
 `FollowingModel` owns the followed conversation/thread queue.
 Neither the Channels toolbar nor the Unread tab may create a competing read
 state machine.

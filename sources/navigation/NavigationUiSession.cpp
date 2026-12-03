@@ -18,6 +18,7 @@
 
 #include "AppNavigationService.h"
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
@@ -112,7 +113,7 @@ ViewNavigationSession::Location NavigationUiController::semanticLocation(
     if (!source.valid()) return {};
     if (hasBoundView())
         return viewNavigationSession->allowsAccount(source.accountId) ? source : Location{};
-    return backendForAccount(source.accountId) ? source : Location{};
+    return window.navigationAccount(source.accountId) ? source : Location{};
 }
 
 bool NavigationUiController::presentationLocation(
@@ -224,7 +225,7 @@ void NavigationUiController::unbindViewSession()
         for (QWidget* widget : QApplication::allWidgets()) {
             auto* thread = qobject_cast<ChatArea*>(widget);
             if (!thread || !thread->isThread
-                || !window.admitsNavigationBackend(thread->getBackend())
+                || window.navigationAccount(thread->account()->id()) != thread->account()
                 || !thread->property("threadDetached").toBool()) continue;
             const QString ownerView = thread->property("navigationViewId").toString();
             if (ownerView.isEmpty()) {
@@ -278,7 +279,7 @@ void NavigationUiController::bindViewSession(ViewNavigationSession* session)
         for (QWidget* widget : QApplication::allWidgets()) {
             auto* thread = qobject_cast<ChatArea*>(widget);
             if (!thread || !thread->isThread
-                || !window.admitsNavigationBackend(thread->getBackend())
+                || window.navigationAccount(thread->account()->id()) != thread->account()
                 || !thread->property("threadDetached").toBool()) continue;
             QString attachedView = thread->property("navigationViewId").toString();
             if (attachedView.isEmpty()) {
@@ -429,8 +430,10 @@ void NavigationUiController::restoreBoundViewSession()
 
     deferredDock = state.dockVisible ? std::optional<Location>(state.dock) : std::nullopt;
     deferredDetached = state.detached;
-    for (Backend* source : attachedBackends)
-        if (source) restoreDeferredThreadSurfaces(*source);
+    for (auto* account : window.navigationAccounts()) {
+        if (auto* source = account->backend(); source && canPresentAccount(*account))
+            restoreDeferredThreadSurfaces(*source);
+    }
 
     if (presentationLocation(state.current, semanticCurrent))
         currentLocation = semanticCurrent;
@@ -450,6 +453,8 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
 {
     if (!viewNavigationSession || !canPresentBackend(source)) return;
     const QString accountId = accountIdForBackend(source);
+    auto* account = window.navigationAccount(accountId);
+    if (!account || account->backend() != &source) return;
     const bool wasApplying = applyingViewSession;
     const bool wasSwitching = switchingTabs;
     const Location previousLocation = currentLocation;
@@ -461,7 +466,9 @@ void NavigationUiController::restoreDeferredThreadSurfaces(Backend& source)
         if (auto* channel = source.getStorage().getChannelById(dock.channelId)) {
             deferredDock.reset();
             auto* area = findThreadForBackend(source, dock.channelId, dock.rootId);
-            if (!area) area = new ChatArea(source, *channel, dock.rootId, nullptr);
+            if (!area) {
+                area = new ChatArea(account, *channel, dock.rootId, nullptr);
+            }
             attachThread(area);
             if (!dock.postId.isEmpty())
                 restoreSessionBookmark(area, dock.postId, dock.viewportAnchor);
@@ -478,6 +485,8 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
 {
     if (!viewNavigationSession || !canPresentBackend(source)) return;
     const QString accountId = accountIdForBackend(source);
+    auto* account = window.navigationAccount(accountId);
+    if (!account || account->backend() != &source) return;
     for (int i = 0; i < deferredDetached.size();) {
         const auto detached = deferredDetached.at(i);
         const Location& location = detached.location;
@@ -489,7 +498,7 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
         for (QWidget* widget : QApplication::allWidgets()) {
             auto* candidate = qobject_cast<ChatArea*>(widget);
             if (candidate && candidate->isThread
-                && &candidate->getBackend() == &source
+                && candidate->account() == account
                 && candidate->getChannel().id == location.channelId
                 && candidate->root_id == location.rootId
                 && candidate->property("threadDetached").toBool()
@@ -501,7 +510,7 @@ void NavigationUiController::restoreDetachedWindowsForBackend(Backend& source)
         }
         if (area && area->isVisible()) continue;
         if (!area) {
-            area = new ChatArea(source, *channel, location.rootId, nullptr);
+            area = new ChatArea(account, *channel, location.rootId, nullptr);
             ensureThreadButton(area);
         }
         area->setProperty("threadDetached", true);
@@ -536,7 +545,7 @@ void NavigationUiController::trackSessionArea(ChatArea* area)
         if (area->isThread || restoringSession || switchingTabs) return;
         const auto* entry = tabModel.at(activeTabIndex);
         if (entry && entry->rootId.isEmpty()
-            && entry->accountId == accountIdForBackend(area->getBackend())
+            && entry->accountId == area->account()->id()
             && entry->channelId == area->getChannel().id) {
             // ChannelTree switches its central stack only after deactivation.
             // Snapshot the old viewport now, while the source is attached.
@@ -615,7 +624,7 @@ void NavigationUiController::restoreSessionBookmark(
     // an ordinary channel bookmark unmapped and its viewport at newest.
     QPointer<ChatArea> guard(area);
     if (!area->isThread) {
-        PostRepository::instance(area->getBackend()).loadChannelAround(
+        area->account()->posts().loadChannelAround(
             area->getChannel(), postId,
             [guard, postId, position](const PostRepository::Context& context) {
                 if (!guard || guard->property("sessionBookmark").toString() != postId)
@@ -642,12 +651,17 @@ void NavigationUiController::restoreSessionBookmark(
     // User navigation/scrolling cancels the pending bookmark.
     auto loadBookmark = [guard, postId, position] {
         if (!guard || guard->property("sessionBookmark").toString() != postId) return;
-        PostRepository::instance(guard->getBackend()).loadPost(postId,
-            [guard, postId, position](const PostRepository::PostResult& result) {
+        const QPointer<Backend> requestSession(guard->session());
+        guard->account()->posts().loadPost(postId,
+            [guard, postId, position, requestSession](const PostRepository::PostResult& result) {
                 if (!guard || guard->property("sessionBookmark").toString() != postId) return;
                 auto* view = guard->findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
                 const bool positioned = result.success && position(view);
                 if (!result.success) {
+                    // A retired or absent transport cannot establish that the
+                    // bookmarked post no longer exists. Keep it for recovery.
+                    if (!requestSession || guard->session() != requestSession.data()
+                        || !guard->account()->posts().online()) return;
                     // A genuinely missing post cannot be restored. A
                     // successful fetch with a temporarily unavailable row is
                     // *not* evidence that the semantic destination is invalid.
@@ -662,7 +676,7 @@ void NavigationUiController::restoreSessionBookmark(
             });
     };
     if (area->isThread && !area->getChannel().postIdToPost.contains(area->root_id)) {
-        PostRepository::instance(area->getBackend()).loadPost(area->root_id,
+        area->account()->posts().loadPost(area->root_id,
             [loadBookmark](const PostRepository::PostResult&) { loadBookmark(); });
     } else {
         loadBookmark();
@@ -674,7 +688,7 @@ void NavigationUiController::saveSession()
     if (shuttingDown || !sessionRestored || restoringSession) return;
     // Never encode a multi-account presentation using the legacy single
     // account snapshot format (which deliberately has no account IDs).
-    if (hasBoundView() || attachedBackends.size() > 1) {
+    if (hasBoundView() || window.navigationAccounts().size() > 1) {
         saveActiveTabLocation();
         syncViewSession();
         return;
@@ -698,14 +712,14 @@ void NavigationUiController::saveSession()
         tabs.append(tab);
     }
     QJsonArray threads;
-    Backend* owner = backend();
+    const auto* owner = window.navigationAccount(presentationAccountId());
     // A right-hand thread's QStackedWidget retains older children after
     // switching. Those are historical cached views, not open dock sessions.
     ChatArea* visibleDock = threadStack && !threadStack->isHidden()
         ? qobject_cast<ChatArea*>(threadStack->currentWidget()) : nullptr;
     for (QWidget* widget : QApplication::allWidgets()) {
         auto* area = qobject_cast<ChatArea*>(widget);
-        if (!area || !area->isThread || &area->getBackend() != owner
+        if (!area || !area->isThread || area->account() != owner
             || area->property("threadTabbed").toBool()) continue;
         const bool detached = area->property("threadDetached").toBool();
         // Detached windows are independent visible surfaces; for the right
@@ -789,7 +803,9 @@ void NavigationUiController::restoreSession()
         if (mode == "dock" &&
             (!dockVisible || !location.sameDestination(dock))) continue;
         auto* channel = backend()->getStorage().getChannelById(location.channelId);
-        auto* area = new ChatArea(*backend(), *channel, location.rootId, nullptr);
+        auto* account = window.navigationAccount(location.accountId);
+        if (!account || account->backend() != backend()) continue;
+        auto* area = new ChatArea(account, *channel, location.rootId, nullptr);
         ensureThreadButton(area);
         if (mode == "window") {
             area->setProperty("threadDetached", true);

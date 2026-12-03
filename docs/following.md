@@ -329,7 +329,7 @@ Primary code:
   model.
 - `sources/chat-area/ChatLogWidget.cpp` — viewport-derived read progress and
   Mark as unread entry point.
-- `sources/backend/SidebarService.cpp` — channel unread/server acknowledgement.
+- `sources/backend/ConversationsManager.cpp` — channel unread/server acknowledgement.
 - `sources/backend/ThreadFollowService.cpp` — CRT followed/unread operations.
 
 Regression coverage should live near:

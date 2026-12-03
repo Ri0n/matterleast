@@ -1,4 +1,5 @@
 #include "ChannelTree.h"
+#include "ChannelItemDelegate.h"
 
 #include <QAbstractItemModel>
 #include <QPainter>
@@ -10,16 +11,15 @@ namespace Mattermost {
 void ChannelTree::drawBranches(QPainter* painter, const QRect& rect,
                                const QModelIndex& index) const
 {
-    if (!painter || !index.isValid() || !model()->hasChildren(index)
-        || index.data(SidebarItem::DragSourceHiddenRole).toBool()) {
+    if (!painter || !index.isValid() || !model()->hasChildren(index)) {
         return;
     }
 
+    const auto geometry = _channelDelegate->dragGeometry(index);
+    if (geometry.collapse >= 1.0)
+        return;
     QRect contentRect = rect;
-    contentRect.adjust(0,
-                       qMax(0, index.data(SidebarItem::DropGapBeforeRole).toInt()),
-                       0,
-                       -qMax(0, index.data(SidebarItem::DropGapAfterRole).toInt()));
+    contentRect.adjust(0, geometry.before, 0, -geometry.after);
     if (contentRect.height() <= 0) {
         return;
     }
@@ -36,8 +36,7 @@ void ChannelTree::drawBranches(QPainter* painter, const QRect& rect,
         option.rect.moveRight(contentRect.left() + extent - 1 - 4);
     }
 
-    const qreal collapse = qBound<qreal>(
-        0.0, index.data(SidebarItem::DragCollapseRole).toDouble(), 1.0);
+    const qreal collapse = geometry.collapse;
     painter->save();
     painter->setOpacity(painter->opacity() * (1.0 - collapse));
     style()->drawPrimitive(isExpanded(index)

@@ -18,50 +18,64 @@
 
 namespace Mattermost {
 
-AttachmentService& AttachmentService::instance(Backend& backend)
+AttachmentService::AttachmentService(QObject* parent)
+    : QObject(parent)
 {
-    static QHash<Backend*, QPointer<AttachmentService>> instances;
-    QPointer<AttachmentService>& service = instances[&backend];
-    if (!service) {
-        service = new AttachmentService(backend);
-    }
-    return *service;
+    // The streaming manager is separate: QSaveFile receives chunks without
+    // holding an entire attachment in RAM. Cookies belong to the session.
+    downloadManager.setCookieJar(new NetworkSessionCookieJar(&downloadManager));
 }
 
-AttachmentService::AttachmentService(Backend& sourceBackend)
-    : QObject(&sourceBackend)
-    , backend(sourceBackend)
-    , httpConnector(sourceBackend.httpTransport())
+AttachmentService::~AttachmentService()
 {
-    // The streaming manager is intentionally separate: QSaveFile receives
-    // chunks without holding the entire attachment in RAM. Its implicit Qt
-    // cookie jar must not retain credentials across login/logout.
-    downloadManager.setCookieJar(new NetworkSessionCookieJar(&downloadManager));
+    cancelRequests();
+}
+
+void AttachmentService::setBackend(Backend* session)
+{
+    if (backend == session) return;
+    disconnect(sessionEndingConnection);
+    backend.clear();
+    cancelRequests();
+    backend = session;
+    if (session)
+        sessionEndingConnection = connect(session, &Backend::sessionEnding, this,
+            [this, session] { detachBackend(*session); });
+    emit sessionChanged();
+}
+
+void AttachmentService::detachBackend(Backend& session)
+{
+    if (backend == &session)
+        setBackend(nullptr);
 }
 
 void AttachmentService::clearSessionState()
 {
+    setBackend(nullptr);
+    ++accountGeneration;
     localFiles.clear();
-    // HTTPConnector's reset invalidates these requests; drop their callbacks
-    // so they cannot later be delivered to a different account's widgets.
+    emit accountDataCleared();
+}
+
+void AttachmentService::cancelRequests()
+{
+    ++sessionGeneration;
     pendingCallbacks.clear();
 
-    // Streaming downloads use their own QNetworkAccessManager, not the
-    // HTTPConnector. Cancel them before destroying the old session UI, and
-    // suppress callbacks owned by this service during teardown.
-    QList<QPointer<QNetworkReply>> downloads;
-    for (QNetworkReply* reply :
-         downloadManager.findChildren<QNetworkReply*>(QString(),
-                                                       Qt::FindDirectChildrenOnly)) {
-        downloads.append(QPointer<QNetworkReply>(reply));
-    }
-    for (const QPointer<QNetworkReply>& reply : downloads) {
-        if (!reply)
-            continue;
-        QObject::disconnect(reply, nullptr, this, nullptr);
+    // A streaming response must not commit a partial file or dispatch the
+    // completion of a retired session to a surviving presentation.
+    QList<QPointer<QNetworkReply>> replies;
+    for (auto* reply : downloadManager.findChildren<QNetworkReply*>(
+             QString(), Qt::FindDirectChildrenOnly))
+        replies.append(QPointer<QNetworkReply>(reply));
+    for (const auto& reply : replies) {
+        if (!reply) continue;
+        QObject::disconnect(reply.data(), nullptr, this, nullptr);
         reply->abort();
         reply->deleteLater();
     }
+    downloadManager.clearAccessCache();
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)
@@ -165,6 +179,10 @@ void AttachmentService::retrieveThumbnail(const QString& fileId, Callback callba
 
 void AttachmentService::retrieve(const QString& requestPath, Callback callback)
 {
+    if (!backend) {
+        QTimer::singleShot(0, this, [callback = std::move(callback)] { if (callback) callback({}); });
+        return;
+    }
     auto pending = pendingCallbacks.find(requestPath);
     if (pending != pendingCallbacks.end()) {
         pending->push_back(std::move(callback));
@@ -174,20 +192,23 @@ void AttachmentService::retrieve(const QString& requestPath, Callback callback)
     pendingCallbacks.insert(
         requestPath, QVector<Callback> {std::move(callback)});
 
-    NetworkRequest request(backend.networkSession(), requestPath, true);
+    NetworkRequest request(backend->networkSession(), requestPath, true);
     request.setPriority(QNetworkRequest::LowPriority);
     request.setAttribute(QNetworkRequest::BackgroundRequestAttribute, true);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                          QNetworkRequest::PreferCache);
 
-    httpConnector.get(request, HttpResponseCallback(
-        [this, requestPath](QVariant, QByteArray data, const QNetworkReply& reply) {
+    const QPointer<AttachmentService> guard(this);
+    const auto generation = sessionGeneration;
+    backend->httpTransport().get(request, HttpResponseCallback(
+        [guard, generation, requestPath](QVariant, QByteArray data, const QNetworkReply& reply) {
+            if (!guard || guard->sessionGeneration != generation) return;
             const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (reply.error() != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
                 data.clear();
             }
             const QVector<Callback> callbacks =
-                pendingCallbacks.take(requestPath);
+                guard->pendingCallbacks.take(requestPath);
             for (const Callback& current : callbacks) {
                 if (current) {
                     current(data);
@@ -198,13 +219,20 @@ void AttachmentService::retrieve(const QString& requestPath, Callback callback)
 
 void AttachmentService::retrieveChecked(const QString& requestPath, DownloadCallback callback)
 {
-    NetworkRequest request(backend.networkSession(), requestPath, false);
+    if (!backend) {
+        if (callback) callback({}, tr("Account is offline"));
+        return;
+    }
+    NetworkRequest request(backend->networkSession(), requestPath, false);
     request.setPriority(QNetworkRequest::LowPriority);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                          QNetworkRequest::AlwaysNetwork);
-    httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback), requestPath](QVariant, QByteArray data,
+    const QPointer<AttachmentService> guard(this);
+    const auto generation = sessionGeneration;
+    backend->httpTransport().get(request, HttpResponseCallback(
+        [guard, generation, callback = std::move(callback), requestPath](QVariant, QByteArray data,
                                                        const QNetworkReply& reply) {
+            if (!guard || guard->sessionGeneration != generation) return;
             const int httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (reply.error() != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
                 QString message = reply.errorString();
@@ -235,6 +263,11 @@ QNetworkReply* AttachmentService::downloadToFile(
         return nullptr;
     }
 
+    if (!backend) {
+        if (completed) completed(tr("Account is offline"));
+        return nullptr;
+    }
+
     auto output = QSharedPointer<QSaveFile>::create(path);
     if (!output->open(QIODevice::WriteOnly)) {
         if (completed) completed(output->errorString());
@@ -242,7 +275,7 @@ QNetworkReply* AttachmentService::downloadToFile(
     }
 
     const QString requestPath = QStringLiteral("files/") + fileId;
-    NetworkRequest request(backend.networkSession(), requestPath, false);
+    NetworkRequest request(backend->networkSession(), requestPath, false);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                          QNetworkRequest::AlwaysNetwork);
     QNetworkReply* reply = downloadManager.get(request);

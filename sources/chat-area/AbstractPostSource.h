@@ -1,8 +1,12 @@
 #pragma once
 
+#include <functional>
 #include <QObject>
+#include <QVector>
+#include <QPair>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 namespace Mattermost {
 
@@ -32,6 +36,17 @@ public:
     }
 
     ~AbstractPostSource() override = default;
+
+    // Only the authoritative channel/thread source implements recovery.
+    virtual void resyncAfterReconnect() {}
+    // Keep recovery demand and dirty state with the logical source, not a view.
+    void setRecoveryDemand(bool requested);
+    void requestRecovery();
+
+    // Only channel/thread sources own transient conversation activity.
+    virtual void setTypingRequested(bool) {}
+    virtual void clearTyping() {}
+    virtual QStringList typingUsers() const { return {}; }
 
     virtual int itemCount() const = 0;
     virtual bool isAvailable(int index) const = 0;
@@ -104,6 +119,20 @@ public:
     /** Number of authoritative rows in the view-facing sequence. */
     virtual int authoritativeItemCount() const { return itemCount(); }
 
+    // Shared semantic queries for frontends. No requests, view state or pixels.
+    quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId) const;
+    int firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
+                         const QString& firstUnreadPostId) const;
+    BackendPost* newestAuthoritativePost(const QVector<int>& indices,
+        const std::function<bool(int)>& eligible, int& index) const;
+    const BackendPost* previousAvailablePost(int index) const;
+    static bool isPostChronologicallyAfter(const BackendPost& lhs, const BackendPost& rhs);
+    // A source may already have a body when a range request is completed.
+    // Iterate contiguous available runs, optionally excluding rows the view
+    // already knows. No new request or secondary availability store.
+    QPair<int, int> nextAvailableRun(int first, int last,
+        const std::function<bool(int)>& eligible = {}) const;
+
     /**
      * Whether the semantic post already has a server-confirmed logical
      * position. Decorators delegate this to the wrapped source.
@@ -138,6 +167,7 @@ protected:
 
 signals:
     void itemCountChanged(int count);
+    void typingChanged();
 
     /** Existing logical items shifted right because real items were prepended. */
     void itemsInserted(int first, int count);
@@ -164,6 +194,12 @@ signals:
 
     /** Every requestRange() call must eventually emit this exact requested range. */
     void rangeRequestFinished(int first, int last);
+
+private:
+    void scheduleRecovery();
+    bool recoveryDemand_ = true;
+    bool recoveryPending_ = false;
+    bool recoveryScheduled_ = false;
 };
 
 } // namespace Mattermost

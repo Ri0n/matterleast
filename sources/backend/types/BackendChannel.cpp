@@ -118,6 +118,46 @@ BackendChannel::BackendChannel (Storage& storage, const QJsonObject& jsonObject)
 	referenceCount = 1;
 }
 
+void BackendChannel::updateMetadata(const QJsonObject& jsonObject)
+{
+    const auto remoteType = getChannelType(jsonObject);
+    if (jsonObject.value(QStringLiteral("id")).toString() != id
+        || (remoteType != static_cast<uint32_t>(type)
+            && !(team && (remoteType == publicChannel || remoteType == privateChannel))))
+        return;
+    bool changed = false;
+    const auto update = [&changed](auto& field, const auto& value) {
+        if (field != value) {
+            field = value;
+            changed = true;
+        }
+    };
+    // Direct and group names are locally normalized from member identities.
+    if (team) {
+        update(type, static_cast<int>(remoteType));
+        update(name, jsonObject.value("name").toString());
+        update(display_name, jsonObject.value("display_name").toString());
+    }
+    update(update_at, jsonObject.value("update_at").toVariant().toULongLong());
+    update(delete_at, jsonObject.value("delete_at").toVariant().toULongLong());
+    update(header, jsonObject.value("header").toString());
+    update(purpose, jsonObject.value("purpose").toString());
+    update(last_post_at, jsonObject.value("last_post_at").toVariant().toULongLong());
+    update(last_root_post_at, jsonObject.contains("last_root_post_at")
+        ? jsonObject.value("last_root_post_at").toVariant().toULongLong() : last_post_at);
+    update(total_msg_count, jsonObject.value("total_msg_count").toInt());
+    update(has_total_msg_count_root, jsonObject.contains("total_msg_count_root"));
+    update(total_msg_count_root, has_total_msg_count_root
+        ? jsonObject.value("total_msg_count_root").toInt() : total_msg_count);
+    update(extra_update_at, jsonObject.value("extra_update_at").toInt());
+    update(scheme_id, jsonObject.value("scheme_id").toVariant());
+    update(props, jsonObject.value("props").toVariant());
+    update(membershipPolicyEnforced, jsonObject.contains("policy_actions")
+        ? jsonObject.value("policy_actions").toObject().value("membership").toBool()
+        : jsonObject.value("policy_enforced").toBool());
+    if (changed) emit onUpdated();
+}
+
 BackendChannel::~BackendChannel () = default;
 
 BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
@@ -130,9 +170,8 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 		}
 	}
 
-	posts.emplace_back (postObject, storage);
-
-	BackendPost* newPost = &posts.back ();
+	posts.push_back(std::make_shared<BackendPost>(postObject, storage));
+	BackendPost* newPost = posts.back().get();
 	postIdToPost[newPost->id] = newPost;
 	notifyPostBodyAvailable(newPost->id);
 
@@ -186,7 +225,7 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 	return newPost;
 }
 
-void BackendChannel::addPost (const QJsonObject& postObject, std::list<BackendPost>::iterator position,
+void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position,
                               ChannelNewPostsChunk& currentChunk,
                               QVector<QPair<QString, QString>>& rootLinks, bool initialLoad)
 {
@@ -195,7 +234,7 @@ void BackendChannel::addPost (const QJsonObject& postObject, std::list<BackendPo
 		return;
 	}
 
-	BackendPost* newPost = &*posts.emplace (position, postObject, storage);
+	BackendPost* newPost = posts.emplace(position, std::make_shared<BackendPost>(postObject, storage))->get();
 	postIdToPost[newPost->id] = newPost;
 	notifyPostBodyAvailable(newPost->id);
 
@@ -251,7 +290,8 @@ void BackendChannel::addPosts (const QJsonArray& orderArray, const QJsonObject& 
 	mergePostContext(orderArray, postsObject);
 }
 
-void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonObject& postsObject)
+void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonObject& postsObject,
+                                     bool announceNewPosts)
 {
 	ChannelNewPosts allNewPosts;
 	QSet<QString> changedThreadRoots;
@@ -286,8 +326,8 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 
 		auto position = posts.begin();
 		for (; position != posts.end(); ++position) {
-			if (position->create_at > createAt
-				|| (position->create_at == createAt && position->id > newPostId)) {
+			if ((*position)->create_at > createAt
+				|| ((*position)->create_at == createAt && (*position)->id > newPostId)) {
 				break;
 			}
 		}
@@ -297,10 +337,10 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 		while (previous != posts.begin()) {
 			--previous;
 			const bool sameTimeline = rootId.isEmpty()
-				? (previous->root_id.isEmpty() && !previous->hidden)
-				: (previous->id == rootId || previous->root_id == rootId);
+				? ((*previous)->root_id.isEmpty() && !(*previous)->hidden)
+				: ((*previous)->id == rootId || (*previous)->root_id == rootId);
 			if (sameTimeline) {
-				previousPostId = previous->id;
+				previousPostId = (*previous)->id;
 				break;
 			}
 		}
@@ -318,7 +358,7 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 		}
 	}
 
-	if (!allNewPosts.postsToAdd.empty()) {
+	if (announceNewPosts && !allNewPosts.postsToAdd.empty()) {
 		emit onNewPosts(allNewPosts);
 	}
 
@@ -338,7 +378,7 @@ void BackendChannel::addPinnedPosts (const QJsonArray& orderArray, const QJsonOb
 
 	for (const auto& newPostEl: orderArray) {
 		QString newPostId = newPostEl.toString();
-		pinnedPosts.emplace_back (postsObject.find (newPostId).value().toObject(), storage);
+		pinnedPosts.push_back(std::make_shared<BackendPost>(postsObject.value(newPostId).toObject(), storage));
 	}
 
 	// Consumers also need the empty response so a previously visible pinned-post
@@ -429,23 +469,8 @@ void BackendChannel::addMember (const Storage& channelStorage, const QJsonObject
 
 bool BackendChannel::canEvictPostBody(const QString& postId) const
 {
-	BackendPost* target = postIdToPost.value(postId, nullptr);
-	if (!target) {
-		return false;
-	}
-
-	// Legacy thread presentation still carries a raw rootPost pointer. Root IDs
-	// are the durable relationship, but until that pointer is removed a resident
-	// reply conservatively pins its root body as well.
-	for (const BackendPost& candidate : posts) {
-		if (&candidate == target) {
-			continue;
-		}
-		if (candidate.rootPost == target || candidate.root_id == postId) {
-			return false;
-		}
-	}
-	return true;
+	const auto* body = postIdToPost.value(postId, nullptr);
+	return body && body->weak_from_this().use_count() == 1;
 }
 
 bool BackendChannel::evictPostBody(QString postId)
@@ -456,13 +481,17 @@ bool BackendChannel::evictPostBody(QString postId)
 		return false;
 	}
 
-	auto body = std::find_if(posts.begin(), posts.end(), [&postId](const BackendPost& post) {
-		return post.id == postId;
+	auto body = std::find_if(posts.begin(), posts.end(), [&postId](const std::shared_ptr<BackendPost>& post) {
+		return post->id == postId;
 	});
 	if (body == posts.end()) {
 		return false;
 	}
 
+	// Preserve known thread topology even when the root body is evicted.
+	// A later partial root snapshot need not contain reply_count.
+	if ((*body)->root_id.isEmpty() && (*body)->has_thread)
+		missingRootPostIds.insert(postId);
 	postIdToPost.remove(postId);
 	posts.erase(body);
 	emit onPostBodyAvailabilityChanged(postId, false);

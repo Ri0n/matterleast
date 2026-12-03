@@ -23,6 +23,7 @@
 #include "backend/UserProfileService.h"
 #include "chat-area/post/ForwardPostDialog.h"
 #include "chat-area/post/PostWidget.h"
+#include "AccountTestSession.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/MattermostUrlRouter.h"
@@ -102,6 +103,29 @@ private slots:
                  QStringLiteral("https://server-one.example.test/_redirect/pl/") + postId);
         QCOMPARE(PostPermalinkService::redirectPermalink(second, postId),
                  QStringLiteral("https://server-two.example.test/_redirect/pl/") + postId);
+    }
+
+    void sessionRetirementDisablesForwardingBeforeDestruction()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("forward-fixture"));
+        auto session = AccountTestSession::create(account);
+        QVERIFY(addChannel(*session, QStringLiteral("source"), QStringLiteral("O"),
+                           QStringLiteral("source")));
+        ForwardPostDialog dialog(*session, sourcePost(*session, QStringLiteral("source")),
+                                 nullptr, QStringLiteral("team"), &account);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        auto* submit = dialog.findChild<QPushButton*>(QStringLiteral("forwardSubmit"));
+        QVERIFY(submit);
+        QVERIFY(submit->isEnabled());
+        dialog.show();
+        emit session->sessionEnding();
+        QVERIFY(!dialog.isVisible());
+        QVERIFY(!submit->isEnabled());
+        session.reset();
+        QVERIFY(!submit->isEnabled());
+        // Even direct slot delivery after retirement must not touch the old Backend.
+        submit->click();
     }
 
     void publicOriginListsKnownDestinationsAndFilters()
@@ -190,6 +214,32 @@ private slots:
         QVERIFY(item->isHidden());
     }
 
+
+    void serviceRejectsPrivateCrossConversationBeforeTransport()
+    {
+        Backend backend;
+        QVERIFY(addChannel(backend, QStringLiteral("source"),
+                           QStringLiteral("P"), QStringLiteral("source")));
+        QVERIFY(addChannel(backend, QStringLiteral("target"),
+                           QStringLiteral("O"), QStringLiteral("target")));
+        BackendPost original(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("abcdefghijklmnopqrstuvwxyz")},
+            {QStringLiteral("channel_id"), QStringLiteral("source")},
+            {QStringLiteral("message"), QStringLiteral("Private content")},
+            {QStringLiteral("user_id"), QStringLiteral("author")},
+        }, backend.getStorage());
+        auto& creator = backend.postCreator();
+        const auto source = creator.forwardSource(original, {});
+        int rejected = 0;
+        const auto completion = [&](const QString& destination, const QString& error) {
+            QVERIFY(destination.isEmpty());
+            QVERIFY(!error.isEmpty());
+            ++rejected;
+        };
+        creator.forwardPost(source, QStringLiteral("target"), {}, {}, true, completion);
+        creator.forwardPost(source, {}, QStringLiteral("another-user"), {}, false, completion);
+        QCOMPARE(rejected, 2);
+    }
 
     void forwardingUsesCanonicalUrlInRealPostPayload_data()
     {
@@ -338,7 +388,8 @@ private slots:
         MLOptions::instance()->optionObject<bool>(
             FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)
             ->setValue(usePermalink);
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
         QVERIFY(addChannel(backend, QStringLiteral("destination"),
                            QStringLiteral("P"), QStringLiteral("destination")));
         backend.getStorage().addUser(QJsonObject{
@@ -347,7 +398,7 @@ private slots:
             {QStringLiteral("first_name"), QStringLiteral("Original")},
             {QStringLiteral("last_name"), QStringLiteral("Author")},
         });
-        BackendPost forward(QJsonObject{
+        auto forwardOwner = std::make_shared<BackendPost>(QJsonObject{
             {QStringLiteral("id"), QStringLiteral("abcdefghijklmnopqrstuvwxyz")},
             {QStringLiteral("channel_id"), QStringLiteral("destination")},
             {QStringLiteral("user_id"), QStringLiteral("forwarder")},
@@ -358,7 +409,8 @@ private slots:
                 {QStringLiteral("originalAuthorId"), QStringLiteral("original-author")},
             }},
         }, backend.getStorage());
-        PostWidget widget(backend, forward, nullptr, nullptr, nullptr,
+        auto& forward = *forwardOwner;
+        PostWidget widget(account, forward, nullptr, nullptr,
                           PostWidget::PresentationMode::ReadOnlySnapshot);
         auto* forwardedLabel = widget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel"));
@@ -378,7 +430,7 @@ private slots:
             QStringLiteral("abcdefghijklmnopqrstuvwx12");
         const QString url =
             QStringLiteral("https://canonical.example.net/team/pl/") + originalId;
-        BackendPost permalinkPost(QJsonObject{
+        auto permalinkPostOwner = std::make_shared<BackendPost>(QJsonObject{
             {QStringLiteral("id"), QStringLiteral("secondaryabcdefghijkl")},
             {QStringLiteral("channel_id"), QStringLiteral("destination")},
             {QStringLiteral("user_id"), QStringLiteral("forwarder")},
@@ -397,8 +449,9 @@ private slots:
                 }}},
             }},
         }, backend.getStorage());
-        PostWidget permalinkWidget(backend, permalinkPost,
-                                  nullptr, nullptr, nullptr,
+        auto& permalinkPost = *permalinkPostOwner;
+        PostWidget permalinkWidget(account, permalinkPost,
+                                  nullptr, nullptr,
                                   PostWidget::PresentationMode::ReadOnlySnapshot);
         QVERIFY(!permalinkWidget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel")));

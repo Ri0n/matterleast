@@ -27,95 +27,76 @@
 #include <QTimer>
 
 #include "Backend.h"
-#include "ServerUiService.h"
-#include "log.h"
 
 namespace Mattermost {
 
-ServerDialogsMap::ServerDialogsMap (Backend& backend)
-:backend (backend)
+ServerDialogsMap::ServerDialogsMap(Backend& backend)
+    : backend(backend)
 {
 }
 
-ServerDialogsMap::~ServerDialogsMap () = default;
+ServerDialogsMap::~ServerDialogsMap() = default;
 
-/**
- * Receiver WebSocket event
- * @param event event
- */
-void ServerDialogsMap::addEvent (const OpenDialogEvent& event)
+ServerDialogsMap::Pending& ServerDialogsMap::pending(const QString& triggerID)
 {
-	LOG_DEBUG ("ServerDialogsMap::total events: " << events.size());
-	auto it = events.find (event.triggerID);
-
-	bool hasHttpResponse = (it != events.end());
-
-	if (hasHttpResponse) {
-		sendEvent (event);
-	} else {
-		events.insert (event.triggerID, event);
-		QTimer::singleShot (5000, [this, triggerID = event.triggerID] {
-			auto it = events.find (triggerID);
-			if (it != events.end ()) {
-				events.erase (it);
-			}
-		});
-	}
+    auto it = events.find(triggerID);
+    if (it == events.end()) {
+        it = events.insert(triggerID, Pending{});
+        const auto generation = it->generation = ++nextGeneration;
+        QTimer::singleShot(5000, this, [this, triggerID, generation] {
+            const auto found = events.find(triggerID);
+            if (found != events.end() && found->generation == generation)
+                events.erase(found);
+        });
+    }
+    return it.value();
 }
 
-/**
- * Received Http event
- * @param triggerID trigger ID
- */
-void ServerDialogsMap::addEvent (const QString& triggerID)
+void ServerDialogsMap::clear()
 {
-	LOG_DEBUG ("ServerDialogsMap::total events: " << events.size());
-
-	auto it = events.find (triggerID);
-
-	bool hasWsResponse = (it != events.end());
-
-	if (hasWsResponse) {
-		sendEvent (*it);
-	} else {
-		events.insert (triggerID, OpenDialogEvent (triggerID));
-		QTimer::singleShot (5000, [this, triggerID] {
-			auto it = events.find (triggerID);
-			if (it != events.end ()) {
-				events.erase (it);
-			}
-		});
-	}
+    events.clear();
 }
 
-void ServerDialogsMap::sendEvent (const OpenDialogEvent& event)
+void ServerDialogsMap::addEvent(const OpenDialogEvent& event)
 {
-	BackendChannel* currentChannel = backend.getCurrentChannel();
+    if (event.triggerID.isEmpty())
+        return;
+    auto& entry = pending(event.triggerID);
+    if (entry.completed || entry.event)
+        return;
+    entry.event = event;
+    complete(entry);
+}
 
-	if (!currentChannel) {
-		LOG_DEBUG ("ServerDialogsMap::sendEvent: no current channel set");
-		return;
-	}
+void ServerDialogsMap::addEvent(const QString& triggerID, const QString& channelId,
+                                const QString& teamId)
+{
+    if (triggerID.isEmpty() || channelId.isEmpty())
+        return;
+    auto& entry = pending(triggerID);
+    if (entry.completed || !entry.channelId.isEmpty())
+        return;
+    entry.channelId = channelId;
+    entry.teamId = teamId;
+    complete(entry);
+}
 
-	// Team channels carry their own team. DM/GM channels do not, but older
-	// Mattermost servers still validate SubmitDialogRequest::team_id. Use the
-	// exact UI team context from which the action was invoked in that case.
-	const QString teamId = currentChannel->team
-		? currentChannel->team->id
-		: backend.getCurrentTeamContextId();
+void ServerDialogsMap::complete(Pending& entry)
+{
+    if (!entry.event || entry.channelId.isEmpty())
+        return;
 
-	if (teamId.isEmpty()) {
-		LOG_DEBUG ("ServerDialogsMap::sendEvent: no team context for channel "
-		           << currentChannel->id);
-	}
-
-	ServerUiService::instance(backend).requestInteractiveDialog(
-		event.dialog, event.url, currentChannel->id, teamId);
-
-	auto it = events.find (event.triggerID);
-	if (it != events.end ()) {
-		events.erase (it);
-	}
+    // Mark consumed before calling the frontend, which may reenter the
+    // backend or retire the session. Keep only a short-lived tombstone.
+    const auto event = *entry.event;
+    const auto channelId = entry.channelId;
+    const auto teamId = entry.teamId;
+    entry.completed = true;
+    entry.event.reset();
+    entry.channelId.clear();
+    entry.teamId.clear();
+    emit backend.serverInteractiveDialog(
+        event.dialog, event.url, channelId, teamId);
 }
 
 } /* namespace Mattermost */

@@ -9,6 +9,46 @@ class SidebarChannelMovePolicyTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void teamProjectionPreservesOrderingSearchAndMergedMembership()
+    {
+        SidebarTeamState state;
+        const auto category = [&state](const QString& id, const QString& type,
+                                      const QStringList& channels) {
+            SidebarCategory entry;
+            entry.id = id;
+            entry.type = type;
+            entry.channelIds = channels;
+            state.categories.insert(id, entry);
+        };
+        category("favorites", "favorites", {"self", "dm", "c"});
+        category("channels", "channels", {"c", "b"});
+        category("direct", "direct_messages", {"dm", "old"});
+        state.order = QStringList{"favorites", "missing", "direct", "channels", "direct"};
+        const auto visible = [](const SidebarCategory& entry, bool applySearch) {
+            if (applySearch && entry.type == QLatin1String("direct_messages"))
+                return QStringList{"dm"};
+            return entry.channelIds;
+        };
+        const auto isDirect = [](const QString& id) {
+            return id == QLatin1String("dm") || id == QLatin1String("old")
+                || id == QLatin1String("self");
+        };
+        const auto single = projectSidebarTeam(state, false, true, "self", visible, isDirect);
+        QCOMPARE(single.categoryOrder, (QStringList{"favorites", "direct", "channels"}));
+        QCOMPARE(single.channelIds.value("favorites"), (QStringList{"dm", "c"}));
+        QCOMPARE(single.channelIds.value("direct"), (QStringList{"dm", "old"}));
+        QCOMPARE(single.searchMatches.value("direct"), (QSet<QString>{"dm"}));
+        QCOMPARE(single.channelIds.value("channels"), (QStringList{"c", "b"}));
+
+        const auto merged = projectSidebarTeam(state, true, false, "self",
+            [](const SidebarCategory& entry, bool) { return entry.channelIds; }, isDirect);
+        QCOMPARE(merged.categoryOrder, (QStringList{"favorites", "channels"}));
+        QCOMPARE(merged.channelIds.value("favorites"), (QStringList{"c"}));
+        QVERIFY(merged.channelIds.value("direct").isEmpty());
+        QVERIFY(merged.searchMatches.isEmpty());
+        QCOMPARE(state.category("favorites")->channelIds, (QStringList{"self", "dm", "c"}));
+    }
+
     void favoritesAreAValidMoveDestinationFromAnyConversation()
     {
         for (const QString& source : {QStringLiteral("channels"),

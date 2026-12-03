@@ -49,6 +49,7 @@
 #include "post/MessageContentWidget.h"
 #include "QuotedReplyController.h"
 #include "outgoing-post/MentionAutocomplete.h"
+#include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/MentionGroupService.h"
 #include "backend/Storage.h"
@@ -149,7 +150,7 @@ void ChatArea::setupComposerUi()
     // QScrollArea: the preview background remains flush with the toolbar,
     // while text, code blocks and inline images have breathing room.
     previewContent->layout()->setContentsMargins(10, 8, 10, 8);
-    previewContent->setEmojiRegistry(&backend.emojiRegistry());
+    previewContent->setEmojiRegistry(&emojiRegistry());
     previewScroll->setWidget(previewContent);
     formattingOverlay->installPreview(*previewScroll, *previewToggle);
 
@@ -248,22 +249,13 @@ void ChatArea::setupComposerUi()
     // this login exposes a compatible plugin. The same composer setup is used
     // for channels and thread windows; a thread passes its root id so the
     // meeting post appears in the context from which it was started.
-    auto* ktalk = &KTalkIntegration::instance(backend);
-    QAction* ktalkAction = attachMenu->addAction(ktalk->icon(), tr("KTalk Meeting…"));
-    ktalkAction->setObjectName(QStringLiteral("composerKTalkAction"));
-    ktalkAction->setVisible(ktalk->isAvailable());
-    connect(ktalk, &KTalkIntegration::availabilityChanged,
-            attachMenu, [ktalkAction](bool available) {
-        ktalkAction->setVisible(available);
-    });
-    connect(ktalk, &KTalkIntegration::iconChanged,
-            attachMenu, [ktalk, ktalkAction] {
-        ktalkAction->setIcon(ktalk->icon());
-    });
-    connect(ktalkAction, &QAction::triggered, this, [this, ktalk] {
-        ktalk->startMeeting(this,
-                            channel.id,
-                            isThread ? root_id : QString());
+    composerKTalkAction_ = attachMenu->addAction(tr("KTalk Meeting…"));
+    composerKTalkAction_->setObjectName(QStringLiteral("composerKTalkAction"));
+    composerKTalkAction_->setVisible(false);
+    connect(composerKTalkAction_, &QAction::triggered, this, [this] {
+        if (auto* transport = session())
+            KTalkIntegration::instance(*transport).startMeeting(
+                this, channel.id, isThread ? root_id : QString());
     });
 
     // Recreate palette-tinted icons before popup even if an inactive chat has
@@ -350,16 +342,19 @@ void ChatArea::setupComposerUi()
         // user autocomplete keeps its existing DM/GM behavior and does not send
         // an invalid in_team/in_channel pair for a direct channel.
         const QString groupTeamId = channelTeamId.isEmpty()
-            ? backend.getCurrentTeamContextId() : channelTeamId;
+            ? teamContextId() : channelTeamId;
         const QString userChannelId =
             channelTeamId.isEmpty() ? QString() : channel.id;
         QPointer<ChatArea> areaGuard(this);
 
-        UserProfileService::instance(backend).autocompleteUsers(
+        const QPointer<Backend> requestSession(session());
+        if (!requestSession) return;
+        UserProfileService::instance(*requestSession).autocompleteUsers(
             query, channelTeamId, userChannelId, MentionSearchLimit,
-            [areaGuard, mentionSearchGuard, mentionEditorGuard,
+            [areaGuard, requestSession, mentionSearchGuard, mentionEditorGuard,
              query, generation](UserAutocompleteResult result) mutable {
-                if (!areaGuard || !mentionSearchGuard || !mentionEditorGuard
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
+                    || !mentionSearchGuard || !mentionEditorGuard
                     || generation != mentionSearchGuard->generation
                     || query != mentionSearchGuard->query) {
                     return;
@@ -375,11 +370,12 @@ void ChatArea::setupComposerUi()
         // User autocomplete does not contain group mentions. Mattermost's
         // webapp performs a separate /groups search for every @ prefix, so do
         // the same here instead of relying only on the team-associated cache.
-        MentionGroupService::instance(backend).searchReferenceGroups(
+        MentionGroupService::instance(*requestSession).searchReferenceGroups(
             groupTeamId, query, channel.id, MentionGroupSearchLimit,
-            [areaGuard, mentionSearchGuard, mentionEditorGuard,
+            [areaGuard, requestSession, mentionSearchGuard, mentionEditorGuard,
              query, generation](QVector<MentionGroup> groups) mutable {
-                if (!areaGuard || !mentionSearchGuard || !mentionEditorGuard
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
+                    || !mentionSearchGuard || !mentionEditorGuard
                     || generation != mentionSearchGuard->generation
                     || query != mentionSearchGuard->query) {
                     return;
@@ -423,10 +419,9 @@ void ChatArea::setupComposerUi()
             appendSpecial(QStringLiteral("here"), tr("Notify online members in this channel"));
         }
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
-        if (!teamId.isEmpty()) {
-            auto& groupService = MentionGroupService::instance(backend);
+        const QString teamId = teamContextId();
+        if (!teamId.isEmpty() && session()) {
+            auto& groupService = MentionGroupService::instance(*session());
             QVector<const MentionGroup*> groups;
             const QHash<QString, QString> groupIds = groupService.mentionIds(teamId);
             groups.reserve(groupIds.size());
@@ -587,18 +582,21 @@ void ChatArea::setupComposerUi()
             return;
         }
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
+        const QString teamId = teamContextId();
         if (teamId.isEmpty()) {
             return;
         }
 
         const quint64 generation = channelSearchGuard->generation;
-        backend.searchTeamPublicChannels(
+        const QPointer<Backend> requestSession(session());
+        if (!requestSession) return;
+        const QPointer<ChatArea> areaGuard(this);
+        requestSession->searchTeamPublicChannels(
             teamId, query,
-            [channelSearchGuard, channelEditorGuard,
+            [areaGuard, requestSession, channelSearchGuard, channelEditorGuard,
              query, generation](QJsonArray channels) {
-                if (!channelSearchGuard || !channelEditorGuard
+                if (!areaGuard || !requestSession || areaGuard->session() != requestSession.data()
+                    || !channelSearchGuard || !channelEditorGuard
                     || generation != channelSearchGuard->generation
                     || query != channelSearchGuard->query) {
                     return;
@@ -659,11 +657,10 @@ void ChatArea::setupComposerUi()
             candidates.push_back(std::move(candidate));
         };
 
-        const QString teamId = channel.team
-            ? channel.team->id : backend.getCurrentTeamContextId();
+        const QString teamId = teamContextId();
         const BackendTeam* team = channel.team;
         if (!team && !teamId.isEmpty()) {
-            team = backend.getStorage().getTeamById(teamId);
+            team = channel.storage.getTeamById(teamId);
         }
 
         if (team) {
@@ -712,23 +709,20 @@ void ChatArea::setupComposerUi()
     ui->outgoingPostCreator->setCompletionRules(
         {std::move(mentionRule), std::move(channelRule)});
 
-    const QString teamId = channel.team
-        ? channel.team->id : backend.getCurrentTeamContextId();
-    if (!teamId.isEmpty()) {
-        auto& groupService = MentionGroupService::instance(backend);
-        auto* editor = ui->outgoingPostCreator;
-        auto* groupServicePtr = &groupService;
-        connect(&groupService, &MentionGroupService::groupsChanged, editor,
-                [groupServicePtr, editor, teamId](const QString& changedTeamId) {
-            if (changedTeamId != teamId) {
-                return;
+    connect(&account_, &Account::sessionChanged, this,
+        [mentionSearchGuard, channelSearchGuard, mentionEditorGuard](Backend*) {
+            if (mentionSearchGuard) {
+                ++mentionSearchGuard->generation;
+                mentionSearchGuard->remoteInChannel.clear();
+                mentionSearchGuard->remoteOutOfChannel.clear();
+                mentionSearchGuard->remoteGroups.clear();
             }
-            groupServicePtr->ensureTeamGroups(teamId, [editor] {
-                editor->refreshCompletions();
-            });
+            if (channelSearchGuard) {
+                ++channelSearchGuard->generation;
+                channelSearchGuard->remoteChannels.clear();
+            }
+            if (mentionEditorGuard) mentionEditorGuard->refreshCompletions();
         });
-        groupService.ensureTeamGroups(teamId);
-    }
 
     // Install the context controller eagerly so it also observes edit mode,
     // which can be entered without first using quoted replies.
@@ -816,6 +810,41 @@ void ChatArea::changeEvent(QEvent* event)
             refreshHeaderActionIcons();
         }
     }
+}
+
+void ChatArea::bindComposerSession(QObject& context)
+{
+    auto* transport = session();
+    if (!transport) return;
+    auto& ktalk = KTalkIntegration::instance(*transport);
+    if (composerKTalkAction_) {
+        composerKTalkAction_->setIcon(ktalk.icon());
+        composerKTalkAction_->setVisible(ktalk.isAvailable());
+        connect(&ktalk, &KTalkIntegration::availabilityChanged, &context, [this](bool available) {
+            composerKTalkAction_->setVisible(available);
+        });
+        connect(&ktalk, &KTalkIntegration::iconChanged, &context, [this, &ktalk] {
+            composerKTalkAction_->setIcon(ktalk.icon());
+        });
+    }
+
+    auto& groups = MentionGroupService::instance(*transport);
+    const QPointer<OutgoingPostCreator> editor(ui->outgoingPostCreator);
+    const QPointer<Backend> requestSession(transport);
+    const QPointer<ChatArea> guard(this);
+    connect(&groups, &MentionGroupService::groupsChanged, &context,
+        [guard, requestSession, editor](const QString& changedTeamId) {
+            if (!guard || !requestSession || guard->session() != requestSession.data()
+                || changedTeamId != guard->teamContextId()) return;
+            MentionGroupService::instance(*requestSession).ensureTeamGroups(changedTeamId,
+                [guard, requestSession, editor] {
+                    if (guard && requestSession && guard->session() == requestSession.data() && editor)
+                        editor->refreshCompletions();
+                });
+        });
+    const QString teamId = teamContextId();
+    if (!teamId.isEmpty()) groups.ensureTeamGroups(teamId);
+    if (editor) editor->refreshCompletions();
 }
 
 } // namespace Mattermost

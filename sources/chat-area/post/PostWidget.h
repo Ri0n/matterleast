@@ -18,6 +18,7 @@
  */
 
 #pragma once
+#include <QPointer>
 
 #include <functional>
 
@@ -57,10 +58,12 @@ class PostWidget;
 
 namespace Mattermost {
 
+class Account;
 class Backend;
 class BackendUser;
+class Storage;
+class EmojiRegistry;
 class BusyIndicatorWidget;
-class PostQuoteFrame;
 class QuotedPostPreview;
 class PostAttachmentList;
 class PostReactionList;
@@ -84,11 +87,13 @@ public:
     };
 
     explicit PostWidget(
-        Backend& backend, BackendPost& post, QWidget* parent,
-        ChatArea* chatArea, BackendPost* lastRootPost,
-        PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {});
+        Account& account, BackendPost& post, QWidget* parent,
+        ChatArea* chatArea,
+        PresentationMode presentationMode = PresentationMode::Interactive);
     ~PostWidget();
+    // Stop observing model/session state at logical removal, not DeferredDelete.
+    void retirePresentation();
+    bool presentationActive() const;
 public:
 
     enum FormatType {
@@ -131,7 +136,9 @@ public:
     void clearMessageText ();
 
     void addThreadButton();
-    Backend& getBackend() const { return backend_; }
+    Account* account() const;
+    Backend* session() const;
+    EmojiRegistry& emojiRegistry() const;
 
     void prepareInlineAttachmentContext()
     {
@@ -147,19 +154,19 @@ public:
             }
         }
 
-        Backend* sourceBackend = &backend_;
+        const QPointer<AttachmentService> attachmentService(&this->attachmentService());
         messageContent->setInlineAttachmentContext(
             imageFileIds,
-            [sourceBackend](
+            [attachmentService](
                 const QString& fileId,
                 bool thumbnail,
                 MessageContentWidget::InlineImageDataCallback callback) {
-                AttachmentService& service =
-                    AttachmentService::instance(*sourceBackend);
-                if (thumbnail) {
-                    service.retrieveThumbnail(fileId, callback);
+                if (!attachmentService) {
+                    if (callback) callback({});
+                } else if (thumbnail) {
+                    attachmentService->retrieveThumbnail(fileId, callback);
                 } else {
-                    service.retrievePreview(fileId, callback);
+                    attachmentService->retrievePreview(fileId, callback);
                 }
             });
 
@@ -193,6 +200,7 @@ private slots:
 signals:
     // Collection rows delegate their default activation to the existing jump action.
     void defaultActivated();
+    void networkActionsChanged();
 	void dimensionsChanged ();
     void wholeMessageSelectionToggled(const QString& postId, bool selected);
     void markUnreadRequested(const QString& postId);
@@ -220,7 +228,8 @@ private:
     void updateTimestampPresentation();
     void updateTimestampPalette();
     bool usesRelativeTimestamp() const;
-    void setAuthor(Backend& backendInstance, const BackendUser* user);
+    void setAuthor(const BackendUser* user);
+    void bindSession(Backend* session);
     void updateAuthorAvatar();
     void updateAuthorStatusEmoji();
     void createReactionList();
@@ -237,12 +246,16 @@ private:
     void applyChatFont(const QString& serializedFont,
                        bool notifyGeometry = true);
     QString mentionTeamId() const;
+    Storage& storage() const;
+    AttachmentService& attachmentService() const;
 
-    Backend&                            backend_;
-    std::shared_ptr<BackendPost>       postLease_;
+    QPointer<Account>                  _account;
+    QPointer<Backend>                  session_;
+    QObject*                           sessionConnections_ = nullptr;
+    QObject*                           presentationConnections_ = nullptr;
+    bool                               presentationRetired_ = false;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;
-    std::unique_ptr<PostQuoteFrame>		quoteFrame;
     std::unique_ptr<QuotedPostPreview>    quotedReplyPreview;
     std::vector<std::unique_ptr<QuotedPostPreview>> permalinkPreviews;
     std::unique_ptr<PostAttachmentList>	attachments;
@@ -250,7 +263,7 @@ private:
     std::unique_ptr<PostReactionList>	reactions;
     std::unique_ptr<KTalkMeetingWidget> ktalkMeeting_;
     MessageContentWidget*				messageContent;
-    ChatArea*				parentChatArea;
+    QPointer<ChatArea>                  parentChatArea;
     PresentationMode                    presentationMode_ = PresentationMode::Interactive;
     ThreadSummaryWidget*                threadSummary = nullptr;
     QWidget*                            engagementRow_ = nullptr;

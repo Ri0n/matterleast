@@ -10,6 +10,7 @@
  */
 
 #include "PostWidget.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 #include <QJsonArray>
@@ -33,6 +34,7 @@ namespace Mattermost {
 
 void PostWidget::refreshForwardedInfo()
 {
+    if (!presentationActive()) return;
     const ForwardedCopyInfo info = forwardedCopyInfo(post.props);
     if (post.isDeleted || !info.isForwarded) {
         if (forwardedInfoLabel_ && !forwardedInfoLabel_->isHidden()) {
@@ -61,7 +63,7 @@ void PostWidget::refreshForwardedInfo()
     }
 
     const BackendUser* originalAuthor = info.originalAuthorId.isEmpty()
-        ? nullptr : backend_.getStorage().getUserById(info.originalAuthorId);
+        ? nullptr : storage().getUserById(info.originalAuthorId);
     const QString name = originalAuthor
         ? originalAuthor->getDisplayName() : QString();
     const QString text = name.isEmpty()
@@ -76,14 +78,14 @@ void PostWidget::refreshForwardedInfo()
         emit dimensionsChanged();
     }
 
-    if (!originalAuthor && !info.originalAuthorId.isEmpty()
+    if (session() && !originalAuthor && !info.originalAuthorId.isEmpty()
         && requestedForwardedAuthorId_ != info.originalAuthorId) {
         requestedForwardedAuthorId_ = info.originalAuthorId;
         QPointer<PostWidget> guard(this);
-        UserProfileService::instance(backend_).ensureUser(
+        UserProfileService::instance(*session()).ensureUser(
             info.originalAuthorId,
             [guard, authorId = info.originalAuthorId](const BackendUser* user) {
-            if (guard && user && !guard->post.isDeleted
+            if (guard && guard->presentationActive() && user && !guard->post.isDeleted
                 && forwardedCopyInfo(guard->post.props).originalAuthorId == authorId) {
                 guard->refreshForwardedInfo();
             }
@@ -93,6 +95,7 @@ void PostWidget::refreshForwardedInfo()
 
 void PostWidget::refreshPermalinkPreviews()
 {
+    if (!presentationActive()) return;
     for (auto& preview : permalinkPreviews) {
         if (preview) {
             ui->verticalLayout->removeWidget(preview.get());
@@ -131,7 +134,7 @@ void PostWidget::refreshPermalinkPreviews()
 
         const QString userId = previewPost.value(QStringLiteral("user_id")).toString();
         QString authorName;
-        if (const BackendUser* author = backend_.getStorage().getUserById(userId)) {
+        if (const BackendUser* author = storage().getUserById(userId)) {
             authorName = author->getDisplayName();
         }
         if (authorName.isEmpty()) {
@@ -167,17 +170,17 @@ void PostWidget::refreshPermalinkPreviews()
                             hasAttachments);
         if (!previewFiles.empty()) {
             preview->setInteractiveAttachments(
-                backend_, previewFiles, authorName);
+                attachmentService(), previewFiles, authorName);
         }
         connect(preview.get(),
                 &QuotedPostPreview::dimensionsChanged,
                 this,
                 &PostWidget::dimensionsChanged);
         preview->setActivatedCallback([this, postId] {
-            AppNavigationService::instance(backend_).openPost(postId);
+            if (_account) _account->navigation().openPost(postId);
         });
         preview->setLinkActivatedCallback([this](const QUrl& url) {
-            AppNavigationService::instance(backend_).openUrl(url);
+            if (_account) _account->navigation().openUrl(url);
         });
 
         ui->verticalLayout->insertWidget(insertIndex++, preview.get());

@@ -24,7 +24,7 @@
 #include <QPointer>
 #include <QStringList>
 
-#include "backend/Backend.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendPost.h"
@@ -52,13 +52,14 @@ bool looksLikeMattermostId(const QString& value)
 
 } // namespace
 
-PostReaction::PostReaction(Backend& backend,
+PostReaction::PostReaction(Storage& storage, EmojiRegistry& registry,
                            const QString& emojiName,
                            const QString& emojiValue,
                            const BackendPostReaction& reactionData,
-                           QWidget* parent)
+                           QWidget* parent, UserProfileService* profiles)
     : QWidget(parent)
-    , backend_(backend)
+    , storage_(storage)
+    , registry_(registry)
     , emojiName_(emojiName)
     , emojiSource_(emojiValue)
     , reactionData_(reactionData)
@@ -84,15 +85,15 @@ PostReaction::PostReaction(Backend& backend,
                              QStringLiteral("postReaction"));
     applyPresentationFont();
 
-    profileLookupFinished_ = unresolvedUserIds.isEmpty();
+    profileLookupFinished_ = !profiles || unresolvedUserIds.isEmpty();
     updateToolTip();
 
-    if (!unresolvedUserIds.isEmpty()) {
+    if (profiles && !unresolvedUserIds.isEmpty()) {
         QPointer<PostReaction> guard(this);
-        UserProfileService::instance(backend_).ensureUsers(
+        profiles->ensureUsers(
             unresolvedUserIds,
             [guard] {
-                if (!guard) {
+                if (!guard || guard->retired_) {
                     return;
                 }
                 guard->profileLookupFinished_ = true;
@@ -125,7 +126,7 @@ void PostReaction::changeEvent(QEvent* event)
 
 void PostReaction::applyPresentationFont()
 {
-    if (!ui_ || !ui_->count) {
+    if (retired_ || !ui_ || !ui_->count) {
         return;
     }
 
@@ -144,7 +145,7 @@ void PostReaction::applyPresentationFont()
     imageSizingFont.setPixelSize(extent);
     emojiValue_ = EmojiPresentation::normalizeHtml(
         emojiSource_, imageSizingFont, EmojiPresentation::Mode::Reaction,
-        &backend_.emojiRegistry());
+        &registry_);
     ui_->emoji->setText(emojiValue_);
 
     ui_->count->setFont(ReactionChipStyle::countFont(font()));
@@ -156,6 +157,7 @@ void PostReaction::applyPresentationFont()
 
 void PostReaction::updateToolTip()
 {
+    if (retired_) return;
     QStringList names;
     int unresolved = 0;
     for (const QString& value : reactionData_) {
@@ -164,7 +166,7 @@ void PostReaction::updateToolTip()
             continue;
         }
 
-        const BackendUser* user = backend_.getStorage().getUserById(value);
+        const BackendUser* user = storage_.getUserById(value);
         if (!user) {
             ++unresolved;
             continue;
@@ -197,7 +199,7 @@ void PostReaction::updateToolTip()
             tooltip += QStringLiteral(" (%1)").arg(unresolved);
         }
     }
-    const BackendUser* loginUser = backend_.getStorage().loginUser;
+    const BackendUser* loginUser = storage_.loginUser;
     const QString loginUserId = loginUser ? loginUser->id : QString();
     const bool ownReaction = !loginUserId.isEmpty()
         && reactionData_.contains(loginUserId);
@@ -209,7 +211,7 @@ void PostReaction::updateToolTip()
 
 void PostReaction::mousePressEvent(QMouseEvent* event)
 {
-    if (event && event->button() == Qt::LeftButton) {
+    if (!retired_ && event && event->button() == Qt::LeftButton) {
         emit clicked(emojiName_);
         event->accept();
         return;

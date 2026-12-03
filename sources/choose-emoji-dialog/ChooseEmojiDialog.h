@@ -29,6 +29,7 @@
 namespace Mattermost {
 
 class Backend;
+class EmojiRegistry;
 class EmojiPickerWidget;
 
 class ChooseEmojiDialog : public QDialog
@@ -38,7 +39,7 @@ class ChooseEmojiDialog : public QDialog
 public:
     // One lazy application dialog. Its current request supplies the exact
     // account registry and transient owner, independently of MainWindow.
-    static void showFor(Backend& backend, QWidget& requester,
+    static void showFor(EmojiRegistry& registry, Backend* session, QWidget& requester,
                         std::function<void(Emoji)> callback);
 
 private:
@@ -47,10 +48,12 @@ private:
     void ensurePicker();
     void clearRequest();
 
-    QPointer<Backend> backend_;
+    QPointer<EmojiRegistry> registry_;
     QPointer<QWidget> requester_;
     QMetaObject::Connection requesterDestroyed_;
+    QMetaObject::Connection registryDestroyed_;
     QMetaObject::Connection backendDestroyed_;
+    QMetaObject::Connection sessionEnding_;
     std::function<void(Emoji)> callback_;
     EmojiPickerWidget* picker_ = nullptr;
     bool opening_ = false;

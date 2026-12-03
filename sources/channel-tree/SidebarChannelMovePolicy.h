@@ -2,6 +2,10 @@
 
 #include <QString>
 #include <QStringList>
+#include <optional>
+
+#include "SidebarManualOrder.h"
+#include "SidebarTeamProjection.h"
 
 namespace Mattermost {
 
@@ -86,6 +90,50 @@ inline bool moveSidebarChannel(QStringList& sourceChannelIds,
     }
     targetChannelIds.insert(insertIndex, channelId);
     return sourceChannelIds != sourceBefore || targetChannelIds != targetBefore;
+}
+
+// Resolve a semantic drop against the latest canonical team state, not the
+// potentially stale rows retained during a drag. Return only the optimistic
+// category state; network persistence and rollback remain the caller's job.
+inline std::optional<SidebarTeamState> prepareSidebarChannelMove(
+    const SidebarTeamState& before, const QString& teamId,
+    const QString& sourceCategoryId, const QString& targetCategoryId,
+    const QString& channelId, const QString& targetChannelId,
+    bool afterTarget, bool explicitPosition, const SidebarVisibleChannels& visibleChannels)
+{
+    const auto* source = before.category(sourceCategoryId);
+    const auto* target = before.category(targetCategoryId);
+    if (!source || !target || teamId.isEmpty() || source->teamId != teamId
+        || target->teamId != teamId || channelId.isEmpty()
+        || !source->channelIds.contains(channelId)
+        || (!targetChannelId.isEmpty() && (targetChannelId == channelId
+            || !target->channelIds.contains(targetChannelId))))
+        return std::nullopt;
+
+    SidebarTeamState next = before;
+    auto* sourceUpdate = next.category(sourceCategoryId);
+    auto* targetUpdate = next.category(targetCategoryId);
+    if (sourceCategoryId == targetCategoryId) {
+        if (channelId == targetChannelId)
+            return std::nullopt;
+        if (sourceUpdate->sorting != QLatin1String("manual"))
+            sourceUpdate->channelIds = sidebarManualOrder(
+                sourceUpdate->channelIds, visibleChannels(*source, true));
+        if (!reorderSidebarChannel(sourceUpdate->channelIds, channelId,
+                                   targetChannelId, afterTarget))
+            return std::nullopt;
+        sourceUpdate->sorting = QStringLiteral("manual");
+    } else {
+        if (explicitPosition && targetUpdate->sorting != QLatin1String("manual"))
+            targetUpdate->channelIds = sidebarManualOrder(
+                targetUpdate->channelIds, visibleChannels(*target, true));
+        if (!moveSidebarChannel(sourceUpdate->channelIds, targetUpdate->channelIds,
+                                channelId, targetChannelId, afterTarget))
+            return std::nullopt;
+        if (explicitPosition)
+            targetUpdate->sorting = QStringLiteral("manual");
+    }
+    return next;
 }
 
 } // namespace Mattermost

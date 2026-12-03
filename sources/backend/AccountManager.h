@@ -1,12 +1,10 @@
 #pragma once
 
-#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QString>
-#include <QTimer>
 #include <QVector>
 
 #include "workspaces/AccountListModel.h"
@@ -55,6 +53,7 @@ public:
 
     Account* account(const QString& id) const { return _byId.value(id, nullptr); }
     Account* accountForBackend(const Backend* backend) const;
+    // Configured accounts in persisted catalog order, excluding unsaved forms.
     QVector<Account*> allAccounts() const;
     QVector<Backend*> registeredBackends() const;
 
@@ -71,19 +70,17 @@ public:
     // network lifetime reconciliation remains owned by AccountManager.
     bool applyLayoutEdits(const WorkspaceLayout& proposed, QString* error = nullptr);
 
-    // Temporary candidates for user-entered credentials belong to this
-    // manager until successfully reparented to their durable Account.
-    Backend* createLoginBackend();
+    // Runtime registration is immediate; only verified configuration is persisted.
+    Account* createAccount();
+    void discardUnconfiguredAccount(Account* account);
+
+    // Explicit editing supersedes a saved-session restore, without creating
+    // a network session until the user actually submits credentials.
+    Account* beginAccountEdit(const QString& accountId);
+    void saveAccountAlias(const QString& accountId, const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
     void beginNewServerLogin(const BackendLoginData& credentials,
                              const QString& displayName = {});
-    void discardCandidate(Backend* candidate);
-    // Own all arguments before replacing _layout. Restoring existing accounts
-    // passes QStrings referring to the old layout's Account records.
-    Account* adoptAuthenticated(Backend* candidate, QString loginName,
-                                QString displayName,
-                                QString recoveryId = {},
-                                bool persistToken = true);
     Backend* findAccount(const QString& server, const QString& userId) const;
 
     void restoreAccount(const QString& id);
@@ -92,18 +89,25 @@ public:
     bool disconnectAccount(const QString& id);
     // Starts only accounts admitted by the active profile, including hidden
     // accounts in its other views. Unavailable sessions retry automatically
-    // via the shared scheduler; confirmed auth failures require user action.
+    // by their own Account; confirmed auth failures require user action.
     void restoreActiveProfile();
     void cancelPendingRestore(const QString& id, AccountConnectionState status);
+    // A platform connectivity/route change is a hint, not proof of reachability.
+    // Broadcast on the account manager's thread; each Account handles it.
+    void onNetworkChanged();
 
-    // UI releases its widget tree between prepareStop() and finishStop().
-    // This ordering avoids dangling references to Backend-owned Storage.
-    void prepareStop(Account* account, bool authenticationExpired);
-    void finishStop(Account* account, bool authenticationExpired);
-    // Called after the presentation has disposed of every widget that
-    // references the old Backend's Storage. Profile suspension is NOT logout:
-    // no /users/logout request and no keychain deletion.
-    void finishProfileSuspension(Account* account, Backend* backend);
+    // Register the one composition-root participant before starting sessions.
+    // Signal observers alone do not defer retirement. The participant must
+    // outlive all dependent views and acknowledge after releasing them.
+    bool registerRetirementParticipant(QObject& participant);
+
+    // Request retirement of a live session. A registered participant must
+    // acknowledge after releasing dependent views; otherwise completion is queued.
+    bool requestLogout(Backend& backend, bool authenticationExpired = false);
+    bool isRetiring(const Backend* backend) const;
+    bool retainsAccountData(const Account& account) const;
+    bool hasRetiringSessions() const { return !_retirements.isEmpty(); }
+    void finishSessionRetirement(Account* account, Backend* backend);
 
 signals:
     void accountRegistered(Backend* backend);
@@ -113,49 +117,48 @@ signals:
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();
     void layoutChanged();
-    // Presentation must release Backend-dependent widgets first and then
-    // acknowledge with finishProfileSuspension. Other profiles cannot connect
-    // before all outgoing sessions are released.
-    void profileSuspensionRequested(Account* account, Backend* backend);
+    // Transport is stopped, but Storage remains intact until the frontend
+    // acknowledges with finishSessionRetirement. Suspension keeps credentials.
+    void sessionRetirementRequested(Account* account, Backend* backend);
     // Emitted only after a verified account's token is safely stored in
     // platform keychain. The migration layer may then drop old plaintext.
     void credentialsStored(const QString& server, const QString& loginName);
 
 private:
+    friend class Account;
+    friend class AccountTestSession;
     Account* ensureAccount(const QString& id);
+    Account* findIdentity(const QString& server, const QString& userId) const;
+    bool confirmIdentity(Account* account, const QString& server, const QString& userId,
+                         const QString& loginName, const QString& displayName);
+    void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
-    enum class RetryKind { SavedSession, WebSocket };
-    struct PendingRetry { RetryKind kind; qint64 deadline; };
-    void scheduleRetry(const QString& id, RetryKind kind);
-    void cancelRetry(const QString& id, bool resetFailures = true);
-    void armRetryTimer();
-    void processRetries(bool force = false);
-    void onNetworkChanged();
+    void prepareStop(Account* account, bool authenticationExpired);
+    void finishStop(Account* account, bool authenticationExpired);
+    void finishProfileSuspension(Account* account, Backend* backend);
+    enum class RetirementPhase { Preparing, Suspension, Logout, Expired, Finishing };
+    void requestSuspensionAcknowledgement(Account* account, Backend* backend);
+    void notifySessionRetirement(Account* account, Backend* backend);
+    void queueUnclaimedRetirement(Account* account, Backend* backend);
     void reloadSessionAfterReplayGap(const QString& id);
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
     void ensureViewSessions();
     QStringList activeProfileAccountIds() const;
 
-    QElapsedTimer _retryClock;
-    QTimer _retryTimer;
-    QHash<QString, PendingRetry> _pendingRetries;
-    QHash<QString, int> _retryFailures;
-#ifdef Q_OS_LINUX
-    int _routeChangeSocket = -1;
-#endif
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;
-    QHash<QString, QPointer<Backend>> _pendingNewServers;
+    QHash<QString, QPointer<Account>> _pendingNewServers;
     QSet<QString> _failedNewServers;
     AccountListModel _listModel;
     WorkspaceTreeModel _treeModel;
     QHash<QString, ViewNavigationSession*> _viewSessions;
     QString _selectedId;
     QHash<QString, QString> _lastSelectedByView;
+    QHash<QString, RetirementPhase> _retirements;
+    QPointer<QObject> _retirementParticipant;
     QSet<QString> _suspendingProfileAccounts;
-    QSet<QString> _manuallyDisconnected;
     bool _invalidCatalog = false;
 };
 

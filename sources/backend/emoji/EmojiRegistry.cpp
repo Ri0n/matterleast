@@ -28,28 +28,37 @@ EmojiRegistry::EmojiRegistry(QObject* parent)
     : QObject(parent)
     , _customEmojiPathsByName(MaxRuntimeCustomEmojiEntries)
 {
-    // Register generated image-backed built-ins (currently :mattermost:) as
-    // custom presentation paths too, so sizing code does not need special cases.
-    const QVector<Emoji> builtInCustom =
-        EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
-    for (const Emoji& emoji : builtInCustom) {
-        static const QString prefix = QStringLiteral(" <img src=\"");
-        const int start = emoji.unicodeString.indexOf(prefix);
-        if (start < 0) {
-            continue;
+}
+
+const QSet<QString>& EmojiRegistry::builtInCustomEmojiPaths()
+{
+    static const auto paths = [] {
+        QSet<QString> result;
+        // Generated image-backed built-ins share one immutable path set.
+        // Rendering classifies them exactly like server custom emoji.
+        const QVector<Emoji> builtInCustom =
+            EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
+        for (const Emoji& emoji : builtInCustom) {
+            static const QString prefix = QStringLiteral(" <img src=\"");
+            const int start = emoji.unicodeString.indexOf(prefix);
+            if (start < 0) {
+                continue;
+            }
+            const int pathStart = start + prefix.size();
+            const int pathEnd = emoji.unicodeString.indexOf(QLatin1Char('"'), pathStart);
+            if (pathEnd <= pathStart) {
+                continue;
+            }
+            const QString normalizedPath =
+                normalizedCustomEmojiPath(emoji.unicodeString.mid(
+                    pathStart, pathEnd - pathStart));
+            if (!normalizedPath.isEmpty()) {
+                result.insert(normalizedPath);
+            }
         }
-        const int pathStart = start + prefix.size();
-        const int pathEnd = emoji.unicodeString.indexOf(QLatin1Char('"'), pathStart);
-        if (pathEnd <= pathStart) {
-            continue;
-        }
-        const QString normalizedPath =
-            normalizedCustomEmojiPath(emoji.unicodeString.mid(
-                pathStart, pathEnd - pathStart));
-        if (!normalizedPath.isEmpty()) {
-            _builtInCustomEmojiPaths.insert(normalizedPath);
-        }
-    }
+        return result;
+    }();
+    return paths;
 }
 
 std::optional<Emoji> EmojiRegistry::resolveByName(const QString& emojiName)
@@ -149,7 +158,7 @@ bool EmojiRegistry::isCustomEmojiPath(const QString& emojiPath) const
     if (normalizedPath.isEmpty()) {
         return false;
     }
-    if (_builtInCustomEmojiPaths.contains(normalizedPath)) {
+    if (builtInCustomEmojiPaths().contains(normalizedPath)) {
         return true;
     }
     const QString directory = customEmojiDirectory(normalizedPath);

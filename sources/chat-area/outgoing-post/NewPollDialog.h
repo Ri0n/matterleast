@@ -46,6 +46,7 @@ private:
 private:
     Ui::NewPollDialog *ui;
     QString rootId;
+    QString commandTeamId;
 };
 
 } /* namespace Mattermost */

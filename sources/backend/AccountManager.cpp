@@ -4,16 +4,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
-#include <limits>
 
-#ifdef Q_OS_LINUX
-#include <QSocketNotifier>
-#include <cerrno>
-#include <linux/netlink.h>
-#include <linux/rtnetlink.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
 #include <QNetworkInformation>
 #elif QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && !defined(QT_NO_BEARERMANAGEMENT) && !defined(Q_OS_LINUX)
@@ -33,22 +24,12 @@
 namespace Mattermost {
 namespace {
 Q_LOGGING_CATEGORY(accountRestoreLog, "mattermost.account.restore")
-int retryDelayMs(int failures)
-{
-    if (failures == 1) return 1500;
-    if (failures == 2) return 4000;
-    return qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
-}
 }
 
 AccountManager::AccountManager(QObject* parent)
     : QObject(parent)
     , _treeModel(_layout, _listModel, this)
 {
-    _retryClock.start();
-    _retryTimer.setSingleShot(true);
-    connect(&_retryTimer, &QTimer::timeout, this, [this] { processRetries(); });
-
 #if QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
     if (QNetworkInformation::instance() || QNetworkInformation::loadDefaultBackend()) {
         if (auto* info = QNetworkInformation::instance()) {
@@ -65,147 +46,41 @@ AccountManager::AccountManager(QObject* parent)
     connect(network, &QNetworkConfigurationManager::configurationChanged,
             this, [this](const QNetworkConfiguration&) { onNetworkChanged(); });
 #endif
-#ifdef Q_OS_LINUX
-    // VPN changes may not affect global network reachability.
-    const int fd = ::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK,
-                            NETLINK_ROUTE);
-    if (fd >= 0) {
-        sockaddr_nl address {};
-        address.nl_family = AF_NETLINK;
-        address.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR
-            | RTMGRP_IPV6_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_ROUTE;
-        if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
-            _routeChangeSocket = fd;
-            auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-            connect(notifier, &QSocketNotifier::activated, this, [this, fd] {
-                char buffer[8192];
-                bool changed = false;
-                for (;;) {
-                    const auto received = ::recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
-                    if (received > 0) { changed = true; continue; }
-                    if (received < 0 && errno == EINTR) continue;
-                    break;
-                }
-                if (changed) onNetworkChanged();
-            });
-        } else {
-            ::close(fd);
-        }
-    }
-#endif
 }
 
 AccountManager::~AccountManager()
 {
-#ifdef Q_OS_LINUX
-    if (_routeChangeSocket >= 0)
-        ::close(_routeChangeSocket);
-#endif
-}
-
-void AccountManager::scheduleRetry(const QString& id, RetryKind kind)
-{
-    if (id.isEmpty() || _manuallyDisconnected.contains(id)
-        || _pendingRetries.contains(id))
-        return;
-    const int delay = retryDelayMs(++_retryFailures[id]);
-    _pendingRetries.insert(id, {kind, _retryClock.elapsed() + delay});
-    qCInfo(accountRestoreLog) << "Account retry" << id
-                              << "kind" << int(kind) << "in" << delay << "ms";
-    armRetryTimer();
-}
-
-void AccountManager::cancelRetry(const QString& id, bool resetFailures)
-{
-    _pendingRetries.remove(id);
-    if (resetFailures)
-        _retryFailures.remove(id);
-    armRetryTimer();
-}
-
-void AccountManager::armRetryTimer()
-{
-    _retryTimer.stop();
-    if (_pendingRetries.isEmpty())
-        return;
-    qint64 earliest = std::numeric_limits<qint64>::max();
-    for (auto it = _pendingRetries.cbegin(); it != _pendingRetries.cend(); ++it)
-        earliest = qMin(earliest, it.value().deadline);
-    _retryTimer.start(int(qMin(qMax(qint64(0), earliest - _retryClock.elapsed()),
-                               qint64(std::numeric_limits<int>::max()))));
-}
-
-void AccountManager::processRetries(bool force)
-{
-    const qint64 now = _retryClock.elapsed();
-    QVector<QPair<QString, RetryKind>> due;
-    for (auto it = _pendingRetries.begin(); it != _pendingRetries.end();) {
-        if (force || it.value().deadline <= now) {
-            due.append({it.key(), it.value().kind});
-            it = _pendingRetries.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    armRetryTimer();
-    if (_invalidCatalog)
-        return;
-    const QStringList admitted = activeProfileAccountIds();
-    for (const auto& entry : due) {
-        Account* item = account(entry.first);
-        if (!item || !admitted.contains(entry.first)
-            || _manuallyDisconnected.contains(entry.first))
-            continue;
-        if (entry.second == RetryKind::SavedSession) {
-            if (item->backend() || item->pendingBackend()
-                || (item->state() != AccountConnectionState::Unavailable
-                    && item->state() != AccountConnectionState::Disconnected))
-                continue;
-            if (!_suspendingProfileAccounts.isEmpty())
-                scheduleRetry(entry.first, entry.second);
-            else
-                restoreAccount(entry.first);
-        } else {
-            Backend* backend = item->backend();
-            if (!backend || item->state() != AccountConnectionState::Connected
-                || backend->webSocketConnectionState()
-                    != WebSocketConnector::ConnectionState::WaitingForReconnect)
-                continue;
-            if (!_suspendingProfileAccounts.isEmpty())
-                scheduleRetry(entry.first, entry.second);
-            else
-                backend->retryWebSocketConnectionNow();
-        }
+    // QObject would otherwise delete children after our members (including
+    // the catalog and view sessions' registry) have been destroyed.
+    // Include discarded provisional accounts awaiting deleteLater.
+    const auto accounts = findChildren<Account*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* item : accounts) {
+        disconnect(item, nullptr, this, nullptr);
+        _byId.remove(item->id());
+        delete item;
     }
 }
 
 void AccountManager::onNetworkChanged()
 {
-    // Keep healthy uploads alive; only probe live sockets and refresh stale
-    // transports belonging to accounts already trying to reconnect.
-    for (Backend* backend : registeredBackends()) {
-        const auto state = backend->webSocketConnectionState();
-        if (state == WebSocketConnector::ConnectionState::Connected)
-            backend->probeWebSocketConnection();
-        else if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            HTTPConnector::restartSessionTransports(&backend->networkSession());
-    }
-    processRetries(true);
+    for (Account* item : allAccounts())
+        item->onNetworkChanged();
 }
 
 void AccountManager::reloadSessionAfterReplayGap(const QString& id)
 {
     Account* item = account(id);
-    if (!item || !item->backend() || _suspendingProfileAccounts.contains(id))
+    if (!item || !item->backend() || _retirements.contains(id))
         return;
     Backend* backend = item->backend();
-    qCWarning(accountRestoreLog) << "Unverified WebSocket replay; rebuilding session" << id;
-    cancelRetry(id);
+    qCWarning(accountRestoreLog) << "Protocol recovery failed; retiring session" << id;
+    item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
+    _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
     backend->prepareForLogout();
-    // Keep keychain token; dispose widgets before destroying Storage.
-    emit profileSuspensionRequested(item, backend);
+    // Keep keychain token; release presentation before destroying Storage.
+    requestSuspensionAcknowledgement(item, backend);
 }
 
 bool AccountManager::load(const QByteArray& json, QString* error)
@@ -343,9 +218,7 @@ Account* AccountManager::ensureAccount(const QString& id)
 {
     if (Account* existing = account(id))
         return existing;
-    if (!_layout.account(id))
-        return nullptr;
-    auto* added = new Account(id, this);
+    auto* added = new Account(id, *this);
     _byId.insert(id, added);
     connect(added, &Account::stateChanged, this,
             [this] { rebuildModel(); });
@@ -528,7 +401,7 @@ void AccountManager::reconcileActiveProfile()
     // Reset its state so a later profile activation can restore it afresh.
     for (Account* item : allAccounts()) {
         if (admitted.contains(item->id())) continue;
-        cancelRetry(item->id());
+        item->cancelRetry();
         if (!item->backend() && !item->pendingBackend()
             && item->state() == AccountConnectionState::Unavailable)
             item->setState(AccountConnectionState::Disconnected);
@@ -549,6 +422,11 @@ void AccountManager::reconcileActiveProfile()
             if (_suspendingProfileAccounts.contains(item->id()))
                 continue;
             _suspendingProfileAccounts.insert(item->id());
+            // An explicit logout already owns retirement of this Backend.
+            // Fence the profile transition, but do not prepare/reset twice.
+            if (_retirements.contains(item->id()))
+                continue;
+            _retirements.insert(item->id(), RetirementPhase::Preparing);
             outgoing.append({item, backend});
         }
     }
@@ -557,7 +435,8 @@ void AccountManager::reconcileActiveProfile()
     // objects synchronously. Every outgoing Backend is already fenced by
     // _suspendingProfileAccounts before any of those callbacks are delivered.
     for (Account* item : accounts) {
-        if (!admitted.contains(item->id()) && item->pendingBackend())
+        // Connecting includes a queued intent that has no Backend yet.
+        if (!admitted.contains(item->id()) && item->loginInProgress())
             item->cancelPending(AccountConnectionState::Disconnected);
     }
     for (const auto& entry : outgoing) {
@@ -565,7 +444,7 @@ void AccountManager::reconcileActiveProfile()
         entry.second->prepareForLogout();
     }
     for (const auto& entry : outgoing)
-        emit profileSuspensionRequested(entry.first, entry.second);
+        requestSuspensionAcknowledgement(entry.first, entry.second);
 
     // A profile is exclusive. Its new sessions may start only AFTER the
     // outgoing backend-dependent Widgets have been destroyed and acknowledged.
@@ -573,12 +452,98 @@ void AccountManager::reconcileActiveProfile()
         return;
 
     for (const QString& id : admittedIds) {
-        if (_manuallyDisconnected.contains(id))
-            continue;
         Account* item = account(id);
-        if (item && item->state() == AccountConnectionState::Disconnected
+        if (item && !item->_manuallyDisconnected && item->state() == AccountConnectionState::Disconnected
             && !item->backend() && !item->pendingBackend())
             restoreAccount(id);
+    }
+}
+
+bool AccountManager::isRetiring(const Backend* backend) const
+{
+    const Account* item = accountForBackend(backend);
+    return item && item->backend() == backend && _retirements.contains(item->id());
+}
+
+bool AccountManager::retainsAccountData(const Account& account) const
+{
+    const auto it = _retirements.constFind(account.id());
+    return it != _retirements.cend() && it.value() == RetirementPhase::Suspension;
+}
+
+bool AccountManager::registerRetirementParticipant(QObject& participant)
+{
+    if (_retirementParticipant || hasRetiringSessions() || participant.thread() != thread())
+        return false;
+    _retirementParticipant = &participant;
+    connect(&participant, &QObject::destroyed, this, [this] {
+        // A participant owns its views and must release them before it dies.
+        // Resume pending work on the manager's event loop, not its destructor stack.
+        for (const QString& id : _retirements.keys()) {
+            auto* item = account(id);
+            if (item && item->backend())
+                queueUnclaimedRetirement(item, item->backend());
+        }
+    });
+    return true;
+}
+
+void AccountManager::queueUnclaimedRetirement(Account* item, Backend* backend)
+{
+    const QPointer<Account> owner(item);
+    const QPointer<Backend> session(backend);
+    QMetaObject::invokeMethod(this, [this, owner, session] {
+        if (!_retirementParticipant && owner && session)
+            finishSessionRetirement(owner.data(), session.data());
+    }, Qt::QueuedConnection);
+}
+
+void AccountManager::notifySessionRetirement(Account* item, Backend* backend)
+{
+    const QPointer<Account> owner(item);
+    const QPointer<Backend> session(backend);
+    emit sessionRetirementRequested(item, backend);
+    if (!_retirementParticipant && owner && session)
+        queueUnclaimedRetirement(owner.data(), session.data());
+}
+
+bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
+{
+    Account* item = accountForBackend(&backend);
+    if (!item || item->backend() != &backend || _retirements.contains(item->id()))
+        return false;
+    _retirements.insert(item->id(), RetirementPhase::Preparing);
+    prepareStop(item, authenticationExpired);
+    _retirements.insert(item->id(), authenticationExpired
+        ? RetirementPhase::Expired : RetirementPhase::Logout);
+    notifySessionRetirement(item, &backend);
+    return true;
+}
+
+void AccountManager::requestSuspensionAcknowledgement(Account* item, Backend* backend)
+{
+    _retirements.insert(item->id(), RetirementPhase::Suspension);
+    notifySessionRetirement(item, backend);
+}
+
+void AccountManager::finishSessionRetirement(Account* item, Backend* backend)
+{
+    if (!item || !backend || item->backend() != backend)
+        return;
+    auto retirement = _retirements.find(item->id());
+    if (retirement == _retirements.end()
+        || retirement.value() == RetirementPhase::Preparing
+        || retirement.value() == RetirementPhase::Finishing)
+        return;
+    const auto phase = retirement.value();
+    retirement.value() = RetirementPhase::Finishing;
+    // A suspension preserves account services and their pending demand.
+    // Logout/expiry discard that demand before clearing the data store.
+    if (phase == RetirementPhase::Suspension)
+        finishProfileSuspension(item, backend);
+    else {
+        item->clearSessionServices();
+        finishStop(item, phase == RetirementPhase::Expired);
     }
 }
 
@@ -588,13 +553,14 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
         || item->backend() != backend)
         return;
 
-    // The application has already destroyed the dependent Widgets. Cancel
-    // outstanding HTTP/WS work while the Backend still owns its Storage.
-    cancelRetry(item->id());
-    backend->reset();
+    // The presentation has released its remaining transport-dependent views.
+    // Retire only the network session; Account keeps the last authenticated data.
+    item->cancelRetry();
+    item->suspendBackend();
     emit accountUnregistered(backend);
     item->releaseBackend();
     ensureViewSessions();
+    _retirements.remove(item->id());
     _suspendingProfileAccounts.remove(item->id());
     rebuildModel();
     reconcileActiveProfile();
@@ -611,8 +577,7 @@ Account* AccountManager::accountForBackend(const Backend* backend) const
     return nullptr;
 }
 
-Backend* AccountManager::findAccount(const QString& server,
-                                     const QString& userId) const
+Account* AccountManager::findIdentity(const QString& server, const QString& userId) const
 {
     const QString key = accountIdentityKey(server, userId);
     if (key.isEmpty())
@@ -620,17 +585,53 @@ Backend* AccountManager::findAccount(const QString& server,
     for (Account* item : allAccounts()) {
         const auto* record = item->record();
         if (record && record->hasConnectionIdentity()
-            && key == accountIdentityKey(record->serverBaseUrl,
-                                         record->serverUserId))
-            return item->backend() && item->backend()->loggedIn()
-                ? item->backend() : nullptr;
+            && key == accountIdentityKey(record->serverBaseUrl, record->serverUserId))
+            return item;
     }
     return nullptr;
 }
 
-Backend* AccountManager::createLoginBackend()
+Backend* AccountManager::findAccount(const QString& server, const QString& userId) const
 {
-    return new Backend(this);
+    const auto* item = findIdentity(server, userId);
+    return item && item->backend() && item->backend()->loggedIn() ? item->backend() : nullptr;
+}
+
+Account* AccountManager::createAccount()
+{
+    return ensureAccount(QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void AccountManager::discardUnconfiguredAccount(Account* item)
+{
+    if (!item || account(item->id()) != item || item->record() || item->backend())
+        return;
+    _byId.remove(item->id());
+    item->cancelPending(AccountConnectionState::Disconnected);
+    item->deleteLater();
+}
+
+Account* AccountManager::beginAccountEdit(const QString& accountId)
+{
+    auto* item = account(accountId);
+    if (!item || !item->record() || _retirements.contains(accountId))
+        return nullptr;
+    if (!item->backend())
+        cancelPendingRestore(accountId, AccountConnectionState::AuthenticationRequired);
+    return account(accountId);
+}
+
+void AccountManager::saveAccountAlias(const QString& accountId, const QString& displayName)
+{
+    if (displayName.isEmpty())
+        return;
+    WorkspaceLayout updated = layout();
+    for (auto& record : updated.accounts)
+        if (record.id == accountId)
+            record.name = displayName;
+    QString error;
+    if (!applyLayoutEdits(updated, &error))
+        qWarning() << "Server alias update failed:" << error;
 }
 
 void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
@@ -645,166 +646,71 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
     for (const QString& id : _failedNewServers)
         _treeModel.removePendingServer(id);
     _failedNewServers.clear();
-    const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const QString serverName = QUrl(credentials.domain).host();
     if (serverName.isEmpty()) return;
 
-    Backend* candidate = createLoginBackend();
-    QPointer<Backend> guard(candidate);
-    _pendingNewServers.insert(requestId, candidate);
+    auto* item = createAccount();
+    const QString requestId = item->id();
+    const QPointer<Account> guard(item);
+    _pendingNewServers.insert(requestId, item);
     _treeModel.setPendingServer(requestId, serverName, tr("Connecting…"));
 
-    // No credentials are persisted until /users/me has returned a verified
-    // identity. The transient entry appears in Servers immediately, without
-    // constructing a dummy Account or a full MainWindow for this Backend.
-    const QString loginName = credentials.username;
-    candidate->login(credentials,
-        [this, guard, requestId, serverName, loginName, displayName](const QString& token) {
+    item->login(credentials, displayName,
+        [this, guard, requestId, serverName](bool accepted, const QString& duplicateId) {
         if (!guard || _pendingNewServers.value(requestId) != guard)
             return;
         _pendingNewServers.remove(requestId);
-        if (!token.isEmpty()) {
-            const QString display = displayName.isEmpty()
-                ? QUrl(guard->serverDomain()).host()
-                    + QStringLiteral(" — ") + guard->getLoginUser().username
-                : displayName;
-            Account* connected = adoptAuthenticated(guard.data(), loginName, display);
-            if (connected) {
-                _treeModel.removePendingServer(requestId);
-                // Select the new account exactly as if the user activated it
-                // from the Servers tree; the workspace presents Channels.
-                selectAccount(connected->id());
-                return;
-            }
-            // An already authenticated account may have been added again.
-            Backend* existing = findAccount(guard->networkSession().host(),
-                                            guard->getLoginUser().id);
-            if (existing) {
-                if (Account* account = accountForBackend(existing)) {
-                    _treeModel.removePendingServer(requestId);
-                    selectAccount(account->id());
-                    discardCandidate(guard.data());
-                    return;
-                }
-            }
-            qWarning("New server authentication succeeded but account could not be adopted");
+        if (accepted || !duplicateId.isEmpty()) {
+            _treeModel.removePendingServer(requestId);
+            const QString selected = accepted ? guard->id() : duplicateId;
+            if (!accepted)
+                discardUnconfiguredAccount(guard.data());
+            selectAccount(selected);
+            return;
         }
         _failedNewServers.insert(requestId);
         _treeModel.setPendingServer(requestId, serverName,
                                     tr("Sign-in failed — add server to retry"));
-        discardCandidate(guard.data());
+        discardUnconfiguredAccount(guard.data());
     });
 }
 
-void AccountManager::discardCandidate(Backend* backend)
+bool AccountManager::confirmIdentity(Account* item, const QString& server,
+                                      const QString& userId, const QString& loginName,
+                                      const QString& displayName)
 {
-    if (!backend || backend->parent() != this)
-        return;
-    if (backend->loggedIn())
-        backend->reset();
-    else
-        backend->cancelPendingLogin();
-    backend->deleteLater();
-}
-
-Account* AccountManager::adoptAuthenticated(Backend* backend,
-                                             QString loginName,
-                                             QString displayName,
-                                             QString recoveryId,
-                                             bool persistToken)
-{
-    if (!backend || !backend->loggedIn()
-        || !backend->getStorage().loginUser)
-        return nullptr;
-    const QString server = backend->networkSession().host();
-    const QString userId = backend->getStorage().loginUser->id;
+    if (!item || account(item->id()) != item)
+        return false;
     const QString key = accountIdentityKey(server, userId);
     if (key.isEmpty())
-        return nullptr;
-
+        return false;
+    const auto* duplicate = findIdentity(server, userId);
+    if (duplicate && duplicate != item)
+        return false;
     WorkspaceLayout updated = _layout;
-    QString id;
-    if (!recoveryId.isEmpty()) {
-        const auto* record = updated.account(recoveryId);
-        if (!record)
-            return nullptr;
-        if (record->hasConnectionIdentity()) {
-            if (accountIdentityKey(record->serverBaseUrl, record->serverUserId)
-                != key)
-                return nullptr;
-            id = updated.upsertAuthenticatedAccount(
-                server, userId, loginName, displayName);
-            if (id != recoveryId)
-                return nullptr;
-        } else if (updated.resolveUnconfiguredAccount(
-                       recoveryId, server, userId, loginName)) {
-            id = recoveryId;
-        }
+    const auto* previous = updated.account(item->id());
+    if (previous && !previous->hasConnectionIdentity()) {
+        if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
+            return false;
     } else {
-        id = updated.upsertAuthenticatedAccount(
-            server, userId, loginName, displayName);
+        if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key)
+            return false;
+        if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
+                                                item->id()) != item->id())
+            return false;
     }
-    if (id.isEmpty())
-        return nullptr;
-
-    Account* existing = account(id);
-    if (existing && existing->backend() == backend)
-        return existing; // Re-registering the same live session is harmless.
-    if (existing && (existing->backend()
-                     || (existing->pendingBackend()
-                         && existing->pendingBackend() != backend)))
-        return nullptr;
-
-    const auto* previous = _layout.account(id);
-    const QString previousServer = previous ? previous->serverBaseUrl : QString();
-    const QString previousLogin = previous ? previous->loginName : QString();
-    const QString previousViewId = _layout.activeViewId;
+    for (auto& record : updated.accounts)
+        if (record.id == item->id() && !displayName.isEmpty())
+            record.name = displayName;
     _layout = std::move(updated);
-    Account* item = existing ? existing : ensureAccount(id);
-    if (!item || !item->adoptBackend(backend))
-        return nullptr;
-    _manuallyDisconnected.remove(id);
-    // The saved-token verification has succeeded. Clear its retry cycle
-    // BEFORE observing the WebSocket state: a socket may already be offline,
-    // and clearing later would silently erase its newly scheduled retry.
-    cancelRetry(item->id());
-    const QString registeredId = item->id();
-    connect(backend, &Backend::serverVersionChanged, this, [this, registeredId, backend] {
-        const Account* current = account(registeredId);
-        if (current && current->backend() == backend)
-            rebuildModel();
-    });
-    connect(backend, &Backend::onWebSocketConnectionStateChanged, this,
-            [this, registeredId, backend](WebSocketConnector::ConnectionState state) {
-        Account* item = account(registeredId);
-        if (!item || item->backend() != backend)
-            return;
-        if (state == WebSocketConnector::ConnectionState::WaitingForReconnect)
-            scheduleRetry(registeredId, RetryKind::WebSocket);
-        else if (state == WebSocketConnector::ConnectionState::Connecting)
-            cancelRetry(registeredId, false);
-        else if (state == WebSocketConnector::ConnectionState::Disconnected)
-            cancelRetry(registeredId);
-    });
-    connect(backend, &Backend::realtimeStreamConfirmed, this,
-            [this, registeredId, backend](bool isReconnect, bool continuityVerified) {
-        Account* item = account(registeredId);
-        if (!item || item->backend() != backend)
-            return;
-        cancelRetry(registeredId);
-        if (!isReconnect || !activeProfileAccountIds().contains(registeredId))
-            return;
-        if (continuityVerified)
-            backend->reconcileAfterReliableReplay();
-        else
-            reloadSessionAfterReplayGap(registeredId);
-    });
-    if (backend->webSocketConnectionState()
-        == WebSocketConnector::ConnectionState::WaitingForReconnect)
-        scheduleRetry(registeredId, RetryKind::WebSocket);
+    return true;
+}
+
+void AccountManager::sessionStarted(Account* item, const QString& previousViewId)
+{
     const bool firstAccount = _selectedId.isEmpty();
     if (firstAccount)
-        _selectedId = id;
+        _selectedId = item->id();
     rebuildModel();
     _treeModel.refreshTopology();
     ensureViewSessions();
@@ -813,35 +719,11 @@ Account* AccountManager::adoptAuthenticated(Backend* backend,
         emit activeViewChanged(_layout.activeViewId);
         emit activeViewSessionChanged();
     }
-    if (persistToken) {
-        // Only after the verified remote identity has been adopted may a
-        // credential be written to secure storage. Restoring an existing
-        // token does not write it again on every application startup.
-        const QString authenticatedToken = backend->networkSession().token();
-        if (!authenticatedToken.isEmpty()) {
-            const QString acceptedServer = backend->networkSession().host();
-            SessionTokenStore::write(item, acceptedServer, loginName,
-                                     authenticatedToken,
-                [this, itemGuard = QPointer<Account>(item),
-                 previousServer, previousLogin, acceptedServer, loginName]
-                (bool success) {
-                if (!success || !itemGuard)
-                    return;
-                emit credentialsStored(acceptedServer, loginName);
-                if (!previousLogin.isEmpty()
-                    && (previousServer != acceptedServer
-                        || previousLogin != loginName))
-                    SessionTokenStore::remove(itemGuard.data(),
-                                             previousServer, previousLogin);
-            });
-        }
-    }
+    auto* session = item->backend();
     if (firstAccount)
-        emit activeBackendChanged(backend);
-    backend->startAccountData();
-    emit accountRegistered(backend);
-    emit accountConnected(item, backend);
-    return item;
+        emit activeBackendChanged(session);
+    emit accountRegistered(session);
+    emit accountConnected(item, session);
 }
 
 void AccountManager::rebuildModel()
@@ -864,30 +746,41 @@ void AccountManager::rebuildModel()
 void AccountManager::cancelPendingRestore(
     const QString& id, AccountConnectionState status)
 {
-    cancelRetry(id);
-    if (Account* item = account(id))
+    if (Account* item = account(id)) {
+        item->cancelRetry();
         item->cancelPending(status);
+    }
 }
 
 bool AccountManager::disconnectAccount(const QString& id)
 {
     Account* item = account(id);
-    if (!item || _suspendingProfileAccounts.contains(id))
+    if (!item || _retirements.contains(id))
         return false;
     Backend* backend = item->backend();
-    if (!backend || item->state() != AccountConnectionState::Connected)
+    if (!backend) {
+        if (!item->loginInProgress()
+            && item->state() != AccountConnectionState::Unavailable)
+            return false;
+        item->_manuallyDisconnected = true;
+        item->cancelRetry();
+        item->cancelPending(AccountConnectionState::Disconnected);
+        return true;
+    }
+    if (item->state() != AccountConnectionState::Connected)
         return false;
 
     // Mark the account before stopping the transport: WebSocket callbacks
     // cannot schedule another retry while the Widgets are being retired.
-    _manuallyDisconnected.insert(id);
-    cancelRetry(id);
+    item->_manuallyDisconnected = true;
+    item->cancelRetry();
     _suspendingProfileAccounts.insert(id);
+    _retirements.insert(id, RetirementPhase::Preparing);
     item->setState(AccountConnectionState::Disconnected);
     backend->prepareForLogout();
-    // The app destroys dependent widgets and acknowledges suspension, just
-    // as when switching an exclusive profile. No logout or keychain erase.
-    emit profileSuspensionRequested(item, backend);
+    // The presentation acknowledges suspension, just as when switching
+    // an exclusive profile. No logout or keychain erase.
+    requestSuspensionAcknowledgement(item, backend);
     return true;
 }
 
@@ -903,111 +796,16 @@ void AccountManager::restoreAccount(const QString& id)
         || item->backend() || item->pendingBackend())
         return;
 
-    _manuallyDisconnected.remove(id); // An explicit Connect overrides the pause.
-    cancelRetry(id, false);
-    qCInfo(accountRestoreLog) << "Starting session restoration for account" << id;
-    Backend* backend = item->createPendingBackend();
-    if (!backend) {
-        qCWarning(accountRestoreLog) << "Could not create pending backend for account" << id;
-        return;
-    }
-    QPointer<Account> accountGuard(item);
-    QPointer<Backend> backendGuard(backend);
-    const QString server = record->serverBaseUrl;
-    const QString login = record->loginName;
-    SessionTokenStore::read(item, server, login,
-                            [this, accountGuard, backendGuard, server, login](
-                                SessionTokenStore::ReadStatus status,
-                                const QString& token) {
-        Account* account = accountGuard.data();
-        Backend* backend = backendGuard.data();
-        if (!account || !backend || account->pendingBackend() != backend)
-            return;
-        qCInfo(accountRestoreLog) << "Saved session keyring lookup for account"
-                                  << account->id()
-                                  << (status == SessionTokenStore::ReadStatus::Found ? "found"
-                                      : status == SessionTokenStore::ReadStatus::NotFound
-                                          ? "not-found" : "unavailable");
-        if (status != SessionTokenStore::ReadStatus::Found) {
-            const QString accountId = account->id();
-            const bool unavailable = status != SessionTokenStore::ReadStatus::NotFound;
-            account->cancelPending(unavailable
-                ? AccountConnectionState::Unavailable
-                : AccountConnectionState::AuthenticationRequired);
-            // A temporarily locked/unavailable secure store is not a missing
-            // credential; retry it through the shared connection policy.
-            if (unavailable && activeProfileAccountIds().contains(accountId)
-                && _suspendingProfileAccounts.isEmpty())
-                scheduleRetry(accountId, RetryKind::SavedSession);
-            else
-                cancelRetry(accountId);
-            return;
-        }
-
-        BackendLoginData credentials;
-        credentials.domain = server;
-        credentials.username = login;
-        credentials.token = token;
-        qCInfo(accountRestoreLog) << "Verifying saved session for account" << account->id();
-        // Backend performs a single /users/me verification. AccountManager
-        // handles the outcome; the shared reconnect scheduler owns *all*
-        // future retry timing, including initial short delays and VPN changes.
-        backend->login(credentials,
-            [this, accountGuard, backendGuard](const QString& authenticatedToken) {
-                Account* account = accountGuard.data();
-                Backend* backend = backendGuard.data();
-                if (!account || !backend || account->pendingBackend() != backend)
-                    return;
-                if (authenticatedToken.isEmpty()) {
-                    const bool transient = backend->lastLoginFailureTransient();
-                    qCWarning(accountRestoreLog)
-                        << "Saved session verification did not succeed for account"
-                        << account->id() << "transient" << transient;
-                    const QString accountId = account->id();
-                    account->cancelPending(
-                        transient ? AccountConnectionState::Unavailable
-                                  : AccountConnectionState::AuthenticationRequired);
-                    // State observers may synchronously change the profile.
-                    if (transient && activeProfileAccountIds().contains(accountId)
-                        && _suspendingProfileAccounts.isEmpty())
-                        scheduleRetry(accountId, RetryKind::SavedSession);
-                    else
-                        cancelRetry(accountId);
-                    return;
-                }
-                const WorkspaceLayout::Account* record = account->record();
-                if (!record || accountIdentityKey(
-                        record->serverBaseUrl, record->serverUserId)
-                        != accountIdentityKey(backend->networkSession().host(),
-                                               backend->getLoginUser().id)) {
-                    qCWarning(accountRestoreLog)
-                        << "Saved credentials resolved to a different remote identity for account"
-                        << account->id();
-                    cancelRetry(account->id());
-                    account->cancelPending(AccountConnectionState::AuthenticationRequired);
-                    return;
-                }
-                if (!adoptAuthenticated(backend, record->loginName,
-                                        record->name, account->id(), false)) {
-                    qCWarning(accountRestoreLog)
-                        << "Verified session could not be adopted for account"
-                        << account->id();
-                    cancelRetry(account->id());
-                    account->cancelPending(AccountConnectionState::AuthenticationRequired);
-                } else {
-                    // adoptAuthenticated already completed the HTTP phase and
-                    // scheduled WebSocket recovery if it was disconnected.
-                    qCInfo(accountRestoreLog) << "Session restored for account" << account->id();
-                }
-        });
-    });
+    item->_manuallyDisconnected = false; // Explicit Connect overrides pause.
+    item->cancelRetry(false);
+    item->restoreSavedSession();
 }
 
 void AccountManager::prepareStop(Account* item, bool authenticationExpired)
 {
     if (!item || !item->backend())
         return;
-    cancelRetry(item->id());
+    item->cancelRetry();
     item->setState(authenticationExpired
         ? AccountConnectionState::AuthenticationRequired
         : AccountConnectionState::Disconnected);
@@ -1024,6 +822,7 @@ void AccountManager::finishBackendRemoval(Account* item, Backend* backend)
         return;
     emit accountUnregistered(backend);
     item->releaseBackend();
+    _retirements.remove(item->id());
     ensureViewSessions();
     if (item->id() == _selectedId)
         emit activeBackendChanged(nullptr);

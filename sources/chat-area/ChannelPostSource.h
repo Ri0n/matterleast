@@ -14,13 +14,14 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class PostRepository;
 
 /** Main-channel root posts mapped onto oldest->newest logical indices. */
 class ChannelPostSource : public IndexedPostSource
 {
     Q_OBJECT
 public:
-    explicit ChannelPostSource(Backend& backend,
+    explicit ChannelPostSource(PostRepository& repository,
                                BackendChannel& channel,
                                QObject* parent = nullptr);
 
@@ -51,7 +52,7 @@ public:
     void requestBeforeFirst(RequestReason reason, quint64 generation) override;
 
     /** Reconcile the server tail without resetting the current viewport. */
-    void resyncAfterReconnect();
+    void resyncAfterReconnect() override;
 
 private:
     // Absolute page fallback and boundary discovery use ten-post units. Normal
@@ -119,7 +120,7 @@ private:
     void appendLivePost(BackendPost& post);
     void appendTransientPost(const BackendPost& post);
 
-    Backend& backend;
+    PostRepository& repository_;
 
     const bool hasRootCountEstimate;
     // total_msg_count_root is a message-count estimate, not /posts row count.

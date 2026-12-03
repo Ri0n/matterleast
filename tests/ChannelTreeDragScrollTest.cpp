@@ -21,8 +21,8 @@ private slots:
         tree.resize(280, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         for (int i = 0; i < 90; ++i) {
-            auto* item = new QTreeWidgetItem(&tree);
-            item->setText(0, QString::number(i));
+            auto* item = tree.appendNode();
+            item->setText(QString::number(i));
         }
         tree.show();
         QCoreApplication::processEvents();
@@ -49,27 +49,27 @@ private slots:
         tree.resize(300, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 
-        auto* team = new QTreeWidgetItem(&tree);
-        team->setData(0, ChannelTree::ItemKindRole,
+        auto* team = tree.appendNode();
+        team->setData(ChannelTree::ItemKindRole,
                       int(ChannelTree::TeamItemKind));
-        team->setText(0, QStringLiteral("Team"));
-        team->setExpanded(true);
+        team->setText(QStringLiteral("Team"));
+        tree.setNodeExpanded(team, true);
 
-        QTreeWidgetItem* source = nullptr;
+        SidebarTreeNode* source = nullptr;
         for (int i = 0; i < 45; ++i) {
-            auto* category = new QTreeWidgetItem(team);
-            category->setText(0, QStringLiteral("Group %1").arg(i));
-            category->setData(0, ChannelTree::ItemKindRole,
+            auto* category = team->appendChild();
+            category->setText(QStringLiteral("Group %1").arg(i));
+            category->setData(ChannelTree::ItemKindRole,
                               int(ChannelTree::CategoryItemKind));
-            category->setData(0, ChannelTree::ItemIdRole,
+            category->setData(ChannelTree::ItemIdRole,
                               QStringLiteral("cat%1").arg(i));
-            category->setExpanded(true);
+            tree.setNodeExpanded(category, true);
 
-            auto* channel = new QTreeWidgetItem(category);
-            channel->setText(0, QStringLiteral("Contact %1").arg(i));
-            channel->setData(0, ChannelTree::ItemKindRole,
+            auto* channel = category->appendChild();
+            channel->setText(QStringLiteral("Contact %1").arg(i));
+            channel->setData(ChannelTree::ItemKindRole,
                              int(ChannelTree::ChannelItemKind));
-            channel->setData(0, ChannelTree::ItemIdRole,
+            channel->setData(ChannelTree::ItemIdRole,
                              QStringLiteral("contact%1").arg(i));
             if (i == 1) source = category;
         }
@@ -103,17 +103,17 @@ private slots:
         tree.resize(280, 180);
         tree.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         for (int i = 0; i < 70; ++i) {
-            auto* item = new QTreeWidgetItem(&tree);
-            item->setText(0, QString::number(i));
+            auto* item = tree.appendNode();
+            item->setText(QString::number(i));
         }
         tree.show();
         QCoreApplication::processEvents();
 
         // Use the actual internal drag lifecycle rather than artificially
         // setting the active flag: QDrag::exec would swallow this wheel input.
-        QTreeWidgetItem* source = tree.topLevelItem(2);
+        SidebarTreeNode* source = tree.topLevelItem(2);
         QVERIFY(source);
-        source->setData(0, ChannelTree::ItemKindRole,
+        source->setData(ChannelTree::ItemKindRole,
                         int(ChannelTree::ChannelItemKind));
         tree.setCurrentItem(source);
         tree.startDrag(Qt::MoveAction);

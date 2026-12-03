@@ -1,4 +1,5 @@
 #include "PostCollectionView.h"
+#include "backend/Account.h"
 
 #include <algorithm>
 
@@ -24,7 +25,7 @@
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
-#include "backend/RecentMentionsService.h"
+#include "backend/RecentMentionsPolicy.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -82,20 +83,51 @@ private:
     PostCollectionView& _owner;
 };
 
-PostCollectionView::PostCollectionView(Backend& backendInstance, Mode viewMode, QWidget* parent)
+PostCollectionView::PostCollectionView(Account& account, Mode viewMode, QWidget* parent)
     : QWidget(parent)
-    , backend(backendInstance)
+    , _account(&account)
     , mode(viewMode)
 {
     buildUi();
 
-    if (mode == Mode::Drafts) {
-        connect(&DraftService::instance(backend), &DraftService::draftsChanged,
+    if (mode == Mode::Drafts)
+        connect(&account.drafts(), &DraftService::draftsChanged,
                 this, &PostCollectionView::refreshDrafts);
-    } else if (mode == Mode::Saved) {
-        connect(&backend, &Backend::onFlaggedPostChanged,
-                this, &PostCollectionView::handleFlaggedPostChanged);
+    connect(&account, &Account::sessionChanged, this, &PostCollectionView::bindSession);
+    bindSession(account.backend());
+}
+
+Account* PostCollectionView::account() const
+{
+    return _account.data();
+}
+
+void PostCollectionView::bindSession(Backend* session)
+{
+    if (session_ == session && (session ? sessionConnections_ != nullptr : !sessionConnections_))
+        return;
+    // Invalidate pending callbacks, but keep the rows and pagination cursor.
+    // Only an explicitly interrupted request is resumed on the new session.
+    retryPage_ = retryPage_ || loading;
+    ++generation;
+    loading = false;
+    delete sessionConnections_;
+    sessionConnections_ = nullptr;
+    session_ = session;
+    if (session) {
+        sessionConnections_ = new QObject(this);
+        connect(session, &Backend::sessionEnding, sessionConnections_,
+                [this] { bindSession(nullptr); });
+        connect(session, &QObject::destroyed, sessionConnections_,
+                [this] { bindSession(nullptr); });
+        if (mode == Mode::Saved)
+            connect(session, &Backend::onFlaggedPostChanged, sessionConnections_,
+                    [this](const QString& id, bool flagged) { handleFlaggedPostChanged(id, flagged); });
     }
+    emit networkAvailabilityChanged(session != nullptr);
+    updateStatus();
+    if (session && retryPage_)
+        loadNextPage();
 }
 
 PostCollectionView::~PostCollectionView()
@@ -270,7 +302,7 @@ void PostCollectionView::buildUi()
 
 void PostCollectionView::activateSaved()
 {
-    if (mode != Mode::Saved) {
+    if (mode != Mode::Saved || !session_) {
         return;
     }
     ++generation;
@@ -286,12 +318,13 @@ void PostCollectionView::activateDrafts()
         return;
     }
     refreshDrafts();
-    DraftService::instance(backend).syncAllTeams();
+    if (_account)
+        _account->drafts().syncAllTeams();
 }
 
 void PostCollectionView::activateRecentMentions()
 {
-    if (mode != Mode::RecentMentions) {
+    if (mode != Mode::RecentMentions || !session_) {
         return;
     }
     ++generation;
@@ -309,8 +342,10 @@ void PostCollectionView::refreshDrafts()
 
     ++generation;
 
-    const QVector<DraftEntry> drafts = DraftService::instance(backend).drafts();
-    const BackendUser& currentUser = backend.getLoginUser();
+    if (!_account || !_account->storage()->loginUser)
+        return;
+    const QVector<DraftEntry> drafts = _account->drafts().drafts();
+    const BackendUser& currentUser = *_account->storage()->loginUser;
     const QString senderName = currentUser.getDisplayName();
 
     const auto syntheticId = [](const DraftEntry& draft) {
@@ -356,7 +391,7 @@ void PostCollectionView::refreshDrafts()
             {QStringLiteral("message"), draft.message},
             {QStringLiteral("props"), props},
         };
-        return std::make_shared<BackendPost>(raw, backend.getStorage());
+        return std::make_shared<BackendPost>(raw, *_account->storage());
     };
 
     const auto removeAt = [&](int index) {
@@ -374,16 +409,12 @@ void PostCollectionView::refreshDrafts()
         recoveredDraftPostIds.remove(posts[index]->id);
         postIds.remove(posts[index]->id);
         posts.erase(posts.begin() + index);
-        ownedPosts.erase(ownedPosts.begin() + index);
     };
 
     const auto insertAt = [&](int index, const DraftEntry& draft) {
         index = std::max(0, std::min(index, static_cast<int>(posts.size())));
-        auto owned = makeSnapshot(draft);
-        BackendPost* post = owned.get();
-
+        auto post = makeSnapshot(draft);
         posts.insert(posts.begin() + index, post);
-        ownedPosts.insert(ownedPosts.begin() + index, std::move(owned));
         postIds.insert(post->id);
         draftKeyByPostId.insert(post->id, draft.key());
         if (draft.isRecovered()) {
@@ -467,12 +498,12 @@ void PostCollectionView::activatePinned(BackendChannel& channel)
     pinnedChannel = &channel;
     resetCollection();
 
-    for (BackendPost& post : channel.pinnedPosts) {
-        if (post.id.isEmpty() || postIds.contains(post.id)) {
+    for (const auto& post : channel.pinnedPosts) {
+        if (!post || post->id.isEmpty() || postIds.contains(post->id)) {
             continue;
         }
-        postIds.insert(post.id);
-        posts.push_back(&post);
+        postIds.insert(post->id);
+        posts.push_back(post);
     }
 
     if (list) {
@@ -499,8 +530,8 @@ void PostCollectionView::rebuildSearchScopes(const QString& preferredTeamId)
     scopeCombo->addItem(tr("All teams"), QString());
 
     QVector<const BackendTeam*> teams;
-    teams.reserve(static_cast<int>(backend.getStorage().teams.size()));
-    for (const auto& entry : backend.getStorage().teams) {
+    teams.reserve(static_cast<int>(_account->storage()->teams.size()));
+    for (const auto& entry : _account->storage()->teams) {
         teams.push_back(&entry.second);
     }
     std::sort(teams.begin(), teams.end(), [](const BackendTeam* lhs, const BackendTeam* rhs) {
@@ -534,7 +565,7 @@ void PostCollectionView::configureSearchCompletions()
     channelRule.prefix = QStringLiteral("in:");
     channelRule.provider = [this] {
         QVector<InteractiveTextEdit::CompletionCandidate> candidates;
-        const auto& channels = backend.getStorage().channels;
+        const auto& channels = _account->storage()->channels;
         candidates.reserve(channels.size());
 
         for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
@@ -575,7 +606,7 @@ void PostCollectionView::configureSearchCompletions()
     userRule.prefix = QStringLiteral("from:");
     userRule.provider = [this] {
         QVector<InteractiveTextEdit::CompletionCandidate> candidates;
-        const auto& users = backend.getStorage().getAllUsers();
+        const auto& users = _account->storage()->getAllUsers();
         candidates.reserve(static_cast<int>(users.size()));
 
         for (const auto& entry : users) {
@@ -629,7 +660,7 @@ void PostCollectionView::insertSearchToken(const QString& token)
 
 void PostCollectionView::startSearch()
 {
-    if (mode != Mode::Search || !searchEdit) {
+    if (mode != Mode::Search || !searchEdit || !session_) {
         return;
     }
 
@@ -655,20 +686,20 @@ void PostCollectionView::resetCollection()
         list->setItemCount(0);
     }
     posts.clear();
-    ownedPosts.clear();
     postIds.clear();
     bufferedPosts.clear();
     bufferedOffset = 0;
     nextPage = 0;
     loading = false;
     serverHasMore = false;
+    retryPage_ = false;
     updateStatus();
 }
 
 bool PostCollectionView::hasMoreResults() const
 {
     return mode != Mode::Pinned && mode != Mode::Drafts
-        && (serverHasMore
+        && ((session_ && serverHasMore)
             || bufferedOffset < static_cast<int>(bufferedPosts.size()));
 }
 
@@ -681,9 +712,7 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
             continue;
         }
         postIds.insert(postId);
-        auto owned = std::make_shared<BackendPost>(raw, backend.getStorage());
-        posts.push_back(owned.get());
-        ownedPosts.push_back(std::move(owned));
+        posts.push_back(std::make_shared<BackendPost>(raw, *_account->storage()));
     }
 
     const int newCount = static_cast<int>(posts.size());
@@ -744,6 +773,9 @@ void PostCollectionView::loadNextPage()
         return;
     }
 
+    if (!session_ || !_account)
+        return;
+    retryPage_ = false;
     loading = true;
     updateStatus();
     const quint64 requestGeneration = generation;
@@ -755,6 +787,12 @@ void PostCollectionView::loadNextPage()
             return;
         }
 
+        // Coalesced GET cancellation is delivered by PostRepository before
+        // our sessionEnding slot runs. Preserve the request for rebinding.
+        if (!result.success && guard->_account && !guard->_account->posts().online()) {
+            guard->retryPage_ = true;
+            return;
+        }
         guard->loading = false;
         if (!result.success) {
             guard->serverHasMore = false;
@@ -801,13 +839,22 @@ void PostCollectionView::loadNextPage()
         guard->updateStatus();
     };
 
-    if (mode == Mode::RecentMentions) {
-        RecentMentionsService::instance(backend).loadPage(
-            page, PageSize, std::move(callback));
+    if (!_account) {
+        callback({});
         return;
     }
 
-    auto& repository = PostRepository::instance(backend);
+    auto& repository = _account->posts();
+    if (mode == Mode::RecentMentions) {
+        const auto* user = _account->storage()->loginUser;
+        if (!user) {
+            callback({});
+            return;
+        }
+        repository.searchRecentMentions(RecentMentionsPolicy::searchTerms(*user),
+                                        page, PageSize, std::move(callback));
+        return;
+    }
     if (mode == Mode::Saved) {
         repository.loadFlaggedPosts(page, PageSize, std::move(callback));
     } else {
@@ -818,11 +865,12 @@ void PostCollectionView::loadNextPage()
 
 QWidget* PostCollectionView::createRow(int index, QWidget* parent)
 {
-    if (index < 0 || index >= static_cast<int>(posts.size()) || !posts[index]) {
+    if (!_account || index < 0 || index >= static_cast<int>(posts.size()) || !posts[index]) {
         return nullptr;
     }
 
-    BackendPost& post = *posts[index];
+    const auto postLease = posts[index];
+    BackendPost& post = *postLease;
     const QString postId = post.id;
 
     auto* row = new QFrame(parent);
@@ -840,15 +888,15 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         metadata->addWidget(origin);
 
         if (BackendChannel* channel =
-                backend.getStorage().getChannelById(post.channel_id)) {
+                _account->storage()->getChannelById(post.channel_id)) {
             const QString rootSuffix =
                 post.root_id.isEmpty() ? QString() : tr(" • thread");
 
-            if (channel->type == BackendChannel::directChannel
-                && !backend.getStorage().getUserById(channel->name)) {
+            if (session_ && channel->type == BackendChannel::directChannel
+                && !_account->storage()->getUserById(channel->name)) {
                 const QString userId = channel->name;
                 QPointer<QLabel> originGuard(origin);
-                UserProfileService::instance(backend).ensureUser(
+                UserProfileService::instance(*session_).ensureUser(
                     userId,
                     [originGuard, rootSuffix](const BackendUser* user) {
                         if (!originGuard || !user) {
@@ -857,11 +905,11 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
                         originGuard->setText(
                             user->getDisplayName() + rootSuffix);
                     });
-            } else if (channel->type == BackendChannel::groupChannel
+            } else if (session_ && channel->type == BackendChannel::groupChannel
                        && channel->display_name.isEmpty()) {
                 QPointer<QLabel> originGuard(origin);
                 QPointer<BackendChannel> channelGuard(channel);
-                UserProfileService::instance(backend).ensureGroupChannelMembers(
+                UserProfileService::instance(*session_).ensureGroupChannelMembers(
                     *channel,
                     [originGuard, channelGuard, rootSuffix] {
                         if (!originGuard || !channelGuard
@@ -905,6 +953,11 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         }
         remove->setToolTip(removeLabel);
         remove->setAccessibleName(removeLabel);
+        if (mode != Mode::Drafts) {
+            remove->setEnabled(session_ != nullptr);
+            connect(this, &PostCollectionView::networkAvailabilityChanged,
+                    remove, &QWidget::setEnabled);
+        }
         if (mode == Mode::Pinned) {
             connect(remove, &QPushButton::clicked, this,
                     [this, postId, remove] { unpinPost(postId, remove); });
@@ -912,8 +965,8 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
             const QString draftKey = draftKeyByPostId.value(post.id);
             connect(remove, &QPushButton::clicked, this,
                     [this, draftKey] {
-                if (!draftKey.isEmpty()) {
-                    DraftService::instance(backend).removeDraftByKey(draftKey);
+                if (_account && !draftKey.isEmpty()) {
+                    _account->drafts().removeDraftByKey(draftKey);
                 }
             });
         } else {
@@ -943,7 +996,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
                 emit postActivated(postId);
                 return;
             }
-            AppNavigationService::instance(backend).openPost(postId);
+            if (_account) _account->navigation().openPost(postId);
         });
     }
     metadata->addWidget(jump);
@@ -952,12 +1005,8 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
     const auto presentationMode = mode == Mode::Drafts
         ? PostWidget::PresentationMode::ReadOnlySnapshot
         : PostWidget::PresentationMode::Interactive;
-    std::shared_ptr<BackendPost> postLease;
-    if (mode != Mode::Pinned && index < static_cast<int>(ownedPosts.size())) {
-        postLease = ownedPosts[index];
-    }
     auto* postWidget = new PostWidget(
-        backend, post, row, nullptr, nullptr, presentationMode, std::move(postLease));
+        *_account, post, row, nullptr, presentationMode);
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);
@@ -986,10 +1035,10 @@ QString PostCollectionView::originLabel(const BackendPost& post) const
 {
     QString label;
     if (BackendChannel* channel =
-            backend.getStorage().getChannelById(post.channel_id)) {
+            _account->storage()->getChannelById(post.channel_id)) {
         if (channel->type == BackendChannel::directChannel) {
             if (BackendUser* user =
-                    backend.getStorage().getUserById(channel->name)) {
+                    _account->storage()->getUserById(channel->name)) {
                 label = user->getDisplayName();
             } else {
                 label = tr("Direct message");
@@ -1017,13 +1066,11 @@ QString PostCollectionView::originLabel(const BackendPost& post) const
 
 void PostCollectionView::removeSavedPost(const QString& postId)
 {
-    if (mode != Mode::Saved || postId.isEmpty() || indexOfPost(postId) < 0) {
+    if (mode != Mode::Saved || !session_ || postId.isEmpty() || indexOfPost(postId) < 0) {
         return;
     }
 
-    BackendUserPreferences preference {
-        QStringLiteral("flagged_post"), postId, QStringLiteral("true")};
-    backend.deleteUserPreferences(preference);
+    session_->setPostSaved(postId, false);
     removeSavedPostLocally(postId);
 }
 
@@ -1043,7 +1090,6 @@ void PostCollectionView::removeSavedPostLocally(const QString& postId)
         list->removeItems(index, 1);
     }
     posts.erase(posts.begin() + index);
-    ownedPosts.erase(ownedPosts.begin() + index);
     postIds.remove(postId);
     updateStatus();
 }
@@ -1064,14 +1110,14 @@ void PostCollectionView::handleFlaggedPostChanged(const QString& postId, bool fl
 
 void PostCollectionView::unpinPost(const QString& postId, QAbstractButton* button)
 {
-    if (mode != Mode::Pinned || !pinnedChannel || postId.isEmpty()) {
+    if (mode != Mode::Pinned || !session_ || !pinnedChannel || postId.isEmpty()) {
         return;
     }
     if (button) {
         button->setEnabled(false);
     }
 
-    backend.unpinPost(postId, pinnedChannel->id);
+    session_->setPostPinned(postId, pinnedChannel->id, false);
 }
 
 void PostCollectionView::updateStatus()
@@ -1087,8 +1133,9 @@ void PostCollectionView::updateStatus()
     }
     if (_refreshButton) {
         _refreshButton->setProperty(ThemeIconBusyProperty, loading);
-        _refreshButton->setEnabled(!loading);
+        _refreshButton->setEnabled(!loading && (session_ || mode == Mode::Drafts));
     }
+    if (searchAction) searchAction->setEnabled(session_ != nullptr);
     if (!statusLabel) {
         return;
     }
@@ -1113,6 +1160,10 @@ void PostCollectionView::updateStatus()
     }
 
     statusLabel->setVisible(true);
+    if (!session_) {
+        statusLabel->setText(tr("Offline — %n cached message(s)", nullptr, count));
+        return;
+    }
     if (loading) {
         statusLabel->setText(tr("Loading…"));
         return;

@@ -19,7 +19,6 @@
 #include <qitemedia.h>
 
 #include "backend/AttachmentService.h"
-#include "backend/Backend.h"
 #include "backend/types/BackendFile.h"
 
 namespace Mattermost {
@@ -38,22 +37,41 @@ struct AttachmentMediaOpener::Entry {
     QVector<std::shared_ptr<Waiter>> waiters;
 };
 
-AttachmentMediaOpener& AttachmentMediaOpener::instance(Backend& backend)
+AttachmentMediaOpener& AttachmentMediaOpener::instance(AttachmentService& attachments)
 {
     constexpr auto name = "attachmentMediaOpener";
-    if (auto* existing = backend.findChild<AttachmentMediaOpener*>(
+    if (auto* existing = attachments.findChild<AttachmentMediaOpener*>(
             QString::fromLatin1(name), Qt::FindDirectChildrenOnly)) {
         return *existing;
     }
-    auto* opener = new AttachmentMediaOpener(backend);
+    auto* opener = new AttachmentMediaOpener(attachments);
     opener->setObjectName(QString::fromLatin1(name));
     return *opener;
 }
 
-AttachmentMediaOpener::AttachmentMediaOpener(Backend& backend)
-    : ITEMediaOpener(&backend)
-    , _backend(backend)
+AttachmentMediaOpener::AttachmentMediaOpener(AttachmentService& attachments)
+    : ITEMediaOpener(&attachments)
+    , _attachments(attachments)
 {
+    connect(&attachments, &AttachmentService::accountDataCleared, this, [this] { delete this; });
+    connect(&attachments, &AttachmentService::sessionChanged, this, [this] {
+        if (_attachments.online()) return;
+        const QString error = tr("Account is offline");
+        for (auto it = _entries.begin(); it != _entries.end(); ++it) {
+            const auto entry = it.value();
+            if (entry->waiters.isEmpty()) continue;
+            entry->reply.clear();
+            entry->state->setDownload(false, -1, error);
+            auto waiters = std::move(entry->waiters);
+            const QUrl source(it.key());
+            QTimer::singleShot(0, this, [waiters = std::move(waiters), source, error] {
+                for (const auto& waiter : waiters) {
+                    if (!waiter->cancelled && waiter->receiver && waiter->done)
+                        waiter->done(nullptr, source, error);
+                }
+            });
+        }
+    });
 }
 
 QUrl AttachmentMediaOpener::sourceFor(const BackendFile& file)
@@ -78,11 +96,11 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
 {
     if (source.isLocalFile()) {
         // qite retains the resolved file URL for replay/retry. Only recognize
-        // files we ourselves placed in this backend's private media cache.
+        // files we ourselves placed in this account's private media cache.
         const QString path = source.toLocalFile();
         for (const auto& entry : _entries) {
             if (entry->path == path
-                || AttachmentService::instance(_backend).localFilePath(
+                || _attachments.localFilePath(
                     entry->fileId, -1, path) == path)
                 return entry;
         }
@@ -115,7 +133,7 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
     entry->path = QDir(_directory.path()).filePath(filename);
     entry->state = new ITEMediaState(this);
     if (QFileInfo::exists(entry->path)
-        || !AttachmentService::instance(_backend).localFilePath(entry->fileId).isEmpty()) {
+        || !_attachments.localFilePath(entry->fileId).isEmpty()) {
         entry->state->setCachedRanges({{0, 1}});
     }
     _entries.insert(key, entry);
@@ -126,7 +144,7 @@ QIODevice* AttachmentMediaOpener::open(QUrl& source)
 {
     const auto entry = ensureEntry(source);
     if (!entry) return nullptr;
-    const QString saved = AttachmentService::instance(_backend)
+    const QString saved = _attachments
         .localFilePath(entry->fileId, -1,
                        source.isLocalFile() ? source.toLocalFile() : QString());
     const QString path = QFileInfo::exists(entry->path) ? entry->path : saved;
@@ -166,10 +184,10 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
         if (guard) guard->cancelUnused(key);
     };
 
-    // A file already downloaded for this session is reusable across players.
+    // A file already downloaded for this account is reusable across players.
     // Completion is queued so qite can establish its cancellation callback.
     if (QFileInfo::exists(entry->path)
-        || !AttachmentService::instance(_backend).localFilePath(entry->fileId).isEmpty()) {
+        || !_attachments.localFilePath(entry->fileId).isEmpty()) {
         entry->state->setCachedRanges({{0, 1}});
         QTimer::singleShot(0, this, [guard, waiter, source] {
             if (!guard || waiter->cancelled || !waiter->receiver) return;
@@ -192,7 +210,7 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
     entry->state->setSourceError({});
     entry->state->setDownload(true);
     const QString fileId = source.path().mid(1);
-    entry->reply = AttachmentService::instance(_backend).downloadToFile(
+    entry->reply = _attachments.downloadToFile(
         fileId, entry->path,
         [guard, key](qint64 received, qint64 total) {
             if (!guard) return;

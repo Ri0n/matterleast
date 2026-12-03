@@ -30,6 +30,7 @@
 #include <QVector>
 
 #include "UserListDialog.h"
+#include "backend/ChannelMemberDirectory.h"
 
 class QPushButton;
 class QTimer;
@@ -44,68 +45,28 @@ class UserSearchDialog;
 
 class ViewChannelMembersListDialog: public UserListDialog {
 public:
-    ViewChannelMembersListDialog(Backend& backend,
-                                 BackendChannel& channel,
-                                 QWidget* parent);
+    ViewChannelMembersListDialog(Account& account, Backend& backend,
+                                 BackendChannel& channel, QWidget* parent);
     ~ViewChannelMembersListDialog() override;
 
 private:
-    struct PendingRange {
-        int first = -1;
-        int last = -1;
-    };
-
-    void addContextMenuActions(QMenu& menu,
-                               const QVariant& selectedItemData) override;
-
+    void addContextMenuActions(QMenu& menu, const QVariant& selectedItemData) override;
     void setupVirtualList();
-    void refreshAddPermission();
-    void refreshRolePermission();
-    void setMemberRole(const QString& userId, bool admin);
     void refreshMemberRoleRow(QWidget* row);
     void refreshMemberRoleRows(const QString& userId = {});
+    void updateAddPermission();
     void addMembers();
-    void reloadMemberCount();
-    void resetPagedMembers();
-    void requestMemberRange(int first, int last);
-    void loadMemberPage(int page);
-    void finishSatisfiedRequests();
-    void finishAllRequests();
-    void reapplyLoadedPages();
 
     QWidget* createMemberRow(int index);
     QWidget* createHeaderRow();
     void showMemberContextMenu(const BackendUser* user, const QPoint& globalPos);
 
-    void filterEdited(const QString& text);
-    void performSearch();
-    void showSearchResults(QVector<const BackendUser*> users);
-    void restorePagedMembers();
-
-    const BackendUser* userAt(int index) const;
-
     BackendChannel& channel;
     Backend& backend;
+    ChannelMemberDirectory directory;
     LongListWidget* memberList = nullptr;
-    QTimer* searchTimer = nullptr;
     QPushButton* addMembersButton = nullptr;
     QPointer<UserSearchDialog> memberPicker;
-    int permissionGeneration = 0;
-    int rolePermissionGeneration = 0;
-    bool canEditRoles = false;
-    QSet<QString> pendingRoleUpdates;
-
-    QVector<QString> memberIds;
-    QVector<const BackendUser*> searchUsers;
-    QVector<PendingRange> pendingRanges;
-    QSet<int> loadedPages;
-    QSet<int> inFlightPages;
-
-    QString searchTerm;
-    int memberCount = 0;
-    int memberGeneration = 0;
-    int searchGeneration = 0;
-    bool searchMode = false;
 };
 
 } /* namespace Mattermost */

@@ -13,11 +13,11 @@
 namespace Mattermost {
 
 /**
- * Backend-scoped emoji presentation registry.
+ * Account-scoped emoji presentation registry.
  *
  * Generated built-ins remain immutable in EmojiInfo. Runtime custom emoji are
- * stored here by Mattermost name so their lifetime follows the backend/session
- * and no process-global custom state can leak across servers.
+ * stored by Mattermost name and retained across replacement network sessions
+ * of the same account. Network sessions only bind their custom-emoji resolver.
  */
 class EmojiRegistry final : public QObject
 {
@@ -45,7 +45,7 @@ private:
 
     QCache<QString, QString> _customEmojiPathsByName;
     QSet<QString> _customEmojiDirectories;
-    QSet<QString> _builtInCustomEmojiPaths;
+    static const QSet<QString>& builtInCustomEmojiPaths();
 };
 
 } // namespace Mattermost

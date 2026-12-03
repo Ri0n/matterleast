@@ -22,9 +22,13 @@ public:
     using Callback = std::function<void(const QByteArray&)>;
     using DownloadCallback = std::function<void(const QByteArray&, const QString&)>;
 
-    static AttachmentService& instance(Backend& backend);
-    // Logout invalidates session-local saved-file references and callbacks.
-    // The service itself remains Backend-owned for a subsequent login.
+    explicit AttachmentService(QObject* parent = nullptr);
+    ~AttachmentService() override;
+    void setBackend(Backend* session);
+    void detachBackend(Backend& session);
+    bool online() const { return !backend.isNull(); }
+    quint64 dataGeneration() const { return accountGeneration; }
+    // Logout invalidates account-owned saved-file references as well as requests.
     void clearSessionState();
 
     void retrieveFile(const QString& fileId, Callback callback);
@@ -37,7 +41,7 @@ public:
                                   ProgressCallback progress, CompletionCallback completed);
     // A successfully saved attachment is reusable across virtualized message widgets.
     // Only user-owned destinations are recorded; missing/modified files are
-    // rejected at lookup, and entries are scoped to this backend session.
+    // rejected at lookup, and entries are scoped to this account.
     void rememberLocalFile(const QString& fileId, const QString& path);
     // preferredPath is used when a media decoder reopens an earlier saved
     // location after another copy of the same attachment was saved.
@@ -46,13 +50,19 @@ public:
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
 
+signals:
+    void sessionChanged();
+    void accountDataCleared();
+
 private:
-    explicit AttachmentService(Backend& backend);
+    void cancelRequests();
     void retrieve(const QString& requestPath, Callback callback);
     void retrieveChecked(const QString& requestPath, DownloadCallback callback);
 
-    Backend& backend;
-    HTTPConnector& httpConnector;
+    QPointer<Backend> backend;
+    QMetaObject::Connection sessionEndingConnection;
+    quint64 sessionGeneration = 0;
+    quint64 accountGeneration = 0;
     QNetworkAccessManager downloadManager;
     struct LocalFile {
         QString path;

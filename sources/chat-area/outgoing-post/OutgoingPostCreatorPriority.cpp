@@ -13,8 +13,7 @@
 #include <QMenu>
 #include <QPushButton>
 
-#include "backend/PendingPostService.h"
-#include "backend/PostCreateService.h"
+#include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
@@ -76,34 +75,6 @@ void OutgoingPostCreator::resetMessagePriority()
     updateMessagePriorityButtonState();
 }
 
-void OutgoingPostCreator::ensurePriorityOutboxHook()
-{
-    if (priorityOutboxHookInstalled || !backend) {
-        return;
-    }
-
-    auto& outbox = PendingPostService::instance(*backend);
-    auto* postCreate = &PostCreateService::instance(*backend);
-    connect(&outbox, &PendingPostService::postAdded,
-            this,
-            [this, postCreate](const QString& channelId,
-                               const QString& rootId,
-                               const QString& pendingPostId) {
-        if (messagePriority.isEmpty()
-            || !channel
-            || channelId != channel->id
-            || rootId != root_id
-            || !isWaitingForPostServerResponse()) {
-            return;
-        }
-
-        postCreate->stagePendingPostMetadata(
-            pendingPostId, currentPostMetadata());
-        resetMessagePriority();
-    });
-    priorityOutboxHookInstalled = true;
-}
-
 void OutgoingPostCreator::showMessagePriorityMenu()
 {
     QMenu menu(this);
@@ -115,8 +86,6 @@ void OutgoingPostCreator::showMessagePriorityMenu()
         menu.exec(QCursor::pos());
         return;
     }
-
-    ensurePriorityOutboxHook();
 
     QActionGroup priorityGroup(&menu);
     priorityGroup.setExclusive(true);

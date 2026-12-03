@@ -20,11 +20,9 @@ namespace Mattermost {
 class InteractivePostWidget final : public PostWidget
 {
 public:
-    InteractivePostWidget(Backend& backend,
-                          BackendPost& post,
-                          QWidget* parent,
-                          ChatArea* chatArea,
-                          BackendPost* lastRootPost);
+
+    InteractivePostWidget(Account& account, BackendPost& post, QWidget* parent,
+                          ChatArea* chatArea);
 
     void animateNavigationHighlight(std::function<void()> onCompleted = {});
 
