@@ -600,6 +600,50 @@ private slots:
         checkCookies(serverTwo.profileCookies, "token-two", "token-one");
     }
 
+    void retainedPostLeaseDoesNotAffectReplacementWithSameId()
+    {
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        QVERIFY(account);
+        auto& storage = *account->storage();
+        auto& repository = account->posts();
+        const QJsonObject channelJson{{"id", "lease-channel"}, {"type", "G"}};
+        auto* channel = storage.addGroupChannel(channelJson);
+        QVERIFY(channel);
+        const QJsonObject raw{{"id", "lease-post"}, {"channel_id", "lease-channel"},
+            {"message", "Old body"}, {"create_at", 1000}};
+        auto* old = channel->addPost(raw);
+        QVERIFY(old);
+        auto oldLease = repository.leasePost(*old);
+        QVERIFY(oldLease);
+        QVERIFY(repository.isPostLeased(channel->id, old->id));
+        QVERIFY(!channel->evictPostBody(old->id));
+        std::weak_ptr<const BackendPost> oldWeak = old->weak_from_this();
+        storage.eraseChannel(*channel);
+        QCOMPARE(oldLease.get(), static_cast<const BackendPost*>(old));
+        QCOMPARE(old->message, QStringLiteral("Old body"));
+
+        channel = storage.addGroupChannel(channelJson);
+        QVERIFY(channel);
+        auto changed = raw;
+        changed.insert(QStringLiteral("message"), QStringLiteral("New body"));
+        auto* replacement = channel->addPost(changed);
+        QVERIFY(replacement && replacement != old);
+        auto first = repository.leasePost(*replacement);
+        auto second = repository.leasePost(*replacement);
+        QVERIFY(first && second);
+        oldLease.reset();
+        QVERIFY(oldWeak.expired());
+        QVERIFY(repository.isPostLeased(channel->id, replacement->id));
+        first.reset();
+        QVERIFY(repository.isPostLeased(channel->id, replacement->id));
+        QVERIFY(!channel->evictPostBody(replacement->id));
+        second.reset();
+        QVERIFY(!repository.isPostLeased(channel->id, replacement->id));
+        QCOMPARE(replacement->message, QStringLiteral("New body"));
+        QVERIFY(channel->evictPostBody(replacement->id));
+    }
+
     void eventGapRefreshesCatalogWithoutReplacingSession()
     {
         FakeMattermostServer server(QByteArrayLiteral("gap-user"));

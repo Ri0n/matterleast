@@ -134,9 +134,22 @@ qint64 fallbackAccountedBytes(const BackendPost& post)
     return std::max(MinimumAccountedPostBytes, bytes);
 }
 
+// Compare the shared allocation, including an expired but nonempty weak owner.
+bool sameBody(const std::weak_ptr<const BackendPost>& lhs,
+              const std::weak_ptr<const BackendPost>& rhs)
+{
+    return !lhs.owner_before(rhs) && !rhs.owner_before(lhs);
+}
+
+bool hasBodyOwner(const std::weak_ptr<const BackendPost>& body)
+{
+    return !sameBody(body, {});
+}
+
 struct EvictionCandidate {
     QPointer<BackendChannel> channel;
     QString postId;
+    std::weak_ptr<const BackendPost> body;
     qint64 touchedAt = 0;
     qint64 accountedBytes = 0;
 };
@@ -232,8 +245,16 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
         && !shouldRetainChannelInMemory(channelId)) {
         return;
     }
-    if (forceAdmission && !channel->postIdToPost.contains(postId)) {
+    const auto* current = channel->postIdToPost.value(postId, nullptr);
+    if (forceAdmission && !current)
         return;
+    const auto body = current ? current->weak_from_this() : std::weak_ptr<const BackendPost>{};
+    if (it != residentBodies.end() && hasBodyOwner(it->body)
+        && !sameBody(it->body, body)) {
+        residentAccountedBytes -= it->accountedBytes;
+        it = residentBodies.erase(it);
+        // erase() returns the next hash iterator, not a missing-key marker.
+        it = residentBodies.end();
     }
 
     const qint64 bytes = accountedJsonBytes(postObject);
@@ -243,6 +264,7 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
         state.accountedBytes = bytes;
         state.touchedAt = now;
         state.serverObservation = serverObservation;
+        state.body = body;
         residentBodies.insert(key, state);
         residentAccountedBytes += bytes;
     } else {
@@ -250,6 +272,7 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
         it->accountedBytes = bytes;
         it->touchedAt = now;
         it->serverObservation = std::max(it->serverObservation, serverObservation);
+        it->body = body;
     }
 
     if (residentAccountedBytes > configuredHardBytes()) {
@@ -269,14 +292,22 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
 
     const QString key = residencyKey(post.channel_id, post.id);
     auto state = residentBodies.find(key);
+    if (state != residentBodies.end() && hasBodyOwner(state->body)
+        && !sameBody(state->body, body)) {
+        residentAccountedBytes -= state->accountedBytes;
+        residentBodies.erase(state);
+        state = residentBodies.end();
+    }
     if (state == residentBodies.end()) {
         ResidentBodyState fallback;
         fallback.accountedBytes = fallbackAccountedBytes(post);
         fallback.touchedAt = QDateTime::currentMSecsSinceEpoch();
+        fallback.body = body;
         residentBodies.insert(key, fallback);
         residentAccountedBytes += fallback.accountedBytes;
     } else {
         state->touchedAt = QDateTime::currentMSecsSinceEpoch();
+        state->body = body;
     }
 
     activeBodies.insert(key, body);
@@ -332,9 +363,11 @@ void PostRepository::pumpPostValidation()
 
         ++postValidationInFlight;
         const auto generation = postValidationGeneration;
+        const auto body = channel->postIdToPost.value(postId)->weak_from_this();
+        QPointer<BackendChannel> requestedChannel(channel);
         QPointer<PostRepository> guard(this);
         coalescedGet(QStringLiteral("posts/") + postId + QStringLiteral("?include_deleted=false"),
-            [guard, generation, key, channelId, postId](QVariant status, const QJsonDocument& doc,
+            [guard, generation, key, channelId, postId, body, requestedChannel](QVariant status, const QJsonDocument& doc,
                                                  const RequestContext& request) {
                 if (!guard || guard->postValidationGeneration != generation)
                     return;
@@ -351,8 +384,15 @@ void PostRepository::pumpPostValidation()
                     return;
                 }
                 auto* channel = guard->storage.getChannelById(channelId);
-                if (channel && channel->postIdToPost.contains(postId)
-                    && request.observationSequence >= guard->postRecoveryFence
+                const auto* current = channel ? channel->postIdToPost.value(postId, nullptr) : nullptr;
+                if (!requestedChannel || channel != requestedChannel.data()
+                    || !current || !sameBody(body, current->weak_from_this())) {
+                    if (guard->isPostLeased(channelId, postId))
+                        guard->queuePostValidation(key);
+                    guard->pumpPostValidation();
+                    return;
+                }
+                if (request.observationSequence >= guard->postRecoveryFence
                     && guard->residentObservations.value(postId).sequence <= request.observationSequence) {
                     const auto object = doc.object();
                     if (status.toInt() == QNetworkReply::NoError
@@ -398,7 +438,7 @@ void PostRepository::releasePostLease(const std::shared_ptr<const BackendPost>& 
     const QString key = residencyKey(body->channel_id, body->id);
     const auto it = activeBodies.find(key);
     if (it == activeBodies.end()
-        || it.value().owner_before(body) || body.owner_before(it.value()))
+        || !sameBody(it.value(), body))
         return; // A previous incarnation cannot release a replacement.
 
     const auto* channel = storage.getChannelById(body->channel_id);
@@ -412,7 +452,7 @@ void PostRepository::releasePostLease(const std::shared_ptr<const BackendPost>& 
     if (body.use_count() == 2) {
         activeBodies.erase(it);
         auto state = residentBodies.find(key);
-        if (state != residentBodies.end())
+        if (state != residentBodies.end() && sameBody(state->body, body))
             state->touchedAt = QDateTime::currentMSecsSinceEpoch();
         if (residentAccountedBytes > configuredHardBytes())
             scheduleResidentSweep();
@@ -460,6 +500,12 @@ void PostRepository::sweepResidentBodies()
             const QString key = residencyKey(channel->id, post.id);
             currentKeys.insert(key);
             auto state = residentBodies.find(key);
+            const auto body = post.weak_from_this();
+            if (state != residentBodies.end() && hasBodyOwner(state->body)
+                && !sameBody(state->body, body)) {
+                residentBodies.erase(state);
+                state = residentBodies.end();
+            }
             if (state == residentBodies.end()) {
                 ResidentBodyState fallback;
                 fallback.accountedBytes = fallbackAccountedBytes(post);
@@ -468,6 +514,7 @@ void PostRepository::sweepResidentBodies()
                 fallback.touchedAt = now;
                 state = residentBodies.insert(key, fallback);
             }
+            state->body = body;
             currentBytes += state->accountedBytes;
 
             if (!channel->canEvictPostBody(post.id)) {
@@ -476,6 +523,7 @@ void PostRepository::sweepResidentBodies()
             candidates.push_back(EvictionCandidate {
                 channel,
                 post.id,
+                body,
                 state->touchedAt,
                 state->accountedBytes,
             });
@@ -490,7 +538,14 @@ void PostRepository::sweepResidentBodies()
         }
     }
     for (auto it = activeBodies.begin(); it != activeBodies.end();) {
-        if (!currentKeys.contains(it.key())) {
+        auto state = residentBodies.find(it.key());
+        if (!currentKeys.contains(it.key()) || state == residentBodies.end()
+            || !sameBody(it.value(), state->body)) {
+            it = activeBodies.erase(it);
+        } else if (it.value().use_count() <= 1) {
+            // A non-lease owner may have dropped its handle. Never shorten
+            // the idle grace period in that case.
+            state->touchedAt = now;
             it = activeBodies.erase(it);
         } else {
             ++it;
@@ -507,19 +562,26 @@ void PostRepository::sweepResidentBodies()
     });
 
     const auto evict = [this, &currentBytes](const EvictionCandidate& candidate) {
-        if (!candidate.channel
-            || isPostLeased(candidate.channel->id, candidate.postId)
-            || !candidate.channel->canEvictPostBody(candidate.postId)
-            || !candidate.channel->evictPostBody(candidate.postId)) {
+        const auto* current = candidate.channel
+            ? candidate.channel->postIdToPost.value(candidate.postId, nullptr) : nullptr;
+        if (!current || !sameBody(candidate.body, current->weak_from_this())
+            || !candidate.channel->canEvictPostBody(candidate.postId))
             return false;
-        }
         const QString key = residencyKey(candidate.channel->id, candidate.postId);
+        if (!candidate.channel->evictPostBody(candidate.postId))
+            return false;
         auto state = residentBodies.find(key);
-        const qint64 bytes = state == residentBodies.end()
-            ? candidate.accountedBytes : state->accountedBytes;
-        currentBytes = std::max<qint64>(0, currentBytes - bytes);
-        residentBodies.remove(key);
-        activeBodies.remove(key);
+        // The availability signal can synchronously admit a replacement.
+        // Never erase bookkeeping belonging to that new allocation.
+        if (state != residentBodies.end() && sameBody(state->body, candidate.body)) {
+            currentBytes = std::max<qint64>(0, currentBytes - state->accountedBytes);
+            residentBodies.erase(state);
+        } else {
+            currentBytes = std::max<qint64>(0, currentBytes - candidate.accountedBytes);
+        }
+        const auto active = activeBodies.find(key);
+        if (active != activeBodies.end() && sameBody(active.value(), candidate.body))
+            activeBodies.erase(active);
         return true;
     };
 

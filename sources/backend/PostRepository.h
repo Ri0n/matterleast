@@ -221,7 +221,7 @@ public:
     /** Retain the actual shared body; register canonical consumers for cache policy. */
     PostResidencyLease leasePost(const BackendPost& post);
 
-    /** True while at least one explicit raw-reference lease protects the body. */
+    /** True while an external owner retains the canonical body. */
     bool isPostLeased(const QString& channelId, const QString& postId) const;
 
     /** Whether full post payloads from this channel are worth persisting. */
@@ -328,6 +328,7 @@ private:
         qint64 accountedBytes = 0;
         qint64 touchedAt = 0;
         quint64 serverObservation = 0;
+        std::weak_ptr<const BackendPost> body;
     };
 
     QHash<QString, QList<JsonCallback>> inFlightGets;

@@ -2449,7 +2449,7 @@ void PostWidget::markAsDeleted()
             engagementLayout_->removeWidget(threadSummary);
         }
         threadSummary->retirePresentation();
-            threadSummary->deleteLater();
+        threadSummary->deleteLater();
         threadSummary = nullptr;
     }
     if (reactions && engagementLayout_) {
