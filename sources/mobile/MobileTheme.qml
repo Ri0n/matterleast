@@ -12,6 +12,7 @@ QtObject {
     readonly property color incomingBubble: "#2b3e4d"
     readonly property color outgoingBubble: "#215d75"
     readonly property color primaryText: "#f2f7fa"
+    readonly property color placeholderText: "#788d9e"
     readonly property color secondaryText: "#b7ced9"
     readonly property color senderText: "#94d9ef"
     readonly property color accent: "#2284a9"

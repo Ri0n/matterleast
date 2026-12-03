@@ -9,6 +9,7 @@ Flickable {
     id: viewport
     required property var timeline
     required property Component rowDelegate
+    property bool observeReads: false
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, timeline.extent)
@@ -17,6 +18,28 @@ Flickable {
 
     function syncViewport() {
         timeline.setViewport(contentY, height, width)
+        if (observeReads)
+            readTimer.restart()
+    }
+    onObserveReadsChanged: {
+        if (observeReads)
+            readTimer.restart()
+        else
+            readTimer.stop()
+    }
+    Timer {
+        id: readTimer
+        interval: 120
+        onTriggered: {
+            if (viewport.observeReads)
+                viewport.timeline.observeVisibleEdges()
+        }
+    }
+    // Sources with an unknown oldest boundary need the same automatic
+    // demand at the head as the desktop list.
+    onAtYBeginningChanged: {
+        if (atYBeginning && timeline.canLoadEarlier)
+            timeline.loadEarlier()
     }
     onContentYChanged: syncViewport()
     onHeightChanged: syncViewport()
@@ -29,6 +52,16 @@ Flickable {
         target: viewport.timeline
         function onOffsetRequested(offset) {
             viewport.contentY = offset
+            if (viewport.observeReads)
+                readTimer.restart()
+        }
+        function onExtentChanged() {
+            if (viewport.observeReads)
+                readTimer.restart()
+        }
+        function onRowsInserted() {
+            if (viewport.observeReads)
+                readTimer.restart()
         }
     }
     Repeater {

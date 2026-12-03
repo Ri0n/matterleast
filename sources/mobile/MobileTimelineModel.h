@@ -21,6 +21,8 @@ class MobileTimelineModel final : public QAbstractListModel
     Q_OBJECT
     Q_PROPERTY(qreal extent READ extent NOTIFY extentChanged)
     Q_PROPERTY(bool canLoadEarlier READ canLoadEarlier NOTIFY extentChanged)
+    Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
+    Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
 public:
     explicit MobileTimelineModel(QObject* parent = nullptr);
     ~MobileTimelineModel() override;
@@ -31,17 +33,24 @@ public:
 
     qreal extent() const { return qreal(_geometry.totalHeight()); }
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
+    bool atTail() const { return _tail; }
+    quint64 unreadCount() const;
+    void setUnreadState(quint64 count, const QString& firstUnreadId);
+    void resetReadObservation();
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
     void contentChanged();
     Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
     Q_INVOKABLE void measure(const QString& key, qreal height, qreal width);
     Q_INVOKABLE void jumpToEnd();
+    Q_INVOKABLE void jumpToUnreadOrEnd();
+    Q_INVOKABLE void observeVisibleEdges();
     Q_INVOKABLE void loadEarlier();
     Q_INVOKABLE void retryDemand();
 
 signals:
     void extentChanged();
+    void edgeChanged();
     void offsetRequested(qreal offset);
 
 private:
@@ -71,6 +80,11 @@ private:
     int _height = 0;
     int _width = 0;
     bool _tail = true;
+    quint64 _serverUnreadCount = 0;
+    QString _firstUnreadId;
+    QString _observedReadId;
+    quint64 _observedReadAt = 0;
+    bool _earlierPending = false;
     bool _refreshScheduled = false;
     bool _requestPending = false;
     bool _adjusting = false;

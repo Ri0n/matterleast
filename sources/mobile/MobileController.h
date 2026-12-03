@@ -29,6 +29,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
+    Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
+    Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -47,6 +49,10 @@ public:
     QString accountId() const;
     QString channelId() const;
     QString channelTitle() const;
+    bool channelMuted() const;
+    bool canCopyChannelReference() const;
+    Q_INVOKABLE void toggleChannelMuted();
+    Q_INVOKABLE void copyChannelReference();
     QString server() const;
     QString loginName() const;
     QString status() const { return _status; }
@@ -83,6 +89,7 @@ private:
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
+    void refreshUnreadEdge();
     void clearSidebar();
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;

@@ -9,6 +9,10 @@
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
+#include "backend/FollowingModel.h"
+#include "navigation/ConversationReference.h"
+#include <QGuiApplication>
+#include <QClipboard>
 #include "backend/DraftService.h"
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
@@ -105,6 +109,39 @@ QString MobileController::channelTitle() const
         return _account->storage()->getUserDisplayNameByUserId(_channel->name);
     return _channel->display_name.isEmpty() ? _channel->name : _channel->display_name;
 }
+bool MobileController::channelMuted() const
+{
+    return _account && _channel && _account->conversations().isChannelMuted(*_channel);
+}
+
+bool MobileController::canCopyChannelReference() const
+{
+    return _account && _channel && _account->backend()
+        && !ConversationReference::copyText(*_account->backend(), *_channel).isEmpty();
+}
+
+void MobileController::toggleChannelMuted()
+{
+    if (canSend())
+        _account->conversations().setChannelMuted(*_channel, !channelMuted());
+}
+
+void MobileController::copyChannelReference()
+{
+    if (canCopyChannelReference())
+        QGuiApplication::clipboard()->setText(
+            ConversationReference::copyText(*_account->backend(), *_channel));
+}
+
+void MobileController::refreshUnreadEdge()
+{
+    if (!_account || !_channel)
+        return;
+    const auto* entry = _account->following().findEntry(_channel->id);
+    _timeline.setUnreadState(_account->conversations().channelUnreadMessageCount(*_channel, true),
+                             entry ? entry->firstUnreadPostId : QString());
+}
+
 QString MobileController::server() const
 {
     return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
@@ -389,6 +426,23 @@ void MobileController::openChannel(const QString& id)
     connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
     connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
     _timeline.setSource(_account->createPostSource(*channel, {}, _timeline), &_account->posts());
+    auto& conversations = _account->conversations();
+    connect(&conversations, &ConversationsManager::channelActivityChanged, _channelContext,
+        [this, id](const QString& changed) { if (changed == id) refreshUnreadEdge(); });
+    connect(&conversations, &ConversationsManager::channelActivityReset, _channelContext,
+        [this] { refreshUnreadEdge(); });
+    connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
+        [this, id](const QString& changed, const QString&) {
+            if (changed == id) {
+                _timeline.resetReadObservation();
+                refreshUnreadEdge();
+            }
+        });
+    connect(&conversations, &ConversationsManager::channelMutedChanged, _channelContext,
+        [this, id](const QString& changed, bool) { if (changed == id) emit channelChanged(); });
+    connect(&_account->following(), &FollowingModel::changed, _channelContext,
+        [this] { refreshUnreadEdge(); });
+    refreshUnreadEdge();
     setStatus({});
     emit channelChanged();
     emit draftChanged();

@@ -62,6 +62,11 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _source = source;
     _repository = repository;
     _requestPending = false;
+    _earlierPending = false;
+    _serverUnreadCount = 0;
+    _firstUnreadId.clear();
+    _observedReadId.clear();
+    _observedReadAt = 0;
     _tail = true;
     _offset = 0;
     resetGeometry();
@@ -90,6 +95,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
         connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
         connect(source, &AbstractPostSource::rangeRequestFinished, this, [this] {
             _requestPending = false;
+            _earlierPending = false;
             _geometry.clearPendingRequests();
             if (_geometry.shouldSyncAfterCompletion(desiredRange()))
                 _geometry.invalidateViewportSync();
@@ -176,6 +182,7 @@ void MobileTimelineModel::publishGeometry(const LongListCore::ViewAnchor& anchor
                                  _geometry.maximumOffset(_height));
     _adjusting = true;
     emit extentChanged();
+    emit edgeChanged();
     emit offsetRequested(qreal(_offset));
     _adjusting = false;
     scheduleRefresh();
@@ -199,7 +206,11 @@ void MobileTimelineModel::setViewport(qreal offset, qreal height, qreal width)
         return;
     }
     _offset = qBound<qint64>(0, qRound64(offset), _geometry.maximumOffset(_height));
-    _tail = _geometry.maximumOffset(_height) - _offset <= 2;
+    const bool nextTail = _geometry.maximumOffset(_height) - _offset <= 2;
+    if (_tail != nextTail) {
+        _tail = nextTail;
+        emit edgeChanged();
+    }
     scheduleRefresh();
 }
 
@@ -221,10 +232,82 @@ void MobileTimelineModel::jumpToEnd()
     publishGeometry({LongListCore::ViewAnchor::Bottom, -1, 0});
 }
 
+quint64 MobileTimelineModel::unreadCount() const
+{
+    return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId) : 0;
+}
+
+void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId)
+{
+    if (_serverUnreadCount == count && _firstUnreadId == firstUnreadId)
+        return;
+    _serverUnreadCount = count;
+    _firstUnreadId = firstUnreadId;
+    emit edgeChanged();
+}
+
+void MobileTimelineModel::resetReadObservation()
+{
+    _observedReadId.clear();
+    _observedReadAt = 0;
+    emit edgeChanged();
+}
+
+void MobileTimelineModel::jumpToUnreadOrEnd()
+{
+    if (_source) {
+        const int target = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
+        if (target >= 0 && target < _geometry.size()) {
+            const qint64 top = _geometry.prefixHeight(target);
+            const qint64 bottom = _geometry.prefixHeight(target + 1);
+            // A measured fitting row is aligned at the bottom; an unmeasured
+            // or oversized one starts at its top, as in the widget frontend.
+            if (top < _offset || bottom > _offset + _height) {
+                _tail = false;
+                const qint64 desired = _geometry.isMeasured(target) && bottom - top <= _height
+                    ? bottom - _height : top;
+                _offset = qBound<qint64>(0, desired, _geometry.maximumOffset(_height));
+                publishGeometry(_geometry.captureAnchor(_offset, false));
+                return;
+            }
+        }
+    }
+    jumpToEnd();
+}
+
+void MobileTimelineModel::observeVisibleEdges()
+{
+    if (!_source || _height <= 0)
+        return;
+    const auto visible = _geometry.visibleRange(_offset, _height);
+    if (!visible.isValid())
+        return;
+    // Only concrete, measured lower edges count. Estimated sparse rows and
+    // outbox rows cannot advance the local read cursor.
+    const BackendPost* newest = nullptr;
+    for (int index = visible.first; index <= visible.last; ++index) {
+        if (!_source->isAuthoritativeRow(index) || !_geometry.isMeasured(index)
+            || !_source->isAvailable(index) || _geometry.prefixHeight(index + 1) > _offset + _height)
+            continue;
+        const auto* post = _source->postAt(index);
+        if (post && _source->isPostPositionAuthoritative(post->id)
+            && (!newest || AbstractPostSource::isPostChronologicallyAfter(*post, *newest)))
+            newest = post;
+    }
+    if (newest && (newest->create_at > _observedReadAt
+        || (newest->create_at == _observedReadAt && newest->id > _observedReadId))) {
+        _observedReadAt = newest->create_at;
+        _observedReadId = newest->id;
+        emit edgeChanged();
+    }
+}
+
 void MobileTimelineModel::loadEarlier()
 {
-    if (canLoadEarlier()) {
+    if (canLoadEarlier() && !_earlierPending && !_requestPending) {
+        _earlierPending = true;
         _tail = false;
+        emit edgeChanged();
         _source->requestBeforeFirst(AbstractPostSource::RequestReason::Scroll, 0);
     }
 }

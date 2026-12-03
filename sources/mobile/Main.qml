@@ -29,6 +29,8 @@ ApplicationWindow {
     property bool showLogin: false
     property bool showPreview: false
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
+    readonly property bool chatVisible: catalogReady && !loginVisible && !showPreview
+                                        && controller.channelId.length > 0
     function goBack() {
         if (showPreview)
             showPreview = false
@@ -41,36 +43,80 @@ ApplicationWindow {
         return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
     }
     header: ToolBar {
-        implicitHeight: Math.max(76, implicitContentHeight + topPadding + bottomPadding)
-        leftPadding: 20
-        rightPadding: 20
+        implicitHeight: window.chatVisible ? 60 : 76
+        leftPadding: 12
+        rightPadding: 12
         background: Rectangle { color: MobileTheme.headerBackground }
-        contentItem: RowLayout {
+        contentItem: Item {
             ToolButton {
+                id: backButton
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48
+                height: 48
                 visible: window.backAvailable()
-                text: qsTr("Back")
                 enabled: !window.controller.busy
+                icon.source: Qt.resolvedUrl("icons/back.svg")
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Back")
                 onClicked: window.goBack()
             }
+            ToolButton {
+                id: conversationMenuButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48
+                height: 48
+                visible: window.chatVisible
+                icon.source: "qrc:/sidebar-icons/burger_icon.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Conversation actions")
+                onClicked: conversationMenu.open()
+                Menu {
+                    id: conversationMenu
+                    x: conversationMenuButton.width - width
+                    y: conversationMenuButton.height
+                    MenuItem {
+                        text: window.controller.channelMuted ? qsTr("Unmute conversation")
+                                                              : qsTr("Mute conversation")
+                        enabled: window.controller.canSend
+                        onTriggered: window.controller.toggleChannelMuted()
+                    }
+                    MenuItem {
+                        text: qsTr("Copy reference")
+                        enabled: window.controller.canCopyChannelReference
+                        onTriggered: window.controller.copyChannelReference()
+                    }
+                }
+            }
+            ToolButton {
+                id: addServerButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
+                text: qsTr("Add server")
+                onClicked: window.showLogin = true
+            }
             Label {
-                Layout.fillWidth: true
-                Layout.minimumHeight: 36
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
+                        conversationMenuButton.visible ? conversationMenuButton.width : 0,
+                        addServerButton.visible ? addServerButton.width : 0) + 4))
                 font.pixelSize: 20
                 font.bold: true
-                verticalAlignment: Text.AlignVCenter
                 color: MobileTheme.headerText
-                horizontalAlignment: window.loginVisible ? Text.AlignHCenter : Text.AlignLeft
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: window.showPreview ? qsTr("Message preview")
                     : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
-                    : window.controller.channelId.length > 0 ? window.controller.channelTitle
+                    : window.chatVisible ? window.controller.channelTitle
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Accounts")
-            }
-            ToolButton {
-                visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
-                text: qsTr("Add server")
-                onClicked: window.showLogin = true
             }
         }
     }
@@ -442,23 +488,6 @@ ApplicationWindow {
         id: conversationPage
         ColumnLayout {
             spacing: 0
-            RowLayout {
-                Layout.fillWidth: true
-                Button {
-                    visible: window.controller.timeline.canLoadEarlier
-                    text: qsTr("Load earlier")
-                    onClicked: window.controller.timeline.loadEarlier()
-                }
-                Item { Layout.fillWidth: true }
-                ToolButton {
-                    text: qsTr("Refresh")
-                    onClicked: window.controller.timeline.retryDemand()
-                }
-                ToolButton {
-                    text: qsTr("Latest")
-                    onClicked: window.controller.timeline.jumpToEnd()
-                }
-            }
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -467,6 +496,7 @@ ApplicationWindow {
                     id: history
                     anchors.fill: parent
                     timeline: window.controller.timeline
+                    observeReads: window.active && Qt.application.state === Qt.ApplicationActive
                     rowDelegate: MessageBubble {
                         id: messageBubble
                         required property string rowKey
@@ -495,6 +525,46 @@ ApplicationWindow {
                         Component.onCompleted: reportHeight()
                     }
                 }
+                ToolButton {
+                    id: latestButton
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 12
+                    width: 48
+                    height: 48
+                    z: 2
+                    visible: !history.timeline.atTail || history.timeline.unreadCount > 0
+                    icon.source: Qt.resolvedUrl("icons/down.svg")
+                    icon.width: 24
+                    icon.height: 24
+                    icon.color: MobileTheme.primaryText
+                    Accessible.name: qsTr("Go to unread or latest message")
+                    background: Rectangle {
+                        radius: width / 2
+                        color: latestButton.down ? MobileTheme.accent : MobileTheme.headerBackground
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onClicked: history.timeline.jumpToUnreadOrEnd()
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.top
+                        anchors.bottomMargin: -4
+                        height: 20
+                        width: Math.max(height, badgeText.implicitWidth + 12)
+                        radius: height / 2
+                        visible: history.timeline.unreadCount > 0
+                        color: MobileTheme.accent
+                        Text {
+                            id: badgeText
+                            anchors.centerIn: parent
+                            text: history.timeline.unreadCount > 999 ? "999+" : String(history.timeline.unreadCount)
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: MobileTheme.primaryText
+                        }
+                    }
+                }
             }
             Label {
                 Layout.fillWidth: true
@@ -507,10 +577,15 @@ ApplicationWindow {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Layout.margins: 8
+                Layout.margins: 6
+                spacing: 6
                 ScrollView {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(48, Math.min(140, editor.implicitHeight))
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
+                    Layout.preferredHeight: Math.max(48, Math.min(140, editor.contentHeight + 24))
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     TextArea {
                         id: editor
                         property bool initialized: false
@@ -526,6 +601,13 @@ ApplicationWindow {
                             }
                         }
                         placeholderText: qsTr("Message")
+                        placeholderTextColor: MobileTheme.placeholderText
+                        font.pixelSize: 16
+                        topPadding: 12
+                        bottomPadding: 12
+                        leftPadding: 12
+                        rightPadding: 12
+                        verticalAlignment: TextEdit.AlignVCenter
                         wrapMode: TextEdit.Wrap
                         enabled: window.controller.draftSupported
                         Component.onCompleted: {
@@ -540,9 +622,20 @@ ApplicationWindow {
                         }
                     }
                 }
-                Button {
-                    text: qsTr("Send")
-                    palette.button: MobileTheme.outgoingBubble
+                ToolButton {
+                    id: sendButton
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    icon.source: Qt.resolvedUrl("icons/send.svg")
+                    icon.width: 24
+                    icon.height: 24
+                    icon.color: enabled ? MobileTheme.primaryText : MobileTheme.placeholderText
+                    Accessible.name: qsTr("Send")
+                    background: Rectangle {
+                        radius: width / 2
+                        color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
+                    }
                     enabled: window.controller.canSend && window.controller.draftSupported
                              && editor.text.trim().length > 0
                     onClicked: {

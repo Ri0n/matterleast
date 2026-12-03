@@ -101,6 +101,31 @@ private slots:
         QCOMPARE(model.extent(), qreal(0));
     }
 
+    void unreadEdgeUsesServerCountAndMeasuredRows()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1000);
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        model.setUnreadState(20, QStringLiteral("980"));
+        QCOMPARE(model.unreadCount(), quint64(20));
+        QSignalSpy offset(&model, &MobileTimelineModel::offsetRequested);
+        model.jumpToUnreadOrEnd();
+        QVERIFY(!model.atTail());
+        QCOMPARE(offset.last().at(0).toReal(), qreal(980 * 82));
+        QTRY_VERIFY(source->requestedFirst <= 980 && source->requestedLast >= 980);
+        QTRY_VERIFY(model.rowCount() > 0);
+        QCOMPARE(model.unreadCount(), quint64(20));
+        model.measure(QStringLiteral("980"), 82, 360);
+        model.observeVisibleEdges();
+        QCOMPARE(model.unreadCount(), quint64(19));
+        model.resetReadObservation();
+        QCOMPARE(model.unreadCount(), quint64(20));
+        model.jumpToEnd();
+        QVERIFY(model.atTail());
+    }
+
     void failedDemandDoesNotSpin()
     {
         Storage storage;
