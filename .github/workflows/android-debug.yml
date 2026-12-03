@@ -55,9 +55,21 @@ jobs:
             echo 'Unexpected desktop dependency in APK'
             exit 1
           fi
-          mkdir -p dist
-          cp "$apk" dist/matterleast-android-arm64-debug.apk
+      # Fork PRs can validate the build but must not receive the signing key.
+      # Publish only APKs signed with the persistent project certificate.
+      - name: Sign installable Android APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          bash .github/scripts/sign-android-apk.sh \
+            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
+            dist/matterleast-android-arm64-debug.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           name: matterleast-android-arm64-debug
           path: dist/matterleast-android-arm64-debug.apk
