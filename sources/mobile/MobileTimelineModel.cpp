@@ -555,7 +555,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
             {QStringLiteral("media"), media},
             {QStringLiteral("threadAvailable"), _source->isAuthoritativeRow(index)
                 && !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
-            {QStringLiteral("replyCount"), int(qBound<qint64>(0, post->reply_count, 2147483647))},
+            {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
