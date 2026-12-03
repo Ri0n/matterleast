@@ -6,6 +6,8 @@
 #include "channel-tree/FollowingNavigation.h"
 #include <QTimer>
 #include <QUrl>
+#include <QFileInfo>
+#include <QFile>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -1003,25 +1005,93 @@ QString MobileController::draft() const
     return {};
 }
 
-bool MobileController::draftSupported() const
+QStringList MobileController::draftAttachments() const
 {
     DraftEntry entry;
-    return !_account || !_channel || !_account->drafts().findDraft(_channel->id, _rootId, entry)
-        || (entry.attachmentPaths.isEmpty() && entry.replyToPostId.isEmpty());
+    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
+        return entry.attachmentPaths;
+    return {};
+}
+
+QString MobileController::draftQuote() const
+{
+    DraftEntry entry;
+    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
+        return entry.replyToPostId;
+    return {};
+}
+
+QString MobileController::draftDestination() const
+{
+    return accountId() + QLatin1Char('/') + channelId() + QLatin1Char('/') + rootId();
+}
+
+void MobileController::updateComposerDraft(const QString& message, const QString& quote,
+                                           const QStringList& paths)
+{
+    if (_account && _channel)
+        _account->drafts().updateDraft(_channel->id, _rootId, message, quote, paths);
 }
 
 void MobileController::saveDraft(const QString& message)
 {
-    if (_account && _channel && draftSupported())
-        _account->drafts().updateDraft(_channel->id, _rootId, message, {});
+    updateComposerDraft(message, draftQuote(), draftAttachments());
+}
+
+bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& destination)
+{
+    if (!_channel || !_account || destination != draftDestination())
+        return false;
+    auto paths = draftAttachments();
+    for (const auto& url : urls) {
+        // Only durable, readable local paths are accepted here. Android
+        // document-provider URLs require an app-owned import first.
+        const QString path = url.toLocalFile();
+        const QFileInfo info(path);
+        if (!url.isLocalFile() || !info.isFile() || !info.isReadable()) {
+            setStatus(tr("This file cannot be accessed as a local attachment."));
+            return false;
+        }
+        if (!paths.contains(path))
+            paths.append(path);
+    }
+    updateComposerDraft(draft(), draftQuote(), paths);
+    setStatus({});
+    return true;
+}
+
+void MobileController::removeDraftFile(int index)
+{
+    auto paths = draftAttachments();
+    if (index < 0 || index >= paths.size())
+        return;
+    paths.removeAt(index);
+    updateComposerDraft(draft(), draftQuote(), paths);
+}
+
+void MobileController::clearDraftQuote()
+{
+    updateComposerDraft(draft(), {}, draftAttachments());
 }
 
 bool MobileController::send(const QString& message)
 {
-    if (!canSend() || message.trimmed().isEmpty() || !draftSupported())
+    if (!canSend())
         return false;
+    const auto paths = draftAttachments();
+    if (message.trimmed().isEmpty() && paths.isEmpty())
+        return false;
+    QList<PendingAttachment> attachments;
+    for (const auto& path : paths) {
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable()) {
+            setStatus(tr("Attachment is no longer readable. Draft retained."));
+            return false;
+        }
+        attachments.append(PendingAttachment{ {}, path, {} });
+    }
     auto& outbox = _account->outbox();
-    if (outbox.enqueueMessage(*_channel, message, {}, _rootId, {}, outbox.newPendingPostId()).isEmpty()) {
+    if (outbox.enqueueMessage(*_channel, message, attachments, _rootId, draftQuote(), outbox.newPendingPostId()).isEmpty()) {
         setStatus(tr("Message could not be queued. Draft retained."));
         return false;
     }
@@ -1104,6 +1174,16 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     }
     if (action == QLatin1String("thread") && _rootId.isEmpty()) {
         openThread(key);
+        return true;
+    }
+    if (action == QLatin1String("quote")) {
+        // DraftService does not keep quote-only empty drafts. The composer
+        // must already contain text or an attachment before adding a quote.
+        if (draft().isEmpty() && draftAttachments().isEmpty()) {
+            setStatus(tr("Enter a reply or attach a file before quoting."));
+            return false;
+        }
+        updateComposerDraft(draft(), key, draftAttachments());
         return true;
     }
     if (!canSend())

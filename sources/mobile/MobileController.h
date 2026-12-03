@@ -47,7 +47,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
-    Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
+    Q_PROPERTY(QStringList draftAttachments READ draftAttachments NOTIFY draftChanged)
+    Q_PROPERTY(QString draftQuote READ draftQuote NOTIFY draftChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
@@ -84,7 +85,11 @@ public:
     QString status() const { return _status; }
     bool busy() const { return _busy; }
     bool canSend() const;
-    bool draftSupported() const;
+    QStringList draftAttachments() const;
+    QString draftQuote() const;
+    Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& destination);
+    Q_INVOKABLE void removeDraftFile(int index);
+    Q_INVOKABLE void clearDraftQuote();
     quint64 avatarRevision() const { return _avatarRevision; }
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
@@ -144,6 +149,8 @@ private:
     void clearSidebar();
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
+    QString draftDestination() const;
+    void updateComposerDraft(const QString& message, const QString& quote, const QStringList& paths);
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;

@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: window
@@ -974,16 +975,64 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 8
-                visible: !window.controller.draftSupported || window.controller.status.length > 0
+                visible: window.controller.status.length > 0
                 wrapMode: Text.WordWrap
-                text: !window.controller.draftSupported
-                    ? qsTr("This draft has attachments or a quote. Edit it on desktop for now.")
-                    : window.controller.status
+                text: window.controller.status
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: window.controller.draftQuote.length > 0
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Quoted reply")
+                    color: MobileTheme.senderText
+                }
+                ToolButton { text: "×"; Accessible.name: qsTr("Remove quote"); onClicked: window.controller.clearDraftQuote() }
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(count, 3) * 40
+                visible: count > 0
+                clip: true
+                model: window.controller.draftAttachments
+                delegate: RowLayout {
+                    required property string modelData
+                    required property int index
+                    width: ListView.view.width
+                    height: 40
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 12
+                        text: modelData.split("/").pop()
+                        elide: Text.ElideMiddle
+                    }
+                    ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index) }
+                }
+            }
+            FileDialog {
+                id: attachmentPicker
+                title: qsTr("Attach files")
+                fileMode: FileDialog.OpenFiles
+                property string destination: ""
+                onAccepted: window.controller.addDraftFiles(selectedFiles, destination)
             }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.margins: 6
                 spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    text: "+"
+                    Accessible.name: qsTr("Attach files")
+                    onClicked: {
+                        attachmentPicker.destination = editor.destination
+                        attachmentPicker.open()
+                    }
+                }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -1023,7 +1072,6 @@ ApplicationWindow {
                         rightPadding: 12
                         verticalAlignment: TextEdit.AlignVCenter
                         wrapMode: TextEdit.Wrap
-                        enabled: window.controller.draftSupported
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
                             if (initialized && loadedDestination === destination
@@ -1051,8 +1099,8 @@ ApplicationWindow {
                         radius: width / 2
                         color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
                     }
-                    enabled: window.controller.canSend && window.controller.draftSupported
-                             && editor.text.trim().length > 0
+                    enabled: window.controller.canSend
+                             && (editor.text.trim().length > 0 || window.controller.draftAttachments.length > 0)
                     onClicked: {
                         if (window.controller.send(editor.text)) {
                             editor.initialized = false

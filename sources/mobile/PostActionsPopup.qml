@@ -93,6 +93,10 @@ Popup {
                     onClicked: popup.invoke("copy")
                 }
                 ActionRow {
+                    text: qsTr("Quote message")
+                    onClicked: popup.invoke("quote")
+                }
+                ActionRow {
                     visible: popup.details.thread === true
                     text: qsTr("Reply in thread")
                     icon.source: "image://sidebar-icons/thread/b7ced9"
