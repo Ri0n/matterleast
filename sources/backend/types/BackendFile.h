@@ -25,6 +25,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QSize>
 
 namespace Mattermost {
 
@@ -38,6 +39,7 @@ public:
 	QString				mimeType;
 	size_t				size;
 	QString				extension;
+    QSize               imageSize;
 };
 
 } /* namespace Mattermost */

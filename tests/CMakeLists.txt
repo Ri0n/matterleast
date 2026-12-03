@@ -106,7 +106,7 @@ if(TARGET matterleast-widgets)
 endif()
 
 # The shared attachment list drives compact presentation in both post themes
-# and interactive quotes, without loading image/video previews at 4+ files.
+# and interactive quotes, with justified grids for multiple images.
 if(TARGET matterleast-widgets)
     add_executable(post-attachment-list-compact-test
         PostAttachmentListCompactTest.cpp)
