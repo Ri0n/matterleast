@@ -75,6 +75,7 @@ public:
                             const QString& sorting);
     void showStartupError(const QString& message);
     Account* navigationAccount(const QString& accountId) const;
+    Account* navigationAccountForBackend(const Backend& source) const;
     QList<Account*> navigationAccounts() const;
     Backend* navigationBackend(const QString& accountId) const;
     bool admitsNavigationBackend(const Backend& source) const;

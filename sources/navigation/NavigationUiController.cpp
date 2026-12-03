@@ -603,7 +603,8 @@ Backend* NavigationUiController::backendForAccount(const QString& accountId) con
 
 QString NavigationUiController::accountIdForBackend(const Backend& source) const
 {
-    return channelTree ? channelTree->accountIdForBackend(&source) : QString();
+    auto* account = window.navigationAccountForBackend(source);
+    return account ? account->id() : QString();
 }
 
 QString NavigationUiController::presentationAccountId() const
@@ -2353,6 +2354,8 @@ ChatArea* NavigationUiController::activateChannel(Account& account, BackendChann
 {
     if (!mainStack || !canPresentAccount(account)
         || account.storage()->channelMembershipUnconfirmed(channel.id)) return nullptr;
+    if (!switchingTabs)
+        saveActiveTabLocation();
     const auto team = channelTree
         ? channelTree->selectChannelForAccount(channel.id, account.id()) : QString();
     return ChannelPageHost::instance(*mainStack).activate(account, channel,

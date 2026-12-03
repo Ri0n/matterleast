@@ -39,8 +39,7 @@ public:
                      QWidget* parent = nullptr,
                      Mode mode = Mode::UserSelection, Account* account = nullptr);
 
-    static UserSearchDialog* showConversationPicker(Backend& backend,
-                                                    QWidget* parent = nullptr, Account* account = nullptr);
+    static UserSearchDialog* showConversationPicker(Account& account, QWidget* parent = nullptr);
 
     static UserSearchDialog* showChannelMemberPicker(Backend& backend,
                                                       BackendChannel& channel,

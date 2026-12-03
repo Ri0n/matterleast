@@ -21,9 +21,9 @@ public:
     TeamChannelsListDialog(Backend& backend,
                            const FilterListDialogConfig& cfg,
                            BackendTeam& team,
-                           QWidget* parent, Account* account = nullptr);
+                           QWidget* parent, Account& account);
 
-    static void showForTeam(Backend& backend, BackendTeam& team, QWidget* parent, Account* account = nullptr);
+    static TeamChannelsListDialog* showForTeam(Account& account, BackendTeam& team, QWidget* parent);
 
     void addContextMenuActions(QMenu& menu, const QVariant& selectedItemData) override;
     void setItemCountLabel(uint32_t count) override;

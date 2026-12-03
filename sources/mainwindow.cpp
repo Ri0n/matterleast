@@ -136,11 +136,10 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 return;
             }
             if (category->type == QStringLiteral("direct_messages")) {
-                UserSearchDialog::showConversationPicker(*owner, this, account);
+                UserSearchDialog::showConversationPicker(*account, this);
             } else if (category->type == QStringLiteral("channels")) {
                 if (BackendTeam* team = owner->getStorage().getTeamById(teamId)) {
-                    TeamChannelsListDialog::showForTeam(
-                        *owner, *team, ui->channelList, navigationAccount(accountId));
+                    TeamChannelsListDialog::showForTeam(*account, *team, ui->channelList);
                 }
             }
         });
@@ -223,12 +222,28 @@ Backend& MainWindow::backendInstance() const
 
 Account* MainWindow::navigationAccount(const QString& accountId) const
 {
-    return ui->channelList->accountForId(accountId);
+    // Presentation ownership is independent of the sidebar's registered rows
+    // and of its temporarily selected account/team root.
+    if (accountId.isEmpty())
+        return _accountPresentations.size() == 1 ? _accountPresentations.constBegin().key() : nullptr;
+    for (auto it = _accountPresentations.cbegin(); it != _accountPresentations.cend(); ++it)
+        if (it.key()->id() == accountId)
+            return it.key();
+    return nullptr;
+}
+
+Account* MainWindow::navigationAccountForBackend(const Backend& source) const
+{
+    for (auto it = _accountPresentations.cbegin(); it != _accountPresentations.cend(); ++it)
+        if (it->session == &source && it.key()->backend() == &source)
+            return it.key();
+    return nullptr;
 }
 
 Backend* MainWindow::navigationBackend(const QString& accountId) const
 {
-    return ui->channelList->backendForAccount(accountId);
+    auto* account = navigationAccount(accountId);
+    return account ? account->backend() : nullptr;
 }
 
 QList<Account*> MainWindow::navigationAccounts() const
@@ -238,11 +253,7 @@ QList<Account*> MainWindow::navigationAccounts() const
 
 bool MainWindow::admitsNavigationBackend(const Backend& source) const
 {
-    const QString id = ui->channelList->accountIdForBackend(&source);
-    auto* account = navigationAccount(id);
-    const auto binding = _accountPresentations.constFind(account);
-    return !id.isEmpty() && binding != _accountPresentations.cend()
-        && binding->session == &source && account->backend() == &source;
+    return navigationAccountForBackend(source) != nullptr;
 }
 
 void MainWindow::observeAccount(Account& account)
@@ -1148,9 +1159,9 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
 
 void MainWindow::openDirectMessageSearch()
 {
-    if (!backendOrNull()) return;
-	UserSearchDialog::showConversationPicker(backendInstance(), this,
-        navigationAccount(ui->channelList->accountIdForBackend(backendOrNull())));
+    if (auto* source = backendOrNull())
+        if (auto* account = navigationAccountForBackend(*source))
+            UserSearchDialog::showConversationPicker(*account, this);
 }
 
 void MainWindow::createMenu()

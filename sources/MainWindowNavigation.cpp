@@ -59,11 +59,10 @@ void MainWindow::openDraftForBackend(Backend& source, const QString& channelId,
 
     beginSemanticNavigation();
     const QPointer<Backend> sourceGuard(&source);
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
     const quint64 generation = semanticNavigationGeneration;
 
     auto& navigation = NavigationUiController::instance(*this);
-    auto* account = navigationAccount(accountId);
+    auto* account = navigationAccountForBackend(source);
     auto* channel = source.getStorage().getChannelById(channelId);
     if (!account || !channel) return;
     if (rootId.isEmpty()) {
@@ -102,8 +101,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                                            bool reachedOldest, bool reachedNewest,
                                            bool preserveIfOpen)
 {
-    if (!admitsNavigationBackend(source)) return;
-    const QString accountId = ui->channelList->accountIdForBackend(&source);
+    auto* account = navigationAccountForBackend(source);
+    if (!account) return;
     const QPointer<Backend> sourceGuard(&source);
     const quint64 navigationGeneration = semanticNavigationGeneration;
     if (channelId.isEmpty()) {
@@ -134,8 +133,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     }
 
     auto& navigationUi = NavigationUiController::instance(*this);
-    auto* account = navigationAccount(accountId);
-    if (!account || account->backend() != &source || !navigationUi.canPresentAccount(*account)) return;
+    if (!navigationUi.canPresentAccount(*account)) return;
 
     // Contextual navigation first chooses the thread's parent channel tab,
     // irrespective of whether the active tab is pinned. Explicit thread-only

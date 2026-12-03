@@ -90,9 +90,10 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     showUsers();
 }
 
-UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
-                                                           QWidget* parent, Account* account)
+UserSearchDialog* UserSearchDialog::showConversationPicker(Account& account, QWidget* parent)
 {
+    auto* backend = account.backend();
+    if (!backend) return nullptr;
     FilterListDialogConfig config;
     config.title = tr("Start Conversation");
     config.description = tr(
@@ -108,7 +109,7 @@ UserSearchDialog* UserSearchDialog::showConversationPicker(Backend& backend,
     options.limit = 100;
 
     auto* dialog = new UserSearchDialog(
-        backend, config, options, {}, parent, Mode::ConversationPicker, account);
+        *backend, config, options, {}, parent, Mode::ConversationPicker, &account);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
     return dialog;
@@ -526,13 +527,15 @@ void UserSearchDialog::openSelectedConversation()
         return;
     }
 
-    if (profileAccount) profileAccount->navigation().openChannel(channelId);
-    QDialog::accept();
+    if (!profileAccount || profileAccount->backend() != &backend) return;
+    QPointer<UserSearchDialog> guard(this);
+    profileAccount->navigation().openChannel(channelId);
+    if (guard) guard->QDialog::accept();
 }
 
 void UserSearchDialog::createConversation()
 {
-    if (!discovery.active()) return;
+    if (!discovery.active() || !profileAccount || profileAccount->backend() != &backend) return;
     QStringList userIds;
     if (!selectedParticipantIds.isEmpty()) {
         userIds = selectedParticipantIds.values();
@@ -548,9 +551,10 @@ void UserSearchDialog::createConversation()
 
     QPointer<UserSearchDialog> guard(this);
     discovery.createConversation(std::move(userIds), [guard](const QString& id) {
-        if (!guard || !guard->discovery.active()) return;
-        if (guard->profileAccount) guard->profileAccount->navigation().openChannel(id);
-        guard->QDialog::accept();
+        if (!guard || !guard->discovery.active() || !guard->profileAccount
+            || guard->profileAccount->backend() != &guard->backend) return;
+        guard->profileAccount->navigation().openChannel(id);
+        if (guard) guard->QDialog::accept();
     });
 }
 

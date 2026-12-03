@@ -239,10 +239,10 @@ TeamChannelsListDialog::TeamChannelsListDialog(
     Backend& backend,
     const FilterListDialogConfig& cfg,
     BackendTeam& team,
-    QWidget* parent, Account* account)
+    QWidget* parent, Account& account)
     : FilterListDialog(parent)
     , backend(backend)
-    , account_(account)
+    , account_(&account)
     , team(team)
     , directory(backend, team)
 {
@@ -273,10 +273,11 @@ TeamChannelsListDialog::TeamChannelsListDialog(
     ui->usersCountLabel->setText(tr("Loading channels…"));
 }
 
-void TeamChannelsListDialog::showForTeam(Backend& backend,
-                                            BackendTeam& team,
-                                            QWidget* parent, Account* account)
+TeamChannelsListDialog* TeamChannelsListDialog::showForTeam(Account& account,
+                                            BackendTeam& team, QWidget* parent)
 {
+    auto* backend = account.backend();
+    if (!backend || account.storage()->getTeamById(team.id) != &team) return nullptr;
     FilterListDialogConfig dialogCfg {
         tr("Public Channels - Mattermost"),
         tr("Public Channels in team '%1':").arg(team.display_name),
@@ -285,8 +286,9 @@ void TeamChannelsListDialog::showForTeam(Backend& backend,
         QString()
     };
 
-    auto* dialog = new TeamChannelsListDialog(backend, dialogCfg, team, parent, account);
+    auto* dialog = new TeamChannelsListDialog(*backend, dialogCfg, team, parent, account);
     dialog->show();
+    return dialog;
 }
 
 void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
@@ -340,12 +342,13 @@ QWidget* TeamChannelsListDialog::createChannelRow(int index)
 
 void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
 {
-    if (!directory.active() || !channel) return;
+    if (!directory.active() || !account_ || account_->backend() != &backend || !channel) return;
     QPointer<TeamChannelsListDialog> guard(this);
     directory.openChannel(*channel, [guard](const QString& channelId) {
-        if (!guard || !guard->directory.active()) return;
-        if (guard->account_) guard->account_->navigation().openChannel(channelId);
-        guard->accept();
+        if (!guard || !guard->directory.active() || !guard->account_
+            || guard->account_->backend() != &guard->backend) return;
+        guard->account_->navigation().openChannel(channelId);
+        if (guard) guard->accept();
     });
 }
 
@@ -364,11 +367,10 @@ void TeamChannelsListDialog::openCreateChannelDialog()
         backend.createChannel(
             team, name, displayName, purpose, privateChannel,
             [guard](BackendChannel& channel) {
-                if (!guard || !guard->directory.active()) {
-                    return;
-                }
-                if (guard->account_) guard->account_->navigation().openChannel(channel.id);
-                guard->accept();
+                if (!guard || !guard->directory.active() || !guard->account_
+                    || guard->account_->backend() != &guard->backend) return;
+                guard->account_->navigation().openChannel(channel.id);
+                if (guard) guard->accept();
             });
     });
     dialog->show();
