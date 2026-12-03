@@ -118,12 +118,61 @@ private slots:
         QTRY_VERIFY(model.rowCount() > 0);
         QCOMPARE(model.unreadCount(), quint64(20));
         model.measure(QStringLiteral("980"), 82, 360);
-        model.observeVisibleEdges();
+        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        model.observeVisibleEdges(false);
+        QCOMPARE(observations.size(), 0);
+        QCOMPARE(model.unreadCount(), quint64(20));
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 1);
+        QCOMPARE(observations.last().at(0).toString(), QStringLiteral("980"));
+        QCOMPARE(observations.last().at(1).toBool(), false);
         QCOMPARE(model.unreadCount(), quint64(19));
         model.resetReadObservation();
         QCOMPARE(model.unreadCount(), quint64(20));
         model.jumpToEnd();
         QVERIFY(model.atTail());
+    }
+
+    void readTailRequiresResidentMeasuredLowerEdge()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.setUnreadState(5, QStringLiteral("995"));
+        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 0);
+        model.measure(QStringLiteral("999"), 900, 360);
+        QCoreApplication::processEvents();
+        model.setViewport(model.extent() - 900, 410, 360);
+        QCoreApplication::processEvents();
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 0);
+        model.jumpToEnd();
+        QCoreApplication::processEvents();
+        model.observeVisibleEdges(false);
+        QCOMPARE(observations.size(), 0);
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 1);
+        QCOMPARE(observations.last().at(0).toString(), QStringLiteral("999"));
+        QVERIFY(observations.last().at(1).toBool());
+        model.resetReadObservation(QStringLiteral("999"));
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 1);
+        model.setViewport(0, 410, 360);
+        QCoreApplication::processEvents();
+        model.observeVisibleEdges(true);
+        model.jumpToEnd();
+        QCoreApplication::processEvents();
+        model.observeVisibleEdges(true);
+        // A retained numeric height is not proof that the new delegate was laid out.
+        QCOMPARE(observations.size(), 1);
+        model.measure(QStringLiteral("999"), 900, 360);
+        QCoreApplication::processEvents();
+        model.observeVisibleEdges(true);
+        QCOMPARE(observations.size(), 2);
     }
 
     void failedDemandDoesNotSpin()

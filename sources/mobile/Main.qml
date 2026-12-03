@@ -790,7 +790,9 @@ ApplicationWindow {
                     id: history
                     anchors.fill: parent
                     timeline: window.controller.timeline
-                    observeReads: window.active && Qt.application.state === Qt.ApplicationActive
+                    observeReads: window.chatVisible && window.active && window.controller.canSend
+                                  && Qt.application.state === Qt.ApplicationActive
+                                  && window.activeBackPopup === null
                     rowDelegate: MessageBubble {
                         id: messageBubble
                         required property string rowKey
@@ -816,6 +818,7 @@ ApplicationWindow {
                         onImplicitHeightChanged: reportHeight()
                         onWidthChanged: reportHeight()
                         onRowKeyChanged: reportHeight()
+                        onRowDataChanged: reportHeight()
                         Component.onCompleted: reportHeight()
                     }
                 }

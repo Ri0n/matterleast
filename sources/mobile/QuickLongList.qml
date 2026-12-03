@@ -31,8 +31,8 @@ Flickable {
         id: readTimer
         interval: 120
         onTriggered: {
-            if (viewport.observeReads)
-                viewport.timeline.observeVisibleEdges()
+            viewport.timeline.observeVisibleEdges(viewport.observeReads && viewport.visible
+                                                  && !viewport.moving)
         }
     }
     // Sources with an unknown oldest boundary need the same automatic
@@ -41,6 +41,8 @@ Flickable {
         if (atYBeginning && timeline.canLoadEarlier)
             timeline.loadEarlier()
     }
+    onMovementEnded: { if (observeReads) readTimer.restart() }
+    onVisibleChanged: { if (visible && observeReads) readTimer.restart() }
     onContentYChanged: syncViewport()
     onHeightChanged: syncViewport()
     onWidthChanged: syncViewport()
@@ -60,6 +62,18 @@ Flickable {
                 readTimer.restart()
         }
         function onRowsInserted() {
+            if (viewport.observeReads)
+                readTimer.restart()
+        }
+        function onDataChanged() {
+            if (viewport.observeReads)
+                readTimer.restart()
+        }
+        function onResidentMeasurementChanged() {
+            if (viewport.observeReads)
+                readTimer.restart()
+        }
+        function onEdgeChanged() {
             if (viewport.observeReads)
                 readTimer.restart()
         }

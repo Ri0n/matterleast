@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QVariantMap>
 #include <QVector>
+#include <QHash>
+#include "chat-area/ManualUnreadVisibilityGate.h"
 #include <map>
 #include "backend/PostResidencyLease.h"
 
@@ -36,7 +38,7 @@ public:
     bool atTail() const { return _tail; }
     quint64 unreadCount() const;
     void setUnreadState(quint64 count, const QString& firstUnreadId);
-    void resetReadObservation();
+    void resetReadObservation(const QString& manualUnreadPostId = {});
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
     void contentChanged();
@@ -44,7 +46,7 @@ public:
     Q_INVOKABLE void measure(const QString& key, qreal height, qreal width);
     Q_INVOKABLE void jumpToEnd();
     Q_INVOKABLE void jumpToUnreadOrEnd();
-    Q_INVOKABLE void observeVisibleEdges();
+    Q_INVOKABLE void observeVisibleEdges(bool active);
     Q_INVOKABLE void loadEarlier();
     Q_INVOKABLE void retryDemand();
 
@@ -52,6 +54,8 @@ signals:
     void extentChanged();
     void edgeChanged();
     void offsetRequested(qreal offset);
+    void residentMeasurementChanged();
+    void visiblePostObserved(const QString& postId, bool authoritativeTail);
 
 private:
     struct Row {
@@ -70,6 +74,7 @@ private:
     bool atEnd() const;
     LongListCore::Range desiredRange() const;
     QVariantMap payloadAt(int index) const;
+    bool lowerEdgeVisible(const QString& key, int index) const;
 
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
@@ -84,6 +89,9 @@ private:
     QString _firstUnreadId;
     QString _observedReadId;
     quint64 _observedReadAt = 0;
+    bool _observedTail = false;
+    ManualUnreadVisibilityGate _manualUnreadGate;
+    QHash<QString, int> _residentMeasurements;
     bool _earlierPending = false;
     bool _refreshScheduled = false;
     bool _requestPending = false;

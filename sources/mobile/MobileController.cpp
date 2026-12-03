@@ -476,16 +476,33 @@ void MobileController::openChannel(const QString& id)
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
     connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
     connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
-    _timeline.setSource(_account->createPostSource(*channel, {}, _timeline), &_account->posts());
+    auto* source = _account->createPostSource(*channel, {}, _timeline);
+    _timeline.setSource(source, &_account->posts());
+    connect(&_timeline, &MobileTimelineModel::visiblePostObserved, _channelContext,
+        [this, source](const QString& postId, bool tail) {
+            if (!canSend() || !source)
+                return;
+            const int index = source->indexOfPost(postId);
+            if (index < 0 || !source->isAuthoritativeRow(index)
+                || !source->isPostPositionAuthoritative(postId))
+                return;
+            const auto* post = source->postAt(index);
+            if (!post)
+                return;
+            // The shared account model, not the Quick view, decides whether
+            // the channel/CRT unread domain can be acknowledged.
+            _account->following().observeVisiblePost(_account->conversations(),
+                *_channel, {}, *post, tail && index == source->authoritativeItemCount() - 1, true);
+        });
     auto& conversations = _account->conversations();
     connect(&conversations, &ConversationsManager::channelActivityChanged, _channelContext,
         [this, id](const QString& changed) { if (changed == id) refreshUnreadEdge(); });
     connect(&conversations, &ConversationsManager::channelActivityReset, _channelContext,
         [this] { refreshUnreadEdge(); });
     connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
-        [this, id](const QString& changed, const QString&) {
+        [this, id](const QString& changed, const QString& postId) {
             if (changed == id) {
-                _timeline.resetReadObservation();
+                _timeline.resetReadObservation(postId);
                 refreshUnreadEdge();
             }
         });

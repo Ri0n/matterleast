@@ -3,6 +3,7 @@
 #include "MobileTimelineModel.h"
 
 #include <QTimer>
+#include <algorithm>
 #include <QtMath>
 #include <QSet>
 #include "backend/PostRepository.h"
@@ -67,6 +68,9 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _firstUnreadId.clear();
     _observedReadId.clear();
     _observedReadAt = 0;
+    _observedTail = false;
+    _manualUnreadGate.clear();
+    _residentMeasurements.clear();
     _tail = true;
     _offset = 0;
     resetGeometry();
@@ -109,6 +113,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
                 for (int row = 0; row < _rows.size(); ++row) {
                     if (_rows[row].key != pending)
                         continue;
+                    _residentMeasurements.remove(pending);
                     _rows[row].key = confirmed;
                     _rows[row].payload = payloadAt(index);
                     emit dataChanged(this->index(row), this->index(row), {KeyRole, PayloadRole});
@@ -197,8 +202,10 @@ void MobileTimelineModel::setViewport(qreal offset, qreal height, qreal width)
     const auto anchor = _geometry.captureAnchor(_offset, atEnd());
     const bool resized = nextHeight != _height || nextWidth != _width;
     if (resized) {
-        if (nextWidth != _width)
+        if (nextWidth != _width) {
+            _residentMeasurements.clear();
             resetGeometry();
+        }
         _height = nextHeight;
         _width = nextWidth;
         _geometry.invalidateViewportSync();
@@ -219,11 +226,17 @@ void MobileTimelineModel::measure(const QString& key, qreal height, qreal width)
     if (!_source || !qIsFinite(height) || height <= 0 || qRound(width) != _width)
         return;
     const int index = _source->indexOfPost(key);
-    if (index < 0)
+    if (index < 0 || std::none_of(_rows.cbegin(), _rows.cend(),
+            [&key](const Row& row) { return row.key == key; }))
         return;
+    const int measured = qCeil(qBound<qreal>(1, height, 1000000));
+    const bool changed = _residentMeasurements.value(key, 0) != measured;
+    _residentMeasurements.insert(key, measured);
     const auto anchor = _geometry.captureAnchor(_offset, atEnd());
-    if (_geometry.measureHeight(index, qRound(qBound<qreal>(1, height, 1000000))))
+    if (_geometry.measureHeight(index, measured))
         publishGeometry(anchor);
+    if (changed)
+        emit residentMeasurementChanged();
 }
 
 void MobileTimelineModel::jumpToEnd()
@@ -246,10 +259,14 @@ void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnre
     emit edgeChanged();
 }
 
-void MobileTimelineModel::resetReadObservation()
+void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId)
 {
     _observedReadId.clear();
     _observedReadAt = 0;
+    _observedTail = false;
+    const int index = _source ? _source->indexOfPost(manualUnreadPostId) : -1;
+    _manualUnreadGate.markUnread(manualUnreadPostId,
+                                  index >= 0 && lowerEdgeVisible(manualUnreadPostId, index));
     emit edgeChanged();
 }
 
@@ -275,31 +292,73 @@ void MobileTimelineModel::jumpToUnreadOrEnd()
     jumpToEnd();
 }
 
-void MobileTimelineModel::observeVisibleEdges()
+bool MobileTimelineModel::lowerEdgeVisible(const QString& key, int index) const
 {
-    if (!_source || _height <= 0)
+    if (!_source || index < 0 || index >= _geometry.size()
+        || !_source->isAvailable(index) || !_geometry.isMeasured(index)
+        || _residentMeasurements.value(key, 0) != _geometry.value(index))
+        return false;
+    const auto top = _geometry.prefixHeight(index);
+    // A geometry transaction can publish the new offset before the delegate
+    // positions are reconciled. Do not read from that intermediate state.
+    const auto row = std::find_if(_rows.cbegin(), _rows.cend(),
+        [&key](const Row& item) { return item.key == key; });
+    return row != _rows.cend() && row->top == top
+        && (LongListCore::visibility(top - _offset, _geometry.value(index), _height)
+            & LongListCore::Bottom);
+}
+
+void MobileTimelineModel::observeVisibleEdges(bool active)
+{
+    if (!active || !_source || _height <= 0)
         return;
-    const auto visible = _geometry.visibleRange(_offset, _height);
-    if (!visible.isValid())
+    QVector<int> indices;
+    indices.reserve(_rows.size());
+    for (const auto& row : _rows) {
+        const int index = _source->indexOfPost(row.key);
+        if (index >= 0)
+            indices.append(index);
+    }
+    int index = -1;
+    const BackendPost* newest = _source->newestAuthoritativePost(indices,
+        [this](int row) {
+            const auto id = _source->postIdAt(row);
+            return _source->isPostPositionAuthoritative(id) && lowerEdgeVisible(id, row);
+        }, index);
+    if (_manualUnreadGate.active()) {
+        const auto id = _manualUnreadGate.postId();
+        const int markerIndex = _source->indexOfPost(id);
+        const auto* marker = markerIndex >= 0 ? _source->postAt(markerIndex) : nullptr;
+        const auto position = [](const BackendPost* post) -> ManualUnreadVisibilityGate::Position {
+            return post ? ManualUnreadVisibilityGate::Position{post->id, post->create_at}
+                        : ManualUnreadVisibilityGate::Position{};
+        };
+        const auto observation = _manualUnreadGate.observe(
+            lowerEdgeVisible(id, markerIndex), position(marker), position(newest));
+        if (observation.blocked)
+            return;
+        const int highIndex = _source->indexOfPost(observation.highWaterPostId);
+        const auto* high = highIndex >= 0 && _source->isAuthoritativeRow(highIndex)
+            ? _source->postAt(highIndex) : nullptr;
+        if (high && _source->isPostPositionAuthoritative(high->id)
+            && (!newest || AbstractPostSource::isPostChronologicallyAfter(*high, *newest))) {
+            newest = high;
+            index = highIndex;
+        }
+    }
+    if (!newest)
         return;
-    // Only concrete, measured lower edges count. Estimated sparse rows and
-    // outbox rows cannot advance the local read cursor.
-    const BackendPost* newest = nullptr;
-    for (int index = visible.first; index <= visible.last; ++index) {
-        if (!_source->isAuthoritativeRow(index) || !_geometry.isMeasured(index)
-            || !_source->isAvailable(index) || _geometry.prefixHeight(index + 1) > _offset + _height)
-            continue;
-        const auto* post = _source->postAt(index);
-        if (post && _source->isPostPositionAuthoritative(post->id)
-            && (!newest || AbstractPostSource::isPostChronologicallyAfter(*post, *newest)))
-            newest = post;
-    }
-    if (newest && (newest->create_at > _observedReadAt
-        || (newest->create_at == _observedReadAt && newest->id > _observedReadId))) {
-        _observedReadAt = newest->create_at;
-        _observedReadId = newest->id;
-        emit edgeChanged();
-    }
+    const bool tail = index == _source->authoritativeItemCount() - 1;
+    const bool advances = newest->create_at > _observedReadAt
+        || (newest->create_at == _observedReadAt && newest->id > _observedReadId);
+    if (!advances && !(tail && !_observedTail && newest->id == _observedReadId))
+        return;
+    _observedReadAt = newest->create_at;
+    _observedReadId = newest->id;
+    _observedTail = tail;
+    const auto id = _observedReadId;
+    emit edgeChanged();
+    emit visiblePostObserved(id, tail);
 }
 
 void MobileTimelineModel::loadEarlier()
@@ -439,6 +498,7 @@ void MobileTimelineModel::reconcile(const QVector<Row>& next)
     for (int i = int(_rows.size()) - 1; i >= 0; --i) {
         if (wanted.contains(_rows.at(i).key))
             continue;
+        _residentMeasurements.remove(_rows.at(i).key);
         beginRemoveRows({}, i, i);
         _rows.removeAt(i);
         endRemoveRows();
@@ -462,8 +522,10 @@ void MobileTimelineModel::reconcile(const QVector<Row>& next)
         QList<int> roles;
         if (_rows[i].top != row.top)
             roles.append(TopRole);
-        if (_rows[i].payload != row.payload)
+        if (_rows[i].payload != row.payload) {
+            _residentMeasurements.remove(row.key);
             roles.append(PayloadRole);
+        }
         _rows[i] = row;
         if (!roles.isEmpty())
             emit dataChanged(index(i), index(i), roles);
