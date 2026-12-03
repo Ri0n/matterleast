@@ -73,8 +73,13 @@ Item {
         TapHandler {
             acceptedButtons: Qt.LeftButton
             gesturePolicy: TapHandler.DragThreshold
-            onLongPressed: root.actionsRequested()
-            onTapped: root.activated()
+            property bool held: false
+            onPressedChanged: if (pressed) held = false
+            onLongPressed: {
+                held = true
+                root.actionsRequested()
+            }
+            onTapped: if (!held) root.activated()
         }
         Column {
             id: content

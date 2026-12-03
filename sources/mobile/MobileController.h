@@ -16,6 +16,7 @@
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
+#include "channel-tree/SidebarQueueSources.h"
 
 namespace Mattermost {
 
@@ -29,6 +30,11 @@ class MobileController final : public QObject
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
     Q_PROPERTY(QAbstractItemModel* collection READ collection CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* queue READ queue CONSTANT)
+    Q_PROPERTY(int queueMode READ queueMode NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadFollowing READ unreadFollowing NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadChannels READ unreadChannels NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
@@ -56,6 +62,14 @@ public:
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     QAbstractItemModel* collection() { return &_collection; }
+    QAbstractItemModel* queue() { return &_queueModel; }
+    int queueMode() const { return _queueMode; }
+    bool unreadFollowing() const { return _unreadFilters.following; }
+    bool unreadChannels() const { return _unreadFilters.channels; }
+    bool unreadMuted() const { return _unreadFilters.muted; }
+    Q_INVOKABLE void setQueueMode(int mode);
+    Q_INVOKABLE void setUnreadFilters(bool following, bool channels, bool muted);
+    Q_INVOKABLE void activateQueueEntry(const QString& channel, const QString& thread);
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
@@ -109,6 +123,7 @@ signals:
     void draftChanged();
     void avatarsChanged();
     void typingChanged();
+    void queueChanged();
     void postEditFinished(const QString& key, const QString& context, bool success);
 
 private:
@@ -116,6 +131,9 @@ private:
     void bindAccount(Account* account);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
+    void scheduleQueueRefresh();
+    void refreshQueue();
+    void cancelQueueNavigation();
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
@@ -132,6 +150,13 @@ private:
     SidebarChannelSources _sidebar;
     MobileTimelineModel _timeline;
     MobileCollectionModel _collection;
+    SidebarTreeModel _queueModel;
+    SidebarQueueSources _queueSources;
+    UnreadViewFilters _unreadFilters;
+    int _queueMode = 0;
+    bool _queueRefreshScheduled = false;
+    QString _queueTargetChannel;
+    quint64 _queueGeneration = 0;
     QString _collectionTarget;
     QString _collectionDraftRoot;
     QPointer<Account> _account;

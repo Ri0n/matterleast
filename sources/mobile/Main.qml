@@ -562,17 +562,33 @@ ApplicationWindow {
     Component {
         id: channelPage
         ColumnLayout {
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 6
+                spacing: 4
+                Repeater {
+                    model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
+                    delegate: Button {
+                        required property int index
+                        required property string modelData
+                        Layout.fillWidth: true
+                        text: modelData
+                        highlighted: window.controller.queueMode === index
+                        onClicked: window.controller.setQueueMode(index)
+                    }
+                }
+            }
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 12
-                visible: window.controller.sidebarEmpty
+                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
                 text: qsTr("Waiting for conversations. If needed, sign in again.")
                 wrapMode: Text.WordWrap
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Sign in again")
-                visible: window.controller.sidebarEmpty
+                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
                 onClicked: window.showLogin = true
             }
             Label {
@@ -586,11 +602,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.leftMargin: 8
                 Layout.rightMargin: 8
+                visible: window.controller.queueMode === 0
                 text: qsTr("Search messages")
                 onClicked: window.controller.openCollection(4)
             }
             TextField {
                 id: conversationSearch
+                visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 0
@@ -619,6 +637,7 @@ ApplicationWindow {
             }
             TreeView {
                 id: tree
+                visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -813,6 +832,12 @@ ApplicationWindow {
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
+            }
+            QueuePage {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: window.controller.queueMode !== 0
+                controller: window.controller
             }
         }
     }

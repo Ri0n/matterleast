@@ -107,8 +107,11 @@ void MobileCollectionModel::open(Account& account, Mode mode)
     }
     connect(&account, &Account::sessionChanged, _connections.get(),
             [this](Backend* session) { bindSession(session); });
+    // The first bind already requests the first network page. Do not reset
+    // and issue a duplicate request while the same page is in flight.
     bindSession(account.backend());
-    refresh();
+    if (_mode == Drafts)
+        refresh();
 }
 
 void MobileCollectionModel::bindSession(Backend* session)

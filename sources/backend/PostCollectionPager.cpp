@@ -70,8 +70,11 @@ void PostCollectionPager::appendBuffered()
         _buffer.clear();
         _bufferOffset = 0;
     }
+    const QPointer<PostCollectionPager> guard(this);
+    const auto generation = _generation;
     appendPage(page);
-    emit changed();
+    if (guard && guard->_generation == generation)
+        emit changed();
 }
 
 void PostCollectionPager::loadNext(Kind kind, const QString& teamId, const QString& terms)

@@ -3,6 +3,7 @@
 #include "MobileController.h"
 
 #include "channel-tree/SidebarItem.h"
+#include "channel-tree/FollowingNavigation.h"
 #include <QTimer>
 #include <QUrl>
 
@@ -33,7 +34,10 @@
 
 namespace Mattermost {
 
-MobileController::MobileController(AccountManager& manager) : _manager(manager)
+MobileController::MobileController(AccountManager& manager)
+    : _manager(manager)
+    , _queueSources(nullptr, _queueModel, [this] { scheduleQueueRefresh(); },
+        [this](const QString&, const BackendUser&) { ++_avatarRevision; emit avatarsChanged(); })
 {
     _readCheckpointTimer.setSingleShot(true);
     _readCheckpointTimer.setInterval(1000);
@@ -77,8 +81,15 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelActivityChanged, this,
-        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
-    connect(&_sidebar, &SidebarChannelSources::channelActivityReset, this, catalogChanged);
+        [this, catalogChanged](const QString& id, const QString&) {
+            catalogChanged(id);
+            scheduleQueueRefresh();
+        });
+    connect(&_sidebar, &SidebarChannelSources::channelActivityReset, this,
+        [this, catalogChanged](const QString& id) {
+            catalogChanged(id);
+            scheduleQueueRefresh();
+        });
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
         [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
@@ -121,6 +132,7 @@ MobileController::~MobileController()
 {
     closeChannel();
     closeCollection();
+    _queueSources.setAccounts({});
     delete _accountContext;
 }
 
@@ -323,6 +335,8 @@ void MobileController::bindAccount(Account* account)
         return;
     closeChannel();
     closeCollection();
+    cancelQueueNavigation();
+    _queueSources.setAccounts({});
     clearSidebar();
     if (_account) {
         _account->conversations().setConversationSearchTerm({});
@@ -334,21 +348,28 @@ void MobileController::bindAccount(Account* account)
     if (account) {
         _accountContext = new QObject(this);
         _sidebar.watchAccount(*account);
+        _queueSources.setAccounts({{account->id(), account}});
         connect(&account->navigation(), &AppNavigationService::channelRequested, _accountContext,
             [this](const QString& channel, const QString& post, const QString& root,
                    const QStringList& ids, bool oldest, bool newest, bool) {
-                if (_collectionTarget.isEmpty() || post != _collectionTarget || !_account
-                    || _collection.mode() == MobileCollectionModel::None)
+                if (!_account)
                     return;
-                const auto draftRoot = _collectionDraftRoot;
+                const bool collectionRequest = !_collectionTarget.isEmpty() && post == _collectionTarget
+                    && _collection.mode() != MobileCollectionModel::None;
+                const bool queueRequest = !_queueTargetChannel.isEmpty() && channel == _queueTargetChannel;
+                if (!collectionRequest && !queueRequest)
+                    return;
+                const auto draftRoot = collectionRequest ? _collectionDraftRoot : QString();
                 _collectionTarget.clear();
                 _collectionDraftRoot.clear();
+                _queueTargetChannel.clear();
+                ++_queueGeneration;
                 if (!draftRoot.isEmpty()) {
                     openConversation(channel, draftRoot);
                     return;
                 }
-                openConversation(channel, root, false);
-                if (channelId() != channel || _rootId != root || !_timeline.source())
+                openConversation(channel, root, post.isEmpty());
+                if (post.isEmpty() || channelId() != channel || _rootId != root || !_timeline.source())
                     return;
                 cancelViewportRestore();
                 const NavigationTabsModel::ViewportAnchor anchor{post, false, 0};
@@ -388,17 +409,22 @@ void MobileController::bindAccount(Account* account)
         connect(account, &Account::retainedDataClearing, _accountContext, [this] {
             closeChannel(false);
             closeCollection();
+            cancelQueueNavigation();
+            scheduleQueueRefresh();
             clearSidebar();
         });
         connect(account, &QObject::destroyed, _accountContext, [this] {
             closeChannel(false);
             closeCollection();
+            cancelQueueNavigation();
+            _queueSources.setAccounts({});
             _account.clear();
             clearSidebar();
             emit accountChanged();
         });
     }
     refreshChannels();
+    refreshQueue();
     emit accountChanged();
 }
 
@@ -537,6 +563,7 @@ void MobileController::activateSidebar(const QModelIndex& index)
 
 void MobileController::openChannel(const QString& id)
 {
+    cancelQueueNavigation();
     openConversation(id, {});
 }
 
@@ -558,11 +585,14 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     PostResidencyLease rootLease;
     if (!rootId.isEmpty()) {
         const auto* root = channel->postIdToPost.value(rootId, nullptr);
-        if (!root || !root->root_id.isEmpty() || root->isDeleted || root->hidden)
+        if (root && (!root->root_id.isEmpty() || root->isDeleted || root->hidden))
             return;
-        // The old channel projection may hold the root's last residency lease.
-        // Bridge ownership until ThreadPostSource acquires its own root lease.
-        rootLease = _account->posts().leasePost(*root);
+        if (!root && !_account->posts().online())
+            return;
+        // A cold thread uses ThreadPostSource's existing root bootstrap.
+        // For resident roots bridge the lease during the source transition.
+        if (root)
+            rootLease = _account->posts().leasePost(*root);
     }
     closeChannel();
     _channel = channel;
@@ -806,6 +836,7 @@ void MobileController::openCollection(int mode)
     if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
         return;
     closeChannel();
+    cancelQueueNavigation();
     closeCollection();
     _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode));
     setStatus({});
@@ -813,9 +844,10 @@ void MobileController::openCollection(int mode)
 
 void MobileController::closeCollection()
 {
+    const bool pending = !_collectionTarget.isEmpty();
     _collectionTarget.clear();
     _collectionDraftRoot.clear();
-    if (_account)
+    if (_account && pending)
         _account->navigation().cancelPendingNavigation();
     if (_collection.mode() != MobileCollectionModel::None)
         _collection.clear();
@@ -860,8 +892,98 @@ bool MobileController::removeSavedEntry(const QString& key)
         && _collection.removeSaved(key);
 }
 
+void MobileController::setQueueMode(int mode)
+{
+    if (mode < 0 || mode > 2 || _queueMode == mode)
+        return;
+    cancelQueueNavigation();
+    _queueMode = mode;
+    if (_queueMode)
+        _queueSources.refreshThreads();
+    refreshQueue();
+    emit queueChanged();
+}
+
+void MobileController::setUnreadFilters(bool following, bool channels, bool muted)
+{
+    _unreadFilters = {following, channels, muted};
+    refreshQueue();
+    emit queueChanged();
+}
+
+void MobileController::scheduleQueueRefresh()
+{
+    if (_queueRefreshScheduled)
+        return;
+    _queueRefreshScheduled = true;
+    QTimer::singleShot(0, this, [this] {
+        _queueRefreshScheduled = false;
+        refreshQueue();
+    });
+}
+
+void MobileController::refreshQueue()
+{
+    if (!_queueMode || !_account) {
+        _queueSources.reconcile({});
+        return;
+    }
+    const auto projection = _queueMode == 2
+        ? _queueSources.projectAttention({}, nullptr)
+        : _queueSources.projectUnread(_unreadFilters, {}, nullptr);
+    _queueSources.reconcile(projection);
+}
+
+void MobileController::cancelQueueNavigation()
+{
+    ++_queueGeneration;
+    if (!_queueTargetChannel.isEmpty() && _account)
+        _account->navigation().cancelPendingNavigation();
+    _queueTargetChannel.clear();
+}
+
+void MobileController::activateQueueEntry(const QString& channel, const QString& thread)
+{
+    if (!_account || !_queueMode || channel.isEmpty())
+        return;
+    bool present = false;
+    for (int i = 0; i < _queueModel.rowCount(); ++i) {
+        const auto index = _queueModel.index(i, 0);
+        if (index.data(SidebarItem::AccountIdRole).toString() == accountId()
+            && index.data(SidebarItem::ChannelIdRole).toString() == channel
+            && index.data(SidebarItem::ThreadIdRole).toString() == thread) {
+            present = true;
+            break;
+        }
+    }
+    if (!present)
+        return;
+    const auto* modelEntry = _account->following().findEntry(channel, thread);
+    FollowingModel::Entry entry;
+    if (modelEntry)
+        entry = *modelEntry;
+    else {
+        if (!thread.isEmpty())
+            return;
+        entry.channelId = channel;
+    }
+    cancelQueueNavigation();
+    _queueTargetChannel = channel;
+    const auto generation = ++_queueGeneration;
+    if (entry.isThread()) {
+        openFollowingThread(*_account, entry);
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    openFollowingConversation(*_account, _account->backend(), entry, modelEntry != nullptr,
+        channelId(), [guard, generation] {
+            return guard && guard->_queueGeneration == generation && guard->_queueMode != 0;
+        });
+}
+
 void MobileController::back()
 {
+    cancelQueueNavigation();
     setStatus({});
     if (_channel && !_rootId.isEmpty())
         openChannel(channelId());
