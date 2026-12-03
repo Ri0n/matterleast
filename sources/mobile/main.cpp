@@ -20,6 +20,8 @@
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
+#include "MobileMarkdown.h"
+#include <QTextDocument>
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -182,6 +184,22 @@ int main(int argc, char** argv)
                                              nullptr, QSize(72, 72)).isNull())
                 return 1;
         }
+        // Exercise the same adapter that renders live bubbles, including
+        // safe image fallback and rejection of unsafe URL schemes.
+        Mattermost::MobileMarkdown markdown;
+        const QString html = markdown.render(
+            QStringLiteral("**Bold** [Link](https://example.com)\n![Secret](file:///private.png)"),
+            app.font(), QColor(Qt::white), QColor(Qt::cyan));
+        QTextDocument rendered;
+        rendered.setHtml(html);
+        if (!rendered.toPlainText().contains(QStringLiteral("Bold Link"))
+            || html.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
+            || !html.contains(QStringLiteral("https://example.com"))
+            || markdown.openLink(QStringLiteral("file:///private.png")))
+            return 1;
+        auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
+        if (!backShortcut)
+            return 1;
         // A fresh profile must open the login form without manual navigation.
         if (controller.hasAccounts() || !window->property("loginVisible").toBool())
             return 1;
@@ -245,7 +263,14 @@ int main(int argc, char** argv)
                     return;
                 }
                 window->setProperty("showPreview", false);
-                controller.back();
+                // Exercise the window-level Back shortcut wiring. Platform
+                // gesture delivery itself still requires an Android device.
+                if (!backShortcut->property("enabled").toBool()
+                    || !QMetaObject::invokeMethod(backShortcut, "activated")
+                    || !controller.accountId().isEmpty()) {
+                    app.exit(1);
+                    return;
+                }
                 if (!window->findChild<QQuickItem*>(QStringLiteral("serversPage"))) {
                     app.exit(1);
                     return;

@@ -1,0 +1,26 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QObject>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+namespace Mattermost {
+
+// Thin Quick adapter to the shared desktop renderer. No parsing rules here.
+class MobileMarkdown final : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    using QObject::QObject;
+    Q_INVOKABLE QString render(const QString& message, const QFont& font,
+                               const QColor& textColor, const QColor& linkColor) const;
+    Q_INVOKABLE bool openLink(const QString& link) const;
+};
+
+} // namespace Mattermost

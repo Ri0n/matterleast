@@ -6,6 +6,7 @@ qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
+    SOURCES MobileMarkdown.h MobileMarkdown.cpp
     QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml ChatBackground.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
@@ -17,7 +18,8 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
     FILES "${_sidebar_icon_dir}/bookmark.svg" "${_sidebar_icon_dir}/edit.svg"
           "${_sidebar_icon_dir}/heart-filled.svg" "${_sidebar_icon_dir}/burger_icon.svg"
           "${_sidebar_icon_dir}/add.svg" "${_sidebar_icon_dir}/menu-power.svg"
-          "${_sidebar_icon_dir}/menu-settings.svg")
+          "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
+          "${_sidebar_icon_dir}/bell.svg")
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick)
 set_target_properties(matterleast-mobile PROPERTIES

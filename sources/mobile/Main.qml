@@ -31,6 +31,16 @@ ApplicationWindow {
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
     readonly property bool chatVisible: catalogReady && !loginVisible && !showPreview
                                         && controller.channelId.length > 0
+    property var activeBackPopup: null
+    function handleBack() {
+        if (Qt.inputMethod.visible) {
+            Qt.inputMethod.hide()
+        } else if (activeBackPopup && activeBackPopup.opened) {
+            activeBackPopup.close()
+        } else if (!controller.busy && backAvailable()) {
+            goBack()
+        }
+    }
     function goBack() {
         if (showPreview)
             showPreview = false
@@ -89,18 +99,60 @@ ApplicationWindow {
                 onClicked: conversationMenu.open()
                 Menu {
                     id: conversationMenu
+                    objectName: "conversationActionsMenu"
+                    popupType: Popup.Item
+                    width: Math.min(280, window.width - 24)
                     x: conversationMenuButton.width - width
-                    y: conversationMenuButton.height
+                    y: conversationMenuButton.height + 4
+                    padding: 6
+                    margins: 8
+                    background: Rectangle {
+                        radius: 12
+                        color: MobileTheme.surface
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onOpened: window.activeBackPopup = conversationMenu
+                    onClosed: {
+                        if (window.activeBackPopup === conversationMenu)
+                            window.activeBackPopup = null
+                    }
                     MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/copy.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+                        text: qsTr("Copy reference")
+                        enabled: window.controller.canCopyChannelReference
+                        onTriggered: window.controller.copyChannelReference()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/bell.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
                         text: window.controller.channelMuted ? qsTr("Unmute conversation")
                                                               : qsTr("Mute conversation")
                         enabled: window.controller.canSend
                         onTriggered: window.controller.toggleChannelMuted()
-                    }
-                    MenuItem {
-                        text: qsTr("Copy reference")
-                        enabled: window.controller.canCopyChannelReference
-                        onTriggered: window.controller.copyChannelReference()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
                     }
                 }
             }
@@ -138,9 +190,16 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "Escape"
-        enabled: window.backAvailable() && !window.controller.busy
-        onActivated: window.goBack()
+        objectName: "navigationBackShortcut"
+        // Qt 6.12 no longer sends a close event for Android system Back.
+        // Do not use StandardKey.Back: it also matches keyboard Backspace.
+        sequences: ["Back", "Escape"]
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: window.backAvailable() || window.controller.busy
+                 || (window.activeBackPopup !== null && window.activeBackPopup.opened)
+                 || Qt.inputMethod.visible
+        onActivated: window.handleBack()
     }
     onClosing: function(close) {
         if (window.controller.busy) {
@@ -365,6 +424,11 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: MobileTheme.secondaryText
                     }
+                }
+                onOpened: window.activeBackPopup = serverSettings
+                onClosed: {
+                    if (window.activeBackPopup === serverSettings)
+                        window.activeBackPopup = null
                 }
                 onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
             }

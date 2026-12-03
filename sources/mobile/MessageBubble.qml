@@ -79,11 +79,15 @@ Item {
             }
             Text {
                 id: body
+                objectName: "messageBody"
                 width: parent.width
-                text: root.message
-                textFormat: Text.PlainText
+                text: MobileMarkdown.render(root.message, font, MobileTheme.primaryText,
+                                            MobileTheme.senderText)
+                textFormat: Text.RichText
                 wrapMode: Text.Wrap
                 color: MobileTheme.primaryText
+                clip: true
+                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
             }
             Text {
                 id: footer

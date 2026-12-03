@@ -20,7 +20,7 @@ ScrollView {
             width: parent.width
             outgoing: false
             author: "Alice"
-            message: qsTr("Hello! How is the Android client coming along?")
+            message: qsTr("**Hello!** How is the Android client coming along?\n[Documentation](https://example.com) and `code`.")
             timestamp: "15:42"
         }
         MessageBubble {
