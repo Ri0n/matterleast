@@ -28,7 +28,8 @@ QVector<BackendPost*> cachedRootPosts(const BackendChannel& channel)
 {
     QVector<BackendPost*> result;
     result.reserve(static_cast<int>(channel.posts.size()));
-    for (const BackendPost& post : channel.posts) {
+    for (const auto& handle : channel.posts) {
+        const BackendPost& post = *handle;
         if (!post.hidden && post.root_id.isEmpty()) {
             result.push_back(channel.postIdToPost.value(post.id, nullptr));
         }

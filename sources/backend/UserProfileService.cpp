@@ -698,7 +698,8 @@ void UserProfileService::resolveReferences(BackendUser& user)
             memberIt->user = &user;
         }
 
-        for (BackendPost& post : channel->posts) {
+        for (const auto& handle : channel->posts) {
+            BackendPost& post = *handle;
             if (!post.author && post.user_id == user.id) {
                 post.author = &user;
             }

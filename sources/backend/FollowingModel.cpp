@@ -181,7 +181,8 @@ void FollowingModel::seedCachedMentions()
         if (!channel) {
             continue;
         }
-        for (const BackendPost& post : channel->posts) {
+        for (const auto& handle : channel->posts) {
+            const BackendPost& post = *handle;
             noteSyntheticMention(*channel, post);
         }
     }
@@ -707,7 +708,8 @@ QString FollowingModel::nextCachedPostId(const BackendChannel& channel,
 {
     rootOnlyConversation = rootOnlyConversation && threadId.isEmpty();
     const BackendPost* next = nullptr;
-    for (const BackendPost& candidate : channel.posts) {
+    for (const auto& handle : channel.posts) {
+        const BackendPost& candidate = *handle;
         if (candidate.isDeleted || candidate.id.isEmpty()) {
             continue;
         }

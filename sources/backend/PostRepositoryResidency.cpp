@@ -143,12 +143,10 @@ struct EvictionCandidate {
 
 } // namespace
 
-PostResidencyLease::PostResidencyLease(PostRepository* repositoryInstance,
-                                       QString channelIdInstance,
-                                       QString postIdInstance)
-    : repository(repositoryInstance)
-    , channelId(std::move(channelIdInstance))
-    , postId(std::move(postIdInstance))
+PostResidencyLease::PostResidencyLease(PostRepository* owner,
+                                       std::shared_ptr<const BackendPost> retained)
+    : repository(owner)
+    , body(std::move(retained))
 {
 }
 
@@ -159,37 +157,28 @@ PostResidencyLease::~PostResidencyLease()
 
 PostResidencyLease::PostResidencyLease(PostResidencyLease&& other) noexcept
     : repository(other.repository)
-    , channelId(std::move(other.channelId))
-    , postId(std::move(other.postId))
+    , body(std::move(other.body))
 {
     other.repository.clear();
-    other.channelId.clear();
-    other.postId.clear();
 }
 
 PostResidencyLease& PostResidencyLease::operator=(PostResidencyLease&& other) noexcept
 {
-    if (this == &other) {
-        return *this;
+    if (this != &other) {
+        reset();
+        repository = other.repository;
+        body = std::move(other.body);
+        other.repository.clear();
     }
-    reset();
-    repository = other.repository;
-    channelId = std::move(other.channelId);
-    postId = std::move(other.postId);
-    other.repository.clear();
-    other.channelId.clear();
-    other.postId.clear();
     return *this;
 }
 
 void PostResidencyLease::reset()
 {
-    if (repository) {
-        repository->releasePostLease(channelId, postId);
-    }
+    if (repository && body)
+        repository->releasePostLease(body);
     repository.clear();
-    channelId.clear();
-    postId.clear();
+    body.reset();
 }
 
 void PostRepository::initializeResidentMemory()
@@ -270,17 +259,13 @@ void PostRepository::noteResidentSnapshot(const QJsonObject& postObject,
 
 PostResidencyLease PostRepository::leasePost(const BackendPost& post)
 {
-    if (post.channel_id.isEmpty() || post.id.isEmpty()) {
-        return {};
-    }
+    auto body = post.weak_from_this().lock();
+    if (!body)
+        return {}; // Stack-backed synchronous fixtures cannot be retained.
 
     BackendChannel* channel = storage.getChannelById(post.channel_id);
-    if (!channel || channel->postIdToPost.value(post.id, nullptr) != &post) {
-        // Pinned-post dialogs and transient notification objects can also create
-        // PostWidgets. They own different BackendPost instances and must not pin
-        // a same-ID resident channel body accidentally.
-        return {};
-    }
+    if (!channel || channel->postIdToPost.value(post.id, nullptr) != &post)
+        return PostResidencyLease(nullptr, std::move(body));
 
     const QString key = residencyKey(post.channel_id, post.id);
     auto state = residentBodies.find(key);
@@ -294,13 +279,13 @@ PostResidencyLease PostRepository::leasePost(const BackendPost& post)
         state->touchedAt = QDateTime::currentMSecsSinceEpoch();
     }
 
-    residentLeaseCounts[key] = residentLeaseCounts.value(key, 0) + 1;
+    activeBodies.insert(key, body);
     if (!post.isDeleted)
         queuePostValidation(key);
     if (residentAccountedBytes > configuredHardBytes()) {
         scheduleResidentSweep();
     }
-    return PostResidencyLease(this, post.channel_id, post.id);
+    return PostResidencyLease(this, std::move(body));
 }
 
 void PostRepository::validateLeasedPosts()
@@ -310,7 +295,7 @@ void PostRepository::validateLeasedPosts()
     postValidationQueue.clear();
     postValidationPending.clear();
     postValidationInFlight = 0;
-    for (const auto& key : residentLeaseCounts.keys())
+    for (const auto& key : activeBodies.keys())
         queuePostValidation(key);
 }
 
@@ -401,31 +386,36 @@ bool PostRepository::isPostLeased(const QString& channelId,
     if (channelId.isEmpty() || postId.isEmpty()) {
         return false;
     }
-    return residentLeaseCounts.value(residencyKey(channelId, postId), 0) > 0;
+    const auto* channel = storage.getChannelById(channelId);
+    const auto* body = channel ? channel->postIdToPost.value(postId, nullptr) : nullptr;
+    return body && body->weak_from_this().use_count() > 1;
 }
 
-void PostRepository::releasePostLease(const QString& channelId,
-                                      const QString& postId)
+void PostRepository::releasePostLease(const std::shared_ptr<const BackendPost>& body)
 {
-    if (shuttingDown) return;
-    const QString key = residencyKey(channelId, postId);
-    auto it = residentLeaseCounts.find(key);
-    if (it == residentLeaseCounts.end()) {
+    if (shuttingDown || !body)
+        return;
+    const QString key = residencyKey(body->channel_id, body->id);
+    const auto it = activeBodies.find(key);
+    if (it == activeBodies.end()
+        || it.value().owner_before(body) || body.owner_before(it.value()))
+        return; // A previous incarnation cannot release a replacement.
+
+    const auto* channel = storage.getChannelById(body->channel_id);
+    if (!channel || channel->postIdToPost.value(body->id, nullptr) != body.get()) {
+        activeBodies.erase(it);
         return;
     }
-    --(*it);
-    if (*it <= 0) {
-        residentLeaseCounts.erase(it);
+
+    // One reference in the channel and this last consumer. Start the idle TTL
+    // just before releasing the consumer's reference.
+    if (body.use_count() == 2) {
+        activeBodies.erase(it);
         auto state = residentBodies.find(key);
-        if (state != residentBodies.end()) {
-            // Idle TTL starts when the last active consumer lets go, not when a
-            // long-lived widget/edit session first acquired its lease. Pressure
-            // eviction remains independent of TTL.
+        if (state != residentBodies.end())
             state->touchedAt = QDateTime::currentMSecsSinceEpoch();
-        }
-    }
-    if (residentAccountedBytes > configuredHardBytes()) {
-        scheduleResidentSweep();
+        if (residentAccountedBytes > configuredHardBytes())
+            scheduleResidentSweep();
     }
 }
 
@@ -465,7 +455,8 @@ void PostRepository::sweepResidentBodies()
         }
         seenChannels.insert(channel);
 
-        for (const BackendPost& post : channel->posts) {
+        for (const auto& handle : channel->posts) {
+            const BackendPost& post = *handle;
             const QString key = residencyKey(channel->id, post.id);
             currentKeys.insert(key);
             auto state = residentBodies.find(key);
@@ -479,8 +470,7 @@ void PostRepository::sweepResidentBodies()
             }
             currentBytes += state->accountedBytes;
 
-            if (residentLeaseCounts.value(key, 0) > 0
-                || !channel->canEvictPostBody(post.id)) {
+            if (!channel->canEvictPostBody(post.id)) {
                 continue;
             }
             candidates.push_back(EvictionCandidate {
@@ -499,9 +489,9 @@ void PostRepository::sweepResidentBodies()
             ++it;
         }
     }
-    for (auto it = residentLeaseCounts.begin(); it != residentLeaseCounts.end();) {
+    for (auto it = activeBodies.begin(); it != activeBodies.end();) {
         if (!currentKeys.contains(it.key())) {
-            it = residentLeaseCounts.erase(it);
+            it = activeBodies.erase(it);
         } else {
             ++it;
         }
@@ -529,7 +519,7 @@ void PostRepository::sweepResidentBodies()
             ? candidate.accountedBytes : state->accountedBytes;
         currentBytes = std::max<qint64>(0, currentBytes - bytes);
         residentBodies.remove(key);
-        residentLeaseCounts.remove(key);
+        activeBodies.remove(key);
         return true;
     };
 

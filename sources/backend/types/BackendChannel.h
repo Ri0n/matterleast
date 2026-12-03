@@ -82,7 +82,7 @@ public:
 
 	BackendPost* addPost (const QJsonObject& postObject);
 
-	/** Whether this post has a resident body; thread relationships are ID-based. */
+	/** A resident body can be evicted only when the channel is its sole owner. */
 	bool canEvictPostBody(const QString& postId) const;
 	/** Remove one resident body while preserving all external logical source identities. */
 	bool evictPostBody(QString postId);
@@ -169,7 +169,7 @@ signals:
 	void onUserAdded (const BackendUser& user);
 	void onUserRemoved (const BackendUser& user);
 private:
-	void addPost (const QJsonObject& postObject, std::list<BackendPost>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks, bool initialLoad);
+	void addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks, bool initialLoad);
 	BackendPost* findPostById (QString postID);
 public:
 	const Storage&					storage;
@@ -206,7 +206,7 @@ public:
 
     QMap<QString, BackendPost*>		postIdToPost;
     QSet<QString>			missingRootPostIds;
-    std::list<BackendPost>			posts;
+    std::list<std::shared_ptr<BackendPost>>			posts;
     std::list<std::shared_ptr<BackendPost>> pinnedPosts;
 
     QVector<QPair<QString, QString>> rootIdAndPostList;

@@ -218,7 +218,7 @@ public:
     /** Whether post bodies from this channel may remain materialized in RAM. */
     bool shouldRetainChannelInMemory(const QString& channelId) const;
 
-    /** Pin a resident post body while a raw BackendPost reference is retained. */
+    /** Retain the actual shared body; register canonical consumers for cache policy. */
     PostResidencyLease leasePost(const BackendPost& post);
 
     /** True while at least one explicit raw-reference lease protects the body. */
@@ -308,7 +308,7 @@ private:
                               quint64 serverObservation = 0);
     void scheduleResidentSweep();
     void sweepResidentBodies();
-    void releasePostLease(const QString& channelId, const QString& postId);
+    void releasePostLease(const std::shared_ptr<const BackendPost>& body);
 
     friend class PostResidencyLease;
 
@@ -334,7 +334,9 @@ private:
     QHash<QString, qint64> channelOpenedAtByAccount;
     QHash<QString, ResidentObservation> residentObservations;
     QHash<QString, ResidentBodyState> residentBodies;
-    QHash<QString, int> residentLeaseCounts;
+    // Only active canonical bodies, for bounded recovery enumeration. The
+    // ownership control block is the single source of the reference count.
+    QHash<QString, std::weak_ptr<const BackendPost>> activeBodies;
     QStringList postValidationQueue;
     QSet<QString> postValidationPending;
     quint64 postRecoveryFence = 0;

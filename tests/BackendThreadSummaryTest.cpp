@@ -101,6 +101,23 @@ private slots:
         QCOMPARE(root->reply_count, int64_t(4));
     }
 
+    void ownedBodySurvivesChannelDestruction()
+    {
+        Backend backend;
+        auto channel = std::make_unique<BackendChannel>(backend.getStorage(),
+            QJsonObject{{"id", "channel"}, {"type", "O"}});
+        auto* post = channel->addPost(rootSnapshot(1, 1));
+        QVERIFY(post);
+        auto retained = post->shared_from_this();
+        std::weak_ptr<BackendPost> weak = retained;
+        QVERIFY(!channel->evictPostBody(post->id));
+        channel.reset();
+        QCOMPARE(retained.get(), post);
+        QCOMPARE(retained->id, QStringLiteral("root"));
+        retained.reset();
+        QVERIFY(weak.expired());
+    }
+
     void rootBodyCanBeEvictedWhileReplyRemainsResident()
     {
         Backend backend;

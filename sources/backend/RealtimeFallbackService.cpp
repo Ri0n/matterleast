@@ -216,7 +216,8 @@ void RealtimeFallbackService::pollChannel(BackendChannel& source)
     }
 
     BackendPost* newestRootPost = nullptr;
-    for (BackendPost& post : channel->posts) {
+    for (const auto& handle : channel->posts) {
+        BackendPost& post = *handle;
         if (post.hidden || !post.root_id.isEmpty()) {
             continue;
         }

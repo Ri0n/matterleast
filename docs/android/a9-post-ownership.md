@@ -17,3 +17,7 @@ This work starts from the merged A9 runtime/desktop split and is independent of 
 5. Migrate PostWidget, editors, pending and collections, then remove obsolete ownership paths and tests. Cover late signals after deletion, canonical identity, repeated replacement, account/channel retirement, root eviction, outbox transitions and memory pressure in existing fixtures. Run full CI and sanitizer checks where available. Measure performance and memory effects.
 
 The precise canonical container and handle API are not finalized by this initial patch. No change to plugin SDK or core GUI dependencies is intended. Do not mark #462/A9.5 complete until lifetime tests and desktop acceptance pass.
+
+## Implementation progress
+
+Canonical bodies now use one make_shared allocation each, owned by the existing chronological list. The existing ID index remains nonowning. PostResidencyLease retains the actual shared body (also for snapshot bodies), with a weak active-body index for recovery and the control block as the reference count. Release compares control-block identity before touching cache state. The channel rejects eviction while another owner exists. No duplicate owning index or body copy. Stack-backed synchronous test fixtures still borrow their local bodies; the PostWidget consumer API and author invalidation are the next migration steps. CI pending.

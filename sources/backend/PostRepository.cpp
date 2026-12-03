@@ -312,7 +312,7 @@ void PostRepository::clear()
     channelOpenedAtByAccount.clear();
     residentObservations.clear();
     residentBodies.clear();
-    residentLeaseCounts.clear();
+    activeBodies.clear();
     postRecoveryFence = 0;
     residentAccountedBytes = 0;
 }

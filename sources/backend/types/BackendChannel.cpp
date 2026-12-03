@@ -170,9 +170,8 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 		}
 	}
 
-	posts.emplace_back (postObject, storage);
-
-	BackendPost* newPost = &posts.back ();
+	posts.push_back(std::make_shared<BackendPost>(postObject, storage));
+	BackendPost* newPost = posts.back().get();
 	postIdToPost[newPost->id] = newPost;
 	notifyPostBodyAvailable(newPost->id);
 
@@ -226,7 +225,7 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 	return newPost;
 }
 
-void BackendChannel::addPost (const QJsonObject& postObject, std::list<BackendPost>::iterator position,
+void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position,
                               ChannelNewPostsChunk& currentChunk,
                               QVector<QPair<QString, QString>>& rootLinks, bool initialLoad)
 {
@@ -235,7 +234,7 @@ void BackendChannel::addPost (const QJsonObject& postObject, std::list<BackendPo
 		return;
 	}
 
-	BackendPost* newPost = &*posts.emplace (position, postObject, storage);
+	BackendPost* newPost = posts.emplace(position, std::make_shared<BackendPost>(postObject, storage))->get();
 	postIdToPost[newPost->id] = newPost;
 	notifyPostBodyAvailable(newPost->id);
 
@@ -327,8 +326,8 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 
 		auto position = posts.begin();
 		for (; position != posts.end(); ++position) {
-			if (position->create_at > createAt
-				|| (position->create_at == createAt && position->id > newPostId)) {
+			if ((*position)->create_at > createAt
+				|| ((*position)->create_at == createAt && (*position)->id > newPostId)) {
 				break;
 			}
 		}
@@ -338,10 +337,10 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 		while (previous != posts.begin()) {
 			--previous;
 			const bool sameTimeline = rootId.isEmpty()
-				? (previous->root_id.isEmpty() && !previous->hidden)
-				: (previous->id == rootId || previous->root_id == rootId);
+				? ((*previous)->root_id.isEmpty() && !(*previous)->hidden)
+				: ((*previous)->id == rootId || (*previous)->root_id == rootId);
 			if (sameTimeline) {
-				previousPostId = previous->id;
+				previousPostId = (*previous)->id;
 				break;
 			}
 		}
@@ -470,7 +469,8 @@ void BackendChannel::addMember (const Storage& channelStorage, const QJsonObject
 
 bool BackendChannel::canEvictPostBody(const QString& postId) const
 {
-	return postIdToPost.contains(postId);
+	const auto* body = postIdToPost.value(postId, nullptr);
+	return body && body->weak_from_this().use_count() == 1;
 }
 
 bool BackendChannel::evictPostBody(QString postId)
@@ -481,8 +481,8 @@ bool BackendChannel::evictPostBody(QString postId)
 		return false;
 	}
 
-	auto body = std::find_if(posts.begin(), posts.end(), [&postId](const BackendPost& post) {
-		return post.id == postId;
+	auto body = std::find_if(posts.begin(), posts.end(), [&postId](const std::shared_ptr<BackendPost>& post) {
+		return post->id == postId;
 	});
 	if (body == posts.end()) {
 		return false;
@@ -490,7 +490,7 @@ bool BackendChannel::evictPostBody(QString postId)
 
 	// Preserve known thread topology even when the root body is evicted.
 	// A later partial root snapshot need not contain reply_count.
-	if (body->root_id.isEmpty() && body->has_thread)
+	if ((*body)->root_id.isEmpty() && (*body)->has_thread)
 		missingRootPostIds.insert(postId);
 	postIdToPost.remove(postId);
 	posts.erase(body);

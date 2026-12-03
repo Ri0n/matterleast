@@ -43,7 +43,7 @@ class Storage;
 
 using BackendPostReaction = QVector<QString>;
 
-class BackendPost {
+class BackendPost : public std::enable_shared_from_this<BackendPost> {
 public:
 	BackendPost (const QJsonObject& jsonObject, const Storage& storage);
 	BackendPost (BackendPost&& other);
