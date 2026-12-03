@@ -7,7 +7,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <QFileInfo>
-#include <QFile>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -17,6 +16,7 @@
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
@@ -362,12 +362,16 @@ void MobileController::bindAccount(Account* account)
                 if (!collectionRequest && !queueRequest)
                     return;
                 const auto draftRoot = collectionRequest ? _collectionDraftRoot : QString();
+                const auto recoveredKey = collectionRequest ? _collectionRecoveredKey : QString();
                 _collectionTarget.clear();
                 _collectionDraftRoot.clear();
+                _collectionRecoveredKey.clear();
                 _queueTargetChannel.clear();
                 ++_queueGeneration;
                 if (!draftRoot.isEmpty()) {
                     openConversation(channel, draftRoot);
+                    if (!recoveredKey.isEmpty())
+                        activateRecoveredDraft(recoveredKey);
                     return;
                 }
                 openConversation(channel, root, post.isEmpty());
@@ -386,8 +390,13 @@ void MobileController::bindAccount(Account* account)
                 if (!_timeline.tryRestoreViewport())
                     restoreViewportBookmark(anchor);
             });
-        connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
-                [this] { emit draftChanged(); });
+        connect(&account->drafts(), &DraftService::draftChanged, _accountContext,
+                [this](const QString& channel, const QString& root) {
+                    if (_channel && channelId() == channel && _rootId == root) {
+                        refreshComposerQuote();
+                        emit draftChanged();
+                    }
+                });
         connect(account, &Account::stateChanged, _accountContext, [this] {
             emit accountChanged();
             scheduleChannels();
@@ -403,6 +412,9 @@ void MobileController::bindAccount(Account* account)
                     _timeline.source()->authoritativeSource()->setTypingRequested(true);
                 if (const auto anchor = _timeline.pendingViewportBookmark())
                     restoreViewportBookmark(*anchor);
+                _quoteLoadId.clear();
+                refreshComposerQuote();
+                emit draftChanged();
             }
             emit accountChanged();
             emit typingChanged();
@@ -684,6 +696,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     setStatus({});
     if (bookmark && restoreBookmark)
         restoreViewportBookmark(*bookmark);
+    refreshComposerQuote();
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
@@ -821,6 +834,11 @@ void MobileController::closeChannel(bool flush)
     _creatingPersonal = false;
     if (flush && _account && _channel)
         _account->drafts().flushDraft(_channel->id, _rootId);
+    _quoteLease.reset();
+    _quoteLoadId.clear();
+    _emptyDraftQuote.clear();
+    _recoveryId.clear();
+    ++_composerRevision;
     _timeline.setSource(nullptr);
     _channel.clear();
     _rootId.clear();
@@ -849,6 +867,7 @@ void MobileController::closeCollection()
     const bool pending = !_collectionTarget.isEmpty();
     _collectionTarget.clear();
     _collectionDraftRoot.clear();
+    _collectionRecoveredKey.clear();
     if (_account && pending)
         _account->navigation().cancelPendingNavigation();
     if (_collection.mode() != MobileCollectionModel::None)
@@ -864,20 +883,27 @@ void MobileController::activateCollectionEntry(const QString& key)
         return;
     const auto channel = row.value(QStringLiteral("channel")).toString();
     const auto root = row.value(QStringLiteral("root")).toString();
+    if (!_collectionTarget.isEmpty())
+        _account->navigation().cancelPendingNavigation();
+    _collectionTarget.clear();
+    _collectionDraftRoot.clear();
+    _collectionRecoveredKey.clear();
     if (row.value(QStringLiteral("draft")).toBool()) {
-        if (row.value(QStringLiteral("recovered")).toBool()) {
-            setStatus(tr("Recovered drafts are not editable on mobile yet."));
+        DraftEntry entry;
+        if (!_account->drafts().findDraftByKey(key, entry)
+            || entry.channelId != channel || entry.rootId != root)
             return;
-        }
         if (root.isEmpty() || (_account->storage()->getChannelById(channel)
                 && _account->storage()->getChannelById(channel)->postIdToPost.contains(root))) {
             openConversation(channel, root);
+            if (entry.isRecovered())
+                activateRecoveredDraft(key);
             return;
         }
         _collectionDraftRoot = root;
+        _collectionRecoveredKey = entry.isRecovered() ? key : QString();
         _collectionTarget = root;
     } else {
-        _collectionDraftRoot.clear();
         _collectionTarget = key;
     }
     if (!_account->backend()) {
@@ -987,7 +1013,9 @@ void MobileController::back()
 {
     cancelQueueNavigation();
     setStatus({});
-    if (_channel && !_rootId.isEmpty())
+    if (_channel && !_recoveryId.isEmpty())
+        closeChannel();
+    else if (_channel && !_rootId.isEmpty())
         openChannel(channelId());
     else if (_channelContext)
         closeChannel();
@@ -997,105 +1025,213 @@ void MobileController::back()
         bindAccount(nullptr);
 }
 
-QString MobileController::draft() const
+QString MobileController::composerContext() const
+{
+    return QString::number(_navigationGeneration) + QLatin1Char(':') + QString::number(_composerRevision);
+}
+
+DraftEntry MobileController::currentDraft() const
 {
     DraftEntry entry;
-    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
-        return entry.message;
-    return {};
+    if (!_account || !_channel)
+        return entry;
+    entry.channelId = channelId();
+    entry.rootId = _rootId;
+    entry.recoveryId = _recoveryId;
+    if (_recoveryId.isEmpty())
+        _account->drafts().findDraft(entry.channelId, entry.rootId, entry);
+    else
+        _account->drafts().findDraftByKey(entry.key(), entry);
+    if (entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
+        && entry.replyToPostId.isEmpty())
+        entry.replyToPostId = _emptyDraftQuote;
+    return entry;
 }
 
-QStringList MobileController::draftAttachments() const
+QVariantMap MobileController::composerDraft() const
+{
+    const auto entry = currentDraft();
+    const auto* quoted = _quoteLease.get();
+    const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
+    return {{QStringLiteral("context"), composerContext()},
+            {QStringLiteral("message"), entry.message},
+            {QStringLiteral("attachments"), entry.attachmentPaths},
+            {QStringLiteral("quote"), entry.replyToPostId},
+            {QStringLiteral("quoteAuthor"), hasBody ? quoted->getDisplayAuthorName() : QString()},
+            {QStringLiteral("quoteText"), hasBody ? QuotedReplyFormat::stripFallback(quoted->message) : QString()},
+            {QStringLiteral("recovered"), entry.isRecovered()}};
+}
+
+void MobileController::refreshComposerQuote()
+{
+    const auto id = currentDraft().replyToPostId;
+    if (!_account || !_channel || id.isEmpty()) {
+        _quoteLease.reset();
+        _quoteLoadId.clear();
+        return;
+    }
+    if (const auto* post = _channel->postIdToPost.value(id, nullptr)) {
+        if (_quoteLease.get() != post)
+            _quoteLease = _account->posts().leasePost(*post);
+        _quoteLoadId.clear();
+        return;
+    }
+    _quoteLease.reset();
+    if (_quoteLoadId == id || !_account->posts().online())
+        return;
+    _quoteLoadId = id;
+    const auto context = composerContext();
+    const QPointer<MobileController> guard(this);
+    _account->posts().loadPost(id, [guard, id, context](const PostRepository::PostResult& result) {
+        if (!guard || context != guard->composerContext() || guard->_quoteLoadId != id)
+            return;
+        guard->_quoteLoadId.clear();
+        if (result.success && guard->_channel && result.channelId == guard->channelId()
+            && guard->currentDraft().replyToPostId == id) {
+            if (const auto* post = guard->_channel->postIdToPost.value(id, nullptr))
+                guard->_quoteLease = guard->_account->posts().leasePost(*post);
+            emit guard->draftChanged();
+        }
+    });
+}
+
+void MobileController::activateRecoveredDraft(const QString& key)
 {
     DraftEntry entry;
-    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
-        return entry.attachmentPaths;
-    return {};
+    if (!_account || !_channel || !_account->drafts().findDraftByKey(key, entry)
+        || !entry.isRecovered() || entry.channelId != channelId() || entry.rootId != _rootId)
+        return;
+    _recoveryId = entry.recoveryId;
+    _emptyDraftQuote.clear();
+    ++_composerRevision;
+    _quoteLoadId.clear();
+    refreshComposerQuote();
+    emit draftChanged();
 }
 
-QString MobileController::draftQuote() const
+void MobileController::finishRecoveredDraft(const QString& context)
 {
-    DraftEntry entry;
-    if (_account && _channel && _account->drafts().findDraft(_channel->id, _rootId, entry))
-        return entry.replyToPostId;
-    return {};
+    if (context != composerContext() || _recoveryId.isEmpty())
+        return;
+    _recoveryId.clear();
+    _emptyDraftQuote.clear();
+    ++_composerRevision;
+    _quoteLoadId.clear();
+    refreshComposerQuote();
+    emit draftChanged();
 }
 
-QString MobileController::draftDestination() const
+void MobileController::updateComposerDraft(const DraftEntry& entry)
 {
-    return accountId() + QLatin1Char('/') + channelId() + QLatin1Char('/') + rootId();
+    if (!_account || !_channel || entry.channelId != channelId()
+        || entry.rootId != _rootId || entry.recoveryId != _recoveryId)
+        return;
+    // An empty quote is transient, just as in the desktop composer. Once
+    // text or files are added, DraftService persists the actual reference.
+    _emptyDraftQuote = entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
+        ? entry.replyToPostId : QString();
+    auto& drafts = _account->drafts();
+    if (!entry.isRecovered()) {
+        drafts.updateDraft(entry.channelId, entry.rootId, entry.message,
+                           entry.replyToPostId, entry.attachmentPaths);
+    } else {
+        DraftEntry existing;
+        if (drafts.findDraftByKey(entry.key(), existing)) {
+            drafts.updateRecoveredDraft(entry.key(), entry.message,
+                                       entry.replyToPostId, entry.attachmentPaths);
+        } else if (!entry.message.isEmpty() || !entry.attachmentPaths.isEmpty()) {
+            if (drafts.addRecoveredDraft(entry.channelId, entry.rootId, entry.message,
+                    entry.replyToPostId, entry.attachmentPaths, entry.recoveryId).isEmpty()) {
+                setStatus(tr("Recovered draft could not be stored."));
+                return;
+            }
+        }
+    }
+    refreshComposerQuote();
+    emit draftChanged();
 }
 
-void MobileController::updateComposerDraft(const QString& message, const QString& quote,
-                                           const QStringList& paths)
+void MobileController::saveDraft(const QString& message, const QString& context)
 {
-    if (_account && _channel)
-        _account->drafts().updateDraft(_channel->id, _rootId, message, quote, paths);
+    if (context != composerContext() || !_channel)
+        return;
+    auto entry = currentDraft();
+    entry.message = message;
+    updateComposerDraft(entry);
 }
 
-void MobileController::saveDraft(const QString& message)
+bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
-    updateComposerDraft(message, draftQuote(), draftAttachments());
-}
-
-bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& destination)
-{
-    if (!_channel || !_account || destination != draftDestination())
+    if (!_channel || !_account || context != composerContext())
         return false;
-    auto paths = draftAttachments();
+    auto entry = currentDraft();
     for (const auto& url : urls) {
-        // Only durable, readable local paths are accepted here. Android
-        // document-provider URLs require an app-owned import first.
         const QString path = url.toLocalFile();
         const QFileInfo info(path);
         if (!url.isLocalFile() || !info.isFile() || !info.isReadable()) {
             setStatus(tr("This file cannot be accessed as a local attachment."));
             return false;
         }
-        if (!paths.contains(path))
-            paths.append(path);
+        if (!entry.attachmentPaths.contains(path))
+            entry.attachmentPaths.append(path);
     }
-    updateComposerDraft(draft(), draftQuote(), paths);
+    updateComposerDraft(entry);
     setStatus({});
     return true;
 }
 
-void MobileController::removeDraftFile(int index)
+void MobileController::removeDraftFile(int index, const QString& path, const QString& context)
 {
-    auto paths = draftAttachments();
-    if (index < 0 || index >= paths.size())
+    if (context != composerContext() || !_channel)
         return;
-    paths.removeAt(index);
-    updateComposerDraft(draft(), draftQuote(), paths);
+    auto entry = currentDraft();
+    if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path)
+        return;
+    entry.message = LocalAttachmentMarkdown::removeAttachmentAt(entry.message, index);
+    entry.attachmentPaths.removeAt(index);
+    updateComposerDraft(entry);
 }
 
-void MobileController::clearDraftQuote()
+void MobileController::clearDraftQuote(const QString& context)
 {
-    updateComposerDraft(draft(), {}, draftAttachments());
+    if (context != composerContext() || !_channel)
+        return;
+    auto entry = currentDraft();
+    entry.replyToPostId.clear();
+    updateComposerDraft(entry);
 }
 
-bool MobileController::send(const QString& message)
+bool MobileController::send(const QString& message, const QString& context)
 {
-    if (!canSend())
+    if (!canSend() || context != composerContext())
         return false;
-    const auto paths = draftAttachments();
-    if (message.trimmed().isEmpty() && paths.isEmpty())
+    const auto entry = currentDraft();
+    if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())
         return false;
     QList<PendingAttachment> attachments;
-    for (const auto& path : paths) {
+    for (const auto& path : entry.attachmentPaths) {
         const QFileInfo info(path);
         if (!info.isFile() || !info.isReadable()) {
             setStatus(tr("Attachment is no longer readable. Draft retained."));
             return false;
         }
-        attachments.append(PendingAttachment{ {}, path, {} });
+        attachments.append(PendingAttachment{{}, path, {}});
     }
     auto& outbox = _account->outbox();
-    if (outbox.enqueueMessage(*_channel, message, attachments, _rootId, draftQuote(), outbox.newPendingPostId()).isEmpty()) {
+    if (outbox.enqueueMessage(*_channel, message, attachments, _rootId,
+            entry.replyToPostId, outbox.newPendingPostId()).isEmpty()) {
         setStatus(tr("Message could not be queued. Draft retained."));
         return false;
     }
-    _account->drafts().removeDraft(_channel->id, _rootId);
+    _emptyDraftQuote.clear();
+    if (entry.isRecovered()) {
+        _account->drafts().removeDraftByKey(entry.key());
+        finishRecoveredDraft(context);
+    } else {
+        _account->drafts().removeDraft(entry.channelId, entry.rootId);
+        refreshComposerQuote();
+        emit draftChanged();
+    }
     _timeline.jumpToEnd();
     setStatus({});
     return true;
@@ -1177,13 +1313,9 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return true;
     }
     if (action == QLatin1String("quote")) {
-        // DraftService does not keep quote-only empty drafts. The composer
-        // must already contain text or an attachment before adding a quote.
-        if (draft().isEmpty() && draftAttachments().isEmpty()) {
-            setStatus(tr("Enter a reply or attach a file before quoting."));
-            return false;
-        }
-        updateComposerDraft(draft(), key, draftAttachments());
+        auto entry = currentDraft();
+        entry.replyToPostId = key;
+        updateComposerDraft(entry);
         return true;
     }
     if (!canSend())

@@ -856,6 +856,8 @@ ApplicationWindow {
     Component {
         id: conversationPage
         ColumnLayout {
+            id: conversation
+            readonly property var draftState: window.controller.composerDraft
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -983,20 +985,60 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
-                visible: window.controller.draftQuote.length > 0
+                visible: !!conversation.draftState.recovered
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Quoted reply")
+                    text: qsTr("Recovered draft")
                     color: MobileTheme.senderText
                 }
-                ToolButton { text: "×"; Accessible.name: qsTr("Remove quote"); onClicked: window.controller.clearDraftQuote() }
+                ToolButton {
+                    text: qsTr("Done")
+                    onClicked: window.controller.finishRecoveredDraft(conversation.draftState.context)
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: String(conversation.draftState.quote || "").length > 0
+                Rectangle {
+                    Layout.preferredWidth: 3
+                    Layout.fillHeight: true
+                    radius: 1
+                    color: MobileTheme.senderText
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 0
+                    Label {
+                        Layout.fillWidth: true
+                        text: conversation.draftState.quoteAuthor || qsTr("Quoted reply")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: MobileTheme.senderText
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: conversation.draftState.quoteText || qsTr("Message reference")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+                ToolButton {
+                    text: "×"
+                    Accessible.name: qsTr("Remove quote")
+                    onClicked: window.controller.clearDraftQuote(conversation.draftState.context)
+                }
             }
             ListView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(count, 3) * 40
                 visible: count > 0
                 clip: true
-                model: window.controller.draftAttachments
+                model: conversation.draftState.attachments || []
                 delegate: RowLayout {
                     required property string modelData
                     required property int index
@@ -1008,7 +1050,7 @@ ApplicationWindow {
                         text: modelData.split("/").pop()
                         elide: Text.ElideMiddle
                     }
-                    ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index) }
+                    ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index, modelData, conversation.draftState.context) }
                 }
             }
             FileDialog {
@@ -1029,7 +1071,7 @@ ApplicationWindow {
                     text: "+"
                     Accessible.name: qsTr("Attach files")
                     onClicked: {
-                        attachmentPicker.destination = editor.destination
+                        attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
                     }
                 }
@@ -1043,24 +1085,23 @@ ApplicationWindow {
                     TextArea {
                         id: editor
                         property bool initialized: false
-                        property bool editedLocally: false
-                        readonly property string destination: window.controller.accountId + "/"
-                            + window.controller.channelId + "/" + window.controller.rootId
+                        property bool savingDraft: false
                         property string loadedDestination: ""
                         function reloadDraft() {
+                            const state = window.controller.composerDraft
+                            if (initialized && loadedDestination === state.context
+                                && text === state.message)
+                                return
                             initialized = false
-                            loadedDestination = destination
-                            text = window.controller.draft()
-                            editedLocally = false
+                            loadedDestination = state.context
+                            text = state.message || ""
                             initialized = true
                         }
                         Connections {
                             target: window.controller
                             function onDraftChanged() {
-                                if (!editor.initialized || (editor.editedLocally
-                                    && editor.loadedDestination === editor.destination))
-                                    return
-                                editor.reloadDraft()
+                                if (!editor.savingDraft)
+                                    editor.reloadDraft()
                             }
                         }
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
@@ -1074,10 +1115,11 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
-                            if (initialized && loadedDestination === destination
+                            if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
-                                editedLocally = true
-                                window.controller.saveDraft(text)
+                                savingDraft = true
+                                window.controller.saveDraft(text, loadedDestination)
+                                savingDraft = false
                                 if (activeFocus && text.trim().length > 0 && window.active
                                     && Qt.application.state === Qt.ApplicationActive)
                                     window.controller.publishTyping()
@@ -1100,14 +1142,10 @@ ApplicationWindow {
                         color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
                     }
                     enabled: window.controller.canSend
-                             && (editor.text.trim().length > 0 || window.controller.draftAttachments.length > 0)
+                             && (editor.text.trim().length > 0 || (conversation.draftState.attachments || []).length > 0)
                     onClicked: {
-                        if (window.controller.send(editor.text)) {
-                            editor.initialized = false
-                            editor.clear()
-                            editor.editedLocally = false
-                            editor.initialized = true
-                        }
+                        if (window.controller.send(editor.text, editor.loadedDestination))
+                            editor.reloadDraft()
                     }
                 }
             }

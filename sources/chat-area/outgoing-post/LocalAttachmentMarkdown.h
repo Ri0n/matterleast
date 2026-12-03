@@ -91,6 +91,20 @@ inline QString rebindForEditor(QString markdown, const QStringList& attachmentId
     return markdown;
 }
 
+// Preserve the ordinal identities of every remaining inline image after
+// removing an attachment, and remove the image markup for the removed file.
+inline QString removeAttachmentAt(QString markdown, int index)
+{
+    const auto references = imageReferences(markdown);
+    for (auto it = references.crbegin(); it != references.crend(); ++it) {
+        if (it->attachmentIndex == index)
+            markdown.remove(it->markdownStart, it->markdownLength);
+        else if (it->attachmentIndex > index)
+            markdown.replace(it->uriStart, it->uriLength, uri(it->attachmentId, it->attachmentIndex - 1));
+    }
+    return markdown;
+}
+
 inline bool resolveForDelivery(const QString& markdown,
                                const QList<QString>& attachmentFileIds,
                                QString& resolvedMarkdown,

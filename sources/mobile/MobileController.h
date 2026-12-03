@@ -10,6 +10,7 @@
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include "navigation/NavigationTabsModel.h"
+#include "backend/PostResidencyLease.h"
 
 #include "MobileTimelineModel.h"
 #include "MobileCollectionModel.h"
@@ -21,6 +22,7 @@
 namespace Mattermost {
 
 class AccountManager;
+struct DraftEntry;
 
 class MobileController final : public QObject
 {
@@ -47,8 +49,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
-    Q_PROPERTY(QStringList draftAttachments READ draftAttachments NOTIFY draftChanged)
-    Q_PROPERTY(QString draftQuote READ draftQuote NOTIFY draftChanged)
+    Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
@@ -85,11 +86,11 @@ public:
     QString status() const { return _status; }
     bool busy() const { return _busy; }
     bool canSend() const;
-    QStringList draftAttachments() const;
-    QString draftQuote() const;
-    Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& destination);
-    Q_INVOKABLE void removeDraftFile(int index);
-    Q_INVOKABLE void clearDraftQuote();
+    QVariantMap composerDraft() const;
+    Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
+    Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
+    Q_INVOKABLE void clearDraftQuote(const QString& context);
+    Q_INVOKABLE void finishRecoveredDraft(const QString& context);
     quint64 avatarRevision() const { return _avatarRevision; }
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
@@ -108,9 +109,8 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
-    Q_INVOKABLE QString draft() const;
-    Q_INVOKABLE void saveDraft(const QString& message);
-    Q_INVOKABLE bool send(const QString& message);
+    Q_INVOKABLE void saveDraft(const QString& message, const QString& context);
+    Q_INVOKABLE bool send(const QString& message, const QString& context);
     Q_INVOKABLE void retryPost(const QString& key);
     Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
     Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
@@ -149,8 +149,11 @@ private:
     void clearSidebar();
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
-    QString draftDestination() const;
-    void updateComposerDraft(const QString& message, const QString& quote, const QStringList& paths);
+    QString composerContext() const;
+    DraftEntry currentDraft() const;
+    void updateComposerDraft(const DraftEntry& entry);
+    void refreshComposerQuote();
+    void activateRecoveredDraft(const QString& key);
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;
@@ -166,12 +169,18 @@ private:
     quint64 _queueGeneration = 0;
     QString _collectionTarget;
     QString _collectionDraftRoot;
+    QString _collectionRecoveredKey;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
     QString _channelViewId;
     QString _rootId;
+    QString _recoveryId;
+    QString _emptyDraftQuote;
+    QString _quoteLoadId;
+    PostResidencyLease _quoteLease;
+    quint64 _composerRevision = 0;
     QTimer _readCheckpointTimer;
     quint64 _readCheckpointGeneration = 0;
     quint64 _readCheckpointSentAt = 0;

@@ -9,6 +9,7 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
 #include "mobile/MobileTimelineModel.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 
 using namespace Mattermost;
 
@@ -78,6 +79,23 @@ class MobileTimelineTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void removingAttachmentPreservesInlineImageIdentity()
+    {
+        using namespace LocalAttachmentMarkdown;
+        const QString first = image(QStringLiteral("first"), QStringLiteral("abc"), 0);
+        const QString second = image(QStringLiteral("second"), QStringLiteral("def"), 1);
+        const QString third = image(QStringLiteral("third"), QStringLiteral("123"), 2);
+        const QString source = first + QStringLiteral(" text ") + second + third + second;
+        const auto edited = removeAttachmentAt(source, 1);
+        QCOMPARE(edited, first + QStringLiteral(" text ")
+            + image(QStringLiteral("third"), QStringLiteral("123"), 1));
+        QString delivered, error;
+        QVERIFY(resolveForDelivery(edited, {QStringLiteral("one"), QStringLiteral("three")}, delivered, error));
+        QVERIFY(delivered.contains(QStringLiteral("/api/v4/files/one")));
+        QVERIFY(delivered.contains(QStringLiteral("/api/v4/files/three")));
+        QVERIFY(!delivered.contains(QStringLiteral("second")));
+    }
+
     void mixedMediaKeepsOrder()
     {
         Storage storage;
