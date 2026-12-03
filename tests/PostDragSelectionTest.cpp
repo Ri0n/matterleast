@@ -460,7 +460,7 @@ private slots:
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
         auto* row = new PostWidget(*thread.account, thread.rootPost->post,
-                                   &window, nullptr, nullptr);
+                                   &window, nullptr);
         layout->addWidget(row);
         auto* button = new QPushButton(QStringLiteral("Control"), row);
         button->setGeometry(0, 0, 70, 22);

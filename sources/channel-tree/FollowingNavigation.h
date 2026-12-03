@@ -56,7 +56,8 @@ inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
                                           const QString& readThroughPostId = {})
 {
     const BackendPost* result = nullptr;
-    for (const BackendPost& post : channel.posts) {
+    for (const auto& handle : channel.posts) {
+        const BackendPost& post = *handle;
         if (post.id.isEmpty() || post.isDeleted || !post.root_id.isEmpty()
             || post.isOwnPost() || post.create_at <= lastViewedAt
             || post.create_at < readThroughCreateAt

@@ -50,6 +50,7 @@ public:
     ~PostReaction();
 
     void setPresentationFont(const QFont& font);
+    void retirePresentation() { retired_ = true; }
 
 signals:
     void clicked(const QString& emojiName);
@@ -69,6 +70,7 @@ private:
     QString emojiValue_;
     BackendPostReaction reactionData_;
     bool profileLookupFinished_ = false;
+    bool retired_ = false;
     Ui::PostReaction* ui_;
 };
 

@@ -64,7 +64,6 @@ class BackendUser;
 class Storage;
 class EmojiRegistry;
 class BusyIndicatorWidget;
-class PostQuoteFrame;
 class QuotedPostPreview;
 class PostAttachmentList;
 class PostReactionList;
@@ -89,10 +88,12 @@ public:
 
     explicit PostWidget(
         Account& account, BackendPost& post, QWidget* parent,
-        ChatArea* chatArea, BackendPost* lastRootPost,
-        PresentationMode presentationMode = PresentationMode::Interactive,
-        std::shared_ptr<BackendPost> postLease = {});
+        ChatArea* chatArea,
+        PresentationMode presentationMode = PresentationMode::Interactive);
     ~PostWidget();
+    // Stop observing model/session state at logical removal, not DeferredDelete.
+    void retirePresentation();
+    bool presentationActive() const;
 public:
 
     enum FormatType {
@@ -251,10 +252,10 @@ private:
     QPointer<Account>                  _account;
     QPointer<Backend>                  session_;
     QObject*                           sessionConnections_ = nullptr;
-    std::shared_ptr<BackendPost>       postLease_;
+    QObject*                           presentationConnections_ = nullptr;
+    bool                               presentationRetired_ = false;
     PostResidencyLease                 residencyLease;
     Ui::PostWidget*						ui;
-    std::unique_ptr<PostQuoteFrame>		quoteFrame;
     std::unique_ptr<QuotedPostPreview>    quotedReplyPreview;
     std::vector<std::unique_ptr<QuotedPostPreview>> permalinkPreviews;
     std::unique_ptr<PostAttachmentList>	attachments;
@@ -262,7 +263,7 @@ private:
     std::unique_ptr<PostReactionList>	reactions;
     std::unique_ptr<KTalkMeetingWidget> ktalkMeeting_;
     MessageContentWidget*				messageContent;
-    ChatArea*				parentChatArea;
+    QPointer<ChatArea>                  parentChatArea;
     PresentationMode                    presentationMode_ = PresentationMode::Interactive;
     ThreadSummaryWidget*                threadSummary = nullptr;
     QWidget*                            engagementRow_ = nullptr;

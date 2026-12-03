@@ -42,6 +42,7 @@ public:
     ThreadSummaryWidget(Backend* session, BackendChannel& channel, BackendPost& rootPost,
                         QWidget* parent = nullptr, Account* account = nullptr);
     void setSession(Backend* session);
+    void retirePresentation();
 
 signals:
     void clicked();
@@ -61,8 +62,9 @@ private:
 
     QPointer<Account> _account;
     QPointer<Backend> backend;
-    BackendChannel& channel;
-    BackendPost& rootPost;
+    QPointer<BackendChannel> channel;
+    QString rootId;
+    bool retired_ = false;
     QHBoxLayout* layout = nullptr;
     QWidget* chip = nullptr;
     QHBoxLayout* chipLayout = nullptr;

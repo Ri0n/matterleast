@@ -1,26 +1,16 @@
 #pragma once
 
+#include <memory>
 #include <QPointer>
-#include <QString>
 
 namespace Mattermost {
 
+class BackendPost;
 class PostRepository;
 
-/**
- * Move-only lifetime pin for one resident BackendPost body.
- *
- * Logical source identity is deliberately not leased: a source may keep a
- * post ID after the body is evicted. The lease only says that a live raw
- * BackendPost reference/pointer exists and therefore the body must not move or
- * disappear until this object is released.
- *
- * PostRepository only issues a lease when the referenced object is the actual
- * BackendChannel-owned resident body. Transient WebSocket objects and pinned
- * dialog copies therefore cannot accidentally pin a same-ID channel object.
- * Releasing the last lease starts that body's idle-TTL window; memory pressure
- * may still evict an unleased body immediately when the hard cap is exceeded.
- */
+// An owning reference to one concrete body, not to its logical post ID.
+// Canonical bodies participate in repository residency/revalidation policy;
+// snapshots have the same ownership semantics without entering that policy.
 class PostResidencyLease
 {
 public:
@@ -29,22 +19,20 @@ public:
 
     PostResidencyLease(const PostResidencyLease&) = delete;
     PostResidencyLease& operator=(const PostResidencyLease&) = delete;
-
     PostResidencyLease(PostResidencyLease&& other) noexcept;
     PostResidencyLease& operator=(PostResidencyLease&& other) noexcept;
 
-    explicit operator bool() const { return !repository.isNull(); }
+    explicit operator bool() const { return bool(body); }
+    const BackendPost* get() const { return body.get(); }
     void reset();
 
 private:
     friend class PostRepository;
     PostResidencyLease(PostRepository* repository,
-                       QString channelId,
-                       QString postId);
+                       std::shared_ptr<const BackendPost> body);
 
     QPointer<PostRepository> repository;
-    QString channelId;
-    QString postId;
+    std::shared_ptr<const BackendPost> body;
 };
 
 } // namespace Mattermost

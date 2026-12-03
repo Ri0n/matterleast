@@ -93,7 +93,7 @@ PostReaction::PostReaction(Storage& storage, EmojiRegistry& registry,
         profiles->ensureUsers(
             unresolvedUserIds,
             [guard] {
-                if (!guard) {
+                if (!guard || guard->retired_) {
                     return;
                 }
                 guard->profileLookupFinished_ = true;
@@ -126,7 +126,7 @@ void PostReaction::changeEvent(QEvent* event)
 
 void PostReaction::applyPresentationFont()
 {
-    if (!ui_ || !ui_->count) {
+    if (retired_ || !ui_ || !ui_->count) {
         return;
     }
 
@@ -157,6 +157,7 @@ void PostReaction::applyPresentationFont()
 
 void PostReaction::updateToolTip()
 {
+    if (retired_) return;
     QStringList names;
     int unresolved = 0;
     for (const QString& value : reactionData_) {
@@ -210,7 +211,7 @@ void PostReaction::updateToolTip()
 
 void PostReaction::mousePressEvent(QMouseEvent* event)
 {
-    if (event && event->button() == Qt::LeftButton) {
+    if (!retired_ && event && event->button() == Qt::LeftButton) {
         emit clicked(emojiName_);
         event->accept();
         return;

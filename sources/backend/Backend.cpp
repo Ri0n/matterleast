@@ -1575,11 +1575,11 @@ void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
 		return;
 	}
 
-    NetworkRequest request (_networkSession, "channels/" + channel.id + "/posts?page=" + QString::number(0) + "&per_page=" + QString::number(perPage) + "&before=" + channel.posts.front().id);
+    NetworkRequest request (_networkSession, "channels/" + channel.id + "/posts?page=" + QString::number(0) + "&per_page=" + QString::number(perPage) + "&before=" + channel.posts.front()->id);
 
     httpConnector.get (request, HttpResponseCallback ([this, &channel](const QJsonDocument& doc) {
 
-		LOG_DEBUG ("retrieveChannelOlderPosts reply for " << channel.display_name << " (" << channel.id << ") - since " << channel.posts.front().id);
+		LOG_DEBUG ("retrieveChannelOlderPosts reply for " << channel.display_name << " (" << channel.id << ") - since " << channel.posts.front()->id);
 
 #if 0
 		QString jsonString = doc.toJson(QJsonDocument::Indented);

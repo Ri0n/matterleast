@@ -415,7 +415,7 @@ private slots:
         QCOMPARE(cachedTeam->display_name, QStringLiteral("After"));
         QCOMPARE(cachedChannel->display_name, QStringLiteral("After"));
         QCOMPARE(cachedChannel->postIdToPost.value(QStringLiteral("cached-post")), post);
-        QCOMPARE(post->author, static_cast<const BackendUser*>(cachedUser.data()));
+        QCOMPARE(post->author.data(), static_cast<const BackendUser*>(cachedUser.data()));
         QVERIFY(channelUpdated.count() > 0);
         QCOMPARE(storage->serverEndpoint(), server.origin());
 

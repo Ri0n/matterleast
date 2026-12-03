@@ -40,6 +40,12 @@ PostReactionList::~PostReactionList()
     delete ui_;
 }
 
+void PostReactionList::retirePresentation()
+{
+    for (auto* reaction : findChildren<PostReaction*>(QString(), Qt::FindDirectChildrenOnly))
+        reaction->retirePresentation();
+}
+
 void PostReactionList::addReaction(const QString& emojiName,
                                    const QString& emojiValue,
                                    const BackendPostReaction& reactionData,

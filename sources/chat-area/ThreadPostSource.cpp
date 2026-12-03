@@ -80,7 +80,8 @@ const char* requestReasonName(AbstractPostSource::RequestReason reason)
 QVector<BackendPost*> cachedThreadReplies(const BackendChannel& channel, const QString& rootId)
 {
     QVector<BackendPost*> result;
-    for (const BackendPost& post : channel.posts) {
+    for (const auto& handle : channel.posts) {
+        const BackendPost& post = *handle;
         // BackendChannel marks replies hidden so the main channel renders only
         // root posts. That flag is expected on thread replies and must not hide
         // them from the thread's own logical sequence.

@@ -29,6 +29,7 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QVariant>
+#include <QPointer>
 #include <list>
 #include <map>
 #include <memory>
@@ -43,7 +44,7 @@ class Storage;
 
 using BackendPostReaction = QVector<QString>;
 
-class BackendPost {
+class BackendPost : public std::enable_shared_from_this<BackendPost> {
 public:
 	BackendPost (const QJsonObject& jsonObject, const Storage& storage);
 	BackendPost (BackendPost&& other);
@@ -97,7 +98,6 @@ public:
 	QString						parent_id;
 	QString						original_id;
 #endif
-	BackendPost*				rootPost;
 	QString						message;
 	QString						type;
 	QJsonValue					props;
@@ -119,7 +119,7 @@ public:
 	QStringList                     threadParticipantUserIds;
 
 	std::unique_ptr<BackendPoll> poll;
-	const BackendUser*			author;
+	QPointer<const BackendUser>	author;
 	bool						isDeleted;
 	bool 						hidden;
 	bool						is_pinned;

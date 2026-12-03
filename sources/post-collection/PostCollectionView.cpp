@@ -1006,7 +1006,7 @@ QWidget* PostCollectionView::createRow(int index, QWidget* parent)
         ? PostWidget::PresentationMode::ReadOnlySnapshot
         : PostWidget::PresentationMode::Interactive;
     auto* postWidget = new PostWidget(
-        *_account, post, row, nullptr, nullptr, presentationMode, postLease);
+        *_account, post, row, nullptr, presentationMode);
     // Collections mix messages from unrelated dates and conversations; the
     // clock-only channel display requires a hover for every item's date.
     postWidget->setShowFullTimestamp(true);

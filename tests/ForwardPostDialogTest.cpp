@@ -398,7 +398,7 @@ private slots:
             {QStringLiteral("first_name"), QStringLiteral("Original")},
             {QStringLiteral("last_name"), QStringLiteral("Author")},
         });
-        BackendPost forward(QJsonObject{
+        auto forwardOwner = std::make_shared<BackendPost>(QJsonObject{
             {QStringLiteral("id"), QStringLiteral("abcdefghijklmnopqrstuvwxyz")},
             {QStringLiteral("channel_id"), QStringLiteral("destination")},
             {QStringLiteral("user_id"), QStringLiteral("forwarder")},
@@ -409,7 +409,8 @@ private slots:
                 {QStringLiteral("originalAuthorId"), QStringLiteral("original-author")},
             }},
         }, backend.getStorage());
-        PostWidget widget(account, forward, nullptr, nullptr, nullptr,
+        auto& forward = *forwardOwner;
+        PostWidget widget(account, forward, nullptr, nullptr,
                           PostWidget::PresentationMode::ReadOnlySnapshot);
         auto* forwardedLabel = widget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel"));
@@ -429,7 +430,7 @@ private slots:
             QStringLiteral("abcdefghijklmnopqrstuvwx12");
         const QString url =
             QStringLiteral("https://canonical.example.net/team/pl/") + originalId;
-        BackendPost permalinkPost(QJsonObject{
+        auto permalinkPostOwner = std::make_shared<BackendPost>(QJsonObject{
             {QStringLiteral("id"), QStringLiteral("secondaryabcdefghijkl")},
             {QStringLiteral("channel_id"), QStringLiteral("destination")},
             {QStringLiteral("user_id"), QStringLiteral("forwarder")},
@@ -448,8 +449,9 @@ private slots:
                 }}},
             }},
         }, backend.getStorage());
+        auto& permalinkPost = *permalinkPostOwner;
         PostWidget permalinkWidget(account, permalinkPost,
-                                  nullptr, nullptr, nullptr,
+                                  nullptr, nullptr,
                                   PostWidget::PresentationMode::ReadOnlySnapshot);
         QVERIFY(!permalinkWidget.findChild<QLabel*>(
             QStringLiteral("forwardedOriginLabel")));

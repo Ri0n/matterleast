@@ -22,7 +22,7 @@ class InteractivePostWidget final : public PostWidget
 public:
 
     InteractivePostWidget(Account& account, BackendPost& post, QWidget* parent,
-                          ChatArea* chatArea, BackendPost* lastRootPost);
+                          ChatArea* chatArea);
 
     void animateNavigationHighlight(std::function<void()> onCompleted = {});
 

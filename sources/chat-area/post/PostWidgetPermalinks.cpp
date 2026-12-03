@@ -34,6 +34,7 @@ namespace Mattermost {
 
 void PostWidget::refreshForwardedInfo()
 {
+    if (!presentationActive()) return;
     const ForwardedCopyInfo info = forwardedCopyInfo(post.props);
     if (post.isDeleted || !info.isForwarded) {
         if (forwardedInfoLabel_ && !forwardedInfoLabel_->isHidden()) {
@@ -84,7 +85,7 @@ void PostWidget::refreshForwardedInfo()
         UserProfileService::instance(*session()).ensureUser(
             info.originalAuthorId,
             [guard, authorId = info.originalAuthorId](const BackendUser* user) {
-            if (guard && user && !guard->post.isDeleted
+            if (guard && guard->presentationActive() && user && !guard->post.isDeleted
                 && forwardedCopyInfo(guard->post.props).originalAuthorId == authorId) {
                 guard->refreshForwardedInfo();
             }
@@ -94,6 +95,7 @@ void PostWidget::refreshForwardedInfo()
 
 void PostWidget::refreshPermalinkPreviews()
 {
+    if (!presentationActive()) return;
     for (auto& preview : permalinkPreviews) {
         if (preview) {
             ui->verticalLayout->removeWidget(preview.get());

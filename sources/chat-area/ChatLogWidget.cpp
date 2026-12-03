@@ -190,6 +190,7 @@ ChatLogWidget::~ChatLogWidget()
     for (const QMetaObject::Connection& connection : sourceConnections) {
         disconnect(connection);
     }
+    setItemCount(0);
 }
 
 void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
@@ -1241,27 +1242,16 @@ QWidget* ChatLogWidget::createItemWidget(int index)
         return nullptr;
     }
 
-    BackendPost* lastRootPost = nullptr;
-    if (index > 0) {
-        if (BackendPost* previous = postSource->postAt(index - 1)) {
-            // Pending thread replies still participate in the same visual
-            // root-grouping rule as authoritative replies. They are a
-            // presentation tail, not a reason to repeat the root quote frame.
-            lastRootPost = previous->rootPost;
-        }
-    }
-
     const QString postId = post->id;
     PostWidget* widget = nullptr;
     if (pending) {
         widget = new PostWidget(
-            *chatArea->account(), *post, viewport(), chatArea, lastRootPost,
-            PostWidget::PresentationMode::Pending,
-            std::move(pendingSnapshotLease));
+            *chatArea->account(), *post, viewport(), chatArea,
+            PostWidget::PresentationMode::Pending);
         applyPendingPresentation(*widget, *pending);
     } else {
         widget = new InteractivePostWidget(
-            *chatArea->account(), *post, viewport(), chatArea, lastRootPost);
+            *chatArea->account(), *post, viewport(), chatArea);
     }
 
     applyAuthorRunPresentation(index, *widget);
@@ -1451,7 +1441,7 @@ void ChatLogWidget::destroyItemWidget(int index, QWidget* widget)
     if (editedPostWidget == widget) {
         editedPostWidget.clear();
     }
-    LongListWidget::destroyItemWidget(index, widget);
+    PostListWidget::destroyItemWidget(index, widget);
 }
 
 AbstractPostSource::RequestReason ChatLogWidget::toSourceReason(RequestReason reason)
