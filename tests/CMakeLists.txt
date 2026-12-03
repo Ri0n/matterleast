@@ -10,13 +10,14 @@ set_tests_properties(application-font-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 include(headless-models/CMakeLists.txt)
+include(headless-runtime/CMakeLists.txt)
 
 # First run uses the real Servers tab and transient QtCore connection states.
 # All account/Widgets code is shared with the production object library.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(servers-workspace-page-test ServersWorkspacePageTest.cpp)
     target_link_libraries(servers-workspace-page-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME servers-workspace-page-test COMMAND servers-workspace-page-test)
     set_tests_properties(servers-workspace-page-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -95,10 +96,10 @@ set_tests_properties(post-forward-policy-test PROPERTIES
 
 # The Qt dialog keeps forwarded post data independent from the virtualized
 # chat row and must never expose other destinations for private origins.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(forward-post-dialog-test ForwardPostDialogTest.cpp)
     target_link_libraries(forward-post-dialog-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME forward-post-dialog-test COMMAND forward-post-dialog-test)
     set_tests_properties(forward-post-dialog-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -106,11 +107,11 @@ endif()
 
 # The shared attachment list drives compact presentation in both post themes
 # and interactive quotes, without loading image/video previews at 4+ files.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(post-attachment-list-compact-test
         PostAttachmentListCompactTest.cpp)
     target_link_libraries(post-attachment-list-compact-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME post-attachment-list-compact-test
         COMMAND post-attachment-list-compact-test)
     set_tests_properties(post-attachment-list-compact-test PROPERTIES
@@ -313,7 +314,7 @@ add_executable(message-content-widget-test MessageContentWidgetTest.cpp)
 target_include_directories(message-content-widget-test
     PRIVATE "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(message-content-widget-test PRIVATE
-    matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
 
 add_test(NAME message-content-widget-test COMMAND message-content-widget-test)
 set_tests_properties(message-content-widget-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -682,65 +683,51 @@ target_link_libraries(emoji-dialog-support-test
 add_test(NAME emoji-dialog-support-test COMMAND emoji-dialog-support-test)
 set_tests_properties(emoji-dialog-support-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(own-status-test OwnStatusTest.cpp)
-    target_link_libraries(own-status-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(own-status-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME own-status-test COMMAND own-status-test)
     set_tests_properties(own-status-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(team-toolbar-test TeamToolbarTest.cpp
         "${CMAKE_SOURCE_DIR}/resource.qrc")
-    target_link_libraries(team-toolbar-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(team-toolbar-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME team-toolbar-test COMMAND team-toolbar-test)
     set_tests_properties(team-toolbar-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # The GUI links resource.qrc separately from matterleast-core. This
+    # The GUI links resource.qrc separately from matterleast-widgets. This
     # integration test constructs the same menus/icons and must load their
     # embedded SVGs too, including on Windows where Qt SVG plugins are optional.
     add_executable(thread-tabs-integration-test
         ThreadTabsIntegrationTest.cpp
         "${CMAKE_SOURCE_DIR}/resource.qrc")
-    target_link_libraries(thread-tabs-integration-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(thread-tabs-integration-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME thread-tabs-integration-test COMMAND thread-tabs-integration-test)
     set_tests_properties(thread-tabs-integration-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(backend-thread-summary-test BackendThreadSummaryTest.cpp)
-    target_link_libraries(backend-thread-summary-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(backend-thread-summary-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME backend-thread-summary-test COMMAND backend-thread-summary-test)
     set_tests_properties(backend-thread-summary-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    add_executable(websocket-posted-replay-test WebSocketPostedReplayTest.cpp)
-    target_link_libraries(websocket-posted-replay-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
-    add_test(NAME websocket-posted-replay-test COMMAND websocket-posted-replay-test)
-    set_tests_properties(websocket-posted-replay-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    add_executable(websocket-continuity-test WebSocketContinuityTest.cpp)
-    target_link_libraries(websocket-continuity-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::WebSockets)
-    add_test(NAME websocket-continuity-test COMMAND websocket-continuity-test)
-    set_tests_properties(websocket-continuity-test PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(thread-post-source-integration-test ThreadPostSourceIntegrationTest.cpp)
-    target_link_libraries(thread-post-source-integration-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(thread-post-source-integration-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME thread-post-source-integration-test COMMAND thread-post-source-integration-test)
     set_tests_properties(thread-post-source-integration-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 
-if(TARGET matterleast-core)
-    add_executable(application-startup-test ApplicationStartupTest.cpp)
-    target_link_libraries(application-startup-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
-    add_test(NAME application-startup-test COMMAND application-startup-test)
+if(TARGET matterleast-widgets)
 
     add_executable(login-bootstrap-test LoginBootstrapTest.cpp)
-    target_link_libraries(login-bootstrap-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(login-bootstrap-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME login-bootstrap-test COMMAND login-bootstrap-test)
     set_tests_properties(login-bootstrap-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(channel-post-source-live-sync-test ChannelPostSourceLiveSyncTest.cpp)
-    target_link_libraries(channel-post-source-live-sync-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(channel-post-source-live-sync-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-post-source-live-sync-test COMMAND channel-post-source-live-sync-test)
     set_tests_properties(channel-post-source-live-sync-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
@@ -794,10 +781,10 @@ target_link_libraries(post-unread-request-test PRIVATE Qt${QT_VERSION_MAJOR}::Te
 add_test(NAME post-unread-request-test COMMAND post-unread-request-test)
 
 # Aggregated tray attention must include hidden background account state.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(account-tray-badge-model-test AccountTrayBadgeModelTest.cpp)
     target_link_libraries(account-tray-badge-model-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME account-tray-badge-model-test COMMAND account-tray-badge-model-test)
     set_tests_properties(account-tray-badge-model-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -805,10 +792,10 @@ endif()
 
 # Servers sidebar shares AccountManager's QtCore tree and must edit layout
 # atomically without resetting the unaffected view/account rows.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(account-workspace-edit-test AccountWorkspaceEditTest.cpp)
     target_link_libraries(account-workspace-edit-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME account-workspace-edit-test COMMAND account-workspace-edit-test)
     set_tests_properties(account-workspace-edit-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -816,11 +803,11 @@ endif()
 
 # ChannelTree renders the shared incremental sidebar model. Account identity
 # must survive in-place row reconciliation.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(channel-tree-account-identity-test
         ChannelTreeAccountIdentityTest.cpp)
     target_link_libraries(channel-tree-account-identity-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME channel-tree-account-identity-test
         COMMAND channel-tree-account-identity-test)
     set_tests_properties(channel-tree-account-identity-test
@@ -829,84 +816,84 @@ endif()
 
 # Authenticated Backend instances must keep login, preferences and
 # cancellation isolated across simultaneous fake Mattermost servers.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(backend-multi-server-login-test BackendMultiServerLoginTest.cpp)
     target_link_libraries(backend-multi-server-login-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Network)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Network)
     add_test(NAME backend-multi-server-login-test COMMAND backend-multi-server-login-test)
     set_tests_properties(backend-multi-server-login-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(user-profile-recovery-test UserProfileRecoveryTest.cpp)
     target_link_libraries(user-profile-recovery-test
-        PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME user-profile-recovery-test COMMAND user-profile-recovery-test)
     set_tests_properties(user-profile-recovery-test
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(quoted-post-preview-attachment-layout-test
         QuotedPostPreviewAttachmentLayoutTest.cpp)
     target_link_libraries(quoted-post-preview-attachment-layout-test
-        PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME quoted-post-preview-attachment-layout-test
         COMMAND quoted-post-preview-attachment-layout-test)
     set_tests_properties(quoted-post-preview-attachment-layout-test
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(post-author-grouping-test PostAuthorGroupingTest.cpp)
-    target_link_libraries(post-author-grouping-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(post-author-grouping-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME post-author-grouping-test COMMAND post-author-grouping-test)
     set_tests_properties(post-author-grouping-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(post-image-context-menu-test PostImageContextMenuTest.cpp)
-    target_link_libraries(post-image-context-menu-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(post-image-context-menu-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME post-image-context-menu-test COMMAND post-image-context-menu-test)
     set_tests_properties(post-image-context-menu-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(post-drag-selection-test PostDragSelectionTest.cpp)
-    target_link_libraries(post-drag-selection-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(post-drag-selection-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME post-drag-selection-test COMMAND post-drag-selection-test)
     set_tests_properties(post-drag-selection-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(post-reaction-interaction-test
         PostReactionInteractionTest.cpp "${CMAKE_SOURCE_DIR}/resource.qrc")
-    target_link_libraries(post-reaction-interaction-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(post-reaction-interaction-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME post-reaction-interaction-test COMMAND post-reaction-interaction-test)
     set_tests_properties(post-reaction-interaction-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(emoji-picker-widget-test EmojiPickerWidgetTest.cpp)
-    target_link_libraries(emoji-picker-widget-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(emoji-picker-widget-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME emoji-picker-widget-test COMMAND emoji-picker-widget-test)
     set_tests_properties(emoji-picker-widget-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(manual-unread-read-state-test ManualUnreadReadStateTest.cpp)
-    target_link_libraries(manual-unread-read-state-test PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(manual-unread-read-state-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME manual-unread-read-state-test COMMAND manual-unread-read-state-test)
     set_tests_properties(manual-unread-read-state-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     # Both presentation sites must use identical action definitions, icons
     # and dynamic Favorites state from one shared conversation menu builder.
     add_executable(conversation-actions-menu-test ConversationActionsMenuTest.cpp)
     target_link_libraries(conversation-actions-menu-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME conversation-actions-menu-test COMMAND conversation-actions-menu-test)
     set_tests_properties(conversation-actions-menu-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -914,7 +901,7 @@ if(TARGET matterleast-core)
     add_executable(channel-header-text-label-test ChannelHeaderTextLabelTest.cpp)
     target_link_libraries(channel-header-text-label-test
         PRIVATE
-            matterleast-core
+            matterleast-widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME channel-header-text-label-test COMMAND channel-header-text-label-test)
@@ -941,11 +928,11 @@ target_link_libraries(multiple-channels-viewed-event-test
 add_test(NAME multiple-channels-viewed-event-test COMMAND multiple-channels-viewed-event-test)
 
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(file-preview-test FilePreviewTest.cpp)
     target_link_libraries(file-preview-test
         PRIVATE
-            matterleast-core
+            matterleast-widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME file-preview-test COMMAND file-preview-test)
@@ -981,11 +968,11 @@ target_link_libraries(thin-splitter-test
 add_test(NAME thin-splitter-test COMMAND thin-splitter-test)
 set_tests_properties(thin-splitter-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(user-search-dialog-test UserSearchDialogTest.cpp)
     target_link_libraries(user-search-dialog-test
         PRIVATE
-            matterleast-core
+            matterleast-widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME user-search-dialog-test COMMAND user-search-dialog-test)
@@ -994,11 +981,11 @@ if(TARGET matterleast-core)
 endif()
 
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(mention-autocomplete-test MentionAutocompleteTest.cpp)
     target_link_libraries(mention-autocomplete-test
         PRIVATE
-            matterleast-core
+            matterleast-widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME mention-autocomplete-test COMMAND mention-autocomplete-test)
@@ -1028,11 +1015,11 @@ target_link_libraries(post-filter-policy-test
 )
 add_test(NAME post-filter-policy-test COMMAND post-filter-policy-test)
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(filtered-post-source-test FilteredPostSourceTest.cpp)
     target_link_libraries(filtered-post-source-test
         PRIVATE
-            matterleast-core
+            matterleast-widgets
             Qt${QT_VERSION_MAJOR}::Test
     )
     add_test(NAME filtered-post-source-test COMMAND filtered-post-source-test)
@@ -1056,16 +1043,7 @@ target_link_libraries(draft-store-test
 add_test(NAME draft-store-test COMMAND draft-store-test)
 
 
-if(TARGET matterleast-core)
-    add_executable(outbox-post-source-test OutboxPostSourceTest.cpp)
-    target_link_libraries(outbox-post-source-test
-        PRIVATE
-            matterleast-core
-            Qt${QT_VERSION_MAJOR}::Test
-    )
-    add_test(NAME outbox-post-source-test COMMAND outbox-post-source-test)
-    set_tests_properties(outbox-post-source-test
-        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(TARGET matterleast-widgets)
 endif()
 
 
@@ -1090,25 +1068,21 @@ add_test(NAME network-request-test COMMAND network-request-test)
 
 # A pair of account-bound HTTP transports must not exchange tokens or
 # Set-Cookie state, even when connecting to the same Mattermost origin.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(local-post-delete-tracker-test LocalPostDeleteTrackerTest.cpp)
     target_link_libraries(local-post-delete-tracker-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME local-post-delete-tracker-test COMMAND local-post-delete-tracker-test)
     set_tests_properties(local-post-delete-tracker-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    add_executable(http-connector-session-test HttpConnectorSessionTest.cpp)
-    target_link_libraries(http-connector-session-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Network)
-    add_test(NAME http-connector-session-test COMMAND http-connector-session-test)
 endif()
 
 # Selecting search-only DM must not rebuild QTreeWidget during a selection update.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(channel-tree-search-activation-test ChannelTreeSearchActivationTest.cpp)
     target_link_libraries(channel-tree-search-activation-test
-        PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-tree-search-activation-test
         COMMAND channel-tree-search-activation-test)
     set_tests_properties(channel-tree-search-activation-test
@@ -1117,10 +1091,10 @@ endif()
 
 # A context-menu click must never activate its sidebar row, while left-click
 # navigation and the context-menu signal remain intact.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(sidebar-right-click-test SidebarRightClickTest.cpp)
     target_link_libraries(sidebar-right-click-test
-        PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME sidebar-right-click-test COMMAND sidebar-right-click-test)
     set_tests_properties(sidebar-right-click-test
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1193,20 +1167,20 @@ add_test(NAME windows-update-version-policy-test
 
 # Manual update checking must produce a result even if an installation cannot
 # self-update (flat/Store/non-versioned layouts), rather than doing nothing.
-if(WIN32 AND MATTERLEAST_ENABLE_UPDATE_CHECKS AND TARGET matterleast-core)
+if(WIN32 AND MATTERLEAST_ENABLE_UPDATE_CHECKS AND TARGET matterleast-widgets)
     add_executable(windows-update-feedback-test WindowsUpdateFeedbackTest.cpp)
     target_include_directories(windows-update-feedback-test PRIVATE
         "${CMAKE_SOURCE_DIR}/sources")
     target_link_libraries(windows-update-feedback-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME windows-update-feedback-test COMMAND windows-update-feedback-test)
 endif()
 
 # Spell-check source tokenization and Markdown exclusions on both Qt 5 and 6.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(spellcheck-test SpellCheckTest.cpp)
     target_link_libraries(spellcheck-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME spellcheck-test COMMAND spellcheck-test)
     set_tests_properties(spellcheck-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1214,10 +1188,10 @@ endif()
 
 # The AI settings tab must disappear entirely in default (AI=OFF) builds.
 # In opt-in builds the same test verifies that the tab is available.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(ai-compile-time-gate-test AiCompileTimeGateTest.cpp)
     target_link_libraries(ai-compile-time-gate-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME ai-compile-time-gate-test COMMAND ai-compile-time-gate-test)
     set_tests_properties(ai-compile-time-gate-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1225,7 +1199,7 @@ endif()
 
 # Verify ACP JSON-RPC over a persistent stdio subprocess.
 # Qt5/Qt6 share a fake agent; no external model or credentials are needed.
-if(MATTERLEAST_ENABLE_AI AND TARGET matterleast-core)
+if(MATTERLEAST_ENABLE_AI AND TARGET matterleast-widgets)
     add_executable(acp-fake-agent AcpFakeAgent.cpp)
     target_link_libraries(acp-fake-agent PRIVATE Qt${QT_VERSION_MAJOR}::Core)
 
@@ -1234,7 +1208,7 @@ if(MATTERLEAST_ENABLE_AI AND TARGET matterleast-core)
     target_compile_definitions(acp-client-test PRIVATE
         ACP_TEST_AGENT_PATH="$<TARGET_FILE:acp-fake-agent>")
     target_link_libraries(acp-client-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_dependencies(acp-client-test acp-fake-agent)
     add_test(NAME acp-client-test COMMAND acp-client-test)
     set_tests_properties(acp-client-test PROPERTIES
@@ -1264,23 +1238,15 @@ set_tests_properties(thread-pane-width-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # A permissions error is JSON but not a channel. Never create a bogus DM or abort.
-if(TARGET matterleast-core)
-    add_executable(channel-retrieval-response-test ChannelRetrievalResponseTest.cpp)
-    target_link_libraries(channel-retrieval-response-test PRIVATE
-        matterleast-core
-        Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Network)
-    add_test(NAME channel-retrieval-response-test COMMAND channel-retrieval-response-test)
-    set_tests_properties(channel-retrieval-response-test PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(TARGET matterleast-widgets)
 endif()
 
 # Channel topics are Markdown channel headers. Verify header-only server
 # mutations, forbidden users, and the editor's input/error behavior.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(channel-topic-test ChannelTopicTest.cpp)
     target_link_libraries(channel-topic-test
-        PRIVATE matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-topic-test COMMAND channel-topic-test)
     set_tests_properties(channel-topic-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1297,10 +1263,10 @@ target_link_libraries(sidebar-drag-scroll-policy-test PRIVATE
 add_test(NAME sidebar-drag-scroll-policy-test
     COMMAND sidebar-drag-scroll-policy-test)
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(channel-tree-drag-scroll-test ChannelTreeDragScrollTest.cpp)
     target_link_libraries(channel-tree-drag-scroll-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-tree-drag-scroll-test COMMAND channel-tree-drag-scroll-test)
     set_tests_properties(channel-tree-drag-scroll-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1308,11 +1274,11 @@ endif()
 
 # Hidden membership system posts must not create runtime unread/mention state,
 # even though they remain in the timeline's underlying post stream.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(sidebar-hidden-membership-unread-test
         SidebarHiddenMembershipUnreadTest.cpp)
     target_link_libraries(sidebar-hidden-membership-unread-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME sidebar-hidden-membership-unread-test
         COMMAND sidebar-hidden-membership-unread-test)
     set_tests_properties(sidebar-hidden-membership-unread-test PROPERTIES
@@ -1321,25 +1287,25 @@ endif()
 
 # The Mattermost root message counter excludes membership system posts, but
 # /posts pages include them. A full filtered tail must never hide older history.
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     add_executable(channel-post-source-hidden-history-test
         ChannelPostSourceHiddenHistoryTest.cpp)
     target_link_libraries(channel-post-source-hidden-history-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-post-source-hidden-history-test
         COMMAND channel-post-source-hidden-history-test)
     set_tests_properties(channel-post-source-hidden-history-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-if(TARGET matterleast-core)
+if(TARGET matterleast-widgets)
     # Channel member integration tests also exercise chat-header QAction SVG
-    # icons. The GUI resources are linked into the app, not matterleast-core.
+    # icons. The GUI resources are linked into the app, not matterleast-widgets.
     add_executable(channel-member-invite-test
         ChannelMemberInviteTest.cpp
         "${CMAKE_SOURCE_DIR}/resource.qrc")
     target_link_libraries(channel-member-invite-test PRIVATE
-        matterleast-core Qt${QT_VERSION_MAJOR}::Test)
+        matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME channel-member-invite-test COMMAND channel-member-invite-test)
     set_tests_properties(channel-member-invite-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
