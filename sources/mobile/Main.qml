@@ -84,6 +84,7 @@ ApplicationWindow {
         function onLoginSucceeded() { window.showLogin = false }
     }
     Loader {
+        objectName: "mobilePageLoader"
         anchors.fill: parent
         sourceComponent: window.showPreview ? previewPage
                        : window.showLogin ? loginPage
@@ -225,7 +226,7 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
-                delegate: ItemDelegate {
+                delegate: Item {
                     id: entry
                     required property int row
                     required property int depth
@@ -244,84 +245,89 @@ ApplicationWindow {
                     required property var categoryType
                     implicitWidth: tree.width
                     implicitHeight: kind === 1 || kind === 2 ? 42 : 46
-                    leftPadding: 8 + depth * 14
-                    rightPadding: 8
-                    enabled: kind !== 5 || destination === 1
-                    contentItem: RowLayout {
-                        spacing: 8
-                        Label {
-                            visible: entry.kind === 1 || entry.kind === 2
-                            text: entry.expanded ? "▾" : "▸"
-                            color: MobileTheme.secondaryText
-                        }
-                        Label {
-                            visible: entry.kind === 2 && entry.categoryType === "favorites"
-                            text: "♥"
-                            color: MobileTheme.senderText
-                        }
-                        Item {
-                            visible: !!entry.userId
-                            Layout.preferredWidth: 30
-                            Layout.preferredHeight: 30
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: width / 2
-                                color: MobileTheme.avatarPlaceholder
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: String(entry.display || "?").charAt(0).toUpperCase()
-                                    color: MobileTheme.primaryText
-                                    visible: sidebarAvatar.status !== Image.Ready
-                                }
-                                Image {
-                                    id: sidebarAvatar
+                    // Model roles belong to an Item, not to the control:
+                    // AbstractButton has its own FINAL display property.
+                    ItemDelegate {
+                        anchors.fill: parent
+                        leftPadding: 8 + entry.depth * 14
+                        rightPadding: 8
+                        enabled: entry.kind !== 5 || entry.destination === 1
+                        contentItem: RowLayout {
+                            spacing: 8
+                            Label {
+                                visible: entry.kind === 1 || entry.kind === 2
+                                text: entry.expanded ? "▾" : "▸"
+                                color: MobileTheme.secondaryText
+                            }
+                            Label {
+                                visible: entry.kind === 2 && entry.categoryType === "favorites"
+                                text: "♥"
+                                color: MobileTheme.senderText
+                            }
+                            Item {
+                                visible: !!entry.userId
+                                Layout.preferredWidth: 30
+                                Layout.preferredHeight: 30
+                                Rectangle {
                                     anchors.fill: parent
-                                    asynchronous: false
-                                    sourceSize: Qt.size(64, 64)
-                                    source: entry.userId && entry.visible
-                                        ? window.controller.avatarSource(String(entry.userId), "",
-                                                                        window.controller.avatarRevision) : ""
+                                    radius: width / 2
+                                    color: MobileTheme.avatarPlaceholder
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(entry.display || "?").charAt(0).toUpperCase()
+                                        color: MobileTheme.primaryText
+                                        visible: sidebarAvatar.status !== Image.Ready
+                                    }
+                                    Image {
+                                        id: sidebarAvatar
+                                        anchors.fill: parent
+                                        asynchronous: false
+                                        sourceSize: Qt.size(64, 64)
+                                        source: entry.userId && entry.visible
+                                            ? window.controller.avatarSource(String(entry.userId), "",
+                                                                            window.controller.avatarRevision) : ""
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    border.width: 1.5
+                                    border.color: MobileTheme.windowBackground
+                                    color: entry.presence === "online" ? "#57c987"
+                                         : entry.presence === "away" ? "#dfb55b"
+                                         : entry.presence === "dnd" ? "#dc6b70" : "#8497a3"
                                 }
                             }
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(entry.display || "")
+                                elide: Text.ElideRight
+                                font.bold: entry.kind === 1 || entry.kind === 2 || !!entry.unread
+                                color: entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                            }
                             Rectangle {
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                width: 10
-                                height: 10
-                                radius: 5
-                                border.width: 1.5
-                                border.color: MobileTheme.windowBackground
-                                color: entry.presence === "online" ? "#57c987"
-                                     : entry.presence === "away" ? "#dfb55b"
-                                     : entry.presence === "dnd" ? "#dc6b70" : "#8497a3"
+                                visible: !!entry.mentioned
+                                width: 9
+                                height: 9
+                                radius: 4.5
+                                color: MobileTheme.senderText
                             }
                         }
-                        Label {
-                            Layout.fillWidth: true
-                            text: String(entry.display || "")
-                            elide: Text.ElideRight
-                            font.bold: entry.kind === 1 || entry.kind === 2 || !!entry.unread
-                            color: entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
-                        }
-                        Rectangle {
-                            visible: !!entry.mentioned
-                            width: 9
-                            height: 9
-                            radius: 4.5
-                            color: MobileTheme.senderText
-                        }
-                    }
-                    onClicked: {
-                        if (kind === 1 || kind === 2) {
-                            const next = !expanded
-                            if (kind === 2 && !conversationSearch.text.trim().length)
-                                window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
-                            if (next)
-                                tree.expand(row)
-                            else
-                                tree.collapse(row)
-                        } else {
-                            window.controller.activateSidebar(tree.index(row, 0))
+                        onClicked: {
+                            if (entry.kind === 1 || entry.kind === 2) {
+                                const next = !entry.expanded
+                                if (entry.kind === 2 && !conversationSearch.text.trim().length)
+                                    window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
+                                if (next)
+                                    tree.expand(entry.row)
+                                else
+                                    tree.collapse(entry.row)
+                            } else {
+                                window.controller.activateSidebar(tree.index(entry.row, 0))
+                            }
                         }
                     }
                     function synchronizeBranch() {

@@ -74,3 +74,28 @@ jobs:
           name: matterleast-android-arm64-debug
           path: dist/matterleast-android-arm64-debug.apk
           if-no-files-found: error
+
+  quick-startup:
+    name: Qt Quick startup / Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          modules: qtwebsockets
+          cache: true
+      - name: Build the actual Quick frontend for host smoke testing
+        run: |
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev
+          cmake -S . -B build-quick -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF
+          cmake --build build-quick --target matterleast-mobile --parallel 4
+      - name: Load embedded QML with an isolated profile
+        run: |
+          export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/quick-config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/quick-data"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/quick-cache"
+          timeout 30s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test

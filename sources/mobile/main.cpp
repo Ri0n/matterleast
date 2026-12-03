@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
+#include <QQuickItem>
+#include <QTimer>
+#include <QQmlError>
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
@@ -97,9 +100,34 @@ int main(int argc, char** argv)
     engine.setInitialProperties({
         {QStringLiteral("controller"), QVariant::fromValue(&controller)}
     });
+    bool qmlWarnings = false;
+    const bool smokeTest = app.arguments().contains(QStringLiteral("--qml-smoke-test"));
+    if (smokeTest) {
+        QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
+            [&qmlWarnings](const QList<QQmlError>& warnings) {
+                if (!warnings.isEmpty())
+                    qmlWarnings = true;
+            });
+    }
     engine.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    if (smokeTest) {
+        // Exercise the actual embedded QML, not an independent mock UI.
+        auto* window = engine.rootObjects().constFirst();
+        auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
+        if (!loader || !loader->property("item").value<QObject*>())
+            return 1;
+        window->setProperty("showLogin", true);
+        if (!loader->property("item").value<QObject*>())
+            return 1;
+        window->setProperty("showLogin", false);
+        window->setProperty("showPreview", true);
+        if (!loader->property("item").value<QObject*>())
+            return 1;
+        QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
+        return app.exec();
+    }
     runtime.startup().start();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime] {
         runtime.accounts().persistViewSessions();
