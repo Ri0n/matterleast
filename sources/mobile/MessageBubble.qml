@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 
 Item {
     id: root
@@ -10,6 +11,10 @@ Item {
     property string author: ""
     property var media: []
     property var attachmentService: null
+    property var reactions: []
+    property var emojiController: null
+    property bool reactionInteractive: false
+    signal reactionActivated(string name)
     signal mediaActivated(int index)
     property bool threadAvailable: false
     property int replyCount: 0
@@ -63,6 +68,7 @@ Item {
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
+                                 root.reactions.length > 0 ? Math.min(240, reactionFlow.implicitWidth) + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -117,6 +123,39 @@ Item {
                 service: root.attachmentService
                 visible: root.media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(index) }
+            }
+            Flow {
+                id: reactionFlow
+                width: parent.width
+                visible: root.reactions.length > 0
+                spacing: 4
+                Repeater {
+                    model: root.reactions
+                    delegate: ToolButton {
+                        id: chip
+                        required property var modelData
+                        height: 32
+                        padding: 5
+                        enabled: root.reactionInteractive
+                        Accessible.name: String(modelData.name) + " · " + String(modelData.count)
+                        onClicked: root.reactionActivated(String(modelData.name))
+                        background: Rectangle {
+                            radius: 12
+                            color: chip.modelData.mine ? MobileTheme.accent : MobileTheme.surface
+                        }
+                        contentItem: RowLayout {
+                            spacing: 4
+                            EmojiGlyph {
+                                Layout.preferredWidth: Math.min(88, implicitWidth)
+                                Layout.preferredHeight: 22
+                                presentation: root.emojiController
+                                    ? root.emojiController.emojiPresentation(String(chip.modelData.name), root.emojiController.emojiRevision)
+                                    : ({ name: chip.modelData.name, glyph: ":" + chip.modelData.name + ":" })
+                            }
+                            Label { text: String(chip.modelData.count); color: MobileTheme.primaryText }
+                        }
+                    }
+                }
             }
             Item {
                 id: footerRow

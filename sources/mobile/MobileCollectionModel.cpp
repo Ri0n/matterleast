@@ -205,7 +205,8 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
     for (const auto& object : raw) {
         BackendPost post(object, *_account->storage());
         if (post.id.isEmpty()) continue;
-        auto row = MobileTimelineModel::postPayload(post);
+        auto row = MobileTimelineModel::postPayload(post, _account->storage()->loginUser
+            ? _account->storage()->loginUser->id : QString());
         row.insert(QStringLiteral("key"), post.id);
         row.insert(QStringLiteral("origin"), origin(post.channel_id, post.root_id));
         row.insert(QStringLiteral("channel"), post.channel_id);

@@ -96,6 +96,23 @@ private slots:
         QVERIFY(!delivered.contains(QStringLiteral("second")));
     }
 
+    void reactionPayloadKeepsWireIdentity()
+    {
+        Storage storage;
+        BackendPost post(QJsonObject{{"id", "reaction-post"}, {"channel_id", "channel"},
+            {"user_id", "author"}, {"message", "hello"}}, storage);
+        post.addReaction(QStringLiteral("me"), QStringLiteral("+1"));
+        post.addReaction(QStringLiteral("other"), QStringLiteral("+1"));
+        post.addReaction(QStringLiteral("other"), QStringLiteral("custom_name"));
+        const auto reactions = MobileTimelineModel::postPayload(post, QStringLiteral("me")).value("reactions").toList();
+        QCOMPARE(reactions.size(), 2);
+        QCOMPARE(reactions.at(0).toMap().value("name").toString(), QStringLiteral("+1"));
+        QCOMPARE(reactions.at(0).toMap().value("count").toInt(), 2);
+        QVERIFY(reactions.at(0).toMap().value("mine").toBool());
+        QCOMPARE(reactions.at(1).toMap().value("name").toString(), QStringLiteral("custom_name"));
+        QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
+    }
+
     void mixedMediaKeepsOrder()
     {
         Storage storage;

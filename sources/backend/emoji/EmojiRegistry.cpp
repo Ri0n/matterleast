@@ -39,19 +39,7 @@ const QSet<QString>& EmojiRegistry::builtInCustomEmojiPaths()
         const QVector<Emoji> builtInCustom =
             EmojiInfo::getAllBuiltInEmojis(EmojiCategory::custom, 0);
         for (const Emoji& emoji : builtInCustom) {
-            static const QString prefix = QStringLiteral(" <img src=\"");
-            const int start = emoji.unicodeString.indexOf(prefix);
-            if (start < 0) {
-                continue;
-            }
-            const int pathStart = start + prefix.size();
-            const int pathEnd = emoji.unicodeString.indexOf(QLatin1Char('"'), pathStart);
-            if (pathEnd <= pathStart) {
-                continue;
-            }
-            const QString normalizedPath =
-                normalizedCustomEmojiPath(emoji.unicodeString.mid(
-                    pathStart, pathEnd - pathStart));
+            const QString normalizedPath = presentationImagePath(emoji);
             if (!normalizedPath.isEmpty()) {
                 result.insert(normalizedPath);
             }
@@ -59,6 +47,26 @@ const QSet<QString>& EmojiRegistry::builtInCustomEmojiPaths()
         return result;
     }();
     return paths;
+}
+
+QString EmojiRegistry::presentationImagePath(const Emoji& emoji)
+{
+    static const QString prefix = QStringLiteral(" <img src=\"");
+    const int start = emoji.unicodeString.indexOf(prefix);
+    if (start < 0)
+        return {};
+    const int pathStart = start + prefix.size();
+    const int pathEnd = emoji.unicodeString.indexOf(QLatin1Char('"'), pathStart);
+    if (pathEnd <= pathStart)
+        return {};
+    // Registry image strings use QString::toHtmlEscaped(). Decode its fixed
+    // entities only, once, before converting the path to a local URL.
+    QString path = emoji.unicodeString.mid(pathStart, pathEnd - pathStart);
+    path.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    path.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    path.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    path.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    return normalizedCustomEmojiPath(path);
 }
 
 std::optional<Emoji> EmojiRegistry::resolveByName(const QString& emojiName)

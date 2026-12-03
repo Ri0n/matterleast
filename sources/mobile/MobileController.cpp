@@ -11,6 +11,8 @@
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
+#include "backend/CustomEmojiService.h"
+#include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
@@ -36,6 +38,19 @@
 #include "backend/types/BackendTeam.h"
 
 namespace Mattermost {
+namespace {
+QVariantMap quickEmojiPresentation(const Emoji& emoji)
+{
+    const auto path = EmojiRegistry::presentationImagePath(emoji);
+    QUrl image;
+    if (!path.isEmpty())
+        image = path.startsWith(QLatin1String(":/")) ? QUrl(QStringLiteral("qrc") + path)
+            : path.startsWith(QLatin1String("qrc:/")) ? QUrl(path) : QUrl::fromLocalFile(path);
+    return {{QStringLiteral("name"), emoji.name},
+            {QStringLiteral("glyph"), path.isEmpty() ? emoji.unicodeString : QString()},
+            {QStringLiteral("image"), image}};
+}
+}
 
 MobileController::MobileController(AccountManager& manager)
     : _manager(manager)
@@ -348,8 +363,11 @@ void MobileController::bindAccount(Account* account)
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
+    ++_emojiRevision;
     if (account) {
         _accountContext = new QObject(this);
+        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, _accountContext,
+                [this] { ++_emojiRevision; emit emojisChanged(); });
         _sidebar.watchAccount(*account);
         _queueSources.setAccounts({{account->id(), account}});
         connect(&account->navigation(), &AppNavigationService::channelRequested, _accountContext,
@@ -443,6 +461,7 @@ void MobileController::bindAccount(Account* account)
     refreshChannels();
     refreshQueue();
     emit accountChanged();
+    emit emojisChanged();
 }
 
 void MobileController::selectAccount(const QString& id)
@@ -647,7 +666,8 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     connect(channel, &BackendChannel::onThreadSummaryChanged, _channelContext,
         [this] { _timeline.contentChanged(); });
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
-    _timeline.setSource(source, &_account->posts());
+    _timeline.setSource(source, &_account->posts(), _account->storage()->loginUser
+        ? _account->storage()->loginUser->id : QString());
     if (source) {
         auto* authoritative = source->authoritativeSource();
         connect(authoritative, &AbstractPostSource::typingChanged, _channelContext,
@@ -655,7 +675,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         authoritative->setTypingRequested(true);
     }
     connect(channel, &BackendChannel::onPostReactionUpdated, _channelContext,
-        [this] { _timeline.contentChanged(); });
+        [this] { _timeline.contentChanged(); ++_emojiRevision; emit emojisChanged(); });
     connect(channel, &BackendChannel::onPinnedPostsReceived, _channelContext,
         [this] { _timeline.contentChanged(); });
     connect(&_timeline, &MobileTimelineModel::visiblePostObserved, _channelContext,
@@ -1324,6 +1344,78 @@ void MobileController::publishTyping()
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
 }
 
+QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)
+{
+    Q_UNUSED(revision);
+    if (_account) {
+        if (const auto emoji = _account->emojiRegistry().resolveByName(name)) {
+            auto presentation = quickEmojiPresentation(*emoji);
+            // Aliases may share a glyph but the requested wire name is exact.
+            presentation.insert(QStringLiteral("name"), name);
+            return presentation;
+        }
+    }
+    return {{QStringLiteral("name"), name}, {QStringLiteral("glyph"), QLatin1Char(':') + name + QLatin1Char(':')}};
+}
+
+QVariantList MobileController::rankedReactions(quint64 revision)
+{
+    Q_UNUSED(revision);
+    QVariantList result;
+    if (!_account)
+        return result;
+    for (const auto& name : ReactionUsageTracker::instance(_account->storage()->serverEndpoint()).topNames(8)) {
+        if (const auto emoji = _account->emojiRegistry().resolveByName(name)) {
+            auto presentation = quickEmojiPresentation(*emoji);
+            presentation.insert(QStringLiteral("name"), name);
+            result.append(presentation);
+        }
+    }
+    return result;
+}
+
+QVariantList MobileController::emojiChoices(const QString& search, int category, int skinTone, quint64 revision)
+{
+    Q_UNUSED(revision);
+    QVariantList result;
+    if (!_account || category < 0 || category >= EmojiCategory::COUNT
+        || skinTone < 0 || skinTone >= EmojiSkinTone::COUNT)
+        return result;
+    const QString term = search.trimmed();
+    QSet<QString> seen;
+    const int first = term.isEmpty() ? category : 0;
+    const int end = term.isEmpty() ? category + 1 : EmojiCategory::COUNT;
+    for (int i = first; i < end; ++i) {
+        for (const auto& emoji : _account->emojiRegistry().getAllEmojis(i, skinTone)) {
+            if (seen.contains(emoji.name) || (!term.isEmpty()
+                    && !emoji.name.contains(term, Qt::CaseInsensitive)
+                    && (emoji.unicodeString.startsWith(QLatin1String(" <img"))
+                        || !emoji.unicodeString.contains(term))))
+                continue;
+            seen.insert(emoji.name);
+            result.append(quickEmojiPresentation(emoji));
+        }
+    }
+    return result;
+}
+
+void MobileController::requestEmojiCatalog(const QString& search, int category)
+{
+    if (!canSend())
+        return;
+    auto& service = CustomEmojiService::instance(*_account->backend());
+    const auto term = search.trimmed();
+    if (!term.isEmpty())
+        service.searchEmojis(term);
+    else if (category == EmojiCategory::custom)
+        service.ensureBrowsePageLoaded();
+}
+
+bool MobileController::toggleReaction(const QString& key, const QString& name)
+{
+    return performPostAction(key, postActionContext(), QStringLiteral("toggleReaction"), name);
+}
+
 QString MobileController::postActionContext() const
 {
     return QString::number(_navigationGeneration);
@@ -1387,7 +1479,14 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     if (!canSend())
         return false;
     auto* backend = _account->backend();
-    if (action == QLatin1String("link")) {
+    if (action == QLatin1String("react") || action == QLatin1String("toggleReaction")) {
+        const bool toggle = action == QLatin1String("toggleReaction");
+        if (value.isEmpty() || (toggle ? post->reactions.find(value) == post->reactions.end()
+                                     : !_account->emojiRegistry().resolveByName(value)))
+            return false;
+        backend->reactToPost(*post, value, toggle ? Backend::ReactionAction::Toggle
+                                                 : Backend::ReactionAction::EnsureAdded);
+    } else if (action == QLatin1String("link")) {
         const auto link = PostPermalinkService::redirectPermalink(*backend, key);
         if (link.isEmpty()) return false;
         QGuiApplication::clipboard()->setText(link);

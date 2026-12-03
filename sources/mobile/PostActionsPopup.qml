@@ -87,6 +87,28 @@ Popup {
             Column {
                 width: parent.width
                 visible: popup.mode === "actions"
+                Flow {
+                    width: parent.width
+                    spacing: 4
+                    visible: popup.details.online === true
+                    Repeater {
+                        model: popup.opened && popup.details.online === true && popup.mode === "actions"
+                            ? popup.controller.rankedReactions(popup.controller.emojiRevision) : []
+                        delegate: ToolButton {
+                            required property var modelData
+                            width: 34
+                            height: 38
+                            Accessible.name: String(modelData.name)
+                            contentItem: EmojiGlyph { presentation: modelData }
+                            onClicked: popup.invoke("react", String(modelData.name))
+                        }
+                    }
+                }
+                ActionRow {
+                    visible: popup.details.online === true
+                    text: qsTr("Add reaction")
+                    onClicked: popup.mode = "react"
+                }
                 ActionRow {
                     text: qsTr("Copy message")
                     icon.source: "qrc:/sidebar-icons/copy.svg"
@@ -142,6 +164,14 @@ Popup {
                     icon.source: "qrc:/sidebar-icons/trash.svg"
                     onClicked: popup.mode = "delete"
                 }
+            }
+            MobileEmojiPicker {
+                width: parent.width
+                visible: popup.mode === "react"
+                active: popup.opened && visible
+                controller: popup.controller
+                onPicked: function(name) { popup.invoke("react", name) }
+                onCancelled: popup.mode = "actions"
             }
             Column {
                 width: parent.width

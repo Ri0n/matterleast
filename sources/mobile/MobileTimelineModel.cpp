@@ -49,10 +49,16 @@ QHash<int, QByteArray> MobileTimelineModel::roleNames() const
     return {{KeyRole, "rowKey"}, {TopRole, "rowTop"}, {PayloadRole, "rowData"}};
 }
 
-void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository)
+void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
+                                    const QString& loginUserId)
 {
-    if (_source == source && _repository == repository)
+    if (_source == source && _repository == repository) {
+        if (_loginUserId != loginUserId) {
+            _loginUserId = loginUserId;
+            scheduleRefresh();
+        }
         return;
+    }
     _leases.clear();
     if (_source) {
         disconnect(_source, nullptr, this, nullptr);
@@ -62,6 +68,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _rows.clear();
     _source = source;
     _repository = repository;
+    _loginUserId = loginUserId;
     _requestPending = false;
     _earlierPending = false;
     _serverUnreadCount = 0;
@@ -512,7 +519,7 @@ void MobileTimelineModel::scheduleRefresh()
     });
 }
 
-QVariantMap MobileTimelineModel::postPayload(const BackendPost& body)
+QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId)
 {
     const auto* post = &body;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
@@ -539,8 +546,19 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body)
     }
     if (otherAttachments)
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + tr("[Attachments]");
+    QVariantList reactions;
+    if (!post->isDeleted && !post->hidden) {
+        for (const auto& reaction : post->reactions) {
+            if (reaction.second.isEmpty())
+                continue;
+            reactions.append(QVariantMap{{QStringLiteral("name"), reaction.first},
+                {QStringLiteral("count"), int(reaction.second.size())},
+                {QStringLiteral("mine"), !loginUserId.isEmpty() && reaction.second.contains(loginUserId)}});
+        }
+    }
     return {{QStringLiteral("message"), text},
             {QStringLiteral("media"), media},
+            {QStringLiteral("reactions"), reactions},
             {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
@@ -557,7 +575,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     const auto* post = _source ? _source->postAt(index) : nullptr;
     if (!post)
         return {};
-    auto result = postPayload(*post);
+    auto result = postPayload(*post, _loginUserId);
     QString delivery;
     bool failed = false;
     if (const auto* outbox = qobject_cast<const OutboxPostSource*>(_source.data())) {

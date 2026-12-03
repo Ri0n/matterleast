@@ -43,9 +43,10 @@ public:
     void setUnreadState(quint64 count, const QString& firstUnreadId);
     void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
     // Takes ownership of the view's source chain.
-    void setSource(AbstractPostSource* source, PostRepository* repository = nullptr);
+    void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
+                   const QString& loginUserId = {});
     void contentChanged();
-    static QVariantMap postPayload(const BackendPost& post);
+    static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {});
     AbstractPostSource* source() const { return _source.data(); }
     std::optional<NavigationTabsModel::ViewportAnchor> viewportBookmark() const;
     std::optional<NavigationTabsModel::ViewportAnchor> pendingViewportBookmark() const { return _restoreAnchor; }
@@ -95,6 +96,7 @@ private:
 
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
+    QString _loginUserId;
     std::map<QString, PostResidencyLease> _leases;
     LongListCore _geometry;
     QVector<Row> _rows;

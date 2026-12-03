@@ -54,6 +54,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
+    Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
@@ -95,6 +96,12 @@ public:
     Q_INVOKABLE void clearDraftQuote(const QString& context);
     Q_INVOKABLE void finishRecoveredDraft(const QString& context);
     quint64 avatarRevision() const { return _avatarRevision; }
+    quint64 emojiRevision() const { return _emojiRevision; }
+    Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
+    Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
+    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision);
+    Q_INVOKABLE void requestEmojiCatalog(const QString& search, int category);
+    Q_INVOKABLE bool toggleReaction(const QString& key, const QString& name);
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
@@ -131,6 +138,7 @@ signals:
     void draftChanged();
     void importingFilesChanged();
     void avatarsChanged();
+    void emojisChanged();
     void typingChanged();
     void queueChanged();
     void postEditFinished(const QString& key, const QString& context, bool success);
@@ -194,6 +202,7 @@ private:
     quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
+    quint64 _emojiRevision = 0;
     bool _creatingPersonal = false;
     QString _status;
     bool _busy = false;

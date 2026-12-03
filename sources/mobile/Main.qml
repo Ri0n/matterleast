@@ -76,7 +76,8 @@ ApplicationWindow {
                     postActions.close()
             }
             function onAccountChanged() {
-                if (postActions.opened && !postActions.sameConversation())
+                if (postActions.opened && (!postActions.sameConversation()
+                    || (postActions.details.online && !window.controller.canSend)))
                     postActions.close()
             }
         }
@@ -882,6 +883,10 @@ ApplicationWindow {
                         message: rowData.message
                         media: rowData.media || []
                         attachmentService: window.controller.attachmentService
+                        reactions: rowData.reactions || []
+                        emojiController: window.controller
+                        reactionInteractive: window.controller.canSend
+                        onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
                         onMediaActivated: function(index) { gallery.showMedia(media, index) }
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0

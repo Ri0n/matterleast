@@ -79,6 +79,8 @@ Item {
                     avatarSource: page.controller.avatarSource(String(result.rowData.authorId || ""),
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []
+                    reactions: result.rowData.reactions || []
+                    emojiController: page.controller
                     attachmentService: page.controller.attachmentService
                     onActivated: page.controller.activateCollectionEntry(result.rowData.key)
                     onActionsRequested: {
