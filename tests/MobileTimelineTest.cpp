@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <QtTest>
 #include <QSignalSpy>
+#include <QJsonArray>
 #include <memory>
 #include <vector>
 
@@ -48,7 +49,7 @@ public:
                     bodies_[index] = std::make_shared<BackendPost>(QJsonObject{
                         {"id", postIdAt(index)}, {"channel_id", "channel"},
                         {"user_id", "other"}, {"message", postIdAt(index)},
-                        {"create_at", 1000 + index}}, storage_);
+                        {"create_at", 1000 + index}, {"metadata", metadata}}, storage_);
             }
             emit rangeAvailable(first, last);
         }
@@ -60,6 +61,7 @@ public:
         bodies_.push_back(nullptr);
         emit itemsInserted(old, 1);
     }
+    QJsonObject metadata;
     int requests = 0;
     int requestedFirst = -1;
     int requestedLast = -1;
@@ -76,6 +78,33 @@ class MobileTimelineTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void mixedMediaKeepsOrder()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1);
+        source->metadata.insert("files", QJsonArray{
+            QJsonObject{{"id", "first"}, {"name", "one.png"}, {"mime_type", "image/png"},
+                        {"width", 640}, {"height", 480}},
+            QJsonObject{{"id", "video"}, {"name", "two.mp4"}, {"mime_type", "video/mp4"}},
+            QJsonObject{{"id", "third"}, {"name", "three.svg"}, {"mime_type", "image/svg+xml"}},
+            QJsonObject{{"id", "other"}, {"name", "notes.txt"}, {"mime_type", "text/plain"}}
+        });
+        model.setSource(source);
+        model.setViewport(0, 640, 360);
+        QTRY_COMPARE(model.rowCount(), 1);
+        const auto payload = model.data(model.index(0, 0), MobileTimelineModel::PayloadRole).toMap();
+        const auto media = payload.value("media").toList();
+        QCOMPARE(media.size(), 3);
+        QCOMPARE(media[0].toMap().value("id").toString(), QStringLiteral("first"));
+        QCOMPARE(media[0].toMap().value("width").toInt(), 640);
+        QVERIFY(media[0].toMap().value("allowOriginal").toBool());
+        QCOMPARE(media[1].toMap().value("id").toString(), QStringLiteral("video"));
+        QVERIFY(media[1].toMap().value("video").toBool());
+        QVERIFY(!media[2].toMap().value("allowOriginal").toBool());
+        QVERIFY(payload.value("message").toString().contains(QStringLiteral("[Attachments]")));
+    }
+
     void boundedTailAndStickyMeasurement()
     {
         Storage storage;

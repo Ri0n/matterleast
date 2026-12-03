@@ -8,6 +8,9 @@ Item {
     required property bool outgoing
     required property string message
     property string author: ""
+    property var media: []
+    property var attachmentService: null
+    signal mediaActivated(int index)
     property url avatarSource: ""
     readonly property real avatarSize: 36
     readonly property real sideMargin: 3
@@ -54,7 +57,8 @@ Item {
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
-                                 footer.implicitWidth + 2 * inset))
+                                 footer.implicitWidth + 2 * inset,
+                                 root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
         radius: 14
@@ -80,6 +84,7 @@ Item {
             Text {
                 id: body
                 objectName: "messageBody"
+                visible: root.message.length > 0
                 width: parent.width
                 text: MobileMarkdown.render(root.message, font, MobileTheme.primaryText,
                                             MobileTheme.senderText)
@@ -88,6 +93,14 @@ Item {
                 color: MobileTheme.primaryText
                 clip: true
                 onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+            }
+            MessageImageGrid {
+                objectName: "messageImageGrid"
+                width: Math.min(parent.width, 600)
+                media: root.media
+                service: root.attachmentService
+                visible: root.media.length > 0
+                onMediaActivated: function(index) { root.mediaActivated(index) }
             }
             Text {
                 id: footer

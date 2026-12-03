@@ -52,6 +52,17 @@ ApplicationWindow {
     function backAvailable() {
         return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
     }
+    MediaGallery {
+        id: gallery
+        parent: Overlay.overlay
+        service: window.controller.attachmentService
+        onOpened: window.activeBackPopup = gallery
+        onClosed: if (window.activeBackPopup === gallery) window.activeBackPopup = null
+        Connections {
+            target: window.controller
+            function onChannelChanged() { if (gallery.visible) gallery.close() }
+        }
+    }
     // ApplicationWindow's content area respects the Android safe area.
     // Unlike its header slot, it does not put the system status bar inside
     // the requested toolbar height. Reserve touch targets plus equal padding.
@@ -202,7 +213,10 @@ ApplicationWindow {
         onActivated: window.handleBack()
     }
     onClosing: function(close) {
-        if (window.controller.busy) {
+        if (window.activeBackPopup && window.activeBackPopup.opened) {
+            close.accepted = false
+            window.activeBackPopup.close()
+        } else if (window.controller.busy) {
             close.accepted = false
         } else if (window.backAvailable()) {
             close.accepted = false
@@ -802,6 +816,9 @@ ApplicationWindow {
                         y: rowTop
                         outgoing: rowData.outgoing
                         message: rowData.message
+                        media: rowData.media || []
+                        attachmentService: window.controller.attachmentService
+                        onMediaActivated: function(index) { gallery.showMedia(media, index) }
                         author: rowData.author
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)

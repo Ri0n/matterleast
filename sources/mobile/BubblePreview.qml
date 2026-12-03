@@ -38,6 +38,19 @@ ScrollView {
         }
         MessageBubble {
             width: parent.width
+            outgoing: false
+            author: "Alice"
+            message: ""
+            timestamp: "15:45"
+            media: [
+                {id: "a", name: "Landscape", width: 800, height: 500, video: false, allowOriginal: true},
+                {id: "b", name: "Portrait", width: 300, height: 400, video: false, allowOriginal: true},
+                {id: "c", name: "Video", width: 1280, height: 720, video: true, allowOriginal: false},
+                {id: "d", name: "Panorama", width: 1200, height: 200, video: false, allowOriginal: true}
+            ]
+        }
+        MessageBubble {
+            width: parent.width
             outgoing: true
             message: qsTr("Pending message")
             timestamp: "15:45"

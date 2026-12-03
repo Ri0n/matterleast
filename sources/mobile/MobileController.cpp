@@ -7,6 +7,7 @@
 #include <QUrl>
 
 #include "backend/AccountManager.h"
+#include "backend/AttachmentService.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
@@ -200,6 +201,11 @@ QString MobileController::server() const
 QString MobileController::loginName() const
 {
     return _account && _account->record() ? _account->record()->loginName : QString();
+}
+
+QObject* MobileController::attachmentService() const
+{
+    return _account ? &_account->attachments() : nullptr;
 }
 
 QUrl MobileController::avatarSource(const QString& userId, const QString& digest, quint64 revision)
