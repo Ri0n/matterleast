@@ -24,6 +24,7 @@
 namespace Mattermost {
 
 class AccountManager;
+class ComposerAutocomplete;
 struct DraftEntry;
 
 class MobileController final : public QObject
@@ -125,6 +126,8 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
+    Q_INVOKABLE QVariantMap composerCompletion(const QString& text, int cursor, const QString& context);
+    Q_INVOKABLE void cancelComposerCompletion(const QString& context);
     Q_INVOKABLE QVariantMap formatComposer(const QString& text, int start, int end,
                                           const QString& command, const QString& context) const;
     Q_INVOKABLE void saveDraft(const QString& message, const QString& context);
@@ -144,6 +147,7 @@ signals:
     void statusChanged();
     void loginSucceeded();
     void draftChanged();
+    void composerCompletionsChanged();
     void importingFilesChanged();
     void avatarsChanged();
     void emojisChanged();
@@ -198,6 +202,9 @@ private:
     QObject* _channelContext = nullptr;
     QString _channelViewId;
     QString _rootId;
+    QString _composerTeamContext;
+    ComposerAutocomplete* _autocomplete = nullptr;
+    QString _completionTrigger;
     QString _recoveryId;
     QString _emptyDraftQuote;
     QString _quoteLoadId;

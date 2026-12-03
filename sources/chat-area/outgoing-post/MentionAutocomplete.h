@@ -1,10 +1,18 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
+#include <QObject>
+#include <QPointer>
+#include <functional>
+#include "backend/UserProfileService.h"
+#include "backend/MentionGroupService.h"
 #include <QVector>
 
 namespace Mattermost {
 
+class Account;
+class Backend;
 class BackendChannel;
 class BackendUser;
 
@@ -18,5 +26,44 @@ QVector<const BackendUser*> localMentionUsers(const BackendChannel& channel,
                                               int limit);
 
 bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix);
+
+struct ComposerCompletionCandidate {
+    QString displayText;
+    QString insertText;
+    QString detailText;
+    QStringList filterKeys;
+};
+
+// A view-owned asynchronous query, shared by Widgets and Quick. It retains no
+// Backend across replacement, and stores only bounded result snapshots.
+class ComposerAutocomplete final : public QObject {
+public:
+    ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext,
+                         std::function<void()> changed, QObject* parent);
+    void setQuery(const QString& trigger, const QString& query);
+    void clear();
+    QVector<ComposerCompletionCandidate> candidates(const QString& trigger) const;
+private:
+    struct ChannelReferenceResult {
+        QString name;
+        QString displayName;
+        QString purpose;
+    };
+    QString teamContextId() const;
+    Backend* session() const;
+    QVector<ComposerCompletionCandidate> mentionCandidates(const QString& query) const;
+    QVector<ComposerCompletionCandidate> channelCandidates(const QString& query) const;
+    QPointer<Account> _account;
+    QPointer<BackendChannel> _channel;
+    QString _teamContext;
+    QString _trigger;
+    QString _query;
+    quint64 _generation = 0;
+    QVector<UserAutocompleteProfile> _remoteInChannel;
+    QVector<UserAutocompleteProfile> _remoteOutOfChannel;
+    QVector<MentionGroup> _remoteGroups;
+    QVector<ChannelReferenceResult> _remoteChannels;
+    std::function<void()> _changed;
+};
 
 } // namespace Mattermost

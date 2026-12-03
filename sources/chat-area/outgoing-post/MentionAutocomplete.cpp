@@ -1,6 +1,15 @@
 #include "MentionAutocomplete.h"
 
 #include <algorithm>
+#include <utility>
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QSet>
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendTeam.h"
 
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
@@ -75,6 +84,369 @@ QVector<const BackendUser*> localMentionUsers(const BackendChannel& channel,
         result.push_back(user);
     }
     return result;
+}
+
+
+namespace {
+constexpr int MentionSearchLimit = 25;
+constexpr int MentionGroupSearchLimit = 60;
+constexpr int ChannelReferenceSearchLimit = 25;
+}
+
+ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& channel, QString teamContext,
+    std::function<void()> changed, QObject* parent)
+    : QObject(parent), _account(&account), _channel(&channel), _teamContext(std::move(teamContext)),
+      _changed(std::move(changed))
+{
+    connect(&account, &Account::sessionChanged, this, [this](Backend*) {
+        ++_generation;
+        _remoteInChannel.clear();
+        _remoteOutOfChannel.clear();
+        _remoteGroups.clear();
+        _remoteChannels.clear();
+        if (_changed)
+            _changed();
+    });
+}
+
+Backend* ComposerAutocomplete::session() const
+{
+    return _account ? _account->backend() : nullptr;
+}
+
+QString ComposerAutocomplete::teamContextId() const
+{
+    return _channel && _channel->team ? _channel->team->id : _teamContext;
+}
+
+void ComposerAutocomplete::clear()
+{
+    setQuery({}, {});
+}
+
+void ComposerAutocomplete::setQuery(const QString& trigger, const QString& query)
+{
+    if (_trigger == trigger && _query == query)
+        return;
+    _trigger = trigger;
+    _query = query;
+    const auto generation = ++_generation;
+    _remoteInChannel.clear();
+    _remoteOutOfChannel.clear();
+    _remoteGroups.clear();
+    _remoteChannels.clear();
+    const QPointer<Backend> transport(session());
+    if (!transport || !_channel || query.isEmpty())
+        return;
+    const QPointer<ComposerAutocomplete> guard(this);
+    const auto valid = [guard, transport, generation] {
+        return guard && transport && guard->_channel && guard->session() == transport.data()
+            && guard->_generation == generation;
+    };
+    if (trigger == QLatin1String("@")) {
+        const QString channelTeamId = _channel->team ? _channel->team->id : QString();
+        const QString userChannelId = channelTeamId.isEmpty() ? QString() : _channel->id;
+        UserProfileService::instance(*transport).autocompleteUsers(query, channelTeamId,
+            userChannelId, MentionSearchLimit, [guard, valid](UserAutocompleteResult result) {
+                if (!valid())
+                    return;
+                guard->_remoteInChannel = std::move(result.inChannel);
+                guard->_remoteOutOfChannel = std::move(result.outOfChannel);
+                if (guard->_changed)
+                    guard->_changed();
+            });
+        MentionGroupService::instance(*transport).searchReferenceGroups(teamContextId(), query,
+            _channel->id, MentionGroupSearchLimit, [guard, valid](QVector<MentionGroup> groups) {
+                if (!valid())
+                    return;
+                guard->_remoteGroups = std::move(groups);
+                if (guard->_changed)
+                    guard->_changed();
+            });
+    } else if (trigger == QLatin1String("~") && !teamContextId().isEmpty()) {
+        transport->searchTeamPublicChannels(teamContextId(), query,
+            [guard, valid](QJsonArray channels) {
+                if (!valid())
+                    return;
+                for (const auto& value : channels) {
+                    const auto object = value.toObject();
+                    const auto name = object.value(QStringLiteral("name")).toString();
+                    if (name.isEmpty())
+                        continue;
+                    guard->_remoteChannels.append({name, object.value(QStringLiteral("display_name")).toString(),
+                        object.value(QStringLiteral("purpose")).toString()});
+                    if (guard->_remoteChannels.size() >= ChannelReferenceSearchLimit)
+                        break;
+                }
+                if (guard->_changed)
+                    guard->_changed();
+            });
+    }
+}
+
+QVector<ComposerCompletionCandidate> ComposerAutocomplete::candidates(const QString& trigger) const
+{
+    if (!_channel)
+        return {};
+    const auto query = trigger == _trigger ? _query : QString();
+    if (trigger == QLatin1String("@"))
+        return mentionCandidates(query);
+    if (trigger == QLatin1String("~"))
+        return channelCandidates(query);
+    return {};
+}
+
+QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(const QString& query) const
+{
+    using Candidate = ComposerCompletionCandidate;
+    QVector<Candidate> candidates;
+    QSet<QString> seen;
+    const auto appendCandidate = [&candidates, &seen](Candidate candidate) {
+        const QString key = candidate.insertText.toCaseFolded();
+        if (key.isEmpty() || seen.contains(key)) {
+            return;
+        }
+        seen.insert(key);
+        candidates.push_back(std::move(candidate));
+    };
+
+    const auto appendSpecial = [&appendCandidate](const QString& name,
+                                                         const QString& detail) {
+        Candidate candidate;
+        candidate.displayText = QStringLiteral("@") + name;
+        candidate.insertText = name;
+        candidate.detailText = detail;
+        appendCandidate(std::move(candidate));
+    };
+    if (QStringLiteral("channel").startsWith(query, Qt::CaseInsensitive)) {
+        appendSpecial(QStringLiteral("channel"), QCoreApplication::translate("Mattermost::ChatArea", "Notify everyone in this channel"));
+    }
+    if (QStringLiteral("all").startsWith(query, Qt::CaseInsensitive)) {
+        appendSpecial(QStringLiteral("all"), QCoreApplication::translate("Mattermost::ChatArea", "Notify everyone in this channel"));
+    }
+    if (QStringLiteral("here").startsWith(query, Qt::CaseInsensitive)) {
+        appendSpecial(QStringLiteral("here"), QCoreApplication::translate("Mattermost::ChatArea", "Notify online members in this channel"));
+    }
+
+    const QString teamId = teamContextId();
+    if (!teamId.isEmpty() && session()) {
+        auto& groupService = MentionGroupService::instance(*session());
+        QVector<const MentionGroup*> groups;
+        const QHash<QString, QString> groupIds = groupService.mentionIds(teamId);
+        groups.reserve(groupIds.size());
+        for (auto it = groupIds.cbegin(); it != groupIds.cend(); ++it) {
+            if (const MentionGroup* group = groupService.groupById(teamId, it.value())) {
+                const bool matches = query.isEmpty()
+                    || group->name.startsWith(query, Qt::CaseInsensitive)
+                    || group->displayName.startsWith(query, Qt::CaseInsensitive);
+                if (matches) {
+                    groups.push_back(group);
+                }
+            }
+        }
+        std::sort(groups.begin(), groups.end(),
+                  [](const MentionGroup* lhs, const MentionGroup* rhs) {
+            return QString::localeAwareCompare(lhs->name, rhs->name) < 0;
+        });
+        if (groups.size() > MentionSearchLimit) {
+            groups.resize(MentionSearchLimit);
+        }
+        for (const MentionGroup* group : groups) {
+            if (!group || group->name.isEmpty()) {
+                continue;
+            }
+            Candidate candidate;
+            candidate.displayText = QStringLiteral("@") + group->name;
+            candidate.insertText = group->name;
+            candidate.detailText = group->displayName;
+            if (group->memberCount > 0) {
+                const QString countText = QCoreApplication::translate("Mattermost::ChatArea", "%n member(s)", nullptr, group->memberCount);
+                candidate.detailText = candidate.detailText.isEmpty()
+                    ? countText : candidate.detailText + QStringLiteral(" · ") + countText;
+            }
+            candidate.filterKeys.push_back(group->displayName);
+            appendCandidate(std::move(candidate));
+        }
+    }
+
+    {
+        for (const MentionGroup& group : _remoteGroups) {
+            if (group.name.isEmpty()) {
+                continue;
+            }
+            Candidate candidate;
+            candidate.displayText = QStringLiteral("@") + group.name;
+            candidate.insertText = group.name;
+            candidate.detailText = group.displayName;
+            if (group.memberCount > 0) {
+                const QString countText = QCoreApplication::translate("Mattermost::ChatArea", "%n member(s)", nullptr, group.memberCount);
+                candidate.detailText = candidate.detailText.isEmpty()
+                    ? countText : candidate.detailText + QStringLiteral(" · ") + countText;
+            }
+            candidate.filterKeys.push_back(group.displayName);
+            appendCandidate(std::move(candidate));
+        }
+    }
+
+    const auto appendUser = [&appendCandidate](const BackendUser* user) {
+        if (!user || user->username.isEmpty()) {
+            return;
+        }
+
+        Candidate candidate;
+        candidate.displayText = user->getDisplayName();
+        if (candidate.displayText.isEmpty()) {
+            candidate.displayText = user->username;
+        }
+        candidate.insertText = user->username;
+        candidate.detailText = QStringLiteral("@") + user->username;
+        candidate.filterKeys.push_back(user->username);
+        if (!user->nickname.isEmpty()) {
+            candidate.filterKeys.push_back(user->nickname);
+        }
+        if (!user->first_name.isEmpty()) {
+            candidate.filterKeys.push_back(user->first_name);
+        }
+        if (!user->last_name.isEmpty()) {
+            candidate.filterKeys.push_back(user->last_name);
+        }
+        if (!user->email.isEmpty()) {
+            candidate.filterKeys.push_back(user->email);
+        }
+        appendCandidate(std::move(candidate));
+    };
+
+    const auto appendRemoteUser =
+        [&appendCandidate](const UserAutocompleteProfile& user) {
+        if (user.username.isEmpty()) {
+            return;
+        }
+
+        Candidate candidate;
+        candidate.displayText = user.displayName();
+        if (candidate.displayText.isEmpty()) {
+            candidate.displayText = user.username;
+        }
+        candidate.insertText = user.username;
+        candidate.detailText = QStringLiteral("@") + user.username;
+        candidate.filterKeys.push_back(user.username);
+        if (!user.nickname.isEmpty()) {
+            candidate.filterKeys.push_back(user.nickname);
+        }
+        if (!user.firstName.isEmpty()) {
+            candidate.filterKeys.push_back(user.firstName);
+        }
+        if (!user.lastName.isEmpty()) {
+            candidate.filterKeys.push_back(user.lastName);
+        }
+        appendCandidate(std::move(candidate));
+    };
+
+    // Match the official client: synchronous work is deliberately bounded
+    // to a small local channel-member set. Never walk/sort Storage::allUsers
+    // from the keystroke path; remote discovery belongs to /users/autocomplete.
+    const QVector<const BackendUser*> channelUsers =
+        localMentionUsers(*_channel, query, MentionSearchLimit);
+    for (const BackendUser* user : channelUsers) {
+        appendUser(user);
+    }
+
+    // Preserve the server's relevance order. The endpoint returns channel
+    // members first and a separate out-of-channel list, each bounded by the
+    // requested limit.
+    {
+        for (const UserAutocompleteProfile& user
+             : _remoteInChannel) {
+            appendRemoteUser(user);
+        }
+        for (const UserAutocompleteProfile& user
+             : _remoteOutOfChannel) {
+            appendRemoteUser(user);
+        }
+    }
+
+
+    return candidates;
+}
+
+QVector<ComposerCompletionCandidate> ComposerAutocomplete::channelCandidates(const QString& query) const
+{
+    using Candidate = ComposerCompletionCandidate;
+    QVector<Candidate> candidates;
+    QSet<QString> seen;
+    const auto appendCandidate = [&candidates, &seen](
+                                     const QString& name,
+                                     const QString& displayName,
+                                     const QString& purpose) {
+        const QString key = name.toCaseFolded();
+        if (key.isEmpty() || seen.contains(key)) {
+            return;
+        }
+        seen.insert(key);
+
+        Candidate candidate;
+        candidate.displayText = displayName.isEmpty()
+            ? QStringLiteral("~") + name : displayName;
+        candidate.insertText = name;
+        candidate.detailText = QStringLiteral("~") + name;
+        candidate.filterKeys.push_back(name);
+        if (!displayName.isEmpty()) {
+            candidate.filterKeys.push_back(displayName);
+        }
+        if (!purpose.isEmpty()) {
+            candidate.filterKeys.push_back(purpose);
+        }
+        candidates.push_back(std::move(candidate));
+    };
+
+    const QString teamId = teamContextId();
+    const BackendTeam* team = _channel->team;
+    if (!team && !teamId.isEmpty()) {
+        team = _channel->storage.getTeamById(teamId);
+    }
+
+    if (team) {
+        QVector<const BackendChannel*> localChannels;
+        localChannels.reserve(static_cast<int>(team->channels.size()));
+        for (const auto& localChannel : team->channels) {
+            if (!localChannel || localChannel->name.isEmpty()) {
+                continue;
+            }
+            const bool matches = query.isEmpty()
+                || localChannel->name.contains(query, Qt::CaseInsensitive)
+                || localChannel->display_name.contains(query, Qt::CaseInsensitive)
+                || localChannel->purpose.contains(query, Qt::CaseInsensitive);
+            if (matches) {
+                localChannels.push_back(localChannel.get());
+            }
+        }
+        std::sort(localChannels.begin(), localChannels.end(),
+                  [](const BackendChannel* lhs, const BackendChannel* rhs) {
+            const QString lhsName = lhs->display_name.isEmpty()
+                ? lhs->name : lhs->display_name;
+            const QString rhsName = rhs->display_name.isEmpty()
+                ? rhs->name : rhs->display_name;
+            return QString::localeAwareCompare(lhsName, rhsName) < 0;
+        });
+        if (localChannels.size() > ChannelReferenceSearchLimit) {
+            localChannels.resize(ChannelReferenceSearchLimit);
+        }
+        for (const BackendChannel* localChannel : localChannels) {
+            appendCandidate(localChannel->name,
+                            localChannel->display_name,
+                            localChannel->purpose);
+        }
+    }
+
+    {
+        for (const ChannelReferenceResult& remote
+             : _remoteChannels) {
+            appendCandidate(remote.name, remote.displayName, remote.purpose);
+        }
+    }
+
+
+    return candidates;
 }
 
 } // namespace Mattermost

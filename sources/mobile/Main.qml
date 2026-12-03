@@ -1068,6 +1068,24 @@ ApplicationWindow {
                 text: qsTr("Importing files…")
                 color: MobileTheme.secondaryText
             }
+            ListView {
+                id: completionList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(count, 4) * 44
+                visible: count > 0 && editor.activeFocus && !editor.inputMethodComposing
+                clip: true
+                model: editor.completionState.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: completionList.width
+                    height: 44
+                    text: String(modelData.label) + (modelData.detail && modelData.detail !== modelData.label
+                          ? " — " + modelData.detail : "")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: editor.acceptCompletion(String(modelData.token))
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
             Flickable {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
@@ -1149,6 +1167,44 @@ ApplicationWindow {
                         property bool initialized: false
                         property bool savingDraft: false
                         property string loadedDestination: ""
+                        property var completionState: ({})
+                        function refreshCompletion() {
+                            if (!initialized || !activeFocus || inputMethodComposing || selectionStart !== selectionEnd) {
+                                completionState = ({})
+                                window.controller.cancelComposerCompletion(loadedDestination)
+                                return
+                            }
+                            completionState = window.controller.composerCompletion(text, cursorPosition, loadedDestination)
+                        }
+                        function scheduleCompletion() { completionTimer.restart() }
+                        function acceptCompletion(token) {
+                            // Recompute the active range at the actual tap.
+                            const state = window.controller.composerCompletion(text, cursorPosition, loadedDestination)
+                            if (state.context !== loadedDestination || !state.rows
+                                || !state.rows.some(row => row.token === token))
+                                return
+                            initialized = false
+                            remove(state.start, state.end)
+                            insert(state.start, token + " ")
+                            cursorPosition = state.start + token.length + 1
+                            initialized = true
+                            completionState = ({})
+                            window.controller.cancelComposerCompletion(loadedDestination)
+                            savingDraft = true
+                            window.controller.saveDraft(text, loadedDestination)
+                            savingDraft = false
+                            forceActiveFocus()
+                        }
+                        Timer {
+                            id: completionTimer
+                            interval: 100
+                            onTriggered: editor.refreshCompletion()
+                        }
+                        onCursorPositionChanged: scheduleCompletion()
+                        onSelectionStartChanged: scheduleCompletion()
+                        onSelectionEndChanged: scheduleCompletion()
+                        onActiveFocusChanged: scheduleCompletion()
+                        onInputMethodComposingChanged: scheduleCompletion()
                         function formatMarkdown(command) {
                             if (!initialized || inputMethodComposing)
                                 return
@@ -1173,15 +1229,20 @@ ApplicationWindow {
                                 && text === state.message)
                                 return
                             initialized = false
+                            completionState = ({})
                             loadedDestination = state.context
                             text = state.message || ""
                             initialized = true
+                            scheduleCompletion()
                         }
                         Connections {
                             target: window.controller
                             function onDraftChanged() {
                                 if (!editor.savingDraft)
                                     editor.reloadDraft()
+                            }
+                            function onComposerCompletionsChanged() {
+                                editor.scheduleCompletion()
                             }
                         }
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
@@ -1195,6 +1256,7 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
+                            scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
                                 savingDraft = true

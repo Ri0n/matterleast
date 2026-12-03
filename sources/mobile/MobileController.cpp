@@ -21,6 +21,8 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/outgoing-post/ComposerMarkdown.h"
+#include "chat-area/outgoing-post/MentionAutocomplete.h"
+#include "widgets/TextCompletionRange.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "chat-area/post/PostForwardPolicy.h"
 #include "Settings.h"
@@ -367,6 +369,7 @@ void MobileController::bindAccount(Account* account)
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
+    _composerTeamContext.clear();
     ++_emojiRevision;
     if (account) {
         _accountContext = new QObject(this);
@@ -662,6 +665,10 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         view->recordVisit(location);
     }
     _channelContext = new QObject(this);
+    if (channel->team)
+        _composerTeamContext = channel->team->id;
+    _autocomplete = new ComposerAutocomplete(*_account, *channel, _composerTeamContext,
+        [this] { emit composerCompletionsChanged(); }, _channelContext);
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
     connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
@@ -873,6 +880,8 @@ void MobileController::closeChannel(bool flush)
     _channel.clear();
     _rootId.clear();
     _channelViewId.clear();
+    _autocomplete = nullptr;
+    _completionTrigger.clear();
     delete _channelContext;
     _channelContext = nullptr;
     emit channelChanged();
@@ -1184,6 +1193,42 @@ void MobileController::updateComposerDraft(const DraftEntry& entry)
     }
     refreshComposerQuote();
     emit draftChanged();
+}
+
+QVariantMap MobileController::composerCompletion(const QString& text, int cursor, const QString& context)
+{
+    if (!_autocomplete || context != composerContext())
+        return {};
+    const QStringList triggers{QStringLiteral("@"), QStringLiteral("~")};
+    const auto range = textCompletionRange(text, cursor, triggers);
+    if (!range.valid()) {
+        cancelComposerCompletion(context);
+        return {};
+    }
+    _completionTrigger = triggers.at(range.ruleIndex);
+    _autocomplete->setQuery(_completionTrigger, range.query);
+    QVariantList rows;
+    for (const auto& candidate : _autocomplete->candidates(_completionTrigger)) {
+        // Same case-insensitive contains filter as InteractiveTextEdit.
+        bool matches = range.query.isEmpty();
+        const QStringList keys = QStringList{candidate.displayText, candidate.insertText, candidate.detailText}
+            + candidate.filterKeys;
+        for (const auto& key : keys)
+            matches = matches || key.contains(range.query, Qt::CaseInsensitive);
+        if (matches)
+            rows.append(QVariantMap{{QStringLiteral("label"), candidate.displayText},
+                {QStringLiteral("token"), candidate.insertText}, {QStringLiteral("detail"), candidate.detailText}});
+    }
+    return {{QStringLiteral("start"), range.queryStart}, {QStringLiteral("end"), range.queryEnd},
+        {QStringLiteral("rows"), rows}, {QStringLiteral("context"), context}};
+}
+
+void MobileController::cancelComposerCompletion(const QString& context)
+{
+    if (!_autocomplete || context != composerContext())
+        return;
+    _completionTrigger.clear();
+    _autocomplete->clear();
 }
 
 QVariantMap MobileController::formatComposer(const QString& text, int start, int end,
