@@ -308,6 +308,15 @@ void UserProfileService::ensureStatuses(const QStringList& userIds,
     (*fetchNext)();
 }
 
+bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
+{
+    return term.isEmpty()
+        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
+        || user.username.contains(term, Qt::CaseInsensitive)
+        || user.nickname.contains(term, Qt::CaseInsensitive)
+        || user.email.contains(term, Qt::CaseInsensitive);
+}
+
 void UserProfileService::searchUsers(
     const UserSearchOptions& options,
     std::function<void(QVector<const BackendUser*>)> callback)
@@ -350,6 +359,44 @@ void UserProfileService::searchUsers(
             callback(std::move(users));
         }
     }));
+}
+
+void UserProfileService::searchChannelMembershipCandidates(
+    UserSearchOptions options, std::function<void(ChannelMembershipSearchResult)> callback)
+{
+    if (!callback) return;
+    if (options.notInChannelId.isEmpty()) {
+        callback({});
+        return;
+    }
+    struct State {
+        ChannelMembershipSearchResult result;
+        QSet<QString> seen;
+        int pending = 2;
+    };
+    auto state = std::make_shared<State>();
+    const auto generation = _profileGeneration;
+    const QPointer<UserProfileService> guard(this);
+    const auto receive = [guard, generation, state, callback = std::move(callback)](
+                             bool members, QVector<const BackendUser*> users) {
+        if (!guard || guard->_profileGeneration != generation) return;
+        for (const auto* user : users) {
+            if (!user) continue;
+            if (members) state->result.memberIds.insert(user->id);
+            if (state->seen.contains(user->id)) continue;
+            state->seen.insert(user->id);
+            state->result.users.push_back(user);
+        }
+        if (--state->pending == 0) callback(std::move(state->result));
+    };
+    searchUsers(options, [receive](QVector<const BackendUser*> users) {
+        receive(false, std::move(users));
+    });
+    options.inChannelId = options.notInChannelId;
+    options.notInChannelId.clear();
+    searchUsers(options, [receive](QVector<const BackendUser*> users) {
+        receive(true, std::move(users));
+    });
 }
 
 void UserProfileService::autocompleteUsers(

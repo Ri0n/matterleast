@@ -19,6 +19,7 @@
 #include <QScrollBar>
 #include <QScopedPointer>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QStackedWidget>
 #include <QTcpServer>
@@ -40,10 +41,14 @@
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include "backend/AttachmentUploadService.h"
+#include "backend/PublicChannelDirectory.h"
 #include "backend/types/BackendNewPollData.h"
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree-dialogs/TeamChannelsListDialog.h"
+#include "channel-tree-dialogs/UserSearchDialog.h"
+#include "widgets/LongListWidget.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/SidebarItem.h"
@@ -145,15 +150,24 @@ public:
     int delayMs = 0;
     int pollCommands = 0;
     int attachmentUploads = 0;
+    bool publicDirectoryFixture = false;
+    int publicJoinRequests = 0;
+    bool failPublicPage = false;
+    QList<int> publicPageRequests;
+    QStringList publicSearchTerms;
+    int publicSearchResponses = 0;
     QStringList postActionRequests;
     bool rejectPin = false;
     int replyCount = 3;
     int returnedReplies = 0;
     bool failPost = false;
+    QJsonObject createdPostResponse;
     bool startupChannels = false;
     bool secondChannel = false;
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
+    QString unreadRootTarget;
+    QList<QUrl> unreadPostRequests;
     bool threadSnapshotFixture = false;
     bool failUnreadThreadSnapshot = false;
     bool emptyThreadSnapshot = false;
@@ -175,7 +189,9 @@ public:
                     const bool sidebarPut = !sidebarMutationSnapshot.isEmpty()
                         && input.startsWith("PUT ") && url.path().contains("/channels/categories");
                     QJsonDocument sidebarPayload;
-                    if (sidebarPut || url.path() == "/api/v4/files"
+                    const bool publicSearch = publicDirectoryFixture
+                        && url.path() == "/api/v4/teams/team/channels/search";
+                    if (sidebarPut || publicSearch || url.path() == "/api/v4/files"
                         || url.path() == "/api/v4/commands/execute") {
                         const int end = input.indexOf("\r\n\r\n");
                         int length = 0;
@@ -184,7 +200,7 @@ public:
                                 length = line.mid(line.indexOf(':') + 1).trimmed().toInt();
                         }
                         if (input.size() < end + 4 + length) return;
-                        if (sidebarPut) {
+                        if (sidebarPut || publicSearch) {
                             sidebarPayload = QJsonDocument::fromJson(input.mid(end + 4, length));
                         }
                     }
@@ -196,7 +212,36 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
+                    if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
+                        && url.path() == "/api/v4/posts") {
+                        body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && input.startsWith("POST ")
+                               && url.path() == "/api/v4/channels/public-0/members") {
+                        ++publicJoinRequests;
+                        body = R"({"channel_id":"public-0","user_id":"user"})";
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/public-0") {
+                        body = R"({"id":"public-0","team_id":"team","type":"O","name":"public-0","display_name":"public-0"})";
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/teams/team/channels") {
+                        const int page = QUrlQuery(url).queryItemValue("page").toInt();
+                        publicPageRequests.append(page);
+                        failed = failPublicPage;
+                        QJsonArray rows;
+                        const int count = page == 0 ? PublicChannelsPerPage : (page == 1 ? 3 : 0);
+                        for (int i = 0; i < count; ++i) {
+                            const auto id = QStringLiteral("public-%1").arg(page * PublicChannelsPerPage + i);
+                            rows.append(QJsonObject{{"id", id}, {"type", "O"},
+                                {"team_id", "team"}, {"display_name", id}});
+                        }
+                        body = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+                    } else if (publicSearch) {
+                        const auto term = sidebarPayload.object().value("term").toString();
+                        publicSearchTerms.append(term);
+                        body = QJsonDocument(QJsonArray{QJsonObject{
+                            {"id", term}, {"type", "O"}, {"team_id", "team"},
+                            {"display_name", term}}}).toJson(QJsonDocument::Compact);
+                    } else if (publicDirectoryFixture && url.path() == "/api/v4/channels/stats/member_count") {
+                        body = R"({"public-0":42,"fresh":17})";
+                    } else if (url.path().endsWith("/configuration") && url.path().contains("matterpoll")) {
                         body = R"({"trigger":"poll"})";
                     } else if (url.path() == "/api/v4/commands/execute") {
                         ++pollCommands;
@@ -247,9 +292,20 @@ public:
                         }
                         body = QJsonDocument(QJsonObject{{"threads", threads}})
                             .toJson(QJsonDocument::Compact);
-                    } else if (unreadReplyFixture
+                    } else if ((unreadReplyFixture || !unreadRootTarget.isEmpty())
                         && url.path() == "/api/v4/users/me/channels/channel/posts/unread") {
-                        body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        unreadPostRequests.append(url);
+                        if (!unreadRootTarget.isEmpty()
+                            && QUrlQuery(url).queryItemValue("collapsedThreads") == "true") {
+                            const auto target = channelPost(unreadRootTarget.mid(
+                                QStringLiteral("channel_post_").size()).toInt());
+                            body = QJsonDocument(QJsonObject{
+                                {"order", QJsonArray{unreadRootTarget}},
+                                {"posts", QJsonObject{{unreadRootTarget, target}}}
+                            }).toJson(QJsonDocument::Compact);
+                        } else {
+                            body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
+                        }
                     } else if (crtMentionFixture && url.path() == "/api/v4/config/client") {
                         body = R"({"CollapsedThreads":"always_on"})";
                     } else if (crtMentionFixture
@@ -365,10 +421,11 @@ public:
                     const QByteArray response = "HTTP/1.1 " + QByteArray(failed ? "500 Failed" : "200 OK")
                         + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
                         + QByteArray::number(body.size()) + "\r\n\r\n" + body;
-                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels] {
+                    QTimer::singleShot(delayMs, socket, [this, socket, response, accountChannels, publicSearch] {
                         socket->write(response);
                         socket->disconnectFromHost();
                         if (accountChannels) ++accountChannelResponses;
+                        if (publicSearch) ++publicSearchResponses;
                     });
                 });
             }
@@ -423,6 +480,71 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void publicChannelDirectoryOwnsRangeAndSearchWithoutWidgets()
+    {
+        Server server;
+        server.publicDirectoryFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("public-directory"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        backend.getStorage().addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* team = backend.getStorage().addTeam(
+            QJsonObject{{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        PublicChannelDirectory directory(backend, *team);
+        QSignalSpy completed(&directory, &PublicChannelDirectory::rangeFinished);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = true;
+        directory.requestRange(0, 20);
+        QTRY_COMPARE(completed.size(), 1);
+        QVERIFY(directory.failed());
+        QVERIFY(directory.hasMore());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage);
+        QVERIFY(!directory.channelAt(0));
+
+        server.failPublicPage = false;
+        directory.requestRange(0, 20);
+        directory.requestRange(15, 50);
+        QTRY_COMPARE(completed.size(), 3);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+        QCOMPARE(directory.itemCount(), 2 * PublicChannelsPerPage);
+        QVERIFY(!directory.failed());
+        QVERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 42);
+
+        directory.requestRange(PublicChannelsPerPage, 2 * PublicChannelsPerPage - 1);
+        QTRY_COMPARE(completed.size(), 4);
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QVERIFY(!directory.hasMore());
+        QVERIFY(!directory.channelAt(PublicChannelsPerPage + 3));
+
+        server.delayMs = 750;
+        directory.setSearchText(QStringLiteral("stale"));
+        QTRY_COMPARE(server.publicSearchTerms.size(), 1);
+        server.delayMs = 0;
+        directory.setSearchText(QStringLiteral("fresh"));
+        QTRY_COMPARE(server.publicSearchResponses, 2);
+        QTRY_VERIFY(directory.channelAt(0));
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("fresh"));
+        QTRY_COMPARE(directory.channelAt(0)->member_count, 17);
+        QPointer<BackendChannel> oldSearchRow(directory.channelAt(0));
+
+        directory.setSearchText({});
+        QVERIFY(oldSearchRow.isNull());
+        QCOMPARE(directory.itemCount(), PublicChannelsPerPage + 3);
+        QCOMPARE(directory.channelAt(0)->id, QStringLiteral("public-0"));
+        directory.requestRange(0, 20);
+        QCOMPARE(server.publicPageRequests.count(0), 2);
+
+        emit backend.sessionEnding();
+        QVERIFY(!directory.active());
+        QVERIFY(!directory.channelAt(0));
+    }
+
     void sharedPostActionsUseAccountStateAndWireIdentity()
     {
         Server server;
@@ -805,11 +927,14 @@ private slots:
             [&rootOnlyTarget](const QString& id) { rootOnlyTarget = id; }, true);
         QTRY_VERIFY(rootOnlyTarget != QStringLiteral("unresolved"));
         QVERIFY(rootOnlyTarget.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.last()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
 
         QString legacyTarget;
         backend.retrieveChannelUnreadPost(*channel,
             [&legacyTarget](const QString& id) { legacyTarget = id; });
         QTRY_COMPARE(legacyTarget, QStringLiteral("reply-1"));
+        QVERIFY(!QUrlQuery(server.unreadPostRequests.last()).hasQueryItem("collapsedThreads"));
 
         // The response must not dereference a retired channel or announce an
         // unread target for a new object reusing the same remote identity.
@@ -823,6 +948,68 @@ private slots:
         QTRY_VERIFY(retiredTarget != QStringLiteral("unresolved"));
         QVERIFY(retiredTarget.isEmpty());
         QCOMPARE(startupCount, 0);
+    }
+
+    void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail()
+    {
+        Server server;
+        server.crtMentionFixture = true;
+        server.channelRootCount = 48;
+        server.unreadRootTarget = channelPostId(6);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("unread-channel-cursor"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"},
+            {"total_msg_count", 48}, {"total_msg_count_root", 48},
+            {"last_post_at", channelPost(48).value("create_at")},
+            {"last_root_post_at", channelPost(48).value("create_at")}});
+        QVERIFY(channel);
+        QJsonObject cachedTail = channelPost(48);
+        cachedTail.insert("user_id", "peer");
+        QVERIFY(channel->addPost(cachedTail));
+        SidebarCategory category;
+        category.id = QStringLiteral("channels");
+        category.teamId = team->id;
+        category.type = QStringLiteral("channels");
+        category.channelIds = QStringList{channel->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        sidebar.retrieveClientConfig();
+        sidebar.retrieveChannelMemberships();
+        QTRY_VERIFY(sidebar.usesRootUnreadCounts(*channel));
+        QVERIFY(sidebar.isChannelTracked(channel->id));
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        QVERIFY(!account.following().findEntry(channel->id));
+        QCOMPARE(firstCachedUnreadRootPostId(*channel, sidebar.channelLastViewedTime(channel->id)),
+                 channelPostId(48));
+
+        ChannelQuickList list;
+        list.setUnreadFilters({false, true, false});
+        list.setAccounts({{account.id(), &account}});
+        QCOMPARE(list.topLevelItemCount(), 1);
+        list.setCurrentItem(list.topLevelItem(0));
+        QSignalSpy navigation(&account.navigation(), &AppNavigationService::channelRequested);
+        QTest::keyClick(&list, Qt::Key_Return);
+        QTRY_VERIFY(!server.unreadPostRequests.isEmpty());
+        QCOMPARE(QUrlQuery(server.unreadPostRequests.first()).queryItemValue("collapsedThreads"),
+                 QStringLiteral("true"));
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(0).toString(), channel->id);
+        QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
+        QVERIFY(navigation.first().at(2).toString().isEmpty());
+        QVERIFY(server.channelContextRequests.contains(server.unreadRootTarget));
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
@@ -3012,14 +3199,19 @@ private slots:
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
-        QSystemTrayIcon tray;
         QVector<Backend*> queried;
-        AccountNotifications notifications(NotificationManager::instance(tray), plugins,
-            [&queried](Backend& owner, const QString& channelId, const QString& root) {
+        QVector<NotificationTarget> delivered;
+        AccountNotifications notifications(plugins,
+            [&queried, &first](Backend& owner, const QString& channelId, const QString& root) {
                 if (channelId == "channel" && root.isEmpty())
                     queried.append(&owner);
-                return true; // No actual desktop popup required by the test.
-            }, {});
+                return &owner == &first;
+            });
+        connect(&notifications, &AccountNotifications::notificationRequested, &notifications,
+                [&delivered](const QString&, const QString&, const NotificationTarget& target, bool attention) {
+            QVERIFY(attention);
+            delivered.append(target);
+        });
         notifications.watch(accountA);
         notifications.watch(accountA); // Repeated registration is idempotent.
         notifications.watch(accountB);
@@ -3035,11 +3227,15 @@ private slots:
         QCOMPARE(queried.size(), 2);
         QCOMPARE(queried.at(0), &first);
         QCOMPARE(queried.at(1), &second);
+        QCOMPARE(delivered.size(), 1);
+        QCOMPARE(delivered.front().accountSession.data(), static_cast<QObject*>(&second));
         notifications.unwatch(&first);
         send(first);
         send(second);
         QCOMPARE(queried.size(), 3);
         QCOMPARE(queried.last(), &second);
+        QCOMPARE(delivered.size(), 2);
+        QCOMPARE(delivered.last().accountSession.data(), static_cast<QObject*>(&second));
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()
@@ -3076,6 +3272,72 @@ private slots:
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
         accountB.following().markPostUnread("channel", "hidden-thread", "hidden-post", 4000);
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
+    }
+
+    void consumedRootMentionKeepsOnlyReadSelection()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("root-mention-retention"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"}});
+        QVERIFY(channel);
+        auto& following = account.following();
+        AttentionList attention;
+        attention.setAccounts({{account.id(), &account}});
+        qRegisterMetaType<uint32_t>("uint32_t");
+        QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
+        const auto addMention = [&](int number) {
+            QJsonObject data = post(number);
+            data.insert("user_id", "peer");
+            data.insert("message", "@channel test mention");
+            data.insert("_mmqt_current_user_mentioned", true);
+            auto* body = channel->addPost(data);
+            if (body)
+                emit backend.onNewPost(*channel, *body);
+            return body;
+        };
+        auto* first = addMention(101);
+        auto* second = addMention(102);
+        QVERIFY(first && second);
+        const auto* entry = following.findEntry(channel->id, first->id);
+        QVERIFY(entry && entry->synthetic && entry->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 2u);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            for (int i = 0; i < attention.topLevelItemCount(); ++i) {
+                auto* row = attention.topLevelItem(i);
+                if (row->data(SidebarItem::ThreadIdRole).toString() == id)
+                    return row;
+            }
+            return nullptr;
+        };
+        auto* selected = rowFor(first->id);
+        QVERIFY(selected && rowFor(second->id));
+        attention.setCurrentItem(selected);
+        QVERIFY(selected->data(SidebarItem::MentionedRole).toBool());
+        // The viewport's post-scoped acknowledgement removes just this
+        // synthetic entry; the selected row must remain, but not in bold.
+        following.acknowledgeVisibleSyntheticMention(channel->id, first->id);
+        QVERIFY(!following.findEntry(channel->id, first->id));
+        QVERIFY(following.findEntry(channel->id, second->id)->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 1u);
+        QTRY_VERIFY(rowFor(first->id) && !rowFor(first->id)->data(SidebarItem::MentionedRole).toBool());
+        QCOMPARE(rowFor(first->id), selected);
+        QVERIFY(!selected->data(SidebarItem::UnreadRole).toBool());
+        QCOMPARE(attention.currentItem(), selected);
+        QVERIFY(rowFor(second->id)->data(SidebarItem::MentionedRole).toBool());
+        attention.releaseSelectionRetention();
+        QTRY_VERIFY(!rowFor(first->id));
+        QVERIFY(rowFor(second->id));
     }
 
     void queueProjectionsPreserveAccountQualifiedRows()
@@ -3203,6 +3465,7 @@ private slots:
         Server server;
         server.startupChannels = true;
         server.secondChannel = true;
+        server.publicDirectoryFixture = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         SingleAccountTestSession fixture("a");
         auto& [accountManager, account, backendSession, backend] = fixture;
@@ -3252,9 +3515,163 @@ private slots:
                 && tree->getCurrentPage()->height() > 200);
             QCOMPARE(tree->getCurrentPage()->session(), &backend);
         }
+
+        // The actual dialog must deliver the join result to the visible
+        // central surface, not merely populate Storage or the sidebar.
+        auto* tabs = window.findChild<QTabBar*>("navigationTabs");
+        auto* mainStack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
+        QVERIFY(tabs && mainStack);
+        QTRY_COMPARE(tabs->count(), 1);
+        auto* team = backend.getStorage().getTeamById("team");
+        QVERIFY(team);
+        QPointer<TeamChannelsListDialog> directory(
+            TeamChannelsListDialog::showForTeam(account, *team, &window));
+        QVERIFY(directory);
+        auto* list = directory->findChild<LongListWidget*>();
+        QVERIFY(list);
+        QTRY_VERIFY(list->itemWidget(0));
+        QVERIFY(!backend.getStorage().getChannelById("public-0"));
+        QTest::mouseDClick(list->itemWidget(0), Qt::LeftButton);
+        QTRY_COMPARE(server.publicJoinRequests, 1);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "public-0");
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QCOMPARE(surface->currentWidget(), static_cast<QWidget*>(mainStack));
+        QCOMPARE(mainStack->currentWidget(), static_cast<QWidget*>(tree->getCurrentPage()));
+        QTRY_COMPARE(tabs->count(), 1);
+        QTRY_VERIFY(!directory || !directory->isVisible());
+
+        auto* publicPage = tree->getCurrentPage();
+        auto* pin = publicPage->findChild<QAction*>("tabPinAction");
+        QVERIFY(pin);
+        pin->trigger();
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+
+        // An old DM has a valid canonical identity without a sidebar row.
+        // With the only channel tab pinned it must get a new tab.
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* dm = storage.addDirectChannel({
+            {"id", "old-dm"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        QVERIFY(!findRow(dm->id));
+        QPointer<UserSearchDialog> picker(UserSearchDialog::showConversationPicker(account, &window));
+        QVERIFY(picker);
+        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* open = picker->findChild<QPushButton*>("openConversationButton");
+        QVERIFY(table && open);
+        int dmRow = -1;
+        for (int row = 0; row < table->rowCount(); ++row)
+            if (auto* item = table->item(row, 0); item
+                && item->data(Qt::UserRole + 1).toString() == dm->id) {
+                dmRow = row;
+                break;
+            }
+        QVERIFY(dmRow >= 0);
+        table->selectRow(dmRow);
+        QVERIFY(open->isVisible() && open->isEnabled());
+        QTest::mouseClick(open, Qt::LeftButton);
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && &tree->getCurrentPage()->getChannel() == dm);
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
+        QTRY_COMPARE(tabs->count(), 2);
+        QVERIFY(!findRow(dm->id));
+        QCOMPARE(tabs->currentIndex(), 1);
+        QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+        QTRY_VERIFY(!picker || !picker->isVisible());
+
+        // A further semantic open reuses the unpinned tab, preserving the
+        // pinned destination. Neither needs a sidebar selection change.
+        account.navigation().openChannel("channel_other");
+        QTRY_VERIFY(tree->getCurrentPage()
+                    && tree->getCurrentPage()->getChannel().id == "channel_other");
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 1);
+        tabs->setCurrentIndex(0);
+        QTRY_COMPARE(tree->getCurrentPage(), publicPage);
+        QTRY_VERIFY(publicPage->isVisible());
     }
 
-    void restoringStoredGroupConversationDoesNotReenterOnCategoryAdmission()
+    void acceptedGroupPostPromotesExistingAndHiddenConversations()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("group-activity"));
+        auto& backend = fixture.backend;
+        auto& account = fixture.account;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        const auto addGroup = [&](const QString& id, int time) {
+            return storage.addGroupChannel({{"id", id}, {"type", "G"},
+                {"display_name", id}, {"last_post_at", time}});
+        };
+        auto* old = addGroup(QStringLiteral("old"), 100);
+        auto* recent = addGroup(QStringLiteral("recent"), 200);
+        auto* hidden = addGroup(QStringLiteral("hidden"), 50);
+        QVERIFY(old && recent && hidden);
+        SidebarCategory category;
+        category.id = QStringLiteral("dm");
+        category.teamId = team->id;
+        category.type = QStringLiteral("direct_messages");
+        category.sorting = QStringLiteral("recent");
+        category.channelIds = QStringList{old->id, recent->id};
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        QStackedWidget stack;
+        ChannelTree tree;
+        tree.setChatAreaStackedWidget(&stack);
+        QVERIFY(tree.setVisibleAccountRoots({account.id()}));
+        QVERIFY(tree.registerAccount(account));
+        tree.addTeam(backend, *team);
+        sidebar.applyLocalTeamState(team->id, state);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            const auto rows = tree.sidebarModel()->channelRows().value({account.id(), id});
+            return rows.isEmpty() ? nullptr : rows.front();
+        };
+        auto* oldRow = rowFor(old->id);
+        QVERIFY(oldRow && rowFor(recent->id));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 1);
+        tree.openStoredChannel(hidden->id);
+        QVERIFY(tree.getCurrentPage());
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!rowFor(hidden->id));
+        QVERIFY(!tree.currentItem());
+        QSignalSpy incoming(&backend, &Backend::onNewPost);
+        QSignalSpy accepted(&backend, &Backend::localPostAccepted);
+        server.createdPostResponse = {{"id", "sent-old"}, {"channel_id", old->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 500}};
+        PostCreateService::instance(backend).createPost(*old, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 1);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(old->last_post_at, uint64_t(500));
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+        QVERIFY(!tree.currentItem());
+        // A subsequent echo of the already acknowledged post must not create
+        // a second incoming notification or undo the new ordering.
+        emit backend.serverPostReady(old->id, server.createdPostResponse);
+        QCOMPARE(incoming.size(), 0);
+        QCOMPARE(oldRow->parentNode()->indexOfChild(oldRow), 0);
+
+        server.createdPostResponse = {{"id", "sent-hidden"}, {"channel_id", hidden->id},
+            {"user_id", "user"}, {"message", "sent"}, {"create_at", 600}};
+        PostCreateService::instance(backend).createPost(*hidden, QStringLiteral("sent"), {});
+        QTRY_COMPARE(accepted.size(), 2);
+        QCOMPARE(incoming.size(), 0);
+        auto* hiddenRow = rowFor(hidden->id);
+        QVERIFY(hiddenRow);
+        QCOMPARE(hiddenRow->parentNode()->indexOfChild(hiddenRow), 0);
+        QCOMPARE(tree.currentItem(), hiddenRow);
+        QCOMPARE(&tree.getCurrentPage()->getChannel(), hidden);
+    }
+
+    void restoringStoredGroupConversationDoesNotRequireCategoryAdmission()
     {
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -3293,15 +3710,14 @@ private slots:
         state.categories.insert(direct.id, direct);
         state.order << direct.id;
         // The retained destination is known to Storage but is not in the
-        // category yet. Restoring it emits another categoriesChanged inline.
+        // category. Restoration must not mutate the category.
         sidebar.applyLocalTeamState(direct.teamId, state);
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(&tree->getCurrentPage()->getChannel(), group);
         QCOMPARE(tree->getCurrentPage()->session(), &backend);
         QCOMPARE(view.tabs().count(), 1);
         QCOMPARE(view.activeTab(), 0);
-        QCOMPARE(sidebar.teamState("team")->category("dm")->channelIds,
-                 (QStringList {group->id}));
+        QVERIFY(sidebar.teamState("team")->category("dm")->channelIds.isEmpty());
     }
 
     void permanentWindowSurvivesAccountDetachAndViewSwitch()

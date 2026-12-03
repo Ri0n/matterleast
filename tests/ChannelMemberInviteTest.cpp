@@ -22,6 +22,8 @@
 #include <QUrl>
 
 #include "backend/Backend.h"
+#include "backend/UserProfileService.h"
+#include <memory>
 #include "AccountTestSession.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/ServerUiService.h"
@@ -31,7 +33,8 @@
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
 #include "post-collection/PostCollectionView.h"
-#include "channel-tree-dialogs/ChannelMemberPagePolicy.h"
+#include "backend/ChannelMemberPagePolicy.h"
+#include "backend/ChannelMemberDirectory.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
 
@@ -383,6 +386,44 @@ private slots:
         picker->reject();
     }
 
+    void memberDirectoryRetainsPagedRowsAndRoleStateWithoutDialog()
+    {
+        MemberServer server;
+        server.roleFixture = true;
+        server.count = 4;
+        server.extraPermissions.append(QStringLiteral("manage_channel_roles"));
+        QVERIFY(server.start());
+        Backend backend;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        ChannelMemberDirectory directory(backend, *channel);
+        QSignalSpy completed(&directory, &ChannelMemberDirectory::rangeFinished);
+        directory.start();
+        QTRY_COMPARE(directory.itemCount(), 4);
+        directory.requestRange(0, 2);
+        directory.requestRange(1, 3);
+        QTRY_COMPARE(completed.size(), 2);
+        QTRY_VERIFY(directory.rolePermissionReady());
+        QCOMPARE(directory.userIdAt(0), QStringLiteral("person00"));
+        QVERIFY(directory.userAt(0));
+        QVERIFY(directory.roleState(QStringLiteral("person00")).admin);
+        QVERIFY(!directory.roleState(QStringLiteral("person01")).editable);
+        QVERIFY(directory.roleState(QStringLiteral("person03")).editable);
+        directory.setMemberRole(QStringLiteral("person03"), true);
+        QVERIFY(directory.roleState(QStringLiteral("person03")).pending);
+        QTRY_VERIFY(!directory.roleState(QStringLiteral("person03")).pending);
+        QVERIFY(directory.roleState(QStringLiteral("person03")).admin);
+        directory.setSearchText(QStringLiteral("person03"));
+        QCOMPARE(directory.itemCount(), 1);
+        directory.setSearchText({});
+        QCOMPARE(directory.itemCount(), 4);
+        QCOMPARE(directory.userIdAt(0), QStringLiteral("person00"));
+        emit backend.sessionEnding();
+        QVERIFY(!directory.active());
+        QVERIFY(!directory.userAt(0));
+    }
+
     void channelMemberListDisplaysMembershipRoles()
     {
         MemberServer server;
@@ -620,6 +661,45 @@ private slots:
         QCOMPARE(server.roleMutations, 3);
     }
 
+    void sharedMembershipSearchAndBatchCanRunWithoutPicker()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        server.existingMembers.insert(QStringLiteral("person03"));
+        Backend backend;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend);
+        UserSearchOptions options;
+        options.term = QStringLiteral("person");
+        options.teamId = QStringLiteral("team");
+        options.notInChannelId = QStringLiteral("channel");
+        bool searched = false;
+        ChannelMembershipSearchResult result;
+        UserProfileService::instance(backend).searchChannelMembershipCandidates(options,
+            [&](ChannelMembershipSearchResult value) {
+                result = std::move(value);
+                searched = true;
+            });
+        QTRY_VERIFY(searched);
+        QCOMPARE(result.users.size(), 9);
+        QCOMPARE(result.memberIds.size(), 1);
+        QVERIFY(result.memberIds.contains(QStringLiteral("person03")));
+
+        auto receiver = std::make_unique<QObject>();
+        QStringList added;
+        bool completed = false;
+        backend.addChannelMembers(*channel, {"person00", "person01"}, *receiver,
+            [&](const QString& id) {
+                added.append(id);
+                receiver.reset();
+            }, [&](bool, const QString&) { completed = true; });
+        QTRY_COMPARE(added.size(), 1);
+        QCOMPARE(added.first(), QStringLiteral("person00"));
+        QCOMPARE(server.additions, QStringList{QStringLiteral("person00")});
+        QVERIFY(channel->members.contains(QStringLiteral("person00")));
+        QVERIFY(!completed);
+    }
+
     void existingMembersOutsideTheCacheRemainVisibleAndCannotBeAdded()
     {
         MemberServer server;
@@ -711,11 +791,13 @@ private slots:
     {
         MemberServer server;
         QVERIFY(server.start());
-        Backend backend;
+        SingleAccountTestSession fixture(QStringLiteral("conversation-picker"));
+        auto& [manager, account, session, backend] = fixture;
         // Tests without login explicitly supply this Backend's server origin.
         backend.networkSession().setHost(server.baseUrl());
         makeChannel(backend);
-        QPointer<UserSearchDialog> picker = UserSearchDialog::showConversationPicker(backend);
+        QPointer<UserSearchDialog> picker = UserSearchDialog::showConversationPicker(account);
+        QVERIFY(picker);
         auto* edit = picker->findChild<QLineEdit*>("filterLineEdit");
         auto* table = picker->findChild<QTableWidget*>("tableWidget");
         auto* create = picker->findChild<QPushButton*>("newConversationButton");

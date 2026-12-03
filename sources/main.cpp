@@ -121,12 +121,11 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)
-,accountNotifications(NotificationManager::instance(*trayIcon), runtime.plugins(),
+,accountNotifications(runtime.plugins(),
     [this](Backend& source, const QString& channelId, const QString& rootId) {
         return mainWindow && NavigationUiController::instance(*mainWindow)
             .isConversationVisible(source, channelId, rootId);
-    },
-    [this]() -> QWidget* { return mainWindow.get(); })
+    })
 {
     QGuiApplication::setApplicationDisplayName(QStringLiteral("MatterLeast"));
     // Match the installed .desktop file for notification portal identity.
@@ -204,6 +203,23 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     QMenu* servers = trayIconMenu->addMenu(tr("Servers"));
     connect(servers, &QMenu::aboutToShow, this,
             [this, servers] { populateAccountMenu(*servers); });
+
+    auto& notificationDelivery = NotificationManager::instance(*trayIcon);
+    connect(&accountNotifications, &AccountNotifications::notificationRequested,
+            this, [this, &notificationDelivery](const QString& title, const QString& body,
+                                               const NotificationTarget& target, bool attention) {
+        notificationDelivery.show(title, body, target);
+        if (attention && mainWindow)
+            notificationDelivery.requestTaskbarAttention(*mainWindow);
+    });
+    connect(&accountNotifications, &AccountNotifications::sessionCleared,
+            &notificationDelivery, &NotificationManager::clearAccountSession);
+    connect(&accountNotifications, &AccountNotifications::callClosed,
+            &notificationDelivery, &NotificationManager::closeIncomingCall);
+    connect(&accountNotifications, &AccountNotifications::ringingChanged,
+            &notificationDelivery, &NotificationManager::setRinging);
+    connect(&notificationDelivery, &NotificationManager::incomingCallAnswered,
+            &accountNotifications, &AccountNotifications::answerIncomingCall);
 
     // Notification actions intentionally select their originating account
     // and raise the actual top-level window. Passive delivery never does.

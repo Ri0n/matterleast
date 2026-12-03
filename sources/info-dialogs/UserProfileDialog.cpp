@@ -23,7 +23,6 @@
 #include "backend/Account.h"
 #include "ui_UserProfileDialog.h"
 
-#include <memory>
 
 #include <QDialogButtonBox>
 #include <QEvent>
@@ -298,29 +297,17 @@ void UserProfileDialog::startDirectMessage()
         return;
     }
 
-    // New direct channels arrive asynchronously through the ordinary backend
-    // channel path. Keep one backend-owned connection alive after this dialog
-    // closes and navigate exactly once when the requested user's DM appears.
-    const QPointer<Backend> backendInstance = backend;
+    // The REST completion also covers an existing channel that arrives
+    // through WebSocket before the create response. Catalog signals alone
+    // cannot correlate a successful create with this navigation intent.
+    const QPointer<Backend> session = backend;
     const QPointer<Account> owner = account_;
-    const QString requestedUserId = userId;
-    auto connection = std::make_shared<QMetaObject::Connection>();
-    *connection = connect(&backendInstance->getStorage().directChannels,
-                          &BackendDirectChannelsTeam::onNewChannel,
-                          backendInstance.data(),
-                          [backendInstance, owner, requestedUserId, connection](BackendChannel& channel) {
-        if (channel.type != BackendChannel::directChannel
-            || channel.name != requestedUserId) {
-            return;
-        }
-        QObject::disconnect(*connection);
-        if (owner && owner->backend() == backendInstance.data())
-            owner->navigation().openChannel(channel.id);
-    });
-
     ui->messageButton->setEnabled(false);
     ui->messageButton->setText(tr("Starting…"));
-    backend->createDirectChannel(*user);
+    backend->createDirectChannel(*user, [session, owner](BackendChannel& channel) {
+        if (owner && session && owner->backend() == session.data())
+            owner->navigation().openChannel(channel.id);
+    });
     accept();
 }
 

@@ -246,4 +246,60 @@ void Backend::addChannelMember(BackendChannel& channel, const QString& userId,
     }));
 }
 
+void Backend::addChannelMembers(BackendChannel& channel, QStringList userIds,
+                                QObject& receiver,
+                                std::function<void(const QString&)> added,
+                                StatusUpdateResult finished)
+{
+    if (_sessionEndingNotified || !teamChannel(channel) || &channel.storage != &getStorage()) {
+        if (finished) finished(false, tr("Invalid channel member."));
+        return;
+    }
+
+    struct Batch : std::enable_shared_from_this<Batch> {
+        QPointer<Backend> backend;
+        QPointer<BackendChannel> channel;
+        QPointer<QObject> receiver;
+        QStringList queue;
+        std::function<void(const QString&)> added;
+        StatusUpdateResult finished;
+
+        bool active() const
+        {
+            return backend && channel && receiver && !backend->_sessionEndingNotified;
+        }
+
+        void next()
+        {
+            if (!active()) return;
+            if (queue.isEmpty()) {
+                if (finished) finished(true, {});
+                return;
+            }
+            const auto id = queue.takeFirst();
+            auto self = shared_from_this();
+            backend->addChannelMember(*channel, id, [self, id](bool success, const QString& error) {
+                if (!self->active()) return;
+                if (!success) {
+                    if (self->finished) self->finished(false, error);
+                    return;
+                }
+                if (self->added) self->added(id);
+                self->next();
+            });
+        }
+    };
+
+    userIds.removeAll(QString());
+    userIds.removeDuplicates();
+    auto batch = std::make_shared<Batch>();
+    batch->backend = this;
+    batch->channel = &channel;
+    batch->receiver = &receiver;
+    batch->queue = std::move(userIds);
+    batch->added = std::move(added);
+    batch->finished = std::move(finished);
+    batch->next();
+}
+
 } // namespace Mattermost

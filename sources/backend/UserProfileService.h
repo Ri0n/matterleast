@@ -33,6 +33,11 @@ struct UserSearchOptions {
     bool allowInactive = false;
 };
 
+struct ChannelMembershipSearchResult {
+    QVector<const BackendUser*> users;
+    QSet<QString> memberIds;
+};
+
 struct UserAutocompleteProfile {
     QString id;
     QString username;
@@ -71,8 +76,13 @@ public:
                      std::function<void()> callback = {});
     void ensureStatuses(const QStringList& userIds,
                         std::function<void()> callback = {});
+    static bool matchesUserSearch(const BackendUser& user, const QString& term);
     void searchUsers(const UserSearchOptions& options,
                      std::function<void(QVector<const BackendUser*>)> callback);
+    // Two bounded searches classify both selectable users and existing members
+    // without depending on the materialized channel-members cache.
+    void searchChannelMembershipCandidates(UserSearchOptions options,
+        std::function<void(ChannelMembershipSearchResult)> callback);
     void autocompleteUsers(const QString& name,
                            const QString& teamId,
                            const QString& channelId,

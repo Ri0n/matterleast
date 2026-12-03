@@ -120,29 +120,33 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
         }
 
         if (!alreadyPresent) {
+            // Retention preserves the destination and label, not the old
+            // attention state. A consumed synthetic mention no longer has a
+            // live entry from which to obtain updated unread/mention flags.
+            const auto retainRead = [&](FollowingModel::Entry entry) {
+                entry.unread = false;
+                entry.mentioned = false;
+                entry.unreadReplies = 0;
+                entry.unreadMentions = 0;
+                entry.attentionSince = 0;
+                displayEntries.push_back(Row {retainedAccountId, std::move(entry), false});
+            };
             const FollowingModel::Entry* current = retainedAccount->following().findEntry(
                 retainedEntry->channelId, retainedEntry->threadId);
             if (current
                 && attentionMuteAllowsEntry(
                     current->muted, current->isThread() && !current->synthetic)) {
-                displayEntries.push_back(Row { retainedAccountId, *current, false });
+                retainRead(*current);
             } else if (!retainedEntry->isThread()) {
                 BackendChannel* channel = retainedAccount->storage()->getChannelById(
                     retainedEntry->channelId);
                 const bool muted = channel
                     ? retainedAccount->conversations().isChannelMuted(*channel)
                     : true;
-                if (channel && !muted) {
-                    FollowingModel::Entry retained = *retainedEntry;
-                    retained.unread = false;
-                    retained.mentioned = false;
-                    retained.unreadReplies = 0;
-                    retained.unreadMentions = 0;
-                    retained.attentionSince = 0;
-                    displayEntries.push_back(Row { retainedAccountId, std::move(retained), false });
-                }
+                if (channel && !muted)
+                    retainRead(*retainedEntry);
             } else if (retainedEntry->synthetic) {
-                displayEntries.push_back(Row { retainedAccountId, *retainedEntry, false });
+                retainRead(*retainedEntry);
             }
         }
     }

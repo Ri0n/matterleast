@@ -23,6 +23,7 @@ namespace Mattermost {
 
 class Account;
 class Backend;
+class BackendChannel;
 class ChatArea;
 class ChannelTree;
 class MainWindow;
@@ -55,6 +56,7 @@ public:
                                const QString& rootId) const;
     bool isConversationVisible(const Backend& source, const QString& channelId,
                                const QString& rootId) const;
+    ChatArea* activateChannel(Account& account, BackendChannel& channel);
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
     /** Choose the parent channel tab for an ordinary contextual thread click. */

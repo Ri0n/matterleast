@@ -441,7 +441,10 @@ void WebSocketEventHandler::handleEvent (const UserAddedToChannelEvent& event)
 
 	if (team && !channel) { //new channel
 		backend.retrieveChannel (*team, event.channelId);
-	}
+	} else if (team && channel && storage.loginUser && event.userId == storage.loginUser->id
+               && storage.confirmChannelMembership(channel->id)) {
+        emit team->onNewChannel(*channel);
+    }
 
     if (channel && channel->member_count >= 0) {
         ++channel->member_count;

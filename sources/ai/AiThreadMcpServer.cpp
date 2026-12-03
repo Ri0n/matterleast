@@ -187,8 +187,10 @@ void AiThreadMcpServer::revokeSession(const QString& token)
 
 void AiThreadMcpServer::revokeAllSessions()
 {
+    const bool hadSessions = !_sessions.isEmpty();
     _sessions.clear();
     stopListening();
+    if (hadSessions) emit sessionsRevoked();
 }
 
 void AiThreadMcpServer::stopListening()

@@ -59,8 +59,8 @@ void ChannelTree::showTeamContextMenu(const SidebarTreeNode& row, const QPoint& 
         }
     });
     menu.addAction("Start conversation", [activeSession, account, view] {
-        if (auto* backend = activeSession())
-            UserSearchDialog::showConversationPicker(*backend, view.data(), account.data());
+        if (activeSession())
+            UserSearchDialog::showConversationPicker(*account, view.data());
     });
     menu.addAction("Add user to the team", [activeSession, activeTeam, account, view] {
         auto* team = activeTeam();
@@ -87,9 +87,9 @@ void ChannelTree::showTeamContextMenu(const SidebarTreeNode& row, const QPoint& 
             });
         dialog->show();
     });
-    menu.addAction("View Public Channels", [activeSession, activeTeam, view] {
+    menu.addAction("View Public Channels", [activeTeam, account, view] {
         if (auto* team = activeTeam())
-            TeamChannelsListDialog::showForTeam(*activeSession(), *team, view.data());
+            TeamChannelsListDialog::showForTeam(*account, *team, view.data());
     });
     menu.exec(globalPos);
 }

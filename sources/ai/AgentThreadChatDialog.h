@@ -6,6 +6,7 @@
 #include <QList>
 #include <QPointer>
 #include <QString>
+#include "AgentThreadSession.h"
 
 class QCheckBox;
 class QLabel;
@@ -15,7 +16,6 @@ class QTextBrowser;
 class QMessageBox;
 
 namespace Mattermost {
-class AcpClient;
 class AiThreadMcpServer;
 
 class AgentThreadChatDialog final : public QDialog
@@ -27,23 +27,14 @@ public:
     ~AgentThreadChatDialog() override;
 
 private:
-    void startAgent(bool restoreSession = false);
-    QString executablePath() const;
-    QString initialPrompt(const QString& message) const;
     void submit();
-    void appendAssistantChunk(const QString& text);
+    void beginTurn(const QString& message);
     void replaceAssistant(const QString& text);
-    void finishTurn(const QString& reason);
     void requestPermission(const QJsonValue& id, const QJsonObject& params);
     void closePermissionDialogs();
     void updateControls();
 
-    QPointer<AiThreadMcpServer> _server;
-    QString _channelId;
-    QString _rootId;
-    QString _token;
-    QString _savedSessionId;
-    AcpClient* _client = nullptr;
+    AgentThreadSession _session;
     QTextBrowser* _messages = nullptr;
     QPlainTextEdit* _input = nullptr;
     QLabel* _status = nullptr;
@@ -52,9 +43,6 @@ private:
     QPushButton* _cancel = nullptr;
     QPushButton* _restart = nullptr;
     QList<QPointer<QMessageBox>> _permissionDialogs;
-    QString _streamedText;
-    bool _running = false;
-    bool _firstTurn = true;
     int _assistantStart = -1;
 };
 

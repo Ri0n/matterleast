@@ -63,6 +63,7 @@ void Storage::reset ()
 {
     localPostDeleteTracker.clear();
     ownChannelIds_.clear();
+    lookupOnlyTeamChannels_.clear();
 	teams.clear();
 
 	directChannels.channels.clear();
@@ -240,8 +241,10 @@ BackendChannel* Storage::addOwnChannel(const QJsonObject& json)
     const QString id = json.value(QStringLiteral("id")).toString();
     if (id.isEmpty())
         return nullptr;
-    if (BackendChannel* existing = getChannelById(id))
+    if (BackendChannel* existing = getChannelById(id)) {
+        confirmChannelMembership(id);
         return existing;
+    }
 
     const auto channelType = BackendChannel::getChannelType(json);
     if (channelType == BackendChannel::directChannel)
@@ -309,7 +312,8 @@ BackendChannel* Storage::addChannel (BackendTeam& team, const QJsonObject& json)
 	}
 }
 
-BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& json)
+BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& json,
+                                         bool membershipKnown)
 {
 	// Only team channels belong here. Never store an error object as a channel.
 	const uint32_t channelType = BackendChannel::getChannelType(json);
@@ -320,7 +324,13 @@ BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& j
 		return nullptr;
 	}
 
-	BackendChannel* newChannel = new BackendChannel (*this, json);
+    const QString id = json.value(QStringLiteral("id")).toString();
+    if (auto* existing = getChannelById(id)) {
+        if (membershipKnown) confirmChannelMembership(id);
+        return existing;
+    }
+    if (!membershipKnown) lookupOnlyTeamChannels_.insert(id);
+    BackendChannel* newChannel = new BackendChannel (*this, json);
 
 	team.channels.emplace_back (newChannel);
 	channels[newChannel->id] = team.channels.back().get();
@@ -474,6 +484,7 @@ void Storage::eraseTeam (const QString& teamID)
 		for (auto& it: team.channels) {
 
 			ownChannelIds_.remove(it->id);
+            lookupOnlyTeamChannels_.remove(it->id);
 			LOG_DEBUG ("Team Channel: " << it->id);
 			auto channelIt = channels.find (it->id);
 			if (channelIt != channels.end()) {
@@ -489,6 +500,7 @@ void Storage::eraseTeam (const QString& teamID)
 void Storage::eraseChannel (BackendChannel& channel)
 {
     ownChannelIds_.remove(channel.id);
+    lookupOnlyTeamChannels_.remove(channel.id);
     if (!channel.team) {
         auto& collection = channel.type == BackendChannel::directChannel
             ? directChannels : groupChannels;

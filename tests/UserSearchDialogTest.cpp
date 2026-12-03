@@ -6,6 +6,7 @@
 #include <QtTest>
 
 #include "backend/Backend.h"
+#include "backend/UserDiscovery.h"
 #include "backend/types/BackendUser.h"
 #include "channel-tree-dialogs/UserListDialog.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
@@ -100,6 +101,24 @@ private slots:
         QVERIFY(!table->isRowHidden(1));
     }
 
+    void participantMatchingDoesNotOpenSupersetGroup()
+    {
+        const QSet<QString> selected{QStringLiteral("alice"), QStringLiteral("bob")};
+        const auto superset = UserDiscovery::actions(selected, QStringLiteral("gm"),
+            {"alice", "bob", "charlie"}, {});
+        QVERIFY(!superset.open);
+        QVERIFY(superset.canCreate);
+        const auto exact = UserDiscovery::actions(selected, QStringLiteral("gm"),
+            {"bob", "alice"}, {});
+        QVERIFY(exact.open);
+        QVERIFY(!exact.create);
+        const QSet<QString> tooMany{"a", "b", "c", "d", "e", "f", "g", "h"};
+        const auto oversized = UserDiscovery::actions(tooMany, {}, {}, {});
+        QVERIFY(oversized.create);
+        QVERIFY(oversized.tooMany);
+        QVERIFY(!oversized.canCreate);
+    }
+
     void usernameMatchSurvivesFourthCharacter()
     {
         Backend backend;
@@ -120,6 +139,13 @@ private slots:
         // UserSearchDialog only needs the key to treat this as an existing DM
         // while rendering; the channel pointer is not dereferenced during search.
         storage.directChannelsByUser.insert(remote->id, nullptr);
+
+        UserDiscovery discovery(backend, {}, UserDiscovery::Mode::ConversationPicker);
+        discovery.setSearchText(QStringLiteral("rion"));
+        const auto projection = discovery.project({}, {});
+        QCOMPARE(projection.users.size(), 1);
+        QCOMPARE(projection.users.first().user, static_cast<const BackendUser*>(remote));
+        discovery.cancelSearch();
 
         UserSearchOptions options;
         UserSearchDialog dialog(backend, dialogConfig(), options);

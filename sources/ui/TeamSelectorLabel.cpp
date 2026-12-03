@@ -25,6 +25,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "backend/Account.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
 #include "channel-tree/ChannelTree.h"
@@ -233,9 +234,11 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     auto* chats = menu->addAction(tr("Direct or group messages…"));
     chats->setObjectName(QStringLiteral("teamToolbarStartConversationAction"));
     connect(chats, &QAction::triggered, this, [this] {
-        if (tree_ && tree_->backendInstance()) {
-            UserSearchDialog::showConversationPicker(*tree_->backendInstance(), tree_);
-        }
+        auto* backend = tree_ ? tree_->backendInstance() : nullptr;
+        if (!backend) return;
+        auto* account = tree_->accountForId(tree_->accountIdForBackend(backend));
+        if (account && account->backend() == backend)
+            UserSearchDialog::showConversationPicker(*account, tree_);
     });
     auto* channels = menu->addAction(tr("Browse public channels…"));
     channels->setObjectName(QStringLiteral("teamToolbarBrowseChannelsAction"));
@@ -666,7 +669,9 @@ void TeamSelectorLabel::showPublicChannels()
         return;
     }
 
-    TeamChannelsListDialog::showForTeam(backend, *team, tree_);
+    auto* account = tree_->accountForId(tree_->accountIdForBackend(&backend));
+    if (account && account->backend() == &backend)
+        TeamChannelsListDialog::showForTeam(*account, *team, tree_);
 }
 
 void TeamSelectorLabel::addAnotherTeam()

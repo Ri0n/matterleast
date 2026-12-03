@@ -152,10 +152,12 @@ public:
 
 	//get one page of public channels for a team (/teams/{team_id}/channels)
 	void retrieveTeamPublicChannelsPage(QString teamID, int page, int perPage,
-	                                    std::function<void(QJsonArray)> callback);
+	                                    std::function<void(QJsonArray)> callback,
+                                        std::function<void()> failed = {});
 	//search channels in a team without preloading the public channel directory
 	void searchTeamPublicChannels(QString teamID, QString term,
-	                              std::function<void(QJsonArray)> callback);
+	                              std::function<void(QJsonArray)> callback,
+                                  std::function<void()> failed = {});
 
     // Get member counts for multiple channels in one request
     // (/channels/stats/member_count), matching Mattermost's Browse Channels UI.
@@ -176,7 +178,9 @@ public:
 
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
-	                     std::function<void(BackendChannel&)> callback = {});
+	                     std::function<void(BackendChannel&)> callback = {},
+                             bool membershipKnown = true);
+    void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
 	//get posts in a channel (/channels/{channel_id}/posts)
@@ -285,10 +289,16 @@ public:
     // Report failures and update canonical membership before completing.
     void addChannelMember(BackendChannel& channel, const QString& userId,
                           StatusUpdateResult callback);
+    // Sequential validated mutations. The receiver controls submission lifetime;
+    // retiring it stops the unsent suffix, not the already submitted request.
+    void addChannelMembers(BackendChannel& channel, QStringList userIds,
+                           QObject& receiver, std::function<void(const QString&)> added,
+                           StatusUpdateResult finished);
 
 	//add a user to a channel (/channels/{channel_id}/members)
 	void addUserToChannel (const BackendChannel& channel, const QString& userID,
-	                       std::function<void()> callback = {});
+	                       std::function<void()> callback = {},
+                               std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
 	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
@@ -397,6 +407,8 @@ signals:
 	 * @param post post
 	 */
 	void onNewPost (BackendChannel& channel, const BackendPost& post);
+    // Successful local REST delivery, independent of incoming notifications.
+    void localPostAccepted(BackendChannel& channel, const BackendPost& post);
     void onAllUsers ();
 
     /**

@@ -82,9 +82,10 @@ void openFollowingConversation(Account& owner, Backend* session,
             return;
         }
     }
-    // A newly arrived root may already be cached even if the server's short
-    // unread window contains only replies to old threads.
-    if (rootsOnly) {
+    // A sparse cache cannot prove that its oldest unread root is the
+    // first unread root in the channel. Online, resolve the server cursor
+    // before considering the cached fallback. Offline the cache is all we have.
+    if (rootsOnly && !session) {
         const auto target = cachedUnreadRoot(owner, *channel,
             fromFollowing ? &entry : nullptr);
         if (!target.isEmpty()) {

@@ -20,15 +20,12 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSizePolicy>
-#include <QTimer>
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
-#include "backend/PublicChannelPaging.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
 #include "channel-tree/ChannelIcons.h"
-#include "channel-tree/ChannelTree.h"
 #include "channel-tree-dialogs/CreateChannelDialog.h"
 #include "info-dialogs/ChannelInfoDialog.h"
 #include "navigation/AppNavigationService.h"
@@ -43,7 +40,6 @@ namespace {
 constexpr int ChannelRowHeight = 54;
 constexpr int ChannelIconExtent = 18;
 constexpr int MetaIconExtent = 14;
-constexpr int SearchDelayMs = 200;
 
 class ElidedLabel final : public QLabel
 {
@@ -242,41 +238,45 @@ TeamChannelsListDialog::TeamChannelsListDialog(
     Backend& backend,
     const FilterListDialogConfig& cfg,
     BackendTeam& team,
-    QWidget* parent, Account* account)
+    QWidget* parent, Account& account)
     : FilterListDialog(parent)
     , backend(backend)
-    , account_(account)
+    , account_(&account)
     , team(team)
+    , directory(backend, team)
 {
     setupVirtualList(cfg);
-    pagedItemCount = PublicChannelsPerPage;
-    pageChannels.resize(pagedItemCount);
-    channelList->setItemCount(pagedItemCount);
-    ui->usersCountLabel->setText(tr("Loading channels…"));
-    const auto retire = [this] {
-        if (!sessionActive_) return;
-        sessionActive_ = false;
-        searchTimer->stop();
-        ++searchGeneration;
-        finishAllRequests();
+    connect(&directory, &PublicChannelDirectory::resetting, this, [this] {
+        channelList->setItemCount(0);
+    });
+    connect(&directory, &PublicChannelDirectory::itemCountChanged,
+            channelList, &LongListWidget::setItemCount);
+    connect(&directory, &PublicChannelDirectory::rangeAvailable, this, [this](int first, int last) {
+        channelList->setRangeAvailable(first, last);
+    });
+    connect(&directory, &PublicChannelDirectory::rangeFinished,
+            channelList, &LongListWidget::finishRangeRequest);
+    connect(&directory, &PublicChannelDirectory::stateChanged,
+            this, &TeamChannelsListDialog::updateCountLabel);
+    connect(&directory, &PublicChannelDirectory::memberCountsChanged, this, [this](const QStringList& ids) {
+        for (int index : channelList->materializedIndices()) {
+            auto* channel = directory.channelAt(index);
+            if (channel && ids.contains(channel->id)) channelList->replaceItem(index);
+        }
+    });
+    connect(&directory, &PublicChannelDirectory::retired, this, [this] {
         setEnabled(false);
         reject();
-    };
-    connect(&backend, &Backend::sessionEnding, this, retire);
-    connect(&backend, &QObject::destroyed, this, retire);
-    connect(&team, &BackendTeam::onLeave, this, retire);
-    connect(&team, &QObject::destroyed, this, retire);
+    });
+    channelList->setItemCount(directory.itemCount());
+    ui->usersCountLabel->setText(tr("Loading channels…"));
 }
 
-TeamChannelsListDialog::~TeamChannelsListDialog()
+TeamChannelsListDialog* TeamChannelsListDialog::showForTeam(Account& account,
+                                            BackendTeam& team, QWidget* parent)
 {
-    finishAllRequests();
-}
-
-void TeamChannelsListDialog::showForTeam(Backend& backend,
-                                            BackendTeam& team,
-                                            QWidget* parent, Account* account)
-{
+    auto* backend = account.backend();
+    if (!backend || account.storage()->getTeamById(team.id) != &team) return nullptr;
     FilterListDialogConfig dialogCfg {
         tr("Public Channels - Mattermost"),
         tr("Public Channels in team '%1':").arg(team.display_name),
@@ -285,8 +285,9 @@ void TeamChannelsListDialog::showForTeam(Backend& backend,
         QString()
     };
 
-    auto* dialog = new TeamChannelsListDialog(backend, dialogCfg, team, parent, account);
+    auto* dialog = new TeamChannelsListDialog(*backend, dialogCfg, team, parent, account);
     dialog->show();
+    return dialog;
 }
 
 void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
@@ -312,85 +313,50 @@ void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
 
     connect(channelList, &LongListWidget::rangeRequested, this,
             [this](int first, int last, LongListWidget::RequestReason, quint64) {
-        requestChannelRange(first, last);
+        directory.requestRange(first, last);
     });
 
     // FilterListDialog's legacy handler only knows about its hidden QTableWidget.
     // Replace it with server-backed search so unloaded channels remain searchable.
     QObject::disconnect(ui->filterLineEdit, nullptr, this, nullptr);
-    searchTimer = new QTimer(this);
-    searchTimer->setSingleShot(true);
-    searchTimer->setInterval(SearchDelayMs);
-    connect(searchTimer, &QTimer::timeout, this, &TeamChannelsListDialog::performSearch);
-    connect(ui->filterLineEdit, &QLineEdit::textEdited, this,
-            [this](const QString& text) { filterEdited(text); });
+    connect(ui->filterLineEdit, &QLineEdit::textEdited,
+            &directory, &PublicChannelDirectory::setSearchText);
 }
 
 QWidget* TeamChannelsListDialog::createChannelRow(int index)
 {
-    BackendChannel* channel = sessionActive_ ? channelAt(index) : nullptr;
-    if (!channel) {
-        return nullptr;
-    }
+    auto* channel = directory.channelAt(index);
+    if (!channel) return nullptr;
+    const QPointer<BackendChannel> guard(channel);
     return new PublicChannelRow(
-        *channel,
-        isJoinedChannel(*channel),
-        [this, channel](const QPoint& globalPos) {
-            showChannelContextMenu(channel, globalPos);
+        *channel, directory.isJoined(*channel),
+        [this, guard](const QPoint& globalPos) {
+            if (guard) showChannelContextMenu(guard.data(), globalPos);
         },
-        [this, channel] {
-            activateChannel(channel);
+        [this, guard] {
+            if (guard) activateChannel(guard.data());
         },
         channelList);
 }
 
-BackendChannel* TeamChannelsListDialog::channelAt(int index) const
-{
-    const QVector<BackendChannel*>& channels = searchMode ? searchChannels : pageChannels;
-    return index >= 0 && index < channels.size() ? channels.at(index) : nullptr;
-}
-
-bool TeamChannelsListDialog::isJoinedChannel(const BackendChannel& channel) const
-{
-    return sessionActive_ && backend.getStorage().getChannelById(channel.id) != nullptr;
-}
-
 void TeamChannelsListDialog::activateChannel(BackendChannel* channel)
 {
-    if (!sessionActive_) return;
-    if (!channel) {
-        return;
-    }
-
-    if (isJoinedChannel(*channel)) {
-        if (account_) account_->navigation().openChannel(channel->id);
-        accept();
-        return;
-    }
-
-    const QString channelId = channel->id;
+    if (!directory.active() || !account_ || account_->backend() != &backend || !channel) return;
     QPointer<TeamChannelsListDialog> guard(this);
-    backend.joinChannel(*channel, [guard, channelId] {
-        if (!guard || !guard->sessionActive_) {
-            return;
-        }
-        guard->backend.retrieveChannel(
-            guard->team, channelId, [guard, channelId](BackendChannel&) {
-                if (!guard || !guard->sessionActive_) {
-                    return;
-                }
-                if (guard->account_) guard->account_->navigation().openChannel(channelId);
-                guard->accept();
-            });
+    directory.openChannel(*channel, [guard](const QString& channelId) {
+        if (!guard || !guard->directory.active() || !guard->account_
+            || guard->account_->backend() != &guard->backend) return;
+        guard->account_->navigation().openChannel(channelId);
+        if (guard) guard->accept();
     });
 }
 
 void TeamChannelsListDialog::openCreateChannelDialog()
 {
-    if (!sessionActive_) return;
+    if (!directory.active()) return;
     auto* dialog = new CreateChannelDialog(team, this);
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
-        if (!sessionActive_) return;
+        if (!directory.active()) return;
         const QString name = dialog->channelName();
         const QString displayName = dialog->displayName();
         const QString purpose = dialog->purpose();
@@ -400,77 +366,19 @@ void TeamChannelsListDialog::openCreateChannelDialog()
         backend.createChannel(
             team, name, displayName, purpose, privateChannel,
             [guard](BackendChannel& channel) {
-                if (!guard || !guard->sessionActive_) {
-                    return;
-                }
-                if (guard->account_) guard->account_->navigation().openChannel(channel.id);
-                guard->accept();
+                if (!guard || !guard->directory.active() || !guard->account_
+                    || guard->account_->backend() != &guard->backend) return;
+                guard->account_->navigation().openChannel(channel.id);
+                if (guard) guard->accept();
             });
     });
     dialog->show();
 }
 
-void TeamChannelsListDialog::requestMemberCounts(
-    const QVector<BackendChannel*>& channels)
-{
-    if (!sessionActive_) return;
-    QStringList ids;
-    ids.reserve(channels.size());
-    for (BackendChannel* channel : channels) {
-        if (channel && !channel->id.isEmpty()) {
-            ids.push_back(channel->id);
-        }
-    }
-    ids.removeDuplicates();
-    if (ids.isEmpty()) {
-        return;
-    }
-
-    QPointer<TeamChannelsListDialog> guard(this);
-    backend.retrieveChannelsMemberCounts(
-        ids, [guard](QJsonObject counts) {
-            if (guard && guard->sessionActive_) {
-                guard->applyMemberCounts(counts);
-            }
-        });
-}
-
-void TeamChannelsListDialog::applyMemberCounts(const QJsonObject& counts)
-{
-    if (!sessionActive_) return;
-    if (counts.isEmpty()) {
-        return;
-    }
-
-    auto update = [&counts](QVector<BackendChannel*>& channels) {
-        for (BackendChannel* channel : channels) {
-            if (!channel) {
-                continue;
-            }
-            const auto it = counts.constFind(channel->id);
-            if (it != counts.constEnd()) {
-                channel->member_count = it->toInt(-1);
-            }
-        }
-    };
-    update(pageChannels);
-    update(searchChannels);
-
-    if (!channelList) {
-        return;
-    }
-    for (int index : channelList->materializedIndices()) {
-        BackendChannel* channel = channelAt(index);
-        if (channel && counts.contains(channel->id)) {
-            channelList->replaceItem(index);
-        }
-    }
-}
-
 void TeamChannelsListDialog::showChannelContextMenu(BackendChannel* channel,
                                                      const QPoint& globalPos)
 {
-    if (!sessionActive_) return;
+    if (!directory.active()) return;
     if (!channel) {
         return;
     }
@@ -483,17 +391,18 @@ void TeamChannelsListDialog::showChannelContextMenu(BackendChannel* channel,
 void TeamChannelsListDialog::addContextMenuActions(QMenu& menu,
                                                     const QVariant& selectedItemData)
 {
-    if (!sessionActive_) return;
+    if (!directory.active()) return;
     BackendChannel* channel = selectedItemData.value<BackendChannel*>();
     if (!channel) {
         return;
     }
-    menu.addAction(isJoinedChannel(*channel) ? tr("Open channel")
-                                             : tr("Join this channel"),
-                   this, [this, channel] { activateChannel(channel); });
-    menu.addAction(tr("View channel details"), this, [this, channel] {
-        if (!sessionActive_) return;
-        auto* dialog = new ChannelInfoDialog(*channel, this);
+    const QPointer<BackendChannel> guard(channel);
+    menu.addAction(directory.isJoined(*channel) ? tr("Open channel")
+                                                 : tr("Join this channel"),
+                   this, [this, guard] { if (guard) activateChannel(guard.data()); });
+    menu.addAction(tr("View channel details"), this, [this, guard] {
+        if (!directory.active() || !guard) return;
+        auto* dialog = new ChannelInfoDialog(*guard, this);
         dialog->show();
     });
 }
@@ -504,225 +413,23 @@ void TeamChannelsListDialog::setItemCountLabel(uint32_t count)
         + (count == 1 ? tr(" channel") : tr(" channels")));
 }
 
-void TeamChannelsListDialog::updatePagedCountLabel(bool hasMore)
+void TeamChannelsListDialog::updateCountLabel()
 {
-    ui->usersCountLabel->setText(QString::number(concretePagedCount)
-        + (hasMore ? QStringLiteral("+ channels")
-                   : (concretePagedCount == 1 ? tr(" channel") : tr(" channels"))));
-}
-
-void TeamChannelsListDialog::requestChannelRange(int first, int last)
-{
-    if (!sessionActive_) return;
-    if (!channelList || first < 0 || last < first) {
+    if (directory.searching()) {
+        ui->usersCountLabel->setText(tr("Searching…"));
         return;
     }
-    if (searchMode) {
-        channelList->finishRangeRequest(first, last);
+    if (directory.failed()) {
+        ui->usersCountLabel->setText(directory.searchMode()
+            ? tr("Could not search channels") : tr("Could not load channels"));
         return;
     }
-
-    PendingRange pending;
-    pending.first = first;
-    pending.last = last;
-    const int firstPage = first / PublicChannelsPerPage;
-    const int lastPage = last / PublicChannelsPerPage;
-    for (int page = firstPage; page <= lastPage; ++page) {
-        if (!loadedPages.contains(page)) {
-            pending.pages.insert(page);
-            loadPage(page);
-        }
-    }
-
-    if (pending.pages.isEmpty()) {
-        channelList->finishRangeRequest(first, last);
+    const auto count = directory.concreteCount();
+    if (directory.hasMore()) {
+        ui->usersCountLabel->setText(QString::number(count) + QStringLiteral("+ channels"));
     } else {
-        pendingRanges.push_back(std::move(pending));
+        setItemCountLabel(static_cast<uint32_t>(count));
     }
-}
-
-void TeamChannelsListDialog::loadPage(int page)
-{
-    if (!sessionActive_) return;
-    if (page < 0 || loadedPages.contains(page) || inFlightPages.contains(page)) {
-        return;
-    }
-    inFlightPages.insert(page);
-    QPointer<TeamChannelsListDialog> guard(this);
-    backend.retrieveTeamPublicChannelsPage(
-        team.id, page, PublicChannelsPerPage,
-        [guard, page](QJsonArray values) {
-            if (!guard || !guard->sessionActive_) {
-                return;
-            }
-
-            guard->inFlightPages.remove(page);
-            const int pageStart = page * PublicChannelsPerPage;
-            if (guard->pageChannels.size() < pageStart + values.size()) {
-                guard->pageChannels.resize(pageStart + values.size());
-            }
-
-            int offset = 0;
-            QVector<BackendChannel*> countTargets;
-            countTargets.reserve(values.size());
-            for (const auto& value : values) {
-                const QJsonObject object = value.toObject();
-                if (BackendChannel::getChannelType(object) != BackendChannel::publicChannel) {
-                    continue;
-                }
-                guard->pageStorage.emplace_back(guard->backend.getStorage(), object);
-                BackendChannel* channel = &guard->pageStorage.back();
-                guard->pageChannels[pageStart + offset] = channel;
-                countTargets.push_back(channel);
-                ++offset;
-            }
-
-            // The public-channel endpoint itself only returns open channels, so
-            // filtering here is defensive. Treat any omitted non-open row as a
-            // short page rather than inventing unavailable logical slots.
-            const int returnedCount = offset;
-            guard->loadedPages.insert(page);
-            guard->concretePagedCount = std::max(
-                guard->concretePagedCount, pageStart + returnedCount);
-            guard->pagedEndKnown = publicChannelPageProvesEnd(returnedCount);
-            guard->pagedItemCount = publicChannelLogicalCountAfterPage(page, returnedCount);
-
-            if (!guard->searchMode) {
-                guard->channelList->setItemCount(guard->pagedItemCount);
-                if (returnedCount > 0) {
-                    guard->channelList->setRangeAvailable(
-                        pageStart, pageStart + returnedCount - 1);
-                }
-                guard->updatePagedCountLabel(!guard->pagedEndKnown);
-            }
-            guard->requestMemberCounts(countTargets);
-            guard->completePage(page);
-        });
-}
-
-void TeamChannelsListDialog::completePage(int page)
-{
-    int index = 0;
-    while (index < pendingRanges.size()) {
-        PendingRange& pending = pendingRanges[index];
-        pending.pages.remove(page);
-        if (!pending.pages.isEmpty()) {
-            ++index;
-            continue;
-        }
-        if (channelList) {
-            channelList->finishRangeRequest(pending.first, pending.last);
-        }
-        pendingRanges.removeAt(index);
-    }
-}
-
-void TeamChannelsListDialog::finishAllRequests()
-{
-    if (channelList) {
-        for (const PendingRange& pending : std::as_const(pendingRanges)) {
-            channelList->finishRangeRequest(pending.first, pending.last);
-        }
-    }
-    pendingRanges.clear();
-}
-
-void TeamChannelsListDialog::reapplyLoadedPages()
-{
-    if (!channelList || searchMode) {
-        return;
-    }
-    for (int page : std::as_const(loadedPages)) {
-        const int first = page * PublicChannelsPerPage;
-        const int last = std::min(first + PublicChannelsPerPage,
-                                  static_cast<int>(pageChannels.size())) - 1;
-        int concreteLast = last;
-        while (concreteLast >= first && !pageChannels.value(concreteLast)) {
-            --concreteLast;
-        }
-        if (concreteLast >= first) {
-            channelList->setRangeAvailable(first, concreteLast);
-        }
-    }
-}
-
-void TeamChannelsListDialog::filterEdited(const QString& text)
-{
-    if (!sessionActive_) return;
-    searchTerm = text.trimmed();
-    ++searchGeneration;
-    searchTimer->stop();
-
-    if (searchTerm.isEmpty()) {
-        restorePagedMode();
-        return;
-    }
-
-    finishAllRequests();
-    searchMode = true;
-    channelList->setItemCount(0);
-    searchStorage.clear();
-    searchChannels.clear();
-    ui->usersCountLabel->setText(tr("Searching…"));
-    searchTimer->start();
-}
-
-void TeamChannelsListDialog::performSearch()
-{
-    if (!sessionActive_) return;
-    if (searchTerm.isEmpty()) {
-        return;
-    }
-    const int generation = searchGeneration;
-    const QString term = searchTerm;
-    QPointer<TeamChannelsListDialog> guard(this);
-    backend.searchTeamPublicChannels(team.id, term,
-        [guard, generation](QJsonArray results) {
-            if (guard && guard->sessionActive_) {
-                guard->enterSearchResults(std::move(results), generation);
-            }
-        });
-}
-
-void TeamChannelsListDialog::enterSearchResults(QJsonArray results, int generation)
-{
-    if (!sessionActive_) return;
-    if (generation != searchGeneration || searchTerm.isEmpty()) {
-        return;
-    }
-
-    channelList->setItemCount(0);
-    searchStorage.clear();
-    searchChannels.clear();
-    for (const auto& value : results) {
-        const QJsonObject object = value.toObject();
-        if (BackendChannel::getChannelType(object) != BackendChannel::publicChannel) {
-            continue;
-        }
-        searchStorage.emplace_back(backend.getStorage(), object);
-        searchChannels.push_back(&searchStorage.back());
-    }
-
-    requestMemberCounts(searchChannels);
-
-    channelList->setItemCount(searchChannels.size());
-    if (!searchChannels.isEmpty()) {
-        channelList->setRangeAvailable(0, searchChannels.size() - 1);
-    }
-    setItemCountLabel(static_cast<uint32_t>(searchChannels.size()));
-}
-
-void TeamChannelsListDialog::restorePagedMode()
-{
-    if (!sessionActive_) return;
-    finishAllRequests();
-    searchMode = false;
-    channelList->setItemCount(0);
-    searchStorage.clear();
-    searchChannels.clear();
-    channelList->setItemCount(pagedItemCount);
-    reapplyLoadedPages();
-    updatePagedCountLabel(!pagedEndKnown);
 }
 
 } // namespace Mattermost
