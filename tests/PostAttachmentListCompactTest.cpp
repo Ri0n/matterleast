@@ -19,6 +19,7 @@
 #include "chat-area/post/attachments/PostAttachmentList.h"
 #include "chat-area/post/attachments/AttachmentSaveFile.h"
 #include "chat-area/post/attachments/AttachedBinaryFile.h"
+#include "chat-area/post/attachments/AttachedImageFile.h"
 #include "chat-area/post/attachments/CompactAttachmentRow.h"
 #if BUILD_MULTIMEDIA
 #include "chat-area/post/attachments/AttachedVideoFile.h"
@@ -35,14 +36,16 @@ class PostAttachmentListCompactTest : public QObject
     QUrl openedUrl;
 
 private:
-    static std::list<BackendFile> files(int count)
+    static std::list<BackendFile> files(int count, bool images = true)
     {
         std::list<BackendFile> result;
         for (int i = 0; i < count; ++i) {
             QJsonObject json;
             json.insert(QStringLiteral("id"), QStringLiteral("id-%1").arg(i));
             json.insert(QStringLiteral("name"), QStringLiteral("file-%1.png").arg(i));
-            json.insert(QStringLiteral("mime_type"), QStringLiteral("image/png"));
+            json.insert(QStringLiteral("mime_type"), images ? QStringLiteral("image/png") : QStringLiteral("application/octet-stream"));
+            json.insert(QStringLiteral("width"), 400);
+            json.insert(QStringLiteral("height"), 300);
             json.insert(QStringLiteral("size"), 1024 * (i + 1));
             result.emplace_back(json);
         }
@@ -146,11 +149,42 @@ private slots:
         QCOMPARE(service.localFilePath(id), QString());
     }
 
+    void multipleImagesRemainIndividualTiles()
+    {
+        AttachmentService service;
+        PostAttachmentList attachments(service);
+        attachments.resize(600, 1000);
+        attachments.setFiles(files(12), QStringLiteral("Test"));
+        attachments.show();
+        auto* grid = attachments.findChild<QWidget*>(QStringLiteral("attachmentImageGrid"));
+        QVERIFY(grid);
+        auto* list = attachments.findChild<QListWidget*>();
+        QVERIFY(list);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(!attachments.findChild<QToolButton*>(QStringLiteral("attachmentShowMore")));
+        const auto tiles = grid->findChildren<AttachedImageFile*>();
+        QCOMPARE(tiles.size(), 12);
+        QTRY_VERIFY(grid->width() <= list->viewport()->width());
+        for (int i = 0; i < tiles.size(); ++i) {
+            QCOMPARE(tiles[i]->imageFileId(), QStringLiteral("id-%1").arg(i));
+            QVERIFY(tiles[i]->width() >= 96);
+            QVERIFY(tiles[i]->height() >= 96);
+            QVERIFY(grid->rect().contains(tiles[i]->geometry()));
+            for (int j = 0; j < i; ++j)
+                QVERIFY(!tiles[i]->geometry().intersects(tiles[j]->geometry()));
+        }
+        const int wideHeight = grid->height();
+        attachments.resize(250, 1000);
+        QTRY_VERIFY(grid->width() <= list->viewport()->width());
+        QTRY_VERIFY(grid->height() > wideHeight);
+        QCOMPARE(grid->findChildren<AttachedImageFile*>(), tiles);
+    }
+
     void fourAttachmentsUseCollapsedRowsWithoutPreviews()
     {
         AttachmentService service;
         PostAttachmentList attachments(service);
-        attachments.setFiles(files(5), QStringLiteral("Test"));
+        attachments.setFiles(files(5, false), QStringLiteral("Test"));
 
         auto* list = attachments.findChild<QListWidget*>();
         auto* link = attachments.findChild<QToolButton*>(

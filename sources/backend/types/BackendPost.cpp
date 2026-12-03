@@ -265,7 +265,7 @@ bool BackendPost::updatePostEdits (BackendPost& editedPost)
 		for (; left != lhs.cend(); ++left, ++right) {
 			if (left->id != right->id || left->name != right->name
 				|| left->mimeType != right->mimeType || left->size != right->size
-				|| left->extension != right->extension) {
+				|| left->extension != right->extension || left->imageSize != right->imageSize) {
 				return false;
 			}
 		}

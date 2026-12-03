@@ -34,6 +34,7 @@ BackendFile::BackendFile (const QJsonObject& jsonObject)
 	mimeType = jsonObject.value ("mime_type").toString();
 	size = jsonObject.value ("size").toVariant().toULongLong ();
 	extension = jsonObject.value ("extension").toString();
+    imageSize = QSize(jsonObject.value("width").toInt(), jsonObject.value("height").toInt());
 }
 
 BackendFile::~BackendFile () = default;

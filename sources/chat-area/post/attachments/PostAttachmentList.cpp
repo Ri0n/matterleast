@@ -39,6 +39,9 @@
 #include "AttachedVideoFile.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/ImageGridLayout.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 
 namespace Mattermost {
 
@@ -66,6 +69,46 @@ MediaKind mediaKind(const BackendFile& file)
     return MediaKind::None;
 }
 #endif
+
+// Keep the existing attachment widgets as independent mouse/context-menu
+// targets. The group is just a single geometry row in the outer file list.
+class ImageAttachmentGrid final : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+    void addImage(AttachedImageFile* image) { images.append(image); }
+
+    QSize reflow(int availableWidth)
+    {
+        ImageGridLayout::Options options;
+        options.maxWidth = std::min(availableWidth, std::max(1,
+            MLOptions::instance()->optionObject<int>(
+                DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)->value().toInt()));
+        options.maxRowHeight = std::min(options.maxRowHeight, std::max(1,
+            MLOptions::instance()->optionObject<int>(
+                DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)->value().toInt()));
+        QVector<QSize> sizes;
+        sizes.reserve(images.size());
+        for (auto* image : images) sizes.append(image->previewAspectSize());
+        const auto geometry = ImageGridLayout::calculate(sizes, options);
+        for (int i = 0; i < images.size(); ++i) {
+            images[i]->setTileSize(geometry.items[i].size());
+            images[i]->move(geometry.items[i].topLeft());
+            images[i]->show();
+        }
+        setFixedSize(geometry.size);
+        return geometry.size;
+    }
+
+private:
+    QVector<AttachedImageFile*> images;
+};
+
+bool isImage(const BackendFile* file)
+{
+    return file->mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+}
 
 // Reuse the link-coloured Show more/less interaction used for quotes, without
 // introducing a second widget with a stylesheet that breaks palette themes.
@@ -124,6 +167,14 @@ PostAttachmentList::PostAttachmentList (AttachmentService& attachments, QWidget 
     ui->listWidget->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     ui->listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    const auto reflow = [this](const QVariant&) {
+        refreshItemSizeHints();
+        updateDimensions();
+    };
+    connect(MLOptions::instance()->optionObject<int>(DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT),
+            &MLOptionObject::changed, this, reflow);
+    connect(MLOptions::instance()->optionObject<int>(DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT),
+            &MLOptionObject::changed, this, reflow);
 
     // PostWidget creates the list before it enumerates its files. Keep the
     // shell out of layout geometry until addFile() finds at least one file that
@@ -159,15 +210,33 @@ void PostAttachmentList::setFiles(
             visibleFiles.push_back(&file);
         }
     }
-    _compact = files.size() > 3;
+    const bool useGrid = std::count_if(visibleFiles.cbegin(), visibleFiles.cend(), isImage) > 1;
+    _compact = !useGrid && files.size() > 3;
     _expanded = false;
     ui->listWidget->setSpacing(_compact ? 0 : 4);
     setVisible(!visibleFiles.isEmpty());
 
-    for (const BackendFile* file : visibleFiles) {
+    for (int index = 0; index < visibleFiles.size(); ++index) {
+        const BackendFile* file = visibleFiles[index];
         auto* item = new QListWidgetItem();
         QWidget* fileWidget = nullptr;
-        if (_compact) {
+        if (useGrid && isImage(file)) {
+            auto* grid = new ImageAttachmentGrid(this);
+            grid->setObjectName(QStringLiteral("attachmentImageGrid"));
+            // Group only consecutive images so mixed attachments retain order.
+            do {
+                auto* image = new AttachedImageFile(
+                    attachments, *visibleFiles[index], authorName, grid);
+                grid->addImage(image);
+                connect(image, &AttachedImageFile::dimensionsChanged, this, [this] {
+                    refreshItemSizeHints();
+                    updateDimensions();
+                });
+                ++index;
+            } while (index < visibleFiles.size() && isImage(visibleFiles[index]));
+            --index;
+            fileWidget = grid;
+        } else if (_compact) {
             // Images/video are represented by their real file metadata;
             // never request image thumbnails or create media previews.
             fileWidget = new CompactAttachmentRow(attachments, *file, this);
@@ -299,7 +368,9 @@ void PostAttachmentList::refreshItemSizeHints()
         }
 
         QSize size;
-        if (_compact) {
+        if (auto* grid = dynamic_cast<ImageAttachmentGrid*>(widget)) {
+            size = grid->reflow(availableWidth);
+        } else if (_compact) {
             size = QSize(availableWidth, widget->sizeHint().height());
         } else if (qobject_cast<AttachedBinaryFile*>(widget)) {
             // QListWidgetItem caches a size hint, while wrapping QLabel has

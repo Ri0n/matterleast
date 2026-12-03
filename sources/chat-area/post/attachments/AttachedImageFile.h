@@ -45,6 +45,8 @@ public:
 
     const QString& imageFileId() const { return fileId; }
     QImage displayedImage() const;
+    QSize previewAspectSize() const;
+    void setTileSize(const QSize& size);
     void saveImageAs();
 
     // Copies the original file, falling back to an already rendered image when
@@ -58,6 +60,7 @@ private:
     void setPreviewPixmap(QPixmap pixmap);
     void showPreviewFallback();
     void updatePreviewPixmap();
+    void updateTilePreview();
 signals:
 	void dimensionsChanged ();
 
@@ -70,6 +73,8 @@ private:
     QString                     fileMimeType;
     QString                     fileExtension;
     QPixmap                     sourcePixmap;
+    QSize                       metadataSize;
+    QSize                       tileSize;
     bool                        fullPreviewDecodePending = false;
     QPoint                      _pressPosition;
     AttachmentService& attachments;

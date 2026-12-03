@@ -129,6 +129,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
     , fileAuthor(authorName)
     , fileMimeType(file.mimeType)
     , fileExtension(file.extension)
+    , metadataSize(file.imageSize)
     , attachments(attachments)
 {
     ui->setupUi(this);
@@ -141,7 +142,7 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
     ui->imagePreview->hide();
 
     const auto refreshPreview = [this](const QVariant&) {
-        updatePreviewPixmap();
+        if (!tileSize.isValid()) updatePreviewPixmap();
     };
     auto* maxWidth = MLOptions::instance()->optionObject<int>(
         DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT);
@@ -283,6 +284,40 @@ void AttachedImageFile::saveImageAs()
     AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this);
 }
 
+QSize AttachedImageFile::previewAspectSize() const
+{
+    return metadataSize.width() > 0 && metadataSize.height() > 0
+        ? metadataSize : sourcePixmap.size();
+}
+
+void AttachedImageFile::setTileSize(const QSize& size)
+{
+    if (tileSize == size) return;
+    tileSize = size;
+    updateTilePreview();
+}
+
+void AttachedImageFile::updateTilePreview()
+{
+    ui->imagePreview->setAlignment(Qt::AlignCenter);
+    if (sourcePixmap.isNull()) {
+        ui->imagePreview->setPixmap(QPixmap());
+        ui->imagePreview->setText(fontMetrics().elidedText(
+            fileName, Qt::ElideMiddle, std::max(0, tileSize.width() - 12)));
+        ui->imagePreview->setMargin(0);
+        ui->imagePreview->setStyleSheet(QStringLiteral(
+            "QLabel { border: 1px solid palette(mid); border-radius: 4px; }"));
+    } else {
+        ui->imagePreview->setMargin(0);
+        ui->imagePreview->setStyleSheet(QString());
+        ui->imagePreview->setPixmap(roundedPixmap(sourcePixmap.scaled(
+            tileSize, Qt::KeepAspectRatio, Qt::SmoothTransformation), 5.0));
+    }
+    ui->imagePreview->setFixedSize(tileSize);
+    ui->imagePreview->show();
+    setFixedSize(tileSize);
+}
+
 void AttachedImageFile::setPreviewPixmap(QPixmap pixmap)
 {
     sourcePixmap = std::move(pixmap);
@@ -290,10 +325,15 @@ void AttachedImageFile::setPreviewPixmap(QPixmap pixmap)
     ui->imagePreview->setMargin(0);
     ui->imagePreview->setStyleSheet(QString());
     updatePreviewPixmap();
+    if (tileSize.isValid()) emit dimensionsChanged();
 }
 
 void AttachedImageFile::showPreviewFallback()
 {
+    if (tileSize.isValid()) {
+        updateTilePreview();
+        return;
+    }
     const int maxWidth = std::max(
         120,
         MLOptions::instance()
@@ -329,6 +369,10 @@ void AttachedImageFile::showPreviewFallback()
 
 void AttachedImageFile::updatePreviewPixmap()
 {
+    if (tileSize.isValid()) {
+        updateTilePreview();
+        return;
+    }
     if (sourcePixmap.isNull()) {
         return;
     }
