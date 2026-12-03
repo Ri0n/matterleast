@@ -337,27 +337,44 @@ int main(int argc, char** argv)
                     return;
                 }
                 controller.setQueueMode(0);
-                const auto editor = [&] {
-                    return window->findChild<QQuickItem*>(QStringLiteral("mobileComposerEditor"));
+                const auto editor = [&]() -> QQuickItem* {
+                    // Loader disposes of the previous page via deferred deletion.
+                    // Never inspect an editor from an inactive page.
+                    auto* page = loader->property("item").value<QObject*>();
+                    return page ? page->findChild<QQuickItem*>(QStringLiteral("mobileComposerEditor")) : nullptr;
+                };
+                const auto verifyEditor = [&](const QString& channel, const QString& message) {
+                    auto* field = editor();
+                    const auto draft = controller.composerDraft();
+                    if (controller.channelId() == channel && field
+                        && field->property("text").toString() == message
+                        && field->property("loadedDestination").toString() == draft.value("context").toString()
+                        && draft.value("message").toString() == message)
+                        return true;
+                    qWarning() << "Composer smoke: expected" << channel << message
+                               << "actual" << controller.channelId() << draft
+                               << "editor" << (field ? field->property("text") : QVariant())
+                               << "editor context" << (field ? field->property("loadedDestination") : QVariant());
+                    return false;
                 };
                 controller.openChannel(QStringLiteral("smoke-one"));
                 const auto firstContext = controller.composerDraft().value("context").toString();
-                if (!editor() || !editor()->setProperty("text", QStringLiteral("first draft"))
-                    || controller.composerDraft().value("message").toString() != QStringLiteral("first draft")) {
+                if (!verifyEditor(QStringLiteral("smoke-one"), {})
+                    || !editor()->setProperty("text", QStringLiteral("first draft"))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
                     app.exit(1);
                     return;
                 }
                 controller.openChannel(QStringLiteral("smoke-two"));
                 controller.saveDraft(QStringLiteral("stale edit"), firstContext);
-                if (!editor() || !editor()->property("text").toString().isEmpty()
-                    || !controller.composerDraft().value("message").toString().isEmpty()
-                    || !editor()->setProperty("text", QStringLiteral("second draft"))) {
+                if (!verifyEditor(QStringLiteral("smoke-two"), {})
+                    || !editor()->setProperty("text", QStringLiteral("second draft"))
+                    || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
                     app.exit(1);
                     return;
                 }
                 controller.openChannel(QStringLiteral("smoke-one"));
-                if (!editor() || editor()->property("text").toString() != QStringLiteral("first draft")
-                    || controller.composerDraft().value("message").toString() != QStringLiteral("first draft")) {
+                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
                     app.exit(1);
                     return;
                 }
