@@ -51,14 +51,6 @@ QStringList splitRoleNames(const QString& roles)
                        Qt::SkipEmptyParts);
 }
 
-bool matchesUser(const BackendUser& user, const QString& term)
-{
-    return term.isEmpty()
-        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
-        || user.username.contains(term, Qt::CaseInsensitive)
-        || user.nickname.contains(term, Qt::CaseInsensitive)
-        || user.email.contains(term, Qt::CaseInsensitive);
-}
 
 } // namespace
 
@@ -340,7 +332,7 @@ void ChannelMemberDirectory::setSearchText(const QString& text)
                 continue;
             }
             const BackendUser* user = backend.getStorage().getUserById(userId);
-            if (user && matchesUser(*user, searchTerm)) {
+            if (user && UserProfileService::matchesUserSearch(*user, searchTerm)) {
                 localMatches.push_back(user);
                 seen.insert(userId);
             }

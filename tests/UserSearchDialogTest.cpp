@@ -140,6 +140,13 @@ private slots:
         // while rendering; the channel pointer is not dereferenced during search.
         storage.directChannelsByUser.insert(remote->id, nullptr);
 
+        UserDiscovery discovery(backend, {}, UserDiscovery::Mode::ConversationPicker);
+        discovery.setSearchText(QStringLiteral("rion"));
+        const auto projection = discovery.project({}, {});
+        QCOMPARE(projection.users.size(), 1);
+        QCOMPARE(projection.users.first().user, static_cast<const BackendUser*>(remote));
+        discovery.cancelSearch();
+
         UserSearchOptions options;
         UserSearchDialog dialog(backend, dialogConfig(), options);
 

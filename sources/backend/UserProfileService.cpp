@@ -308,6 +308,15 @@ void UserProfileService::ensureStatuses(const QStringList& userIds,
     (*fetchNext)();
 }
 
+bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
+{
+    return term.isEmpty()
+        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
+        || user.username.contains(term, Qt::CaseInsensitive)
+        || user.nickname.contains(term, Qt::CaseInsensitive)
+        || user.email.contains(term, Qt::CaseInsensitive);
+}
+
 void UserProfileService::searchUsers(
     const UserSearchOptions& options,
     std::function<void(QVector<const BackendUser*>)> callback)

@@ -62,13 +62,7 @@ void UserDiscovery::retire()
 
 bool UserDiscovery::matchesSearch(const BackendUser& user) const
 {
-    if (searchTerm.isEmpty()) {
-        return true;
-    }
-    return user.getDisplayName().contains(searchTerm, Qt::CaseInsensitive)
-        || user.username.contains(searchTerm, Qt::CaseInsensitive)
-        || user.nickname.contains(searchTerm, Qt::CaseInsensitive)
-        || user.email.contains(searchTerm, Qt::CaseInsensitive);
+    return UserProfileService::matchesUserSearch(user, searchTerm);
 }
 
 bool UserDiscovery::matchesSearch(const BackendChannel& channel) const

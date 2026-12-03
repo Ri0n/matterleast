@@ -12,6 +12,7 @@
 #include <QDialogButtonBox>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
@@ -52,10 +53,8 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     , disabledUserIds(disabledUserIds)
     , mode(mode)
 {
-    // This dialog owns filtering itself: local DM/GM rows are matched against
-    // the same multi-field predicate as remote users, while remote discovery
-    // is debounced and generation-gated. The generic FilterListDialog filter
-    // only looks at column 0 (display name).
+    // UserDiscovery owns filtering and asynchronous queries. The generic
+    // FilterListDialog filter only looks at column 0 (display name).
     setClientSideFilteringEnabled(false);
     setProfileBackend(&backend, account);
     create(cfg, {}, {QStringLiteral("Full Name"), QStringLiteral("Status")});
@@ -72,7 +71,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     connect(ui->filterLineEdit, &QLineEdit::textEdited, &discovery, &UserDiscovery::setSearchText);
     connect(&discovery, &UserDiscovery::resultsChanged, this, &UserSearchDialog::showUsers);
     connect(&discovery, &UserDiscovery::membersIdentified, this, [this](const QSet<QString>& ids) {
-        disabledUserIds.unite(ids);
+        this->disabledUserIds.unite(ids);
     });
     connect(&discovery, &UserDiscovery::groupParticipantsChanged, this, [this] {
         if (!selectedParticipantIds.isEmpty()) showUsers();
@@ -82,7 +81,10 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
         reject();
     });
     connect(this, &QDialog::finished, this, [this] {
-        discovery.deactivate();
+        // Generic selection callers may still read the accepted user until the
+        // dialog is destroyed. Stop the query but keep the selection valid.
+        if (this->mode == Mode::UserSelection) discovery.cancelSearch();
+        else discovery.deactivate();
         memberBatch.reset();
     });
     showUsers();
