@@ -3185,6 +3185,72 @@ private slots:
         QCOMPARE(monitor.aggregate().attentionCount, 1u);
     }
 
+    void consumedRootMentionKeepsOnlyReadSelection()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("root-mention-retention"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", team->id}, {"type", "O"},
+            {"name", "general"}, {"display_name", "General"}});
+        QVERIFY(channel);
+        auto& following = account.following();
+        AttentionList attention;
+        attention.setAccounts({{account.id(), &account}});
+        qRegisterMetaType<uint32_t>("uint32_t");
+        QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
+        const auto addMention = [&](int number) {
+            QJsonObject data = post(number);
+            data.insert("user_id", "peer");
+            data.insert("message", "@channel test mention");
+            data.insert("_mmqt_current_user_mentioned", true);
+            auto* body = channel->addPost(data);
+            if (body)
+                emit backend.onNewPost(*channel, *body);
+            return body;
+        };
+        auto* first = addMention(101);
+        auto* second = addMention(102);
+        QVERIFY(first && second);
+        const auto* entry = following.findEntry(channel->id, first->id);
+        QVERIFY(entry && entry->synthetic && entry->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 2u);
+        const auto rowFor = [&](const QString& id) -> SidebarTreeNode* {
+            for (int i = 0; i < attention.topLevelItemCount(); ++i) {
+                auto* row = attention.topLevelItem(i);
+                if (row->data(SidebarItem::ThreadIdRole).toString() == id)
+                    return row;
+            }
+            return nullptr;
+        };
+        auto* selected = rowFor(first->id);
+        QVERIFY(selected && rowFor(second->id));
+        attention.setCurrentItem(selected);
+        QVERIFY(selected->data(SidebarItem::MentionedRole).toBool());
+        // The viewport's post-scoped acknowledgement removes just this
+        // synthetic entry; the selected row must remain, but not in bold.
+        following.acknowledgeVisibleSyntheticMention(channel->id, first->id);
+        QVERIFY(!following.findEntry(channel->id, first->id));
+        QVERIFY(following.findEntry(channel->id, second->id)->requiresAttention());
+        QCOMPARE(counts.last().at(0).toUInt(), 1u);
+        QTRY_VERIFY(rowFor(first->id) && !rowFor(first->id)->data(SidebarItem::MentionedRole).toBool());
+        QCOMPARE(rowFor(first->id), selected);
+        QVERIFY(!selected->data(SidebarItem::UnreadRole).toBool());
+        QCOMPARE(attention.currentItem(), selected);
+        QVERIFY(rowFor(second->id)->data(SidebarItem::MentionedRole).toBool());
+        attention.releaseSelectionRetention();
+        QTRY_VERIFY(!rowFor(first->id));
+        QVERIFY(rowFor(second->id));
+    }
+
     void queueProjectionsPreserveAccountQualifiedRows()
     {
         AccountManager manager;
