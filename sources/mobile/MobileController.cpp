@@ -166,7 +166,7 @@ void MobileController::bindAccount(Account* account)
         _accountContext = new QObject(this);
         _sidebar.watchAccount(*account);
         connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
-                &MobileController::draftChanged);
+                [this] { emit draftChanged(); });
         connect(account, &Account::stateChanged, _accountContext, [this] {
             emit accountChanged();
             scheduleChannels();
