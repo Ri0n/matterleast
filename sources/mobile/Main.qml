@@ -132,7 +132,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.margins: 16
                     text: window.controller.loginName
-                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Password"); Layout.leftMargin: 16 }
