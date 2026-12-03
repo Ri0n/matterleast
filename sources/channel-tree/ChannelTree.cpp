@@ -1337,14 +1337,7 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
     auto* model = sidebarContext(accountIdForBackend(owner)).model;
     if (!model)
         return;
-    SidebarTeamState* state = model->teamState(teamId);
-    SidebarCategory* category = state ? state->category(categoryId) : nullptr;
-    if (!category || category->collapsed == collapsed) {
-        return;
-    }
-
-    category->collapsed = collapsed;
-    model->updateCategory(*category);
+    model->setCategoryCollapsed(teamId, categoryId, collapsed);
 }
 
 bool ChannelTree::moveChannel(SidebarTreeNode* item,

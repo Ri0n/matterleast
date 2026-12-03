@@ -19,8 +19,9 @@ class DependencyLockContract(unittest.TestCase):
         cls.lock = json.loads((ROOT / "dependencies.lock.json").read_text(encoding="utf-8"))
 
     def test_locked_dependencies_have_verified_version_shape(self):
-        self.assertEqual(set(self.lock), {"qca", "qtkeychain"})
-        for name, entry in self.lock.items():
+        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl"})
+        for name in ("qca", "qtkeychain"):
+            entry = self.lock[name]
             with self.subTest(name=name):
                 self.assertEqual(set(entry), {"tag", "commit", "minimum_version"})
                 self.assertRegex(entry["commit"], SHA)
@@ -32,6 +33,14 @@ class DependencyLockContract(unittest.TestCase):
                     tuple(map(int, tag.groups())),
                     tuple(map(int, minimum.groups())),
                 )
+
+    def test_android_openssl_is_pinned(self):
+        entry = self.lock["android_openssl"]
+        self.assertEqual(set(entry), {"commit"})
+        self.assertRegex(entry["commit"], SHA)
+        workflow = (ROOT / ".github/workflows/android-debug.yml").read_text(encoding="utf-8")
+        self.assertIn('["android_openssl"]["commit"]', workflow)
+        self.assertNotIn(entry["commit"], workflow)
 
     def test_cmake_uses_lock_instead_of_different_hardcoded_revision(self):
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")

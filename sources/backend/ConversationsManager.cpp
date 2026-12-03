@@ -1718,6 +1718,26 @@ void ConversationsManager::deleteCategory(const QString& teamId,
     }));
 }
 
+void ConversationsManager::setCategoryCollapsed(const QString& teamId, const QString& categoryId, bool collapsed)
+{
+    auto* state = teamState(teamId);
+    auto* category = state ? state->category(categoryId) : nullptr;
+    if (!backend || !category || category->collapsed == collapsed)
+        return;
+    const bool previous = category->collapsed;
+    category->collapsed = collapsed;
+    const auto requested = *category;
+    emit categoriesChanged(teamId);
+    updateCategory(requested, {}, [this, teamId, categoryId, previous, collapsed] {
+        auto* current = teamState(teamId);
+        auto* item = current ? current->category(categoryId) : nullptr;
+        if (item && item->collapsed == collapsed) {
+            item->collapsed = previous;
+            emit categoriesChanged(teamId);
+        }
+    });
+}
+
 void ConversationsManager::updateCategory(const SidebarCategory& category,
                                     std::function<void(const SidebarCategory&)> callback,
                                     std::function<void()> errorCallback,

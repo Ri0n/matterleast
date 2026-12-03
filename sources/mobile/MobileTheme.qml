@@ -1,0 +1,21 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+pragma Singleton
+import QtQuick
+
+QtObject {
+    readonly property color windowBackground: "#15212d"
+    readonly property color chatBackground: "#152532"
+    readonly property color surface: "#203442"
+    readonly property color headerBackground: "#1d3548"
+    readonly property color headerText: "#f2f7fa"
+    readonly property color incomingBubble: "#2b3e4d"
+    readonly property color outgoingBubble: "#215d75"
+    readonly property color primaryText: "#f2f7fa"
+    readonly property color placeholderText: "#788d9e"
+    readonly property color secondaryText: "#b7ced9"
+    readonly property color senderText: "#94d9ef"
+    readonly property color accent: "#2284a9"
+    readonly property color divider: "#365163"
+    readonly property color avatarPlaceholder: "#3b6578"
+}

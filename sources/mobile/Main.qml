@@ -1,0 +1,948 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: window
+    required property var controller
+    width: 400
+    height: 800
+    visible: true
+    title: qsTr("MatterLeast")
+    color: MobileTheme.windowBackground
+    palette.window: MobileTheme.windowBackground
+    palette.windowText: MobileTheme.primaryText
+    palette.base: MobileTheme.surface
+    palette.alternateBase: MobileTheme.incomingBubble
+    palette.text: MobileTheme.primaryText
+    palette.button: MobileTheme.surface
+    palette.buttonText: MobileTheme.primaryText
+    palette.highlight: MobileTheme.accent
+    palette.highlightedText: MobileTheme.primaryText
+    palette.placeholderText: MobileTheme.secondaryText
+    palette.mid: MobileTheme.divider
+    palette.dark: MobileTheme.divider
+    palette.link: MobileTheme.senderText
+    property bool catalogReady: false
+    property bool showLogin: false
+    property bool showPreview: false
+    readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
+    readonly property bool chatVisible: catalogReady && !loginVisible && !showPreview
+                                        && controller.channelId.length > 0
+    property var activeBackPopup: null
+    function handleBack() {
+        if (Qt.inputMethod.visible) {
+            Qt.inputMethod.hide()
+        } else if (activeBackPopup && activeBackPopup.opened) {
+            activeBackPopup.close()
+        } else if (!controller.busy && backAvailable()) {
+            goBack()
+        }
+    }
+    function goBack() {
+        if (showPreview)
+            showPreview = false
+        else if (showLogin)
+            showLogin = false
+        else
+            controller.back()
+    }
+    function backAvailable() {
+        return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
+    }
+    // ApplicationWindow's content area respects the Android safe area.
+    // Unlike its header slot, it does not put the system status bar inside
+    // the requested toolbar height. Reserve touch targets plus equal padding.
+    ToolBar {
+        id: mobileHeader
+        objectName: "mobileHeader"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: window.loginVisible ? 76 : 56
+        topPadding: (height - 48) / 2
+        bottomPadding: topPadding
+        leftPadding: 8
+        rightPadding: 8
+        background: Rectangle { color: MobileTheme.headerBackground }
+        contentItem: Item {
+            objectName: "mobileHeaderContent"
+            ToolButton {
+                id: backButton
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48
+                height: 48
+                visible: window.backAvailable()
+                enabled: !window.controller.busy
+                icon.source: Qt.resolvedUrl("icons/back.svg")
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Back")
+                onClicked: window.goBack()
+            }
+            ToolButton {
+                id: conversationMenuButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 48
+                height: 48
+                visible: window.chatVisible
+                icon.source: "qrc:/sidebar-icons/burger_icon.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Conversation actions")
+                onClicked: conversationMenu.open()
+                Menu {
+                    id: conversationMenu
+                    objectName: "conversationActionsMenu"
+                    popupType: Popup.Item
+                    width: Math.min(280, window.width - 24)
+                    x: conversationMenuButton.width - width
+                    y: conversationMenuButton.height + 4
+                    padding: 6
+                    margins: 8
+                    background: Rectangle {
+                        radius: 12
+                        color: MobileTheme.surface
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onOpened: window.activeBackPopup = conversationMenu
+                    onClosed: {
+                        if (window.activeBackPopup === conversationMenu)
+                            window.activeBackPopup = null
+                    }
+                    MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/copy.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+                        text: qsTr("Copy reference")
+                        enabled: window.controller.canCopyChannelReference
+                        onTriggered: window.controller.copyChannelReference()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/bell.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+                        text: window.controller.channelMuted ? qsTr("Unmute conversation")
+                                                              : qsTr("Mute conversation")
+                        enabled: window.controller.canSend
+                        onTriggered: window.controller.toggleChannelMuted()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                }
+            }
+            ToolButton {
+                id: addServerButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
+                width: 48
+                height: 48
+                icon.source: "qrc:/sidebar-icons/add.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Add server")
+                onClicked: window.showLogin = true
+            }
+            Label {
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
+                        conversationMenuButton.visible ? conversationMenuButton.width : 0,
+                        addServerButton.visible ? addServerButton.width : 0) + 4))
+                font.pixelSize: 20
+                font.bold: true
+                color: MobileTheme.headerText
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: window.showPreview ? qsTr("Message preview")
+                    : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                    : !window.catalogReady ? qsTr("MatterLeast")
+                    : window.chatVisible ? window.controller.channelTitle
+                    : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
+            }
+        }
+    }
+    Shortcut {
+        objectName: "navigationBackShortcut"
+        // Qt 6.12 no longer sends a close event for Android system Back.
+        // Do not use StandardKey.Back: it also matches keyboard Backspace.
+        sequences: ["Back", "Escape"]
+        context: Qt.WindowShortcut
+        autoRepeat: false
+        enabled: window.backAvailable() || window.controller.busy
+                 || (window.activeBackPopup !== null && window.activeBackPopup.opened)
+                 || Qt.inputMethod.visible
+        onActivated: window.handleBack()
+    }
+    onClosing: function(close) {
+        if (window.controller.busy) {
+            close.accepted = false
+        } else if (window.backAvailable()) {
+            close.accepted = false
+            window.goBack()
+        }
+    }
+    Connections {
+        target: window.controller
+        function onLoginSucceeded() { window.showLogin = false }
+    }
+    Loader {
+        objectName: "mobilePageLoader"
+        anchors.top: mobileHeader.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        sourceComponent: !window.catalogReady ? null
+                       : window.showPreview ? previewPage
+                       : window.loginVisible ? loginPage
+                       : window.controller.channelId.length > 0 ? conversationPage
+                       : window.controller.accountId.length > 0 ? channelPage
+                       : accountsPage
+    }
+
+    Component {
+        id: accountsPage
+        Item {
+            objectName: "serversPage"
+            TreeView {
+                id: serversTree
+                anchors.fill: parent
+                anchors.topMargin: 6
+                clip: true
+                model: window.controller.workspace
+                columnWidthProvider: function(column) { return width }
+                property bool expansionPending: false
+                function expandBranches() {
+                    if (expansionPending)
+                        return
+                    expansionPending = true
+                    Qt.callLater(function() {
+                        expansionPending = false
+                        serversTree.expandRecursively(-1)
+                    })
+                }
+                Component.onCompleted: expandBranches()
+                Connections {
+                    target: window.controller.workspace
+                    function onRowsInserted() { serversTree.expandBranches() }
+                    function onModelReset() { serversTree.expandBranches() }
+                }
+                delegate: Item {
+                    id: serverRow
+                    required property int row
+                    required property int depth
+                    required property bool expanded
+                    required property bool hasChildren
+                    required property var display
+                    required property int nodeKind
+                    required property string accountId
+                    required property string viewId
+                    required property var connectionState
+                    required property var status
+                    required property bool active
+                    readonly property bool isAccount: nodeKind === 2
+                    readonly property bool isProfile: nodeKind === 0
+                    readonly property bool isPending: nodeKind === 3
+                    readonly property bool hasStatus: isAccount || isPending
+                    readonly property int connectionStateValue: isPending ? 1 : Number(connectionState)
+                    readonly property color stateColor: connectionStateValue === 2 ? "#26a566"
+                        : connectionStateValue === 1 || connectionStateValue === 5 ? "#d99621"
+                        : connectionStateValue === 3 || connectionStateValue === 4 ? "#c74f44" : MobileTheme.secondaryText
+                    implicitWidth: serversTree.width
+                    implicitHeight: 56
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        radius: 6
+                        color: serverRow.active ? MobileTheme.headerBackground
+                             : serverRow.isProfile ? MobileTheme.surface : "transparent"
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12 + Math.min(2, serverRow.depth) * 14
+                        anchors.rightMargin: 8
+                        spacing: 4
+                        ItemDelegate {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumWidth: 0
+                            leftPadding: 4
+                            rightPadding: 4
+                            enabled: !serverRow.isPending
+                            contentItem: RowLayout {
+                                spacing: 10
+                                Item {
+                                    visible: serverRow.hasStatus
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 15
+                                        height: 15
+                                        radius: width / 2
+                                        border.width: 1.5
+                                        border.color: serverRow.stateColor
+                                        color: serverRow.connectionStateValue === 0 ? "transparent" : serverRow.stateColor
+                                        Image {
+                                            anchors.centerIn: parent
+                                            width: 12
+                                            height: 12
+                                            source: Qt.resolvedUrl("icons/check.svg")
+                                            visible: serverRow.connectionStateValue === 2
+                                        }
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: String(serverRow.display || "")
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 16
+                                    font.bold: !serverRow.isAccount || serverRow.active
+                                    color: MobileTheme.primaryText
+                                }
+                                Image {
+                                    visible: serverRow.isProfile && serverRow.hasChildren
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                    rotation: serverRow.expanded ? 90 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 120 } }
+                                }
+                            }
+                            Accessible.description: String(serverRow.status || "")
+                            onClicked: {
+                                if (serverRow.isProfile) {
+                                    serversTree.toggleExpanded(serverRow.row)
+                                } else {
+                                    window.controller.openWorkspace(serverRow.viewId,
+                                        serverRow.isAccount ? serverRow.accountId : "")
+                                }
+                            }
+                        }
+                        ToolButton {
+                            visible: serverRow.nodeKind === 1 && serverRow.hasChildren
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
+                            icon.width: 20
+                            icon.height: 20
+                            icon.color: MobileTheme.secondaryText
+                            rotation: serverRow.expanded ? 90 : 0
+                            Behavior on rotation { NumberAnimation { duration: 120 } }
+                            Accessible.name: serverRow.expanded ? qsTr("Collapse") : qsTr("Expand")
+                            onClicked: serversTree.toggleExpanded(serverRow.row)
+                        }
+                        ToolButton {
+                            visible: serverRow.isAccount
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            enabled: serverRow.connectionStateValue === 0 || serverRow.connectionStateValue === 2 || serverRow.connectionStateValue === 3
+                            icon.source: "qrc:/sidebar-icons/menu-power.svg"
+                            icon.width: 22
+                            icon.height: 22
+                            icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+                            Accessible.name: serverRow.connectionStateValue === 2 ? qsTr("Disconnect") : qsTr("Connect")
+                            onClicked: window.controller.toggleServerConnection(serverRow.viewId, serverRow.accountId)
+                        }
+                        ToolButton {
+                            visible: serverRow.isAccount
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 48
+                            icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                            icon.width: 22
+                            icon.height: 22
+                            icon.color: MobileTheme.secondaryText
+                            Accessible.name: qsTr("Server settings")
+                            onClicked: serverSettings.edit(serverRow.accountId)
+                        }
+                    }
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+            Dialog {
+                id: serverSettings
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 400)
+                title: qsTr("Server settings")
+                modal: true
+                standardButtons: Dialog.Save | Dialog.Cancel
+                property string accountId: ""
+                property var details: ({})
+                function edit(id) {
+                    accountId = id
+                    details = window.controller.serverDetails(id)
+                    aliasField.text = String(details.alias || "")
+                    open()
+                }
+                contentItem: Column {
+                    spacing: 12
+                    Label { text: qsTr("Display name") }
+                    TextField {
+                        id: aliasField
+                        width: parent.width
+                        height: 48
+                        selectByMouse: true
+                    }
+                    Label {
+                        width: parent.width
+                        text: String(serverSettings.details.server || "")
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.secondaryText
+                    }
+                    Label {
+                        width: parent.width
+                        text: String(serverSettings.details.login || "")
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.secondaryText
+                    }
+                }
+                onOpened: window.activeBackPopup = serverSettings
+                onClosed: {
+                    if (window.activeBackPopup === serverSettings)
+                        window.activeBackPopup = null
+                }
+                onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
+            }
+        }
+    }
+    Component {
+        id: loginPage
+        // One-way geometry: the viewport fixes the column width, and the
+        // children determine its height. No layout negotiation on text edits.
+        ScrollView {
+            id: loginScroll
+            contentWidth: availableWidth
+            contentHeight: loginForm.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            Column {
+                id: loginForm
+                width: loginScroll.availableWidth
+                padding: 20
+                spacing: 14
+                Label {
+                    visible: !window.controller.hasAccounts
+                    width: serverField.width
+                    text: qsTr("Connect to your Mattermost server")
+                    font.pixelSize: 26
+                    font.bold: true
+                    wrapMode: Text.WordWrap
+                }
+                Label {
+                    text: qsTr("Server URL")
+                    font.pixelSize: 16
+                }
+                TextField {
+                    id: serverField
+                    objectName: "loginServerField"
+                    width: loginForm.width - 2 * loginForm.padding
+                    height: 52
+                    font.pixelSize: 17
+                    Component.onCompleted: text = window.controller.server
+                    placeholderText: "https://"
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
+                    enabled: !window.controller.busy
+                }
+                Label {
+                    text: qsTr("Username or email")
+                    font.pixelSize: 16
+                }
+                TextField {
+                    id: userField
+                    objectName: "loginUserField"
+                    width: serverField.width
+                    height: 52
+                    font.pixelSize: 17
+                    Component.onCompleted: text = window.controller.loginName
+                    inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
+                    enabled: !window.controller.busy
+                }
+                Label {
+                    text: qsTr("Password")
+                    font.pixelSize: 16
+                }
+                PasswordField {
+                    id: passwordField
+                    width: serverField.width
+                    height: 52
+                    font.pixelSize: 17
+                    enabled: !window.controller.busy
+                }
+                Button {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(220, serverField.width)
+                    height: 48
+                    font.pixelSize: 17
+                    text: qsTr("Sign in")
+                    enabled: !window.controller.busy && serverField.length > 0
+                             && userField.length > 0 && passwordField.length > 0
+                    onClicked: {
+                        // Keep the form mounted until the login callback completes.
+                        window.showLogin = true
+                        const password = passwordField.text
+                        passwordField.clear()
+                        window.controller.login(serverField.text, userField.text, password)
+                    }
+                }
+                BusyIndicator {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    running: window.controller.busy
+                    visible: running
+                }
+                Label {
+                    width: serverField.width
+                    visible: text.length > 0
+                    wrapMode: Text.WordWrap
+                    text: window.controller.status
+                }
+            }
+        }
+    }
+    Component {
+        id: channelPage
+        ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 12
+                visible: window.controller.sidebarEmpty
+                text: qsTr("Waiting for conversations. If needed, sign in again.")
+                wrapMode: Text.WordWrap
+            }
+            Button {
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Sign in again")
+                visible: window.controller.sidebarEmpty
+                onClicked: window.showLogin = true
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: text.length > 0
+                text: window.controller.status
+                wrapMode: Text.WordWrap
+            }
+            TextField {
+                id: conversationSearch
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
+                Layout.preferredHeight: 44
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.topMargin: 8
+                Layout.bottomMargin: 4
+                leftPadding: 14
+                rightPadding: 14
+                topPadding: 8
+                bottomPadding: 8
+                font.pixelSize: 16
+                verticalAlignment: TextInput.AlignVCenter
+                placeholderTextColor: MobileTheme.secondaryText
+                background: Rectangle {
+                    radius: 12
+                    color: MobileTheme.surface
+                    border.width: conversationSearch.activeFocus ? 1 : 0
+                    border.color: MobileTheme.accent
+                }
+                placeholderText: qsTr("Search conversations")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                onTextEdited: window.controller.setConversationSearch(text)
+                Component.onDestruction: window.controller.setConversationSearch("")
+            }
+            TreeView {
+                id: tree
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: window.controller.sidebar
+                columnWidthProvider: function(column) { return width }
+                property var initializedTeams: ({})
+                delegate: Item {
+                    id: entry
+                    required property int row
+                    required property int depth
+                    required property bool expanded
+                    required property bool hasChildren
+                    required property var display
+                    required property int kind
+                    required property var destination
+                    required property var categoryCollapsed
+                    required property var teamId
+                    required property var unread
+                    required property var mentioned
+                    required property var muted
+                    required property var userId
+                    required property var presence
+                    required property var categoryType
+                    required property var channelType
+                    readonly property bool section: kind === 1 || kind === 2
+                    readonly property bool favorite: kind === 2 && categoryType === "favorites"
+                    readonly property string symbol: {
+                        if (section)
+                            return favorite ? "favorite" : ""
+                        if (kind === 5) {
+                            switch (destination) {
+                            case 1: return "member"
+                            case 2: return "saved"
+                            case 3: return "drafts"
+                            case 4: return "mentions"
+                            }
+                        }
+                        if (kind === 4)
+                            return "thread"
+                        switch (channelType) {
+                        case 1:
+                        case 4: return "group"
+                        case 2: return "private"
+                        case 3: return "member"
+                        default: return ""
+                        }
+                    }
+                    implicitWidth: tree.width
+                    implicitHeight: section ? (kind === 1 ? 56 : 52) : 48
+                    // Model roles belong to an Item, not to the control:
+                    // AbstractButton has its own FINAL display property.
+                    ItemDelegate {
+                        id: sectionControl
+                        anchors.fill: parent
+                        // Inset the entire control, not only its background.
+                        // Section text, chevron and surface share one center.
+                        anchors.topMargin: entry.section ? 3 : 0
+                        anchors.bottomMargin: entry.section ? 3 : 0
+                        anchors.leftMargin: entry.section ? 8 : 0
+                        anchors.rightMargin: entry.section ? 8 : 0
+                        leftPadding: entry.section ? 12 : 20
+                        rightPadding: entry.section ? 12 : 16
+                        topPadding: 6
+                        bottomPadding: 6
+                        enabled: entry.kind !== 5 || entry.destination === 1
+                        background: Rectangle {
+                            color: sectionControl.down ? MobileTheme.divider
+                                 : entry.section ? MobileTheme.surface : "transparent"
+                            radius: entry.section ? 12 : 0
+                        }
+                        contentItem: RowLayout {
+                            spacing: 12
+                            Item {
+                                visible: !entry.section || entry.favorite
+                                Layout.preferredWidth: entry.section ? 24 : 32
+                                Layout.minimumWidth: Layout.preferredWidth
+                                Layout.preferredHeight: Layout.preferredWidth
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: !!entry.userId && !entry.section
+                                    radius: width / 2
+                                    color: MobileTheme.avatarPlaceholder
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(entry.display || "?").charAt(0).toUpperCase()
+                                        color: MobileTheme.primaryText
+                                        visible: sidebarAvatar.status !== Image.Ready
+                                    }
+                                    Image {
+                                        id: sidebarAvatar
+                                        anchors.fill: parent
+                                        asynchronous: false
+                                        sourceSize: Qt.size(96, 96)
+                                        source: entry.userId && entry.visible
+                                            ? window.controller.avatarSource(String(entry.userId), "",
+                                                                            window.controller.avatarRevision) : ""
+                                    }
+                                }
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: entry.section ? 20 : 24
+                                    height: width
+                                    sourceSize: Qt.size(72, 72)
+                                    visible: !entry.userId && entry.symbol.length > 0
+                                    source: visible ? "image://sidebar-icons/" + entry.symbol + "/"
+                                                     + String(entry.favorite ? MobileTheme.senderText
+                                                                             : MobileTheme.secondaryText).substring(1)
+                                                    : ""
+                                }
+                                Rectangle {
+                                    visible: !!entry.userId && !entry.section
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    border.width: 1.5
+                                    border.color: MobileTheme.windowBackground
+                                    color: entry.presence === "online" ? "#57c987"
+                                         : entry.presence === "away" ? "#dfb55b"
+                                         : entry.presence === "dnd" ? "#dc6b70" : "#8497a3"
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                font.pixelSize: entry.kind === 2 ? 15 : 16
+                                Layout.alignment: Qt.AlignVCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: String(entry.display || "")
+                                elide: Text.ElideRight
+                                font.bold: entry.section || !!entry.unread
+                                color: !enabled || entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                            }
+                            Rectangle {
+                                visible: !!entry.mentioned
+                                Layout.preferredWidth: 9
+                                Layout.preferredHeight: 9
+                                radius: 4.5
+                                color: MobileTheme.senderText
+                            }
+                            Image {
+                                visible: entry.section && entry.hasChildren
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                sourceSize: Qt.size(60, 60)
+                                rotation: entry.expanded ? 90 : 0
+                                Behavior on rotation { NumberAnimation { duration: 120 } }
+                            }
+                        }
+                        onClicked: {
+                            if (entry.kind === 1 || entry.kind === 2) {
+                                const next = !entry.expanded
+                                if (entry.kind === 2 && !conversationSearch.text.trim().length)
+                                    window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
+                                if (next)
+                                    tree.expand(entry.row)
+                                else
+                                    tree.collapse(entry.row)
+                            } else {
+                                window.controller.activateSidebar(tree.index(entry.row, 0))
+                            }
+                        }
+                    }
+                    function synchronizeBranch() {
+                        if (!hasChildren)
+                            return
+                        if (kind === 1) {
+                            if (!tree.initializedTeams[teamId]) {
+                                tree.initializedTeams[teamId] = true
+                                tree.expand(row)
+                            }
+                        } else if (kind === 2) {
+                            const shouldExpand = conversationSearch.text.trim().length > 0
+                                                 || !categoryCollapsed
+                            if (shouldExpand !== expanded) {
+                                if (shouldExpand)
+                                    tree.expand(row)
+                                else
+                                    tree.collapse(row)
+                            }
+                        }
+                    }
+                    onHasChildrenChanged: Qt.callLater(synchronizeBranch)
+                    onCategoryCollapsedChanged: Qt.callLater(synchronizeBranch)
+                    Component.onCompleted: Qt.callLater(synchronizeBranch)
+                    TableView.onReused: Qt.callLater(synchronizeBranch)
+                    Connections {
+                        target: conversationSearch
+                        function onTextChanged() { Qt.callLater(entry.synchronizeBranch) }
+                    }
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+        }
+    }
+    Component {
+        id: conversationPage
+        ColumnLayout {
+            spacing: 0
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ChatBackground { anchors.fill: parent }
+                QuickLongList {
+                    id: history
+                    anchors.fill: parent
+                    timeline: window.controller.timeline
+                    observeReads: window.active && Qt.application.state === Qt.ApplicationActive
+                    rowDelegate: MessageBubble {
+                        id: messageBubble
+                        required property string rowKey
+                        required property real rowTop
+                        required property var rowData
+                        width: history.width
+                        y: rowTop
+                        outgoing: rowData.outgoing
+                        message: rowData.message
+                        author: rowData.author
+                        avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
+                                                                     window.controller.avatarRevision)
+                        timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
+                        delivery: rowData.delivery
+                        failed: rowData.failed
+                        onRetryRequested: window.controller.retryPost(rowKey)
+                        function reportHeight() {
+                            Qt.callLater(function() {
+                                if (messageBubble)
+                                    history.timeline.measure(rowKey, implicitHeight, width)
+                            })
+                        }
+                        onImplicitHeightChanged: reportHeight()
+                        onWidthChanged: reportHeight()
+                        onRowKeyChanged: reportHeight()
+                        Component.onCompleted: reportHeight()
+                    }
+                }
+                ToolButton {
+                    id: latestButton
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 12
+                    width: 48
+                    height: 48
+                    z: 2
+                    visible: !history.timeline.atTail || history.timeline.unreadCount > 0
+                    icon.source: Qt.resolvedUrl("icons/down.svg")
+                    icon.width: 24
+                    icon.height: 24
+                    icon.color: MobileTheme.primaryText
+                    Accessible.name: qsTr("Go to unread or latest message")
+                    background: Rectangle {
+                        radius: width / 2
+                        color: latestButton.down ? MobileTheme.accent : MobileTheme.headerBackground
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onClicked: history.timeline.jumpToUnreadOrEnd()
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.top
+                        anchors.bottomMargin: -4
+                        height: 20
+                        width: Math.max(height, badgeText.implicitWidth + 12)
+                        radius: height / 2
+                        visible: history.timeline.unreadCount > 0
+                        color: MobileTheme.accent
+                        Text {
+                            id: badgeText
+                            anchors.centerIn: parent
+                            text: history.timeline.unreadCount > 999 ? "999+" : String(history.timeline.unreadCount)
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: MobileTheme.primaryText
+                        }
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: !window.controller.draftSupported || window.controller.status.length > 0
+                wrapMode: Text.WordWrap
+                text: !window.controller.draftSupported
+                    ? qsTr("This draft has attachments or a quote. Edit it on desktop for now.")
+                    : window.controller.status
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 6
+                spacing: 6
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
+                    Layout.preferredHeight: Math.max(48, Math.min(140, editor.contentHeight + 24))
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    TextArea {
+                        id: editor
+                        property bool initialized: false
+                        property bool editedLocally: false
+                        Connections {
+                            target: window.controller
+                            function onDraftChanged() {
+                                if (!editor.initialized || editor.editedLocally)
+                                    return
+                                editor.initialized = false
+                                editor.text = window.controller.draft()
+                                editor.initialized = true
+                            }
+                        }
+                        placeholderText: qsTr("Message")
+                        placeholderTextColor: MobileTheme.placeholderText
+                        font.pixelSize: 16
+                        topPadding: 12
+                        bottomPadding: 12
+                        leftPadding: 12
+                        rightPadding: 12
+                        verticalAlignment: TextEdit.AlignVCenter
+                        wrapMode: TextEdit.Wrap
+                        enabled: window.controller.draftSupported
+                        Component.onCompleted: {
+                            text = window.controller.draft()
+                            initialized = true
+                        }
+                        onTextChanged: {
+                            if (initialized) {
+                                editedLocally = true
+                                window.controller.saveDraft(text)
+                            }
+                        }
+                    }
+                }
+                ToolButton {
+                    id: sendButton
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    icon.source: Qt.resolvedUrl("icons/send.svg")
+                    icon.width: 24
+                    icon.height: 24
+                    icon.color: enabled ? MobileTheme.primaryText : MobileTheme.placeholderText
+                    Accessible.name: qsTr("Send")
+                    background: Rectangle {
+                        radius: width / 2
+                        color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
+                    }
+                    enabled: window.controller.canSend && window.controller.draftSupported
+                             && editor.text.trim().length > 0
+                    onClicked: {
+                        if (window.controller.send(editor.text)) {
+                            editor.initialized = false
+                            editor.clear()
+                            editor.editedLocally = false
+                            editor.initialized = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Component { id: previewPage; BubblePreview {} }
+}

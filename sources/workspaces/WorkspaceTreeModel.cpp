@@ -350,6 +350,7 @@ QVariant WorkspaceTreeModel::data(const QModelIndex& idx, int role) const
 QHash<int, QByteArray> WorkspaceTreeModel::roleNames() const
 {
     return {
+        {Qt::DisplayRole, QByteArrayLiteral("display")},
         {NodeKindRole, QByteArrayLiteral("nodeKind")},
         {NodeIdRole, QByteArrayLiteral("nodeId")},
         {ProfileIdRole, QByteArrayLiteral("profileId")},

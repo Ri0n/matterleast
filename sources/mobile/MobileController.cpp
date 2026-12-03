@@ -1,0 +1,572 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#include "MobileController.h"
+
+#include "channel-tree/SidebarItem.h"
+#include <QTimer>
+#include <QUrl>
+
+#include "backend/AccountManager.h"
+#include "backend/Backend.h"
+#include "backend/ConversationsManager.h"
+#include "backend/FollowingModel.h"
+#include "navigation/ConversationReference.h"
+#include <QGuiApplication>
+#include <QClipboard>
+#include "backend/DraftService.h"
+#include "backend/PendingPostService.h"
+#include "backend/Storage.h"
+#include "backend/UserProfileService.h"
+#include "graphics/AvatarService.h"
+#include "graphics/AvatarImage.h"
+#include "backend/types/BackendLoginData.h"
+#include "backend/types/BackendTeam.h"
+
+namespace Mattermost {
+
+MobileController::MobileController(AccountManager& manager) : _manager(manager)
+{
+    if (!_manager.registerRetirementParticipant(*this))
+        qFatal("Cannot register mobile session retirement participant");
+    connect(&_manager, &AccountManager::sessionRetirementRequested, this,
+        [this](Account* account, Backend* backend) {
+            if (_account == account)
+                closeChannel(false);
+            const QPointer<Account> owner(account);
+            const QPointer<Backend> session(backend);
+            QTimer::singleShot(0, this, [this, owner, session] {
+                if (owner && session)
+                    _manager.finishSessionRetirement(owner.data(), session.data());
+            });
+        });
+    _sidebarProxy.setSourceModel(&_sidebarModel);
+    _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
+    _sidebarProxy.setFilterRegularExpression(QStringLiteral("^(false|0)?$"));
+    _sidebar.bindActivity(_sidebarModel);
+    const auto catalogChanged = [this](const QString& accountId) {
+        if (_account && _account->id() == accountId)
+            scheduleChannels();
+    };
+    connect(&_sidebar, &SidebarChannelSources::catalogReady, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::categoriesChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::teamMembershipChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::channelActivityChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::channelActivityReset, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
+        [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this,
+        [this](const QString& id, const QString&) {
+            if (accountId() == id) {
+                ++_avatarRevision;
+                emit avatarsChanged();
+                _timeline.contentChanged();
+            }
+        });
+    connect(&_sidebar, &SidebarChannelSources::profileResolved, this,
+        [this, catalogChanged](const QString& id, const QString&) {
+            catalogChanged(id);
+            if (accountId() == id) {
+                ++_avatarRevision;
+                emit avatarsChanged();
+                _timeline.contentChanged();
+            }
+        });
+    connect(&_sidebar, &SidebarChannelSources::channelLeft, this,
+        [this, catalogChanged](const QString& id, const QString& channel) {
+            if (accountId() == id && channelId() == channel)
+                closeChannel(false);
+            catalogChanged(id);
+        });
+    // The catalog can gain its first account during login or migration,
+    // independently of an explicit layout edit.
+    connect(&_manager.listModel(), &QAbstractItemModel::rowsInserted, this, &MobileController::accountsChanged);
+    connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
+    connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
+    connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
+    connect(&_manager, &AccountManager::layoutChanged, this, [this] {
+        if (_account && !_account->record())
+            bindAccount(nullptr);
+    });
+}
+
+MobileController::~MobileController()
+{
+    closeChannel();
+    delete _accountContext;
+}
+
+QAbstractItemModel* MobileController::workspace() const { return _manager.workspaceTreeModel(); }
+
+void MobileController::restoreWorkspaceSelection()
+{
+    // ApplicationStartup owns connection restoration. Binding the view must
+    // not issue a second explicit restore or override the saved active view.
+    bindAccount(_manager.account(_manager.selectedAccountId()));
+}
+
+void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
+{
+    if (!_manager.activateView(viewId))
+        return;
+    if (!accountId.isEmpty() && !_manager.selectAccount(accountId))
+        return;
+    restoreWorkspaceSelection();
+}
+
+void MobileController::toggleServerConnection(const QString& viewId, const QString& accountId)
+{
+    const auto* account = _manager.account(accountId);
+    if (!account)
+        return;
+    if (account->state() == AccountConnectionState::Connected) {
+        _manager.disconnectAccount(accountId);
+    } else if (account->state() == AccountConnectionState::Disconnected
+               || account->state() == AccountConnectionState::Unavailable) {
+        if (_manager.activateView(viewId))
+            _manager.restoreAccount(accountId);
+    }
+}
+
+QVariantMap MobileController::serverDetails(const QString& accountId) const
+{
+    const auto* record = _manager.layout().account(accountId);
+    if (!record)
+        return {};
+    return {{QStringLiteral("alias"), record->name},
+            {QStringLiteral("server"), record->serverBaseUrl},
+            {QStringLiteral("login"), record->loginName}};
+}
+
+void MobileController::saveServerAlias(const QString& accountId, const QString& alias)
+{
+    if (_manager.layout().account(accountId) && !alias.trimmed().isEmpty())
+        _manager.saveAccountAlias(accountId, alias.trimmed());
+}
+bool MobileController::hasAccounts() const { return !_manager.empty(); }
+QString MobileController::accountId() const { return _account ? _account->id() : QString(); }
+QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }
+QString MobileController::channelTitle() const
+{
+    if (!_channel || !_account)
+        return {};
+    if (_channel->type == BackendChannel::directChannel)
+        return _account->storage()->getUserDisplayNameByUserId(_channel->name);
+    return _channel->display_name.isEmpty() ? _channel->name : _channel->display_name;
+}
+bool MobileController::channelMuted() const
+{
+    return _account && _channel && _account->conversations().isChannelMuted(*_channel);
+}
+
+bool MobileController::canCopyChannelReference() const
+{
+    return _account && _channel && _account->backend()
+        && !ConversationReference::copyText(*_account->backend(), *_channel).isEmpty();
+}
+
+void MobileController::toggleChannelMuted()
+{
+    if (canSend())
+        _account->conversations().setChannelMuted(*_channel, !channelMuted());
+}
+
+void MobileController::copyChannelReference()
+{
+    if (canCopyChannelReference())
+        QGuiApplication::clipboard()->setText(
+            ConversationReference::copyText(*_account->backend(), *_channel));
+}
+
+void MobileController::refreshUnreadEdge()
+{
+    if (!_account || !_channel)
+        return;
+    const auto* entry = _account->following().findEntry(_channel->id);
+    _timeline.setUnreadState(_account->conversations().channelUnreadMessageCount(*_channel, true),
+                             entry ? entry->firstUnreadPostId : QString());
+}
+
+QString MobileController::server() const
+{
+    return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
+}
+QString MobileController::loginName() const
+{
+    return _account && _account->record() ? _account->record()->loginName : QString();
+}
+
+QUrl MobileController::avatarSource(const QString& userId, const QString& digest, quint64 revision)
+{
+    Q_UNUSED(digest);
+    Q_UNUSED(revision);
+    if (!_account || userId.isEmpty())
+        return {};
+    auto* user = _account->storage()->getUserById(userId);
+    if (!user) {
+        if (auto* backend = _account->backend())
+            UserProfileService::instance(*backend).ensureUser(userId);
+        return {};
+    }
+    _sidebar.observeUser(_account->id(), *user);
+    AvatarService::forAccount(*_account)->ensureAvatar(*user);
+    if (avatarPixmap(user->avatar).isNull())
+        return {};
+    return QUrl(QStringLiteral("image://avatars/") + _account->id() + QLatin1Char('/')
+        + user->id + QLatin1Char('/') + user->avatar.contentDigest());
+}
+
+bool MobileController::canSend() const
+{
+    return _channel && _account && _account->backend()
+        && _account->state() == AccountConnectionState::Connected
+        && !_manager.isRetiring(_account->backend());
+}
+
+void MobileController::setStatus(const QString& status, bool busy)
+{
+    if (_status == status && _busy == busy)
+        return;
+    _status = status;
+    _busy = busy;
+    emit statusChanged();
+}
+
+void MobileController::login(const QString& address, const QString& user, const QString& password)
+{
+    if (_busy)
+        return;
+    if (_manager.invalidCatalog()) {
+        setStatus(tr("Account configuration could not be loaded."));
+        return;
+    }
+    BackendLoginData credentials;
+    credentials.domain = address.trimmed();
+    if (!credentials.domain.contains(QStringLiteral("://")))
+        credentials.domain.prepend(QStringLiteral("https://"));
+    credentials.username = user.trimmed();
+    credentials.password = password;
+    if (Account::validateCredentials(credentials) != Account::CredentialError::None) {
+        setStatus(tr("Enter a valid server, username and password."));
+        return;
+    }
+    Account* target = nullptr;
+    if (_account && !_account->backend() && _account->record()
+        && QUrl(server()) == QUrl(credentials.domain)
+        && loginName() == credentials.username)
+        target = _manager.beginAccountEdit(_account->id());
+    if (!target)
+        target = _manager.createAccount();
+    if (!target)
+        return;
+    setStatus(tr("Signing in…"), true);
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> attempt(target);
+    target->login(credentials, {}, [guard, attempt](bool ok, const QString& duplicate) {
+        if (!guard || !attempt)
+            return;
+        auto& manager = guard->_manager;
+        const QString selected = ok ? attempt->id() : duplicate;
+        if (!ok)
+            manager.discardUnconfiguredAccount(attempt.data());
+        if (selected.isEmpty()) {
+            guard->setStatus(tr("Sign-in failed. Check credentials, connection and server certificate."));
+            return;
+        }
+        guard->setStatus({});
+        guard->selectAccount(selected);
+        emit guard->loginSucceeded();
+    });
+}
+
+void MobileController::bindAccount(Account* account)
+{
+    if (_account == account)
+        return;
+    closeChannel();
+    clearSidebar();
+    if (_account) {
+        _account->conversations().setConversationSearchTerm({});
+        _sidebar.detach(_account->id(), false);
+    }
+    delete _accountContext;
+    _accountContext = nullptr;
+    _account = account;
+    if (account) {
+        _accountContext = new QObject(this);
+        _sidebar.watchAccount(*account);
+        connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
+                [this] { emit draftChanged(); });
+        connect(account, &Account::stateChanged, _accountContext, [this] {
+            emit accountChanged();
+            scheduleChannels();
+        });
+        connect(account, &Account::sessionChanged, _accountContext, [this](Backend* session) {
+            if (session)
+                _timeline.retryDemand();
+            emit accountChanged();
+            scheduleChannels();
+        });
+        connect(account, &Account::retainedDataClearing, _accountContext, [this] {
+            closeChannel(false);
+            clearSidebar();
+        });
+        connect(account, &QObject::destroyed, _accountContext, [this] {
+            closeChannel(false);
+            _account.clear();
+            clearSidebar();
+            emit accountChanged();
+        });
+    }
+    refreshChannels();
+    emit accountChanged();
+}
+
+void MobileController::selectAccount(const QString& id)
+{
+    if (!_manager.selectAccount(id))
+        return;
+    bindAccount(_manager.account(id));
+    if (_account && !_account->backend())
+        _manager.restoreAccount(id);
+}
+
+void MobileController::scheduleChannels()
+{
+    if (_channelsScheduled)
+        return;
+    _channelsScheduled = true;
+    QTimer::singleShot(0, this, [this] {
+        _channelsScheduled = false;
+        refreshChannels();
+    });
+}
+
+void MobileController::clearSidebar()
+{
+    auto* root = _sidebarModel.rootNode();
+    while (root->childCount())
+        delete root->takeChild(root->childCount() - 1);
+    emit channelsChanged();
+}
+
+void MobileController::refreshChannels()
+{
+    if (!_account) {
+        clearSidebar();
+        return;
+    }
+    auto& storage = *_account->storage();
+    const QString id = _account->id();
+    const auto previous = _sidebarModel.teamRows().keys();
+    for (const auto& key : previous) {
+        if (key.first == id && storage.getTeamById(key.second))
+            continue;
+        auto* node = _sidebarModel.teamRows().value(key);
+        if (node && node->parentNode())
+            delete node->parentNode()->takeChild(node->parentNode()->indexOfChild(node));
+    }
+
+    // Account's shared source and reconciliation own category membership,
+    // recent DM admission, sorting and the virtual destination block.
+    // Never enumerate the raw channel directory as a visible sidebar.
+    const SidebarTeamState emptyState;
+    for (auto& entry : storage.teams) {
+        auto& team = entry.second;
+        auto* row = ensureSidebarTeam(_sidebarModel, id, team.id, team.display_name).first;
+        if (!row)
+            continue;
+        _sidebar.observeTeam(id, team);
+        const auto* state = _account->conversations().teamState(team.id);
+        _sidebar.reconcileTeam(id, *row, state ? *state : emptyState, false, _channel.data(),
+            {{SidebarItem::PersonalDestination, tr("Personal")},
+             {SidebarItem::SavedDestination, tr("Saved")},
+             {SidebarItem::DraftsDestination, tr("Drafts")},
+             {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
+    }
+    emit channelsChanged();
+}
+
+void MobileController::setConversationSearch(const QString& term)
+{
+    if (!_account)
+        return;
+    _account->conversations().setConversationSearchTerm(term);
+    scheduleChannels();
+}
+
+void MobileController::setCategoryCollapsed(const QModelIndex& index, bool collapsed)
+{
+    auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
+    if (!_account || !row || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
+        || row->data(SidebarItem::AccountIdRole).toString() != accountId())
+        return;
+    _account->conversations().setCategoryCollapsed(
+        row->data(SidebarItem::TeamIdRole).toString(),
+        row->data(SidebarItem::IdRole).toString(), collapsed);
+}
+
+void MobileController::activateSidebar(const QModelIndex& index)
+{
+    const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
+    if (!_account || !row || row->data(SidebarItem::AccountIdRole).toString() != accountId())
+        return;
+    const int kind = row->data(SidebarItem::KindRole).toInt();
+    if (kind == SidebarItem::Channel) {
+        openChannel(row->data(SidebarItem::ChannelIdRole).toString());
+        return;
+    }
+    if (kind != SidebarItem::VirtualDestination)
+        return;
+    if (row->data(SidebarItem::DestinationRole).toInt() != SidebarItem::PersonalDestination) {
+        setStatus(tr("This destination is not implemented on mobile yet."));
+        return;
+    }
+    auto* self = _account->storage()->loginUser;
+    if (!self)
+        return;
+    if (auto* channel = _account->storage()->getDirectChannelByUserId(self->id)) {
+        openChannel(channel->id);
+        return;
+    }
+    auto* backend = _account->backend();
+    if (!backend || _creatingPersonal)
+        return;
+    _creatingPersonal = true;
+    const auto generation = ++_navigationGeneration;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(backend);
+    setStatus(tr("Opening Personal…"));
+    backend->createDirectChannelDetailed(*self,
+        [guard, owner, session, generation](BackendChannel* channel, const QString& error) {
+            if (!guard || !owner || !session || guard->_navigationGeneration != generation
+                || guard->_account != owner || owner->backend() != session)
+                return;
+            guard->_creatingPersonal = false;
+            if (!channel) {
+                guard->setStatus(error.isEmpty() ? tr("Could not open Personal.") : error);
+                return;
+            }
+            guard->_sidebar.refreshPersonalRows(guard->_sidebarModel, owner->id());
+            guard->openChannel(channel->id);
+        });
+}
+
+void MobileController::openChannel(const QString& id)
+{
+    if (!_account || id.isEmpty())
+        return;
+    auto* channel = _account->storage()->getChannelById(id);
+    if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(id))
+        return;
+    if (_channel == channel)
+        return;
+    closeChannel();
+    _channel = channel;
+    _channelContext = new QObject(this);
+    connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
+    connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });
+    connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
+    connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
+    connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
+    _timeline.setSource(_account->createPostSource(*channel, {}, _timeline), &_account->posts());
+    auto& conversations = _account->conversations();
+    connect(&conversations, &ConversationsManager::channelActivityChanged, _channelContext,
+        [this, id](const QString& changed) { if (changed == id) refreshUnreadEdge(); });
+    connect(&conversations, &ConversationsManager::channelActivityReset, _channelContext,
+        [this] { refreshUnreadEdge(); });
+    connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
+        [this, id](const QString& changed, const QString&) {
+            if (changed == id) {
+                _timeline.resetReadObservation();
+                refreshUnreadEdge();
+            }
+        });
+    connect(&conversations, &ConversationsManager::channelMutedChanged, _channelContext,
+        [this, id](const QString& changed, bool) { if (changed == id) emit channelChanged(); });
+    connect(&_account->following(), &FollowingModel::changed, _channelContext,
+        [this] { refreshUnreadEdge(); });
+    refreshUnreadEdge();
+    setStatus({});
+    emit channelChanged();
+    emit draftChanged();
+    emit accountChanged();
+}
+
+void MobileController::closeChannel(bool flush)
+{
+    ++_navigationGeneration;
+    _creatingPersonal = false;
+    if (flush && _account && _channel)
+        _account->drafts().flushDraft(_channel->id, {});
+    _timeline.setSource(nullptr);
+    _channel.clear();
+    delete _channelContext;
+    _channelContext = nullptr;
+    emit channelChanged();
+    emit draftChanged();
+    emit accountChanged();
+}
+
+void MobileController::back()
+{
+    setStatus({});
+    if (_channelContext)
+        closeChannel();
+    else
+        bindAccount(nullptr);
+}
+
+QString MobileController::draft() const
+{
+    DraftEntry entry;
+    if (_account && _channel && _account->drafts().findDraft(_channel->id, {}, entry))
+        return entry.message;
+    return {};
+}
+
+bool MobileController::draftSupported() const
+{
+    DraftEntry entry;
+    return !_account || !_channel || !_account->drafts().findDraft(_channel->id, {}, entry)
+        || (entry.attachmentPaths.isEmpty() && entry.replyToPostId.isEmpty());
+}
+
+void MobileController::saveDraft(const QString& message)
+{
+    if (_account && _channel && draftSupported())
+        _account->drafts().updateDraft(_channel->id, {}, message, {});
+}
+
+bool MobileController::send(const QString& message)
+{
+    if (!canSend() || message.trimmed().isEmpty() || !draftSupported())
+        return false;
+    auto& outbox = _account->outbox();
+    if (outbox.enqueueMessage(*_channel, message, {}, {}, {}, outbox.newPendingPostId()).isEmpty()) {
+        setStatus(tr("Message could not be queued. Draft retained."));
+        return false;
+    }
+    _account->drafts().removeDraft(_channel->id, {});
+    _timeline.jumpToEnd();
+    setStatus({});
+    return true;
+}
+
+void MobileController::retryPost(const QString& key)
+{
+    if (_account && _channel && canSend()) {
+        const auto* post = _account->outbox().pendingPost(key);
+        if (post && post->channelId == _channel->id && post->rootId.isEmpty())
+            _account->outbox().retry(key);
+    }
+}
+
+} // namespace Mattermost

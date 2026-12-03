@@ -24,9 +24,9 @@ This file is the entry point for automated coding agents working in this reposit
 
 ## Android integration branch
 
-- On `feat/android` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
-- All Android/refactor PRs target `feat/android`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
-- Follow [cross-project licensing plan](docs/android/licensing.md); new independently authored project-owned files should use MIT after policy approval; never infer relicensing authority from commit author or overwrite third-party notices.
+- On `feat/android-quick` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
+- All Android/refactor PRs target `feat/android-quick`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
+- Follow [cross-project licensing plan](docs/android/licensing.md); all new independently authored mobile QML UI and its supporting C++/Quick components must use standard MIT (GPL-2.0 compatible) for future Psi reuse; preserve copyright and full license notices when copying; never infer relicensing authority from commit author or overwrite third-party notices.
 
 ## Remote release control
 

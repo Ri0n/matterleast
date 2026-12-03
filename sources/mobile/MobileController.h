@@ -1,0 +1,116 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QObject>
+#include <QPointer>
+#include <QModelIndex>
+#include <QUrl>
+#include <QAbstractItemModel>
+#include <QSortFilterProxyModel>
+
+#include "MobileTimelineModel.h"
+#include "backend/Account.h"
+#include "backend/types/BackendChannel.h"
+#include "channel-tree/SidebarChannelSources.h"
+
+namespace Mattermost {
+
+class AccountManager;
+
+class MobileController final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
+    Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
+    Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
+    Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
+    Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
+    Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
+    Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
+    Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
+    Q_PROPERTY(QString server READ server NOTIFY accountChanged)
+    Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
+    Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
+    Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
+public:
+    explicit MobileController(AccountManager& manager);
+    ~MobileController() override;
+    QAbstractItemModel* workspace() const;
+    void restoreWorkspaceSelection();
+    bool hasAccounts() const;
+    QAbstractItemModel* timeline() { return &_timeline; }
+    QAbstractItemModel* sidebar() { return &_sidebarProxy; }
+    bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
+    QString accountId() const;
+    QString channelId() const;
+    QString channelTitle() const;
+    bool channelMuted() const;
+    bool canCopyChannelReference() const;
+    Q_INVOKABLE void toggleChannelMuted();
+    Q_INVOKABLE void copyChannelReference();
+    QString server() const;
+    QString loginName() const;
+    QString status() const { return _status; }
+    bool busy() const { return _busy; }
+    bool canSend() const;
+    bool draftSupported() const;
+    quint64 avatarRevision() const { return _avatarRevision; }
+    Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
+    Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
+    Q_INVOKABLE void selectAccount(const QString& id);
+    Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
+    Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
+    Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
+    Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
+    Q_INVOKABLE void openChannel(const QString& id);
+    Q_INVOKABLE void activateSidebar(const QModelIndex& index);
+    Q_INVOKABLE void setConversationSearch(const QString& term);
+    Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
+    Q_INVOKABLE void back();
+    Q_INVOKABLE QString draft() const;
+    Q_INVOKABLE void saveDraft(const QString& message);
+    Q_INVOKABLE bool send(const QString& message);
+    Q_INVOKABLE void retryPost(const QString& key);
+
+signals:
+    void accountsChanged();
+    void accountChanged();
+    void channelChanged();
+    void channelsChanged();
+    void statusChanged();
+    void loginSucceeded();
+    void draftChanged();
+    void avatarsChanged();
+
+private:
+    void setStatus(const QString& status, bool busy = false);
+    void bindAccount(Account* account);
+    void closeChannel(bool flush = true);
+    void scheduleChannels();
+    void refreshChannels();
+    void refreshUnreadEdge();
+    void clearSidebar();
+    AccountManager& _manager;
+    SidebarTreeModel _sidebarModel;
+    QSortFilterProxyModel _sidebarProxy;
+    SidebarChannelSources _sidebar;
+    MobileTimelineModel _timeline;
+    QPointer<Account> _account;
+    QPointer<BackendChannel> _channel;
+    QObject* _accountContext = nullptr;
+    QObject* _channelContext = nullptr;
+    quint64 _navigationGeneration = 0;
+    quint64 _avatarRevision = 0;
+    bool _creatingPersonal = false;
+    QString _status;
+    bool _busy = false;
+    bool _channelsScheduled = false;
+};
+
+} // namespace Mattermost

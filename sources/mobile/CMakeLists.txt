@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
+    MobileTimelineModel.cpp MobileTimelineModel.h)
+set_source_files_properties(MobileTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(matterleast-mobile
+    URI MatterLeast.Mobile
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    SOURCES MobileMarkdown.h MobileMarkdown.cpp
+    QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml PasswordField.qml
+        MobileTheme.qml ChatBackground.qml
+    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
+# Use the original desktop assets, not copies in the QML source directory.
+set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
+qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
+    PREFIX "/sidebar-icons"
+    BASE "${_sidebar_icon_dir}"
+    FILES "${_sidebar_icon_dir}/bookmark.svg" "${_sidebar_icon_dir}/edit.svg"
+          "${_sidebar_icon_dir}/heart-filled.svg" "${_sidebar_icon_dir}/burger_icon.svg"
+          "${_sidebar_icon_dir}/add.svg" "${_sidebar_icon_dir}/menu-power.svg"
+          "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
+          "${_sidebar_icon_dir}/bell.svg")
+target_link_libraries(matterleast-mobile PRIVATE
+    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick)
+set_target_properties(matterleast-mobile PROPERTIES
+    AUTOUIC OFF
+    QT_ANDROID_MIN_SDK_VERSION 28
+    QT_ANDROID_APP_NAME "MatterLeast"
+    QT_ANDROID_APP_ICON "@mipmap/matterleast"
+    QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
+
+if(ANDROID)
+    # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
+    set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
+    set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT _tls_abi)
+        set(_tls_abi "${ANDROID_ABI}")
+    endif()
+    set(_tls_dir "${MATTERLEAST_ANDROID_OPENSSL_DIR}/ssl_3/${_tls_abi}")
+    if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
+        message(FATAL_ERROR "Provide the locked Android OpenSSL checkout for Qt TLS")
+    endif()
+    set_property(TARGET matterleast-mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+        "${_tls_dir}/libcrypto_3.so" "${_tls_dir}/libssl_3.so")
+    set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
+endif()

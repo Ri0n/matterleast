@@ -6,10 +6,12 @@
 #include <QFileInfo>
 #include <QFile>
 
-#if defined(MATTERLEAST_STATIC_QCA_OSSL) || defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
+#if defined(MATTERLEAST_STATIC_QCA_OSSL) || defined(MATTERLEAST_STATIC_QCA_WINCRYPTO) || defined(MATTERLEAST_STATIC_QCA_ANDROID)
 #include <QtPlugin>
 // This object is linked whenever a consumer calls initializeCrypto().
-#if defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
+#if defined(MATTERLEAST_STATIC_QCA_ANDROID)
+Q_IMPORT_PLUGIN(qca_android)
+#elif defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
 Q_IMPORT_PLUGIN(qca_wincrypto)
 #else
 Q_IMPORT_PLUGIN(qca_ossl)
@@ -25,7 +27,7 @@ void initializeCrypto()
     // relocated (especially in AppImage), so add it before QCA initializes.
     // A developer-provided QCA_PLUGIN_PATH is respected.
     static QCA::Initializer* initializer = [] {
-#if !defined(MATTERLEAST_STATIC_QCA_OSSL) && !defined(MATTERLEAST_STATIC_QCA_WINCRYPTO)
+#if !defined(MATTERLEAST_STATIC_QCA_OSSL) && !defined(MATTERLEAST_STATIC_QCA_WINCRYPTO) && !defined(MATTERLEAST_STATIC_QCA_ANDROID)
         if (qEnvironmentVariableIsEmpty("QCA_PLUGIN_PATH")
             && QCoreApplication::instance()) {
             const QDir appDir(QCoreApplication::applicationDirPath());
