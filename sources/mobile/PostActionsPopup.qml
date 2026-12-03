@@ -12,6 +12,36 @@ Popup {
     property string mode: "actions"
     property bool submitting: false
     property string error: ""
+    property var forwardState: ({})
+    property string forwardTarget: ""
+    function filteredDestinations(term) {
+        const rows = forwardState.destinations || []
+        const filtered = []
+        const needle = term.trim().toLowerCase()
+        for (let i = 0; i < rows.length; ++i) {
+            if (!needle.length || String(rows[i].search).toLowerCase().indexOf(needle) >= 0)
+                filtered.push(rows[i])
+        }
+        return filtered
+    }
+    function openForward() {
+        const state = controller.beginForward(key, details.context)
+        if (!state.destinations || !state.destinations.length) {
+            error = qsTr("No forwarding destination is available.")
+            return
+        }
+        forwardState = state
+        forwardFilter.text = ""
+        forwardComment.text = ""
+        forwardTarget = state.destinations[0].id
+        forwardPermalink.checked = state.canPermalink && state.usePermalink
+        error = ""
+        mode = "forward"
+    }
+    onClosed: {
+        controller.abandonForward(details.context || "")
+        forwardState = ({})
+    }
     function currentConversation() {
         return controller.accountId + "/" + controller.channelId + "/" + controller.rootId
     }
@@ -50,6 +80,15 @@ Popup {
     }
     Connections {
         target: popup.controller
+        function onForwardFinished(context, success, message) {
+            if (!popup.opened || popup.mode !== "forward" || popup.details.context !== context)
+                return
+            popup.submitting = false
+            if (success)
+                popup.close()
+            else
+                popup.error = message || qsTr("The message could not be forwarded.")
+        }
         function onPostEditFinished(key, context, success) {
             if (!popup.opened || popup.key !== key || popup.details.context !== context || !popup.submitting)
                 return
@@ -144,6 +183,11 @@ Popup {
                 }
                 ActionRow {
                     visible: popup.details.online === true
+                    text: qsTr("Forward message")
+                    onClicked: popup.openForward()
+                }
+                ActionRow {
+                    visible: popup.details.online === true
                     text: qsTr("Mark as unread")
                     icon.source: "qrc:/sidebar-icons/unread.svg"
                     onClicked: popup.invoke("unread")
@@ -163,6 +207,110 @@ Popup {
                     text: qsTr("Delete")
                     icon.source: "qrc:/sidebar-icons/trash.svg"
                     onClicked: popup.mode = "delete"
+                }
+            }
+            Column {
+                width: parent.width
+                spacing: 6
+                visible: popup.mode === "forward"
+                Label {
+                    width: parent.width
+                    text: qsTr("Forward to")
+                    font.bold: true
+                    font.pixelSize: 18
+                }
+                Label {
+                    width: parent.width
+                    visible: popup.forwardState.publicSource === false
+                    text: qsTr("Private messages can only be forwarded within their original conversation.")
+                    wrapMode: Text.WordWrap
+                }
+                TextField {
+                    id: forwardFilter
+                    width: parent.width
+                    visible: popup.forwardState.publicSource === true
+                    enabled: !popup.submitting
+                    placeholderText: qsTr("Filter conversations")
+                    onTextChanged: {
+                        const rows = popup.filteredDestinations(text)
+                        if (!rows.some(row => row.id === popup.forwardTarget))
+                            popup.forwardTarget = rows.length ? rows[0].id : ""
+                    }
+                }
+                ListView {
+                    id: destinations
+                    width: parent.width
+                    height: Math.min(220, count * 44)
+                    clip: true
+                    reuseItems: true
+                    model: popup.mode === "forward" ? popup.filteredDestinations(forwardFilter.text) : []
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        width: destinations.width
+                        height: 44
+                        text: String(modelData.label)
+                        highlighted: popup.forwardTarget === modelData.id
+                        enabled: !popup.submitting
+                        onClicked: popup.forwardTarget = modelData.id
+                    }
+                    ScrollBar.vertical: ScrollBar {}
+                }
+                Label {
+                    width: parent.width
+                    text: popup.forwardState.preview || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    color: MobileTheme.secondaryText
+                }
+                TextArea {
+                    id: forwardComment
+                    width: parent.width
+                    height: 72
+                    enabled: !popup.submitting
+                    placeholderText: qsTr("Comment (optional)")
+                    wrapMode: TextEdit.Wrap
+                }
+                CheckBox {
+                    id: forwardPermalink
+                    width: parent.width
+                    text: qsTr("Forward as permalink")
+                    enabled: !popup.submitting && popup.forwardState.canPermalink === true
+                             && popup.forwardState.hasAttachments !== true
+                }
+                Label {
+                    width: parent.width
+                    visible: popup.forwardState.hasAttachments === true && popup.forwardState.canPermalink !== true
+                    text: qsTr("A message with attachments requires a valid permalink.")
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    width: parent.width
+                    Button {
+                        text: qsTr("Cancel")
+                        enabled: !popup.submitting
+                        onClicked: {
+                            popup.controller.abandonForward(popup.details.context)
+                            popup.mode = "actions"
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        text: popup.submitting ? qsTr("Forwarding…") : qsTr("Forward")
+                        enabled: !popup.submitting && popup.forwardTarget.length > 0
+                            && (forwardPermalink.checked ? popup.forwardState.canPermalink === true
+                                                         : popup.forwardState.hasAttachments !== true)
+                        onClicked: {
+                            popup.error = ""
+                            popup.submitting = true
+                            if (!popup.controller.submitForward(popup.details.context, popup.forwardTarget,
+                                    forwardComment.text, forwardPermalink.checked)) {
+                                popup.submitting = false
+                                popup.error = qsTr("Forwarding destination is no longer available.")
+                            }
+                        }
+                    }
                 }
             }
             MobileEmojiPicker {

@@ -3,8 +3,12 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QUrl>
+#include <algorithm>
 
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendTeam.h"
+#include "backend/types/BackendUser.h"
+#include "backend/Storage.h"
 
 namespace Mattermost {
 
@@ -18,6 +22,85 @@ bool canForwardPostTo(int sourceType,
     return !sourceChannelId.isEmpty() && !targetChannelId.isEmpty()
         && (sourceType == BackendChannel::publicChannel
             || sourceChannelId == targetChannelId);
+}
+
+QString forwardChannelLabel(const BackendChannel& channel)
+{
+    const QString name = channel.display_name.isEmpty()
+        ? channel.name : channel.display_name;
+    switch (channel.type) {
+    case BackendChannel::publicChannel:
+        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
+            + QStringLiteral("#") + name;
+    case BackendChannel::privateChannel:
+        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
+            + QStringLiteral("🔒 ") + name;
+    case BackendChannel::directChannel:
+        return QStringLiteral("@") + name;
+    case BackendChannel::groupChannel:
+        return QStringLiteral("Group · ") + name;
+    default:
+        return name;
+    }
+}
+
+QString forwardDestinationLabel(const BackendChannel& channel, const Storage& storage)
+{
+    if (channel.type == BackendChannel::directChannel) {
+        if (const BackendUser* user = storage.getUserById(channel.name)) {
+            const QString name = user->getDisplayName();
+            if (!name.isEmpty()) {
+                return QStringLiteral("@") + name;
+            }
+        }
+    }
+    return forwardChannelLabel(channel);
+}
+
+QVector<ForwardDestination> forwardDestinations(const Storage& storage, int sourceType,
+                                               const QString& sourceChannelId)
+{
+    QVector<ForwardDestination> rows;
+    rows.reserve(storage.channels.size());
+    for (BackendChannel* channel : storage.channels) {
+        if (!channel || channel->delete_at || channel->id.isEmpty()
+            || storage.channelMembershipUnconfirmed(channel->id)
+            || !canForwardPostTo(sourceType, sourceChannelId, channel->id)) {
+            continue;
+        }
+        if (channel->type != BackendChannel::publicChannel
+            && channel->type != BackendChannel::privateChannel
+            && channel->type != BackendChannel::directChannel
+            && channel->type != BackendChannel::groupChannel) {
+            continue;
+        }
+
+        ForwardDestination dest;
+        dest.id = channel->id;
+        dest.label = forwardDestinationLabel(*channel, storage);
+        if (channel->type == BackendChannel::directChannel) {
+            dest.userId = channel->name;
+            const BackendUser* user = storage.getUserById(dest.userId);
+            dest.unresolved = !user;
+            if (user) {
+                dest.search = user->username;
+            }
+        }
+        dest.search += QLatin1Char(' ') + dest.label
+            + QLatin1Char(' ') + channel->name;
+        rows.push_back(std::move(dest));
+    }
+
+    std::sort(rows.begin(), rows.end(),
+              [](const ForwardDestination& a, const ForwardDestination& b) {
+        if (a.unresolved != b.unresolved) {
+            return !a.unresolved;
+        }
+        const int cmp = QString::localeAwareCompare(a.label, b.label);
+        return cmp < 0 || (cmp == 0 && a.id < b.id);
+    });
+
+    return rows;
 }
 
 // Native forwarding uses the canonical SiteURL and team-based permalink.

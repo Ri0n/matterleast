@@ -836,6 +836,7 @@ ApplicationWindow {
                 ScrollBar.vertical: ScrollBar {}
             }
             QueuePage {
+                objectName: "mobileQueuePage"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: window.controller.queueMode !== 0
@@ -1098,6 +1099,7 @@ ApplicationWindow {
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     TextArea {
                         id: editor
+                        objectName: "mobileComposerEditor"
                         property bool initialized: false
                         property bool savingDraft: false
                         property string loadedDestination: ""

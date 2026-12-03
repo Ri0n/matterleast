@@ -68,7 +68,7 @@ Item {
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
-                                 root.reactions.length > 0 ? Math.min(240, reactionFlow.implicitWidth) + 2 * inset : 0,
+                                 root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -126,6 +126,7 @@ Item {
             }
             Flow {
                 id: reactionFlow
+                objectName: "reactionFlow"
                 width: parent.width
                 visible: root.reactions.length > 0
                 spacing: 4
@@ -135,6 +136,7 @@ Item {
                         id: chip
                         required property var modelData
                         height: 32
+                        width: Math.min(implicitWidth, reactionFlow.width)
                         padding: 5
                         enabled: root.reactionInteractive
                         Accessible.name: String(modelData.name) + " · " + String(modelData.count)

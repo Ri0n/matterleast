@@ -20,6 +20,7 @@
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
+#include <QJsonObject>
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
@@ -273,6 +274,9 @@ int main(int argc, char** argv)
                 {QStringLiteral("timestamp"), QStringLiteral("12:00")},
                 {QStringLiteral("threadAvailable"), true},
                 {QStringLiteral("replyCount"), 3},
+                {QStringLiteral("reactions"), QVariantList{
+                    QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
+                    QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
                 {QStringLiteral("media"), media}
             }));
             auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
@@ -306,7 +310,58 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
+                if (!reactionFlow || reactionFlow->implicitHeight() <= 0) {
+                    app.exit(1);
+                    return;
+                }
                 smokeBubble.reset();
+                // Exercise the actual conversation page and editor with two
+                // retained offline channels. No second fake controller or
+                // network credentials are needed to test draft routing.
+                auto* account = runtime.accounts().account(QStringLiteral("b"));
+                if (!account) {
+                    app.exit(1);
+                    return;
+                }
+                auto& storage = *account->storage();
+                storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
+                storage.addGroupChannel(QJsonObject{{"id", "smoke-one"}, {"type", "G"},
+                    {"name", "one"}, {"display_name", "smoke-user, first"}});
+                storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},
+                    {"name", "two"}, {"display_name", "smoke-user, second"}});
+                controller.setQueueMode(1);
+                auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
+                if (!queue || !queue->isVisible()) {
+                    app.exit(1);
+                    return;
+                }
+                controller.setQueueMode(0);
+                const auto editor = [&] {
+                    return window->findChild<QQuickItem*>(QStringLiteral("mobileComposerEditor"));
+                };
+                controller.openChannel(QStringLiteral("smoke-one"));
+                const auto firstContext = controller.composerDraft().value("context").toString();
+                if (!editor() || !editor()->setProperty("text", QStringLiteral("first draft"))
+                    || controller.composerDraft().value("message").toString() != QStringLiteral("first draft")) {
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-two"));
+                controller.saveDraft(QStringLiteral("stale edit"), firstContext);
+                if (!editor() || !editor()->property("text").toString().isEmpty()
+                    || !controller.composerDraft().value("message").toString().isEmpty()
+                    || !editor()->setProperty("text", QStringLiteral("second draft"))) {
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-one"));
+                if (!editor() || editor()->property("text").toString() != QStringLiteral("first draft")
+                    || controller.composerDraft().value("message").toString() != QStringLiteral("first draft")) {
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.
                 controller.openCollection(4);

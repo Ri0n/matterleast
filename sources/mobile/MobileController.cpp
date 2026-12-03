@@ -21,6 +21,9 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostPermalinkService.h"
+#include "chat-area/post/PostForwardPolicy.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
@@ -853,6 +856,7 @@ void MobileController::closeChannel(bool flush)
         saveViewportBookmark();
     cancelViewportRestore();
     resetReadCheckpoint();
+    abandonForward(_forwardContext);
     ++_navigationGeneration;
     _creatingPersonal = false;
     if (flush && _account && _channel)
@@ -1414,6 +1418,78 @@ void MobileController::requestEmojiCatalog(const QString& search, int category)
 bool MobileController::toggleReaction(const QString& key, const QString& name)
 {
     return performPostAction(key, postActionContext(), QStringLiteral("toggleReaction"), name);
+}
+
+QVariantMap MobileController::beginForward(const QString& key, const QString& context)
+{
+    if (!canSend() || context != postActionContext())
+        return {};
+    const auto* post = actionablePost(key);
+    if (!post)
+        return {};
+    abandonForward(_forwardContext);
+    auto* backend = _account->backend();
+    auto source = backend->postCreator().forwardSource(*post, _channel->team ? _channel->team->id : QString());
+    QVariantList destinations;
+    for (const auto& destination : forwardDestinations(*_account->storage(), source.channelType, source.channelId))
+        destinations.append(QVariantMap{{QStringLiteral("id"), destination.id},
+            {QStringLiteral("label"), destination.label}, {QStringLiteral("search"), destination.search}});
+    if (destinations.isEmpty())
+        return {};
+    const bool usePermalink = MLOptions::instance()->optionObject<bool>(
+        FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)->value().toBool();
+    const QVariantMap result{{QStringLiteral("destinations"), destinations},
+        {QStringLiteral("publicSource"), source.channelType == BackendChannel::publicChannel},
+        {QStringLiteral("hasAttachments"), source.hasAttachments},
+        {QStringLiteral("usePermalink"), source.hasAttachments || usePermalink},
+        {QStringLiteral("canPermalink"), !source.teamSlug.isEmpty()},
+        {QStringLiteral("preview"), QuotedReplyFormat::stripFallback(source.message)}};
+    _forwardSource = std::move(source);
+    _forwardSession = backend;
+    _forwardContext = context;
+    return result;
+}
+
+bool MobileController::submitForward(const QString& context, const QString& target,
+                                     const QString& comment, bool permalink)
+{
+    if (!canSend() || !_forwardSource || _forwardSubmitting || context != _forwardContext
+        || context != postActionContext() || _forwardSession != _account->backend())
+        return false;
+    const auto source = *_forwardSource;
+    const auto* channel = _account->storage()->getChannelById(target);
+    if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(target)
+        || !canForwardPostTo(source.channelType, source.channelId, target)
+        || (permalink && source.teamSlug.isEmpty()) || (!permalink && source.hasAttachments))
+        return false;
+    _forwardSubmitting = true;
+    const auto generation = ++_forwardGeneration;
+    const QPointer<MobileController> guard(this);
+    _forwardSession->postCreator().forwardPost(source, target, {}, comment, permalink,
+        [guard, generation, context, source](const QString& destination, const QString& error) {
+            if (!guard || guard->_forwardGeneration != generation
+                || guard->postActionContext() != context)
+                return;
+            guard->_forwardSubmitting = false;
+            const bool success = !destination.isEmpty();
+            emit guard->forwardFinished(context, success, error);
+            if (success && guard->postActionContext() == context
+                && source.channelType == BackendChannel::publicChannel
+                && destination != guard->channelId())
+                guard->openConversation(destination, {});
+        });
+    return true;
+}
+
+void MobileController::abandonForward(const QString& context)
+{
+    if (context != _forwardContext)
+        return;
+    ++_forwardGeneration;
+    _forwardSource.reset();
+    _forwardSession.clear();
+    _forwardContext.clear();
+    _forwardSubmitting = false;
 }
 
 QString MobileController::postActionContext() const

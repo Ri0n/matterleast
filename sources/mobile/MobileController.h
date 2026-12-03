@@ -12,6 +12,7 @@
 #include <QThread>
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
+#include "backend/PostCreateService.h"
 
 #include "MobileTimelineModel.h"
 #include "MobileCollectionModel.h"
@@ -102,6 +103,10 @@ public:
     Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision);
     Q_INVOKABLE void requestEmojiCatalog(const QString& search, int category);
     Q_INVOKABLE bool toggleReaction(const QString& key, const QString& name);
+    Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);
+    Q_INVOKABLE bool submitForward(const QString& context, const QString& target,
+                                   const QString& comment, bool permalink);
+    Q_INVOKABLE void abandonForward(const QString& context);
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
@@ -142,6 +147,7 @@ signals:
     void typingChanged();
     void queueChanged();
     void postEditFinished(const QString& key, const QString& context, bool success);
+    void forwardFinished(const QString& context, bool success, const QString& error);
 
 private:
     void setStatus(const QString& status, bool busy = false);
@@ -203,6 +209,11 @@ private:
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
     quint64 _emojiRevision = 0;
+    std::optional<PostCreateService::ForwardSource> _forwardSource;
+    QPointer<Backend> _forwardSession;
+    QString _forwardContext;
+    quint64 _forwardGeneration = 0;
+    bool _forwardSubmitting = false;
     bool _creatingPersonal = false;
     QString _status;
     bool _busy = false;

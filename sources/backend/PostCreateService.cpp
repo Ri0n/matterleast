@@ -295,6 +295,7 @@ void PostCreateService::forwardPost(const ForwardSource& source, const QString& 
     }
     const auto* origin = backend.getStorage().getChannelById(source.channelId);
     if (backend.networkSession().retired() || !origin || origin->delete_at
+        || backend.getStorage().channelMembershipUnconfirmed(source.channelId)
         || source.postId.isEmpty() || origin->type != source.channelType
         || (!newDirectUserId.isEmpty() && origin->type != BackendChannel::publicChannel)
         || (newDirectUserId.isEmpty() && !canForwardPostTo(origin->type, origin->id, targetChannelId))) {
@@ -380,6 +381,8 @@ void PostCreateService::sendForward(const ForwardSource& source, const QString& 
     auto* target = backend.getStorage().getChannelById(targetChannelId);
     if (!origin || origin->delete_at || origin->type != source.channelType
         || !target || target->delete_at
+        || backend.getStorage().channelMembershipUnconfirmed(source.channelId)
+        || backend.getStorage().channelMembershipUnconfirmed(targetChannelId)
         || !canForwardPostTo(origin->type, origin->id, targetChannelId)) {
         callback({}, tr("The destination conversation is no longer available."));
         return;

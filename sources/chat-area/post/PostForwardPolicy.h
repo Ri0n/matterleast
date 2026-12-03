@@ -4,13 +4,31 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
+#include <QVector>
 
 namespace Mattermost {
+
+class Storage;
+class BackendChannel;
 
 // Public-channel messages can be forwarded elsewhere; private/DM/GM posts
 // can only be forwarded within their original conversation.
 bool canForwardPostTo(int sourceType, const QString& sourceChannelId,
                       const QString& targetChannelId);
+
+// One local destination projection for Widgets and Quick. Keep identity,
+// search labels and privacy filtering out of frontend-specific dialogs.
+struct ForwardDestination {
+    QString id;
+    QString label;
+    QString search;
+    QString userId;
+    bool unresolved = false;
+};
+QString forwardChannelLabel(const BackendChannel& channel);
+QString forwardDestinationLabel(const BackendChannel& channel, const Storage& storage);
+QVector<ForwardDestination> forwardDestinations(const Storage& storage, int sourceType,
+                                               const QString& sourceChannelId);
 
 // Native server-embeddable canonical permalink. Never use the connection
 // hostname or /_redirect/pl/; Mattermost matches the configured SiteURL.
