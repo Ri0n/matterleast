@@ -164,6 +164,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Text/markdown/links/mentions/emoji, reply/thread, editing/deletion, reactions, unread separator, outbox/delivery/retry, draft persistence, local/server history. Test scroll/read/seek semantics against desktop and shared fixture, including keyboard resizing and long messages. Optimize after profiling real device.
 
 ### B4 — attachments, media and composer
+- Incoming media slice: shared Justified Layout (#475), mobile mixed image/video tiles, swipe gallery and Qt Multimedia transport adapted from AnyKeep. Video is downloaded to a private page-owned temporary file; progressive playback, other file actions, outgoing attachments and device validation remain pending.
 - Android SAF/content:// file picker, share intents, camera/photo, microphone permissions, async open/export via streams, temporary/cache ownership and cleanup. Do not assume content URI is filesystem path. No broad storage permissions when SAF sufficient. Shared upload/cache/resume; QML media rendering instead of Widgets Qite; voice record with same size/format policies. IME composition, selection, long press, clipboard, accessibility, large font, dark/light themes. Reuse AnyKeep adapter patterns where justified.
 
 ### B5 — mobile notifications and lifecycle

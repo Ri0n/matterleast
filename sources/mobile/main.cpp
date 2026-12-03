@@ -21,6 +21,7 @@
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
 #include "MobileMarkdown.h"
+#include "MobileImageLayout.h"
 #include <QTextDocument>
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
@@ -197,6 +198,23 @@ int main(int argc, char** argv)
             || !html.contains(QStringLiteral("https://example.com"))
             || markdown.openLink(QStringLiteral("file:///private.png")))
             return 1;
+        Mattermost::MobileImageLayout imageLayout;
+        const QVariantList media {
+            QVariantMap{{"width", 800}, {"height", 600}},
+            QVariantMap{{"width", 600}, {"height", 800}},
+            QVariantMap{{"video", true}},
+            QVariantMap{{"width", 1}, {"height", 1000}}
+        };
+        const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
+        if (tiles.size() != media.size())
+            return 1;
+        for (const auto& item : tiles) {
+            const auto tile = item.toMap();
+            if (tile.value("tileWidth").toInt() < 96
+                || tile.value("tileHeight").toInt() < 96
+                || tile.value("x").toInt() + tile.value("tileWidth").toInt() > 240)
+                return 1;
+        }
         auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
         if (!backShortcut)
             return 1;

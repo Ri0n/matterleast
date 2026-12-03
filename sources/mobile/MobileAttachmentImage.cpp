@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+#include "MobileAttachmentImage.h"
+#include <QBuffer>
+#include <QCoreApplication>
+#include <QImageReader>
+#include <QPainter>
+#include <QThreadPool>
+#include <QTimer>
+#include <utility>
+
+namespace Mattermost {
+namespace {
+QImage decodeRaster(QByteArray data, int maxEdge)
+{
+    QBuffer buffer(&data);
+    if (!buffer.open(QIODevice::ReadOnly)) return {};
+    QImageReader reader(&buffer);
+    reader.setDecideFormatFromContent(true);
+    const auto format = reader.format().toLower();
+    if (format.isEmpty() || format.startsWith("svg")) return {};
+    reader.setAutoTransform(true);
+    const auto size = reader.size();
+    if (size.isValid() && (size.width() > maxEdge || size.height() > maxEdge))
+        reader.setScaledSize(size.scaled(maxEdge, maxEdge, Qt::KeepAspectRatio));
+    auto image = reader.read();
+    if (image.width() > maxEdge || image.height() > maxEdge)
+        image = image.scaled(maxEdge, maxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return image;
+}
+}
+MobileAttachmentImage::MobileAttachmentImage(QQuickItem* parent) : QQuickPaintedItem(parent) {}
+
+void MobileAttachmentImage::setService(QObject* value)
+{
+    auto* next = qobject_cast<AttachmentService*>(value);
+    if (_service == next) return;
+    if (_service) disconnect(_service.data(), nullptr, this, nullptr);
+    _service = next;
+    if (_service) {
+        connect(next, &AttachmentService::sessionChanged, this, [this] {
+            ++_generation;
+            _loading = false;
+            emit statusChanged();
+            if (!ready()) scheduleLoad();
+        });
+        connect(next, &AttachmentService::accountDataCleared, this, [this] { reset(); });
+        connect(next, &QObject::destroyed, this, [this] { _service.clear(); reset(); emit serviceChanged(); });
+    }
+    reset();
+    emit serviceChanged();
+}
+void MobileAttachmentImage::setFileId(const QString& id)
+{
+    if (_fileId == id) return;
+    _fileId = id;
+    reset();
+    emit fileIdChanged();
+}
+void MobileAttachmentImage::setFullSize(bool value)
+{
+    if (_fullSize == value) return;
+    _fullSize = value;
+    reset();
+    emit fullSizeChanged();
+}
+void MobileAttachmentImage::setAllowOriginal(bool value)
+{
+    if (_allowOriginal == value) return;
+    _allowOriginal = value;
+    reset();
+    emit allowOriginalChanged();
+}
+void MobileAttachmentImage::reset()
+{
+    ++_generation;
+    _image = QImage();
+    _loading = false;
+    update();
+    emit statusChanged();
+    scheduleLoad();
+}
+void MobileAttachmentImage::scheduleLoad()
+{
+    if (_scheduled) return;
+    _scheduled = true;
+    QTimer::singleShot(0, this, [this] {
+        _scheduled = false;
+        if (!_service || !_service->online() || _fileId.isEmpty() || ready() || _loading) return;
+        _loading = true;
+        emit statusChanged();
+        request(_fullSize && _allowOriginal ? Original : Preview, ++_generation);
+    });
+}
+void MobileAttachmentImage::request(Stage stage, quint64 generation)
+{
+    if (!_service || !_service->online() || generation != _generation) return;
+    const QPointer<MobileAttachmentImage> guard(this);
+    const int maxEdge = _fullSize ? 4096 : 640;
+    auto received = [guard, stage, generation, maxEdge](const QByteArray& bytes) {
+        if (!guard || generation != guard->_generation) return;
+        if (bytes.isEmpty()) { guard->decoded(stage, generation, {}); return; }
+        QThreadPool::globalInstance()->start([guard, stage, generation, maxEdge, bytes] {
+            QImage image = decodeRaster(bytes, maxEdge);
+            if (auto* app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(app, [guard, stage, generation, image = std::move(image)]() mutable {
+                    if (guard) guard->decoded(stage, generation, std::move(image));
+                }, Qt::QueuedConnection);
+        });
+    };
+    switch (stage) {
+    case Original: _service->retrieveFile(_fileId, std::move(received)); break;
+    case Preview: _service->retrievePreview(_fileId, std::move(received)); break;
+    case Thumbnail: _service->retrieveThumbnail(_fileId, std::move(received)); break;
+    }
+}
+void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage image)
+{
+    if (generation != _generation || !_service) return;
+    if (image.isNull() && stage != Thumbnail && _service->online()) {
+        request(stage == Original ? Preview : Thumbnail, generation);
+        return;
+    }
+    _image = std::move(image);
+    _loading = false;
+    update();
+    emit statusChanged();
+}
+void MobileAttachmentImage::paint(QPainter* painter)
+{
+    if (_image.isNull()) return;
+    const QSizeF size = QSizeF(_image.size()).scaled(boundingRect().size(), Qt::KeepAspectRatio);
+    const QRectF target((width()-size.width())/2, (height()-size.height())/2, size.width(), size.height());
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter->drawImage(target, _image);
+}
+}

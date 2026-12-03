@@ -38,6 +38,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
+    Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
@@ -61,6 +62,7 @@ public:
     bool canSend() const;
     bool draftSupported() const;
     quint64 avatarRevision() const { return _avatarRevision; }
+    QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);

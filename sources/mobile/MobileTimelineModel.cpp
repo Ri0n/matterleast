@@ -405,7 +405,28 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     if (!post)
         return {};
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
-    if (!post->files.empty())
+    QVariantList media;
+    bool otherAttachments = false;
+    if (!post->isDeleted) {
+        for (const auto& file : post->files) {
+            const bool video = file.mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive);
+            const bool image = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+            if (!file.id.isEmpty() && (image || video)) {
+                media.append(QVariantMap{
+                    {QStringLiteral("id"), file.id}, {QStringLiteral("name"), file.name},
+                    {QStringLiteral("width"), file.imageSize.width()},
+                    {QStringLiteral("height"), file.imageSize.height()},
+                    {QStringLiteral("video"), video},
+                    {QStringLiteral("allowOriginal"),
+                        image && file.mimeType.compare(QLatin1String("image/svg+xml"), Qt::CaseInsensitive) != 0
+                        && file.extension.compare(QLatin1String("svg"), Qt::CaseInsensitive) != 0
+                        && file.extension.compare(QLatin1String("svgz"), Qt::CaseInsensitive) != 0}});
+            } else {
+                otherAttachments = true;
+            }
+        }
+    }
+    if (otherAttachments)
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + tr("[Attachments]");
     QString delivery;
     bool failed = false;
@@ -418,6 +439,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
         }
     }
     return {{QStringLiteral("message"), text},
+            {QStringLiteral("media"), media},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},

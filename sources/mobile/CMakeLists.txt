@@ -7,8 +7,11 @@ qt_add_qml_module(matterleast-mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     SOURCES MobileMarkdown.h MobileMarkdown.cpp
+        MobileImageLayout.h MobileImageLayout.cpp
+        MobileAttachmentImage.h MobileAttachmentImage.cpp
+        MobileVideoSource.h MobileVideoSource.cpp
     QML_FILES Main.qml MessageBubble.qml BubblePreview.qml QuickLongList.qml PasswordField.qml
-        MobileTheme.qml ChatBackground.qml
+        MobileTheme.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
 set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
@@ -21,7 +24,7 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
           "${_sidebar_icon_dir}/bell.svg")
 target_link_libraries(matterleast-mobile PRIVATE
-    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick)
+    matterleast-graphics Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28

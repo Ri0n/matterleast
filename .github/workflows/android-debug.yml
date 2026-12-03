@@ -44,7 +44,7 @@ jobs:
           version: '6.12.0'
           target: android
           arch: android_arm64_v8a
-          modules: qtwebsockets
+          modules: qtwebsockets qtmultimedia
           cache: true
           install-deps: false
           setup-python: false
@@ -143,7 +143,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.0'
-          modules: qtwebsockets
+          modules: qtwebsockets qtmultimedia
           cache: true
       - uses: actions/cache@v4
         with:
