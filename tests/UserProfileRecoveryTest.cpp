@@ -139,6 +139,15 @@ private slots:
         QCOMPARE(evicted.count(), 0);
         QCOMPARE(avatars.residentEncodedBytes(), qint64(red.bytes().size() + green.bytes().size()));
         QVERIFY(avatars.residentEncodedBytes() <= budget);
+        // Oversized admissions must not evict the rest of the working set.
+        const auto large = makeAvatarTestData(Qt::yellow, 256);
+        QVERIFY(qint64(large.bytes().size()) > budget);
+        auto* oversized = addUser(QStringLiteral("avatar-lru-oversized"), large);
+        avatars.ensureAvatar(*oversized);
+        QVERIFY(!oversized->avatar.hasEncodedBytes());
+        QVERIFY(first->avatar.hasEncodedBytes());
+        QVERIFY(third->avatar.hasEncodedBytes());
+        QCOMPARE(avatars.residentEncodedBytes(), qint64(red.bytes().size() + green.bytes().size()));
         storage.reset();
         QCOMPARE(avatars.residentEncodedBytes(), qint64(0));
     }

@@ -96,6 +96,13 @@ void AvatarService::touchResident(BackendUser& user)
         return;
     }
     forgetResident(user.id, false);
+    if (bytes > _encodedByteBudget) {
+        // An oversized payload must not flush every unrelated resident just
+        // to evict itself. Keep any reusable decoded image and its digest.
+        avatarPixmap(user.avatar);
+        user.avatar.discardEncodedBytes();
+        return;
+    }
     _residentOrder.push_back(user.id);
     const auto destroyed = connect(&user, &QObject::destroyed, this, [this, id = user.id] {
         forgetResident(id, false);

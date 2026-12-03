@@ -290,8 +290,9 @@ void UserListDialog::refreshUserVisual(const BackendUser* user)
     }
 
     QTableWidgetItem* nameItem = it.value();
-    nameItem->setIcon(userListIcon(
-        user, ui->tableWidget->palette().color(QPalette::Base)));
+    const QIcon icon = userListIcon(user, ui->tableWidget->palette().color(QPalette::Base));
+    if (!icon.isNull() || user->avatar.isNull())
+        nameItem->setIcon(icon);
 
     const int row = nameItem->row();
     if (row >= 0 && ui->tableWidget->columnCount() > UserListEntry::userStatus) {

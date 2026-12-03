@@ -1863,6 +1863,8 @@ void PostWidget::setAuthor(const BackendUser* user)
 		return;
 	}
 
+	if (post.author != user)
+	    ui->authorAvatar->clear();
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
     updateAuthorStatusEmoji();
@@ -1919,8 +1921,11 @@ void PostWidget::updateAuthorAvatar()
 		return;
 	}
 
+	const QPixmap pixmap = avatarPixmap(post.author->avatar);
+	if (pixmap.isNull())
+	    return; // A cache miss is not an avatar removal.
 	ui->authorAvatar->setPixmap(
-		AvatarUtils::withStatus(avatarPixmap(post.author->avatar), 48, post.author->status, 12,
+		AvatarUtils::withStatus(pixmap, 48, post.author->status, 12,
 		                        palette().color(QPalette::Window)));
 }
 

@@ -38,8 +38,10 @@ void MainWindow::setProfileBackend(Backend* source)
     // owner, so choosing a server need not change the current conversation.
     delete _profileSubscriptions;
     _profileSubscriptions = nullptr;
-    _profileBackend = source;
     auto* avatar = ui->usericon_label;
+    if (_profileBackend != source)
+        avatar->setPixmap(QPixmap());
+    _profileBackend = source;
     avatar->setConnectionIndicatorState(PresenceAvatarLabel::ConnectionIndicatorState::None);
     if (!source || !source->getStorage().loginUser) {
         avatar->setPixmap(QPixmap());
@@ -86,7 +88,9 @@ void MainWindow::refreshProfileHeader()
     if (!user) return;
     auto* avatar = ui->usericon_label;
     avatar->setStatus(user->status);
-    avatar->setPixmap(avatarPixmap(user->avatar));
+    const QPixmap pixmap = avatarPixmap(user->avatar);
+    if (!pixmap.isNull() || user->avatar.isNull())
+        avatar->setPixmap(pixmap);
     ui->usernameLabel->setText(user->username);
     const QString displayName = user->getDisplayName().trimmed();
     const QString accountName = user->username.trimmed();

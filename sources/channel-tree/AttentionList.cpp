@@ -308,7 +308,9 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
             continue;
         item->setData(SidebarItem::CustomStatusEmojiRole,
                       UserStatusEmoji::pixmap(owner->emojiRegistry(), user, 18, font()));
-        item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user.avatar)));
+        const QPixmap pixmap = avatarPixmap(user.avatar);
+        if (!pixmap.isNull() || user.avatar.isNull())
+            item->setData(Qt::DecorationRole, QIcon(pixmap));
     }
 }
 
@@ -356,7 +358,9 @@ void AttentionList::refresh()
             user ? QVariant::fromValue(UserStatusEmoji::pixmap(
                 account->emojiRegistry(), *user, 18, font())) : QVariant());
         if (user) {
-            item->setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
+            const QPixmap pixmap = avatarPixmap(user->avatar);
+            if (!pixmap.isNull() || user->avatar.isNull())
+                item->setData(Qt::DecorationRole, QIcon(pixmap));
             AvatarService::forAccount(*account)->ensureAvatar(*user);
         } else if (thread) {
             item->setData(Qt::DecorationRole, ChannelIcons::thread());

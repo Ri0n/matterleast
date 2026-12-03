@@ -230,8 +230,11 @@ private:
             avatar_->clear();
             return;
         }
+        const QPixmap pixmap = avatarPixmap(user_->avatar);
+        if (pixmap.isNull())
+            return;
         avatar_->setPixmap(AvatarUtils::withStatus(
-            avatarPixmap(user_->avatar),
+            pixmap,
             MemberAvatarSize,
             user_->status,
             MemberPresenceBadgeSize,
