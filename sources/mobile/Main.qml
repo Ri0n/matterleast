@@ -36,6 +36,7 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 font.bold: true
+                horizontalAlignment: window.showLogin ? Text.AlignHCenter : Text.AlignLeft
                 elide: Text.ElideRight
                 text: window.showPreview ? qsTr("Message preview")
                     : window.showLogin ? qsTr("Sign in")
@@ -121,7 +122,8 @@ ApplicationWindow {
                     Layout.margins: 16
                     text: window.controller.server
                     placeholderText: "https://"
-                    inputMethodHints: Qt.ImhUrlCharactersOnly
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Username or email"); Layout.leftMargin: 16 }
@@ -130,7 +132,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.margins: 16
                     text: window.controller.loginName
-                    inputMethodHints: Qt.ImhNoAutoUppercase
+                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Password"); Layout.leftMargin: 16 }
@@ -143,7 +145,7 @@ ApplicationWindow {
                     enabled: !window.controller.busy
                 }
                 Button {
-                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignRight
                     Layout.margins: 16
                     text: qsTr("Sign in")
                     enabled: !window.controller.busy && serverField.text.length > 0
