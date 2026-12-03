@@ -20,6 +20,7 @@
 #include "backend/PostCreateService.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/outgoing-post/ComposerMarkdown.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "chat-area/post/PostForwardPolicy.h"
 #include "Settings.h"
@@ -1183,6 +1184,20 @@ void MobileController::updateComposerDraft(const DraftEntry& entry)
     }
     refreshComposerQuote();
     emit draftChanged();
+}
+
+QVariantMap MobileController::formatComposer(const QString& text, int start, int end,
+    const QString& command, const QString& context) const
+{
+    if (!_channel || context != composerContext())
+        return {};
+    const auto edit = ComposerMarkdown::format(text, start, end, command);
+    if (!edit.valid())
+        return {};
+    return {{QStringLiteral("start"), edit.start}, {QStringLiteral("end"), edit.end},
+            {QStringLiteral("replacement"), edit.replacement},
+            {QStringLiteral("selectionStart"), edit.selectionStart},
+            {QStringLiteral("selectionEnd"), edit.selectionEnd}};
 }
 
 void MobileController::saveDraft(const QString& message, const QString& context)

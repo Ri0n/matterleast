@@ -14,6 +14,7 @@
  */
 
 #include "MessageTextEditWidget.h"
+#include "ComposerMarkdown.h"
 
 #include <algorithm>
 #include <cmath>
@@ -291,19 +292,15 @@ void MessageTextEditWidget::wrapMarkdownSelection(const QString& before,
                                                    const QString& after)
 {
     QTextCursor cursor = textCursor();
-    const int selectionStart = cursor.selectionStart();
-    QString selected = cursor.selectedText();
-    selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
-
-    if (cursor.hasSelection()) {
-        cursor.insertText(before + selected + after);
-        cursor.setPosition(selectionStart + before.size());
-        cursor.setPosition(selectionStart + before.size() + selected.size(),
-                           QTextCursor::KeepAnchor);
-    } else {
-        cursor.insertText(before + after);
-        cursor.setPosition(selectionStart + before.size());
-    }
+    const auto edit = ComposerMarkdown::wrap(toPlainText(), cursor.selectionStart(),
+        cursor.selectionEnd(), before, after);
+    if (!edit.valid())
+        return;
+    cursor.setPosition(edit.start);
+    cursor.setPosition(edit.end, QTextCursor::KeepAnchor);
+    cursor.insertText(edit.replacement);
+    cursor.setPosition(edit.selectionStart);
+    cursor.setPosition(edit.selectionEnd, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
 }
 
@@ -311,31 +308,13 @@ void MessageTextEditWidget::prefixMarkdownLines(const QString& prefix,
                                                 bool numbered)
 {
     QTextCursor cursor = textCursor();
-    const QString text = toPlainText();
-    const int selectionStart = cursor.hasSelection()
-        ? cursor.selectionStart() : cursor.position();
-    const int selectionEnd = cursor.hasSelection()
-        ? cursor.selectionEnd() : cursor.position();
-
-    int lineStart = text.lastIndexOf(
-        QLatin1Char('\n'), std::max(0, selectionStart - 1));
-    lineStart = lineStart < 0 ? 0 : lineStart + 1;
-    int lineEnd = text.indexOf(QLatin1Char('\n'), selectionEnd);
-    if (lineEnd < 0) {
-        lineEnd = text.size();
-    }
-
-    QStringList lines = text.mid(lineStart, lineEnd - lineStart)
-                            .split(QLatin1Char('\n'));
-    for (int index = 0; index < lines.size(); ++index) {
-        lines[index].prepend(numbered
-            ? QString::number(index + 1) + QStringLiteral(". ")
-            : prefix);
-    }
-
-    cursor.setPosition(lineStart);
-    cursor.setPosition(lineEnd, QTextCursor::KeepAnchor);
-    cursor.insertText(lines.join(QLatin1Char('\n')));
+    const auto edit = ComposerMarkdown::prefixLines(toPlainText(), cursor.selectionStart(),
+        cursor.selectionEnd(), prefix, numbered);
+    if (!edit.valid())
+        return;
+    cursor.setPosition(edit.start);
+    cursor.setPosition(edit.end, QTextCursor::KeepAnchor);
+    cursor.insertText(edit.replacement);
     setTextCursor(cursor);
 }
 

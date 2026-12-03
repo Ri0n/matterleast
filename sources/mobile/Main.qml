@@ -860,6 +860,7 @@ ApplicationWindow {
         ColumnLayout {
             id: conversation
             readonly property var draftState: window.controller.composerDraft
+            property bool formattingVisible: false
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -1067,6 +1068,40 @@ ApplicationWindow {
                 text: qsTr("Importing files…")
                 color: MobileTheme.secondaryText
             }
+            Flickable {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                visible: conversation.formattingVisible
+                contentWidth: formatRow.implicitWidth
+                contentHeight: height
+                clip: true
+                flickableDirection: Flickable.HorizontalFlick
+                Row {
+                    id: formatRow
+                    height: parent.height
+                    Repeater {
+                        model: [
+                            {label: "B", command: "bold", name: qsTr("Bold")},
+                            {label: "I", command: "italic", name: qsTr("Italic")},
+                            {label: "S", command: "strike", name: qsTr("Strikethrough")},
+                            {label: "</>", command: "code", name: qsTr("Inline code")},
+                            {label: "```", command: "block", name: qsTr("Code block")},
+                            {label: "❯", command: "quote", name: qsTr("Quote")},
+                            {label: "•", command: "bullet", name: qsTr("Bulleted list")},
+                            {label: "1.", command: "number", name: qsTr("Numbered list")}
+                        ]
+                        delegate: ToolButton {
+                            required property var modelData
+                            width: 44
+                            height: 40
+                            text: modelData.label
+                            Accessible.name: modelData.name
+                            focusPolicy: Qt.NoFocus
+                            onClicked: editor.formatMarkdown(modelData.command)
+                        }
+                    }
+                }
+            }
             FileDialog {
                 id: attachmentPicker
                 title: qsTr("Attach files")
@@ -1090,6 +1125,17 @@ ApplicationWindow {
                         attachmentPicker.open()
                     }
                 }
+                ToolButton {
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 48
+                    text: "Aa"
+                    Accessible.name: qsTr("Markdown formatting")
+                    checkable: true
+                    checked: conversation.formattingVisible
+                    focusPolicy: Qt.NoFocus
+                    onClicked: conversation.formattingVisible = checked
+                }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -1103,6 +1149,24 @@ ApplicationWindow {
                         property bool initialized: false
                         property bool savingDraft: false
                         property string loadedDestination: ""
+                        function formatMarkdown(command) {
+                            if (!initialized || inputMethodComposing)
+                                return
+                            const edit = window.controller.formatComposer(text, selectionStart, selectionEnd,
+                                                                          command, loadedDestination)
+                            if (edit.start === undefined)
+                                return
+                            // Suppress the intermediate deletion from autosave.
+                            initialized = false
+                            remove(edit.start, edit.end)
+                            insert(edit.start, edit.replacement)
+                            select(edit.selectionStart, edit.selectionEnd)
+                            initialized = true
+                            savingDraft = true
+                            window.controller.saveDraft(text, loadedDestination)
+                            savingDraft = false
+                            forceActiveFocus()
+                        }
                         function reloadDraft() {
                             const state = window.controller.composerDraft
                             if (initialized && loadedDestination === state.context

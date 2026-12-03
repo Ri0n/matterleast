@@ -125,6 +125,8 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
+    Q_INVOKABLE QVariantMap formatComposer(const QString& text, int start, int end,
+                                          const QString& command, const QString& context) const;
     Q_INVOKABLE void saveDraft(const QString& message, const QString& context);
     Q_INVOKABLE bool send(const QString& message, const QString& context);
     Q_INVOKABLE void retryPost(const QString& key);
