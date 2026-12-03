@@ -121,11 +121,33 @@ int main(int argc, char** argv)
         window->setProperty("showLogin", true);
         if (!loader->property("item").value<QObject*>())
             return 1;
-        window->setProperty("showLogin", false);
-        window->setProperty("showPreview", true);
-        if (!loader->property("item").value<QObject*>())
+        auto* server = window->findChild<QQuickItem*>(QStringLiteral("loginServerField"));
+        auto* user = window->findChild<QQuickItem*>(QStringLiteral("loginUserField"));
+        if (!server || !user)
             return 1;
-        QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
+        // Keep the login page alive across rendered frames; vary the text
+        // and viewport height as when an Android keyboard opens/closes.
+        QTimer loginEdits;
+        int step = 0;
+        QObject::connect(&loginEdits, &QTimer::timeout, &app, [&] {
+            if (step < 12) {
+                auto* field = step < 6 ? server : user;
+                field->forceActiveFocus();
+                field->setProperty("text", QString(step * 8 + 1, QLatin1Char('a')));
+                window->setProperty("height", step % 2 ? 420 : 800);
+                ++step;
+                return;
+            }
+            loginEdits.stop();
+            window->setProperty("showLogin", false);
+            window->setProperty("showPreview", true);
+            if (!loader->property("item").value<QObject*>()) {
+                app.exit(1);
+                return;
+            }
+            QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
+        });
+        loginEdits.start(50);
         return app.exec();
     }
     runtime.startup().start();

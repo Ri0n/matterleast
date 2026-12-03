@@ -128,53 +128,51 @@ ApplicationWindow {
     }
     Component {
         id: loginPage
+        // One-way geometry: the viewport fixes the column width, and the
+        // children determine its height. No layout negotiation on text edits.
         ScrollView {
             id: loginScroll
             contentWidth: availableWidth
             contentHeight: loginForm.implicitHeight
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ColumnLayout {
+            Column {
                 id: loginForm
                 width: loginScroll.availableWidth
+                padding: 16
                 spacing: 12
-                Label { text: qsTr("Server URL"); Layout.leftMargin: 16; Layout.topMargin: 16 }
+                Label { text: qsTr("Server URL") }
                 TextField {
                     id: serverField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    Layout.preferredHeight: 48
-                    Layout.margins: 16
+                    objectName: "loginServerField"
+                    width: loginForm.width - 2 * loginForm.padding
+                    height: 48
                     Component.onCompleted: text = window.controller.server
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
-                Label { text: qsTr("Username or email"); Layout.leftMargin: 16 }
+                Label { text: qsTr("Username or email") }
                 TextField {
                     id: userField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    Layout.preferredHeight: 48
-                    Layout.margins: 16
+                    objectName: "loginUserField"
+                    width: serverField.width
+                    height: 48
                     Component.onCompleted: text = window.controller.loginName
                     inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
+                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
-                Label { text: qsTr("Password"); Layout.leftMargin: 16 }
+                Label { text: qsTr("Password") }
                 PasswordField {
                     id: passwordField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 0
-                    Layout.preferredHeight: 48
-                    Layout.margins: 16
+                    width: serverField.width
+                    height: 48
                     enabled: !window.controller.busy
                 }
                 Button {
-                    Layout.alignment: Qt.AlignRight
-                    Layout.margins: 16
+                    anchors.right: parent.right
+                    anchors.rightMargin: loginForm.padding
                     text: qsTr("Sign in")
                     enabled: !window.controller.busy && serverField.length > 0
                              && userField.length > 0 && passwordField.length > 0
@@ -184,13 +182,13 @@ ApplicationWindow {
                     }
                 }
                 BusyIndicator {
-                    Layout.alignment: Qt.AlignHCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     running: window.controller.busy
                     visible: running
                 }
                 Label {
-                    Layout.fillWidth: true
-                    Layout.margins: 16
+                    width: serverField.width
+                    visible: text.length > 0
                     wrapMode: Text.WordWrap
                     text: window.controller.status
                 }
