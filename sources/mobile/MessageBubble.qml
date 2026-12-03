@@ -14,6 +14,7 @@ Item {
     property bool threadAvailable: false
     property int replyCount: 0
     signal threadRequested()
+    signal actionsRequested()
     property url avatarSource: ""
     readonly property real avatarSize: 36
     readonly property real sideMargin: 3
@@ -68,6 +69,11 @@ Item {
         topLeftRadius: root.outgoing ? radius : 0
         topRightRadius: root.outgoing ? 0 : radius
         color: root.outgoing ? MobileTheme.outgoingBubble : MobileTheme.incomingBubble
+        TapHandler {
+            acceptedButtons: Qt.LeftButton
+            gesturePolicy: TapHandler.DragThreshold
+            onLongPressed: root.actionsRequested()
+        }
         Column {
             id: content
             x: bubble.inset
@@ -116,7 +122,7 @@ Item {
                 height: implicitHeight
                 ToolButton {
                     id: threadButton
-                    visible: root.threadAvailable
+                    visible: root.threadAvailable && root.replyCount > 0
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     height: 36

@@ -60,6 +60,24 @@ ApplicationWindow {
             function onChannelChanged() { if (gallery.visible) gallery.close() }
         }
     }
+    PostActionsPopup {
+        id: postActions
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = postActions
+        onClosed: if (window.activeBackPopup === postActions) window.activeBackPopup = null
+        Connections {
+            target: window.controller
+            function onChannelChanged() {
+                if (postActions.opened && !postActions.sameConversation())
+                    postActions.close()
+            }
+            function onAccountChanged() {
+                if (postActions.opened && !postActions.sameConversation())
+                    postActions.close()
+            }
+        }
+    }
     // ApplicationWindow's content area respects the Android safe area.
     // Unlike its header slot, it does not put the system status bar inside
     // the requested toolbar height. Reserve touch targets plus equal padding.
@@ -818,6 +836,7 @@ ApplicationWindow {
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)
+                        onActionsRequested: postActions.openFor(rowKey)
                         author: rowData.author
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
@@ -836,6 +855,29 @@ ApplicationWindow {
                         onRowKeyChanged: reportHeight()
                         onRowDataChanged: reportHeight()
                         Component.onCompleted: reportHeight()
+                    }
+                }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 10
+                    z: 2
+                    width: Math.min(parent.width - 20, typingLabel.implicitWidth + 24)
+                    height: 32
+                    radius: 16
+                    color: MobileTheme.headerBackground
+                    opacity: history.timeline.atTail && window.controller.typingText.length > 0 ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+                    Label {
+                        id: typingLabel
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: window.controller.typingText
+                        color: MobileTheme.secondaryText
                     }
                 }
                 ToolButton {
@@ -941,6 +983,9 @@ ApplicationWindow {
                                 && window.controller.channelId.length > 0) {
                                 editedLocally = true
                                 window.controller.saveDraft(text)
+                                if (activeFocus && text.trim().length > 0 && window.active
+                                    && Qt.application.state === Qt.ApplicationActive)
+                                    window.controller.publishTyping()
                             }
                         }
                     }

@@ -53,3 +53,5 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 - Removed the obsolete BubblePreview page, navigation property and compiled QML resource. Host smoke creates the real MessageBubble directly with test text/media and verifies its layout before exercising the real Servers tree. The accepted media viewer integration is preserved. See B3 resume/checkpoint slice for new navigation and suspension behavior.
 
 - B3 thread slice: open a root's thread directly from the bubble, reuse the same timeline/composer/media gallery, keep channel and thread draft/outbox/read destinations distinct, return to the parent's semantic bookmark on Back. No new protocol implementation. See B3 details for remaining thread parity.
+
+- Mobile post action menu and typing overlay are connected to the existing desktop services; see B3. No new REST endpoints. The new menu uses long press and existing icons, with confirmation for deletion and REST-confirmed edits. Existing media gallery and normal tap handling are preserved.

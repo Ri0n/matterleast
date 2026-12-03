@@ -12,6 +12,9 @@
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCreateService.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/post/PostPermalinkService.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
@@ -341,10 +344,13 @@ void MobileController::bindAccount(Account* account)
                 // New transport may have a different unread snapshot.
                 _timeline.resetReadObservation({}, true);
                 refreshUnreadEdge();
+                if (_timeline.source())
+                    _timeline.source()->authoritativeSource()->setTypingRequested(true);
                 if (const auto anchor = _timeline.pendingViewportBookmark())
                     restoreViewportBookmark(*anchor);
             }
             emit accountChanged();
+            emit typingChanged();
             scheduleChannels();
         });
         connect(account, &Account::retainedDataClearing, _accountContext, [this] {
@@ -559,6 +565,16 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { _timeline.contentChanged(); });
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
     _timeline.setSource(source, &_account->posts());
+    if (source) {
+        auto* authoritative = source->authoritativeSource();
+        connect(authoritative, &AbstractPostSource::typingChanged, _channelContext,
+                &MobileController::typingChanged);
+        authoritative->setTypingRequested(true);
+    }
+    connect(channel, &BackendChannel::onPostReactionUpdated, _channelContext,
+        [this] { _timeline.contentChanged(); });
+    connect(channel, &BackendChannel::onPinnedPostsReceived, _channelContext,
+        [this] { _timeline.contentChanged(); });
     connect(&_timeline, &MobileTimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
             if (!canSend() || !source)
@@ -603,6 +619,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
+    emit typingChanged();
 }
 
 void MobileController::saveViewportBookmark()
@@ -745,6 +762,7 @@ void MobileController::closeChannel(bool flush)
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
+    emit typingChanged();
 }
 
 void MobileController::back()
@@ -791,6 +809,130 @@ bool MobileController::send(const QString& message)
     _account->drafts().removeDraft(_channel->id, _rootId);
     _timeline.jumpToEnd();
     setStatus({});
+    return true;
+}
+
+QString MobileController::typingText() const
+{
+    if (!_account || !_channel || !canSend() || !_timeline.source())
+        return {};
+    QStringList names;
+    for (const auto& id : _timeline.source()->authoritativeSource()->typingUsers()) {
+        const auto* user = _account->storage()->getUserById(id);
+        names.append(user ? user->getDisplayName() : id.left(8));
+    }
+    if (names.isEmpty()) return {};
+    if (names.size() == 1) return tr("%1 is typing…").arg(names.first());
+    if (names.size() == 2) return tr("%1 and %2 are typing…").arg(names.at(0), names.at(1));
+    return tr("%1 and %2 others are typing…").arg(names.first()).arg(names.size() - 1);
+}
+
+void MobileController::publishTyping()
+{
+    if (canSend())
+        _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
+}
+
+QString MobileController::postActionContext() const
+{
+    return QString::number(_navigationGeneration);
+}
+
+const BackendPost* MobileController::actionablePost(const QString& key) const
+{
+    const auto* source = _timeline.source();
+    if (!_channel || !source || key.isEmpty())
+        return nullptr;
+    const int index = source->indexOfPost(key);
+    if (index < 0 || !source->isAuthoritativeRow(index) || !source->isAvailable(index))
+        return nullptr;
+    const auto* post = source->postAt(index);
+    if (!post || post->id != key || post->channel_id != channelId()
+        || post->isDeleted || post->hidden)
+        return nullptr;
+    if (_rootId.isEmpty() ? !post->root_id.isEmpty()
+                         : (post->id != _rootId && post->root_id != _rootId))
+        return nullptr;
+    return post;
+}
+
+QVariantMap MobileController::postActionDetails(const QString& key) const
+{
+    const auto* post = actionablePost(key);
+    if (!post)
+        return {};
+    const bool online = canSend();
+    return {{QStringLiteral("context"), postActionContext()},
+            {QStringLiteral("online"), online},
+            {QStringLiteral("own"), post->isOwnPost()},
+            {QStringLiteral("message"), QuotedReplyFormat::stripFallback(post->message)},
+            {QStringLiteral("saved"), online && _account->backend()->isPostFlagged(key)},
+            {QStringLiteral("pinned"), post->is_pinned},
+            {QStringLiteral("thread"), _rootId.isEmpty() && post->root_id.isEmpty()}};
+}
+
+bool MobileController::performPostAction(const QString& key, const QString& context,
+                                         const QString& action, const QString& value)
+{
+    if (context != postActionContext())
+        return false;
+    const auto* post = actionablePost(key);
+    if (!post)
+        return false;
+    if (action == QLatin1String("copy")) {
+        QGuiApplication::clipboard()->setText(QuotedReplyFormat::stripFallback(post->message));
+        return true;
+    }
+    if (action == QLatin1String("thread") && _rootId.isEmpty()) {
+        openThread(key);
+        return true;
+    }
+    if (!canSend())
+        return false;
+    auto* backend = _account->backend();
+    if (action == QLatin1String("link")) {
+        const auto link = PostPermalinkService::redirectPermalink(*backend, key);
+        if (link.isEmpty()) return false;
+        QGuiApplication::clipboard()->setText(link);
+    } else if (action == QLatin1String("save")) {
+        backend->setPostSaved(key, !backend->isPostFlagged(key));
+    } else if (action == QLatin1String("pin")) {
+        backend->setPostPinned(key, channelId(), !post->is_pinned);
+    } else if (action == QLatin1String("delete") && post->isOwnPost()) {
+        backend->deletePost(key);
+    } else if (action == QLatin1String("edit") && post->isOwnPost() && !value.trimmed().isEmpty()) {
+        // Reuse the same service as the desktop composer. It preserves a
+        // quoted fallback; pass all existing attachment IDs, never drop files.
+        QList<QString> fileIds;
+        for (const auto& file : post->files)
+            if (!file.id.isEmpty()) fileIds.append(file.id);
+        const QPointer<MobileController> guard(this);
+        backend->postCreator().editPost(*post, value, fileIds,
+            [guard, key, context](BackendPost* result) {
+                if (guard && guard->postActionContext() == context)
+                    emit guard->postEditFinished(key, context, result != nullptr);
+            });
+    } else if (action == QLatin1String("unread")) {
+        // Install the visibility gate before the REST/WS response can arrive.
+        resetReadCheckpoint();
+        _timeline.resetReadObservation(key);
+        const auto generation = _readCheckpointGeneration;
+        const QPointer<MobileController> guard(this);
+        const QPointer<QObject> channelContext(_channelContext);
+        _account->following().requestMarkUnread(_account->conversations(), *_channel,
+            _rootId, key, post->create_at, _channel->team ? _channel->team->id : QString(),
+            [guard, channelContext, generation](bool success) {
+                if (!guard || !channelContext)
+                    return;
+                if (!success && guard->_readCheckpointGeneration == generation) {
+                    guard->_timeline.resetReadObservation();
+                    guard->setStatus(tr("Could not mark message as unread."));
+                }
+                guard->refreshUnreadEdge();
+            });
+    } else {
+        return false;
+    }
     return true;
 }
 

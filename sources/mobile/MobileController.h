@@ -40,6 +40,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
+    Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
@@ -86,6 +87,11 @@ public:
     Q_INVOKABLE void saveDraft(const QString& message);
     Q_INVOKABLE bool send(const QString& message);
     Q_INVOKABLE void retryPost(const QString& key);
+    Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
+    Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
+                                       const QString& action, const QString& value = {});
+    Q_INVOKABLE void publishTyping();
+    QString typingText() const;
 
 signals:
     void accountsChanged();
@@ -96,6 +102,8 @@ signals:
     void loginSucceeded();
     void draftChanged();
     void avatarsChanged();
+    void typingChanged();
+    void postEditFinished(const QString& key, const QString& context, bool success);
 
 private:
     void setStatus(const QString& status, bool busy = false);
@@ -109,6 +117,8 @@ private:
     void flushReadCheckpoint();
     void resetReadCheckpoint();
     void clearSidebar();
+    const BackendPost* actionablePost(const QString& key) const;
+    QString postActionContext() const;
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;
