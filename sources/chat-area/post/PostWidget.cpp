@@ -184,9 +184,10 @@ PostWidget::PostWidget(Account& account,
     , parentChatArea(chatArea)
     , presentationMode_(presentationMode)
 {
-    if (!residencyLease)
+    if (!residencyLease) {
         qFatal("PostWidget requires an owned BackendPost body");
-	ui->setupUi(this);
+    }
+    ui->setupUi(this);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero
     // for this nested row unless explicitly overridden, placing text flush

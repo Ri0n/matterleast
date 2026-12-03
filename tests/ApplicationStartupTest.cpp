@@ -606,6 +606,8 @@ private slots:
         auto* account = manager.createAccount();
         QVERIFY(account);
         auto& storage = *account->storage();
+        // Group-channel display names are normalized against the login user.
+        QVERIFY(storage.addUser(QJsonObject{{"id", "lease-user"}, {"username", "tester"}}, true));
         auto& repository = account->posts();
         const QJsonObject channelJson{{"id", "lease-channel"}, {"type", "G"}};
         auto* channel = storage.addGroupChannel(channelJson);
