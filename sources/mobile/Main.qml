@@ -198,10 +198,10 @@ ApplicationWindow {
                     readonly property bool isProfile: nodeKind === 0
                     readonly property bool isPending: nodeKind === 3
                     readonly property bool hasStatus: isAccount || isPending
-                    readonly property int state: isPending ? 1 : Number(connectionState)
-                    readonly property color stateColor: state === 2 ? "#26a566"
-                        : state === 1 || state === 5 ? "#d99621"
-                        : state === 3 || state === 4 ? "#c74f44" : MobileTheme.secondaryText
+                    readonly property int connectionStateValue: isPending ? 1 : Number(connectionState)
+                    readonly property color stateColor: connectionStateValue === 2 ? "#26a566"
+                        : connectionStateValue === 1 || connectionStateValue === 5 ? "#d99621"
+                        : connectionStateValue === 3 || connectionStateValue === 4 ? "#c74f44" : MobileTheme.secondaryText
                     implicitWidth: serversTree.width
                     implicitHeight: 56
                     Rectangle {
@@ -236,13 +236,13 @@ ApplicationWindow {
                                         radius: width / 2
                                         border.width: 1.5
                                         border.color: serverRow.stateColor
-                                        color: serverRow.state === 0 ? "transparent" : serverRow.stateColor
+                                        color: serverRow.connectionStateValue === 0 ? "transparent" : serverRow.stateColor
                                         Image {
                                             anchors.centerIn: parent
                                             width: 12
                                             height: 12
                                             source: Qt.resolvedUrl("icons/check.svg")
-                                            visible: serverRow.state === 2
+                                            visible: serverRow.connectionStateValue === 2
                                         }
                                     }
                                 }
@@ -291,12 +291,12 @@ ApplicationWindow {
                             visible: serverRow.isAccount
                             Layout.preferredWidth: 44
                             Layout.preferredHeight: 48
-                            enabled: serverRow.state === 0 || serverRow.state === 2 || serverRow.state === 3
+                            enabled: serverRow.connectionStateValue === 0 || serverRow.connectionStateValue === 2 || serverRow.connectionStateValue === 3
                             icon.source: "qrc:/sidebar-icons/menu-power.svg"
                             icon.width: 22
                             icon.height: 22
                             icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
-                            Accessible.name: serverRow.state === 2 ? qsTr("Disconnect") : qsTr("Connect")
+                            Accessible.name: serverRow.connectionStateValue === 2 ? qsTr("Disconnect") : qsTr("Connect")
                             onClicked: window.controller.toggleServerConnection(serverRow.viewId, serverRow.accountId)
                         }
                         ToolButton {

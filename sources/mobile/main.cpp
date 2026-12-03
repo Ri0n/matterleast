@@ -212,7 +212,34 @@ int main(int argc, char** argv)
                 app.exit(1);
                 return;
             }
-            QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
+            QTimer::singleShot(250, &app, [&] {
+                // Use a credential-free catalog, with the second profile active.
+                // Exercise the real shared tree and startup selection, not mocks.
+                Mattermost::WorkspaceLayout layout;
+                layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A")},
+                                   {QStringLiteral("b"), QStringLiteral("Server B")}};
+                layout.profiles = {{QStringLiteral("pa"), QStringLiteral("Profile A"), {QStringLiteral("a")}},
+                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}}};
+                layout.views = {{QStringLiteral("va"), QStringLiteral("pa"), QStringLiteral("View A"), {QStringLiteral("a")}},
+                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}}};
+                layout.activeViewId = QStringLiteral("vb");
+                if (!runtime.accounts().load(layout.toJson())) {
+                    app.exit(1);
+                    return;
+                }
+                controller.restoreWorkspaceSelection();
+                if (controller.accountId() != QStringLiteral("b")) {
+                    app.exit(1);
+                    return;
+                }
+                window->setProperty("showPreview", false);
+                controller.back();
+                if (!window->findChild<QQuickItem*>(QStringLiteral("serversPage"))) {
+                    app.exit(1);
+                    return;
+                }
+                QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
+            });
         });
         loginEdits.start(50);
         return app.exec();
