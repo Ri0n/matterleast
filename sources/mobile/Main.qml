@@ -129,35 +129,46 @@ ApplicationWindow {
     Component {
         id: loginPage
         ScrollView {
+            id: loginScroll
             contentWidth: availableWidth
+            contentHeight: loginForm.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ColumnLayout {
-                width: parent.width
+                id: loginForm
+                width: loginScroll.availableWidth
                 spacing: 12
                 Label { text: qsTr("Server URL"); Layout.leftMargin: 16; Layout.topMargin: 16 }
                 TextField {
                     id: serverField
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
+                    Layout.preferredHeight: 48
                     Layout.margins: 16
-                    text: window.controller.server
+                    Component.onCompleted: text = window.controller.server
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Username or email"); Layout.leftMargin: 16 }
                 TextField {
                     id: userField
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
+                    Layout.preferredHeight: 48
                     Layout.margins: 16
-                    text: window.controller.loginName
+                    Component.onCompleted: text = window.controller.loginName
                     inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
-                                      | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label { text: qsTr("Password"); Layout.leftMargin: 16 }
                 PasswordField {
                     id: passwordField
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 0
+                    Layout.preferredHeight: 48
                     Layout.margins: 16
                     enabled: !window.controller.busy
                 }
@@ -165,8 +176,8 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignRight
                     Layout.margins: 16
                     text: qsTr("Sign in")
-                    enabled: !window.controller.busy && serverField.text.length > 0
-                             && userField.text.length > 0 && passwordField.text.length > 0
+                    enabled: !window.controller.busy && serverField.length > 0
+                             && userField.length > 0 && passwordField.length > 0
                     onClicked: {
                         window.controller.login(serverField.text, userField.text, passwordField.text)
                         passwordField.clear()

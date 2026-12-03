@@ -9,7 +9,7 @@ TextField {
     echoMode: passwordVisible ? TextInput.Normal : TextInput.Password
     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
     rightPadding: visibilityButton.width + 8
-    implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)
+    implicitHeight: 48
     Accessible.name: qsTr("Password")
 
     onTextChanged: {
