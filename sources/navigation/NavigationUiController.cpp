@@ -1586,7 +1586,7 @@ void NavigationUiController::navigateTo(const Location& location)
 
     Backend* sourceBackend = backendForAccount(location.accountId);
     auto* account = window.navigationAccount(location.accountId);
-    if (!account || !channelTree || !canPresentAccount(*account)) {
+    if (!account || !canPresentAccount(*account)) {
         if (hasBoundView() && viewNavigationSession->allowsAccount(location.accountId)) {
             showEmptyConversation();
             recordLocation(location, nullptr);
@@ -1605,9 +1605,7 @@ void NavigationUiController::navigateTo(const Location& location)
 
     ChatArea* area = nullptr;
     if (location.rootId.isEmpty()) {
-        channelTree->openStoredChannelForAccount(
-            location.channelId, location.accountId);
-        area = currentChannelPage();
+        area = activateChannel(*account, *channel);
         if (!area || &area->getChannel() != channel) {
             return;
         }
@@ -1666,8 +1664,7 @@ void NavigationUiController::navigateTo(const Location& location)
             }
             // The cached parent needs no asynchronous network admission.
             selectContextualThreadTab(*account, location.channelId, location.rootId);
-            channelTree->openStoredChannelForAccount(location.channelId, location.accountId);
-            auto* parent = currentChannelPage();
+            auto* parent = activateChannel(*account, *channel);
             if (!parent || &parent->getChannel() != channel) {
                 pendingContextualThread.reset();
                 return;
@@ -2350,6 +2347,15 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
     docked->close();
     syncSplitterEdgeGutters();
     scheduleSessionSave();
+}
+
+ChatArea* NavigationUiController::activateChannel(Account& account, BackendChannel& channel)
+{
+    if (!mainStack || !canPresentAccount(account)) return nullptr;
+    const auto team = channelTree
+        ? channelTree->selectChannelForAccount(channel.id, account.id()) : QString();
+    return ChannelPageHost::instance(*mainStack).activate(account, channel,
+        channelTree ? channelTree->teamContextFor(channel, team) : team);
 }
 
 void NavigationUiController::presentChannel(ChatArea* area)

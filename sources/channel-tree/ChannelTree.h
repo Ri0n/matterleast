@@ -141,9 +141,8 @@ public:
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
-	// Programmatic navigation may target a valid channel that is currently
-	// outside the visible DM/GM sidebar limit. Materialize its server-category
-	// row first, then activate it through the same path as an ordinary click.
+    QString selectChannelForAccount(const QString& channelId, const QString& accountId);
+    // Stored conversations can be opened without a corresponding sidebar row.
 	void openStoredChannel(QString channelID);
     void openStoredChannelForAccount(QString channelID, const QString& accountId);
     // A realtime direct/group channel can reach Storage before the server-backed
@@ -313,7 +312,6 @@ private:
     void refreshPaletteDependentIcons();
 
     QPointer<ChannelPageHost>          _channelPages;
-    QSet<ScopedId>                        pendingChannelAdmissions;
     QPointer<AccountManager>            _accountManager;
     QMap<QString, QPointer<Account>>     _attachedAccounts;
     SidebarChannelSources _sources;

@@ -344,11 +344,6 @@ void ChannelTree::unregisterAccountBackend(const QString& accountId,
 {
     if (!_sources.contains(accountId) || (expected && _sources.backend(accountId) != expected))
         return;
-    // In-flight admission callbacks are fenced by session identity. Do not
-    // leave an admission key behind when that session is replaced.
-    for (const auto& key : pendingChannelAdmissions.values())
-        if (key.first == accountId)
-            pendingChannelAdmissions.remove(key);
     // Suspension retires only the session. Keep the same row objects and the
     // account key; a null session cannot be used for network operations.
     if (retainAccountData && accountForId(accountId)) {
@@ -594,24 +589,7 @@ void ChannelTree::setConversationSearchTerm(const QString& term)
         if (!context.model || !context.storage)
             continue;
         auto& sidebar = *context.model;
-        const bool wasSearching = sidebar.conversationSearchActive();
         sidebar.setConversationSearchTerm(term);
-
-        if (wasSearching && !sidebar.conversationSearchActive()) {
-            BackendChannel* current = nullptr;
-            if (auto* page = getCurrentPage()) {
-                if (page->account()->storage() == context.storage)
-                    current = &page->getChannel();
-            } else if (!_channelPages && currentItem()
-                       && currentItem()->data(ItemKindRole).toInt() == ChannelItemKind
-                       && currentItem()->data(ItemAccountIdRole).toString() == context.accountId) {
-                current = context.storage->getChannelById(
-                    currentItem()->data(ItemIdRole).toString());
-            }
-            if (current && (current->type == BackendChannel::directChannel
-                            || current->type == BackendChannel::groupChannel))
-                sidebar.admitStoredConversation(*current);
-        }
 
         for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
             auto* team = it.value();
@@ -912,10 +890,7 @@ void ChannelTree::activateChannelItem(SidebarTreeNode* item)
         }
     }
 
-    // A filtered DM/GM already has a selectable search row. Admitting it
-    // into the persistent sidebar here would reconcile the SidebarTreeView in
-    // the next event-loop turn, after Qt finishes the click, and can move the
-    // selected highlight to another row. Defer admission until search ends.
+    // Selecting a search result never changes the persistent category.
 
     activateConversation(item->data(ItemIdRole).toString(),
                          item->data(ItemTeamIdRole).toString(), accountId);
@@ -986,9 +961,23 @@ void ChannelTree::openChannel(QString channelID)
 
 void ChannelTree::openChannelForAccount(QString channelID, const QString& accountId)
 {
-    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1)
-        return;
+    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return;
+    const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
+    auto* account = accountForId(id);
+    if (!account || !accountVisible(id) || !account->storage()->getChannelById(channelID)) return;
+    const auto teamId = selectChannelForAccount(channelID, id);
+    activateConversation(channelID, teamId, id);
+}
+
+QString ChannelTree::selectChannelForAccount(const QString& channelID, const QString& accountId)
+{
+    if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return {};
     const ScopedId key {accountId.isEmpty() ? boundAccountId() : accountId, channelID};
+    if (!accountVisible(key.first)) return {};
+    if (sidebarDragActive) {
+        deferredChanges.openChannel(key);
+        return {};
+    }
     Backend* owner = backendForAccount(key.first);
     auto it = sidebarModel()->channelRows().constFind(key);
     SidebarTreeNode* item = nullptr;
@@ -1045,21 +1034,13 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
         }
     }
 
-    if (!item) {
-        if (hasChannelPage(key.first, channelID)) {
-            setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
-            activateConversation(channelID, {}, key.first);
-        } else {
-            qDebug() << "openChannel " << channelID << ": channel not found";
-        }
-        return;
-    }
-
-    if (currentItem() == item) {
-        activateChannelItem(item);
-    } else {
-        setCurrentItem(item);
-    }
+    // Reflect semantic navigation without triggering another activation.
+    // A missing or filtered-out row is a valid state for an open conversation.
+    if (item && isNodeHidden(item)) item = nullptr;
+    const QString teamId = item ? item->data(ItemTeamIdRole).toString() : QString();
+    const QScopedValueRollback<bool> projecting(renderingSidebar, true);
+    setCurrentItem(item, 0, item ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Clear);
+    return teamId;
 }
 
 void ChannelTree::showContextMenu (const QPoint& pos)

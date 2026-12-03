@@ -573,8 +573,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
         bool pinned;
     };
     const auto& storage = storage_;
-    if (current && &current->storage != &storage_)
-        current = nullptr;
+    Q_UNUSED(current);
     const bool searching = conversationSearchActive();
 
     // Favorites can belong to any team but must survive a DM history limit.
@@ -598,12 +597,12 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
         if (channel->type == BackendChannel::directChannel
             && storage.loginUser && channel->name == storage.loginUser->id)
             return; // Self DM has a dedicated Personal destination.
-        if (channel->delete_at != 0 && (searching || channel != current))
+        if (channel->delete_at != 0)
             return;
         const bool unread = isChannelUnread(*channel);
         const bool favorite = favorites.contains(channel->id);
         if (!searching && isDirectChannelManuallyHidden(*channel)
-            && !unread && !favorite && channel != current)
+            && !unread && !favorite)
             return;
         if (searching) {
             const BackendUser* user = channel->type == BackendChannel::directChannel
@@ -616,7 +615,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
                 return;
         }
         candidates.push_back({channel, unread,
-                              unread || favorite || channel == current});
+                              unread || favorite});
     };
 
     // Storage owns each channel once, independent of Mattermost team categories.
@@ -627,13 +626,9 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
 
     if (!searching) {
         std::stable_sort(candidates.begin(), candidates.end(),
-                         [this, current](const Candidate& a, const Candidate& b) {
+                         [this](const Candidate& a, const Candidate& b) {
             if (a.pinned != b.pinned)
                 return a.pinned;
-            if (a.channel == current && b.channel != current)
-                return true;
-            if (b.channel == current && a.channel != current)
-                return false;
             if (a.unread != b.unread)
                 return a.unread;
             return std::max({channelRecentTime(*a.channel),
@@ -667,8 +662,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
 
     QVector<Candidate> candidates;
     candidates.reserve(category.channelIds.size());
-    if (currentChannel && &currentChannel->storage != &storage_)
-        currentChannel = nullptr;
+    Q_UNUSED(currentChannel);
     const bool directs = category.type == QLatin1String("direct_messages");
     const bool searchingDirects = directs && applySearch && conversationSearchActive();
 
@@ -699,8 +693,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
         if (!conversation && (directs || (channel->team && !category.teamId.isEmpty()
             && channel->team->id != category.teamId)))
             continue;
-        if (channel->delete_at != 0
-            && (searchingDirects || channel != currentChannel)) {
+        if (channel->delete_at != 0) {
             continue;
         }
         if (searchingDirects && !matchesSearch(channel)) {
@@ -710,7 +703,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
         const bool unread = isChannelUnread(*channel);
         if (!searchingDirects && directs
             && isDirectChannelManuallyHidden(*channel)
-            && !unread && channel != currentChannel) {
+            && !unread) {
             continue;
         }
         candidates.push_back(Candidate {channelId, channel, unread});
@@ -723,13 +716,7 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
         }
 
         std::stable_sort(candidates.begin(), candidates.end(),
-                         [this, currentChannel](const Candidate& a, const Candidate& b) {
-            if (a.channel == currentChannel && b.channel != currentChannel) {
-                return true;
-            }
-            if (b.channel == currentChannel && a.channel != currentChannel) {
-                return false;
-            }
+                         [this](const Candidate& a, const Candidate& b) {
             if (a.unread != b.unread) {
                 return a.unread;
             }

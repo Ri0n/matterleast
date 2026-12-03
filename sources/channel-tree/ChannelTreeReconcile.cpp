@@ -65,9 +65,15 @@ void ChannelTree::flushDeferredSidebarReconciles()
     if (pending.mergedRefresh)
         refreshMergedConversations();
 
-    // Programmatic navigation follows structural changes, in arrival order.
-    for (const auto& channelKey : pending.channelOpens)
-        openStoredChannelForAccount(channelKey.second, channelKey.first);
+    // Navigation already happened. Only project the currently visible page.
+    if (!pending.channelOpens.isEmpty()) {
+        if (auto* page = getCurrentPage())
+            selectChannelForAccount(page->getChannel().id, page->account()->id());
+        else {
+            const auto& key = pending.channelOpens.constLast();
+            selectChannelForAccount(key.second, key.first);
+        }
+    }
 }
 
 void ChannelTree::reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
