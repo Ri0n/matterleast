@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QFileInfo>
+#include <QScopedValueRollback>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -390,9 +391,11 @@ void MobileController::bindAccount(Account* account)
                 if (!_timeline.tryRestoreViewport())
                     restoreViewportBookmark(anchor);
             });
-        connect(&account->drafts(), &DraftService::draftChanged, _accountContext,
-                [this](const QString& channel, const QString& root) {
-                    if (_channel && channelId() == channel && _rootId == root) {
+        // Catalog synchronization and delayed keychain loading can emit
+        // only draftsChanged(), without a per-conversation signal.
+        connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
+                [this] {
+                    if (_channel && !_updatingComposerDraft) {
                         refreshComposerQuote();
                         emit draftChanged();
                     }
@@ -834,6 +837,8 @@ void MobileController::closeChannel(bool flush)
     _creatingPersonal = false;
     if (flush && _account && _channel)
         _account->drafts().flushDraft(_channel->id, _rootId);
+    if (_importThread)
+        _importThread->requestInterruption();
     _quoteLease.reset();
     _quoteLoadId.clear();
     _emptyDraftQuote.clear();
@@ -1101,6 +1106,8 @@ void MobileController::activateRecoveredDraft(const QString& key)
     if (!_account || !_channel || !_account->drafts().findDraftByKey(key, entry)
         || !entry.isRecovered() || entry.channelId != channelId() || entry.rootId != _rootId)
         return;
+    if (_importThread)
+        _importThread->requestInterruption();
     _recoveryId = entry.recoveryId;
     _emptyDraftQuote.clear();
     ++_composerRevision;
@@ -1113,6 +1120,8 @@ void MobileController::finishRecoveredDraft(const QString& context)
 {
     if (context != composerContext() || _recoveryId.isEmpty())
         return;
+    if (_importThread)
+        _importThread->requestInterruption();
     _recoveryId.clear();
     _emptyDraftQuote.clear();
     ++_composerRevision;
@@ -1131,6 +1140,7 @@ void MobileController::updateComposerDraft(const DraftEntry& entry)
     _emptyDraftQuote = entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
         ? entry.replyToPostId : QString();
     auto& drafts = _account->drafts();
+    const QScopedValueRollback<bool> updating(_updatingComposerDraft, true);
     if (!entry.isRecovered()) {
         drafts.updateDraft(entry.channelId, entry.rootId, entry.message,
                            entry.replyToPostId, entry.attachmentPaths);
@@ -1162,21 +1172,77 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 
 bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
-    if (!_channel || !_account || context != composerContext())
+    if (!_channel || !_account || context != composerContext() || _importThread || urls.isEmpty())
         return false;
-    auto entry = currentDraft();
+    QStringList sources;
     for (const auto& url : urls) {
-        const QString path = url.toLocalFile();
-        const QFileInfo info(path);
-        if (!url.isLocalFile() || !info.isFile() || !info.isReadable()) {
-            setStatus(tr("This file cannot be accessed as a local attachment."));
+        if (url.isLocalFile())
+            sources.append(url.toLocalFile());
+#ifdef Q_OS_ANDROID
+        else if (url.scheme() == QLatin1String("content"))
+            sources.append(url.toString(QUrl::FullyEncoded));
+#endif
+        else {
+            setStatus(tr("Unsupported attachment location."));
             return false;
         }
-        if (!entry.attachmentPaths.contains(path))
-            entry.attachmentPaths.append(path);
     }
-    updateComposerDraft(entry);
-    setStatus({});
+    sources.removeDuplicates();
+    struct ImportResult {
+        QStringList paths;
+        QString error;
+    };
+    auto result = std::make_shared<ImportResult>();
+    // The worker owns no Account, Backend, QObject view or mutable draft.
+    // Android document providers may block while streaming their contents.
+    auto* worker = QThread::create([sources, result] {
+        const auto keepGoing = [] { return !QThread::currentThread()->isInterruptionRequested(); };
+        for (const auto& source : sources) {
+            const auto path = AttachmentUploadService::importLocalFile(source, result->error, keepGoing);
+            if (path.isEmpty())
+                break;
+            result->paths.append(path);
+        }
+        if (!keepGoing() && result->error.isEmpty())
+            result->error = tr("Attachment import cancelled.");
+        if (!result->error.isEmpty()) {
+            for (const auto& path : result->paths)
+                AttachmentUploadService::removeManagedLocalFile(path);
+            result->paths.clear();
+        }
+    });
+    _importThread = worker;
+    connect(worker, &QThread::finished, this, [this, worker, result, context] {
+        if (_importThread != worker)
+            return;
+        _importThread = nullptr;
+        if (!_channel || context != composerContext() || !result->error.isEmpty()) {
+            for (const auto& path : result->paths)
+                AttachmentUploadService::removeManagedLocalFile(path);
+            if (_channel && context == composerContext() && !result->error.isEmpty())
+                setStatus(result->error);
+        } else {
+            // Merge with the latest text/quote/attachments, not the snapshot
+            // from before the picker or copy operation started.
+            auto entry = currentDraft();
+            entry.attachmentPaths.append(result->paths);
+            updateComposerDraft(entry);
+            const auto retained = currentDraft().attachmentPaths;
+            bool accepted = true;
+            for (const auto& path : result->paths) {
+                if (!retained.contains(path)) {
+                    AttachmentUploadService::removeManagedLocalFile(path);
+                    accepted = false;
+                }
+            }
+            if (accepted)
+                setStatus({});
+        }
+        emit importingFilesChanged();
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    emit importingFilesChanged();
+    worker->start();
     return true;
 }
 
@@ -1203,7 +1269,7 @@ void MobileController::clearDraftQuote(const QString& context)
 
 bool MobileController::send(const QString& message, const QString& context)
 {
-    if (!canSend() || context != composerContext())
+    if (!canSend() || _importThread || context != composerContext())
         return false;
     const auto entry = currentDraft();
     if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())

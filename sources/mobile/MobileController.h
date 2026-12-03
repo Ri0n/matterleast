@@ -9,6 +9,7 @@
 #include <QAbstractItemModel>
 #include <QSortFilterProxyModel>
 #include <QTimer>
+#include <QThread>
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
 
@@ -50,6 +51,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
+    Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
@@ -87,6 +89,7 @@ public:
     bool busy() const { return _busy; }
     bool canSend() const;
     QVariantMap composerDraft() const;
+    bool importingFiles() const { return _importThread != nullptr; }
     Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
     Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
     Q_INVOKABLE void clearDraftQuote(const QString& context);
@@ -126,6 +129,7 @@ signals:
     void statusChanged();
     void loginSucceeded();
     void draftChanged();
+    void importingFilesChanged();
     void avatarsChanged();
     void typingChanged();
     void queueChanged();
@@ -181,6 +185,8 @@ private:
     QString _quoteLoadId;
     PostResidencyLease _quoteLease;
     quint64 _composerRevision = 0;
+    QThread* _importThread = nullptr;
+    bool _updatingComposerDraft = false;
     QTimer _readCheckpointTimer;
     quint64 _readCheckpointGeneration = 0;
     quint64 _readCheckpointSentAt = 0;

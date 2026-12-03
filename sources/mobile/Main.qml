@@ -1053,6 +1053,14 @@ ApplicationWindow {
                     ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index, modelData, conversation.draftState.context) }
                 }
             }
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: window.controller.importingFiles
+                text: qsTr("Importing files…")
+                color: MobileTheme.secondaryText
+            }
             FileDialog {
                 id: attachmentPicker
                 title: qsTr("Attach files")
@@ -1070,6 +1078,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 48
                     text: "+"
                     Accessible.name: qsTr("Attach files")
+                    enabled: !window.controller.importingFiles
                     onClicked: {
                         attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
@@ -1141,7 +1150,7 @@ ApplicationWindow {
                         radius: width / 2
                         color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
                     }
-                    enabled: window.controller.canSend
+                    enabled: window.controller.canSend && !window.controller.importingFiles
                              && (editor.text.trim().length > 0 || (conversation.draftState.attachments || []).length > 0)
                     onClicked: {
                         if (window.controller.send(editor.text, editor.loadedDestination))
