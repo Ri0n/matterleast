@@ -7,6 +7,7 @@
 #include <QModelIndex>
 #include <QUrl>
 #include <QAbstractItemModel>
+#include <QSortFilterProxyModel>
 
 #include "MobileTimelineModel.h"
 #include "backend/Account.h"
@@ -39,7 +40,7 @@ public:
     ~MobileController() override;
     QAbstractItemModel* accounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
-    QAbstractItemModel* sidebar() { return &_sidebarModel; }
+    QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
@@ -56,6 +57,8 @@ public:
     Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openChannel(const QString& id);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
+    Q_INVOKABLE void setConversationSearch(const QString& term);
+    Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
     Q_INVOKABLE QString draft() const;
     Q_INVOKABLE void saveDraft(const QString& message);
@@ -80,6 +83,7 @@ private:
     void clearSidebar();
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
+    QSortFilterProxyModel _sidebarProxy;
     SidebarChannelSources _sidebar;
     MobileTimelineModel _timeline;
     QPointer<Account> _account;

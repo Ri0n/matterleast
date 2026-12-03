@@ -208,6 +208,15 @@ ApplicationWindow {
                 text: window.controller.status
                 wrapMode: Text.WordWrap
             }
+            TextField {
+                id: conversationSearch
+                Layout.fillWidth: true
+                Layout.margins: 6
+                placeholderText: qsTr("Search conversations")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                onTextEdited: window.controller.setConversationSearch(text)
+                Component.onDestruction: window.controller.setConversationSearch("")
+            }
             TreeView {
                 id: tree
                 Layout.fillWidth: true
@@ -215,43 +224,133 @@ ApplicationWindow {
                 clip: true
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
-                property var initializedBranches: ({})
-                delegate: TreeViewDelegate {
+                property var initializedTeams: ({})
+                delegate: ItemDelegate {
                     id: entry
+                    required property int row
+                    required property int depth
+                    required property bool expanded
+                    required property bool hasChildren
                     required property var display
                     required property int kind
-                    required property var channelId
                     required property var destination
                     required property var categoryCollapsed
                     required property var teamId
                     required property var unread
                     required property var mentioned
                     required property var muted
+                    required property var userId
+                    required property var presence
+                    required property var categoryType
                     implicitWidth: tree.width
-                    implicitHeight: 48
-                    text: String(display || "") + (mentioned ? "  •" : "")
-                    font.bold: kind === 1 || kind === 2 || !!unread
-                    opacity: muted ? 0.6 : 1.0
+                    implicitHeight: kind === 1 || kind === 2 ? 42 : 46
+                    leftPadding: 8 + depth * 14
+                    rightPadding: 8
                     enabled: kind !== 5 || destination === 1
+                    contentItem: RowLayout {
+                        spacing: 8
+                        Label {
+                            visible: entry.kind === 1 || entry.kind === 2
+                            text: entry.expanded ? "▾" : "▸"
+                            color: MobileTheme.secondaryText
+                        }
+                        Label {
+                            visible: entry.kind === 2 && entry.categoryType === "favorites"
+                            text: "♥"
+                            color: MobileTheme.senderText
+                        }
+                        Item {
+                            visible: !!entry.userId
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: width / 2
+                                color: MobileTheme.avatarPlaceholder
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: String(entry.display || "?").charAt(0).toUpperCase()
+                                    color: MobileTheme.primaryText
+                                    visible: sidebarAvatar.status !== Image.Ready
+                                }
+                                Image {
+                                    id: sidebarAvatar
+                                    anchors.fill: parent
+                                    asynchronous: false
+                                    sourceSize: Qt.size(64, 64)
+                                    source: entry.userId && entry.visible
+                                        ? window.controller.avatarSource(String(entry.userId), "",
+                                                                        window.controller.avatarRevision) : ""
+                                }
+                            }
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                width: 10
+                                height: 10
+                                radius: 5
+                                border.width: 1.5
+                                border.color: MobileTheme.windowBackground
+                                color: entry.presence === "online" ? "#57c987"
+                                     : entry.presence === "away" ? "#dfb55b"
+                                     : entry.presence === "dnd" ? "#dc6b70" : "#8497a3"
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(entry.display || "")
+                            elide: Text.ElideRight
+                            font.bold: entry.kind === 1 || entry.kind === 2 || !!entry.unread
+                            color: entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                        }
+                        Rectangle {
+                            visible: !!entry.mentioned
+                            width: 9
+                            height: 9
+                            radius: 4.5
+                            color: MobileTheme.senderText
+                        }
+                    }
                     onClicked: {
-                        if (hasChildren)
-                            tree.toggleExpanded(row)
-                        else
+                        if (kind === 1 || kind === 2) {
+                            const next = !expanded
+                            if (kind === 2 && !conversationSearch.text.trim().length)
+                                window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
+                            if (next)
+                                tree.expand(row)
+                            else
+                                tree.collapse(row)
+                        } else {
                             window.controller.activateSidebar(tree.index(row, 0))
+                        }
                     }
-                    function initializeBranch() {
-                        if (!hasChildren || (kind !== 1 && kind !== 2))
+                    function synchronizeBranch() {
+                        if (!hasChildren)
                             return
-                        const key = teamId + "/" + kind + "/" + display
-                        if (tree.initializedBranches[key])
-                            return
-                        tree.initializedBranches[key] = true
-                        if (kind === 1 || !categoryCollapsed)
-                            tree.expand(row)
+                        if (kind === 1) {
+                            if (!tree.initializedTeams[teamId]) {
+                                tree.initializedTeams[teamId] = true
+                                tree.expand(row)
+                            }
+                        } else if (kind === 2) {
+                            const shouldExpand = conversationSearch.text.trim().length > 0
+                                                 || !categoryCollapsed
+                            if (shouldExpand !== expanded) {
+                                if (shouldExpand)
+                                    tree.expand(row)
+                                else
+                                    tree.collapse(row)
+                            }
+                        }
                     }
-                    onHasChildrenChanged: Qt.callLater(initializeBranch)
-                    Component.onCompleted: Qt.callLater(initializeBranch)
-                    TableView.onReused: Qt.callLater(initializeBranch)
+                    onHasChildrenChanged: Qt.callLater(synchronizeBranch)
+                    onCategoryCollapsedChanged: Qt.callLater(synchronizeBranch)
+                    Component.onCompleted: Qt.callLater(synchronizeBranch)
+                    TableView.onReused: Qt.callLater(synchronizeBranch)
+                    Connections {
+                        target: conversationSearch
+                        function onTextChanged() { Qt.callLater(entry.synchronizeBranch) }
+                    }
                 }
                 ScrollBar.vertical: ScrollBar {}
             }

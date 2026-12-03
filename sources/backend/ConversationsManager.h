@@ -137,6 +137,7 @@ public:
                         std::function<void()> errorCallback = {});
     void deleteCategory(const QString& teamId, const QString& categoryId,
                         std::function<void(bool)> callback = {});
+    void setCategoryCollapsed(const QString& teamId, const QString& categoryId, bool collapsed);
     void updateCategory(const SidebarCategory& category,
                         std::function<void(const SidebarCategory&)> callback = {},
                         std::function<void()> errorCallback = {},

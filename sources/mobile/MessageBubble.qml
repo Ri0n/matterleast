@@ -10,15 +10,15 @@ Item {
     property string author: ""
     property url avatarSource: ""
     readonly property real avatarSize: 36
-    readonly property real sideMargin: 8
-    readonly property real avatarGap: 6
+    readonly property real sideMargin: 3
+    readonly property real avatarGap: 3
     property string timestamp: ""
     property bool pending: false
     property string delivery: pending ? qsTr("Sending…") : ""
     property bool failed: false
     signal retryRequested()
     property bool showAuthor: !outgoing && author.length > 0
-    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 8
+    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6
 
     Rectangle {
         id: avatar
@@ -26,7 +26,7 @@ Item {
         height: width
         radius: width / 2
         x: root.outgoing ? root.width - width - root.sideMargin : root.sideMargin
-        y: 4
+        y: 3
         color: MobileTheme.avatarPlaceholder
         Text {
             anchors.centerIn: parent
@@ -50,7 +50,7 @@ Item {
         id: bubble
         readonly property real inset: 12
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
-        y: 4
+        y: 3
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin), root.width * 0.78,
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,

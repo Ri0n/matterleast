@@ -8,7 +8,7 @@ Rectangle {
     Image {
         anchors.fill: parent
         source: Qt.resolvedUrl("artwork/chat-pattern.svg")
-        sourceSize: Qt.size(320, 320)
+        sourceSize: Qt.size(640, 640)
         fillMode: Image.Tile
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignTop

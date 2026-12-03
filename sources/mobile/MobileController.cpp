@@ -35,6 +35,9 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
                     _manager.finishSessionRetirement(owner.data(), session.data());
             });
         });
+    _sidebarProxy.setSourceModel(&_sidebarModel);
+    _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
+    _sidebarProxy.setFilterRegularExpression(QStringLiteral("^(false|0)?$"));
     _sidebar.bindActivity(_sidebarModel);
     const auto catalogChanged = [this](const QString& accountId) {
         if (_account && _account->id() == accountId)
@@ -48,6 +51,9 @@ MobileController::MobileController(AccountManager& manager) : _manager(manager)
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::channelActivityChanged, this,
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+    connect(&_sidebar, &SidebarChannelSources::channelActivityReset, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
         [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
@@ -195,8 +201,10 @@ void MobileController::bindAccount(Account* account)
         return;
     closeChannel();
     clearSidebar();
-    if (_account)
+    if (_account) {
+        _account->conversations().setConversationSearchTerm({});
         _sidebar.detach(_account->id(), false);
+    }
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
@@ -295,9 +303,28 @@ void MobileController::refreshChannels()
     emit channelsChanged();
 }
 
+void MobileController::setConversationSearch(const QString& term)
+{
+    if (!_account)
+        return;
+    _account->conversations().setConversationSearchTerm(term);
+    scheduleChannels();
+}
+
+void MobileController::setCategoryCollapsed(const QModelIndex& index, bool collapsed)
+{
+    auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
+    if (!_account || !row || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
+        || row->data(SidebarItem::AccountIdRole).toString() != accountId())
+        return;
+    _account->conversations().setCategoryCollapsed(
+        row->data(SidebarItem::TeamIdRole).toString(),
+        row->data(SidebarItem::IdRole).toString(), collapsed);
+}
+
 void MobileController::activateSidebar(const QModelIndex& index)
 {
-    const auto* row = _sidebarModel.node(index);
+    const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
     if (!_account || !row || row->data(SidebarItem::AccountIdRole).toString() != accountId())
         return;
     const int kind = row->data(SidebarItem::KindRole).toInt();
