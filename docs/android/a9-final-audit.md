@@ -34,7 +34,7 @@ No local Qt build, ASan/UBSan run, device test, full include/call-site inventory
 
 - [ ] A9.1 Explicit retirement participation and autonomous runtime completion. Implementation in #469; register one lifetime-bound composition-root participant, observers do not count, and use queued completion for absent/destroyed participants. Extend existing integration scenarios rather than create another fixture. CI pending.
 - [ ] A9.2 Desktop/optional graphics API cleanup (PluginManager, Account avatars).
-- [ ] A9.3 Build gates: credential-enabled headless, desktop no-QML/Quick discovery and link/package audit; local model source ownership and nonduplicated production test linkage.
+- [ ] A9.3 Build gates: credential-enabled headless, desktop no-QML/Quick discovery and link/package audit; local model source ownership and nonduplicated production test linkage. First implementation in #469: local model CMake ownership, production archive linkage for 14 existing tests, expanded model ELF checks, keychain-enabled runtime link/smoke, Linux and Windows desktop link/deployment checks. The deterministic post-cache-service fixture intentionally retains its no-keychain implementation until an explicit test credential seam exists. CI pending.
 - [ ] A9.4 Encoded avatar byte budget, eviction/reacquisition and tests.
 - [ ] A9.5 Separate #462 post lifetime contract and targeted regression/sanitizer coverage; no duplicate canonical post store.
 - [ ] A9.6 Record CI results, #460 desktop acceptance and outstanding platform/performance limitations before B1. AI feature extraction and further sidebar orchestration are deferred until a second consumer needs them.

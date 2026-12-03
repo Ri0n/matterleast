@@ -26,12 +26,12 @@ jobs:
           - os: ubuntu-22.04
             qt: 5
             qt-package: qtbase5-dev
-            runtime-packages: libqt5websockets5-dev libqt5sql5-sqlite
+            runtime-packages: libqt5websockets5-dev libqt5sql5-sqlite qtkeychain-qt5-dev
             prefer-qt6: "OFF"
           - os: ubuntu-24.04
             qt: 6
             qt-package: qt6-base-dev
-            runtime-packages: qt6-websockets-dev libqt6sql6-sqlite
+            runtime-packages: qt6-websockets-dev libqt6sql6-sqlite qtkeychain-qt6-dev
             prefer-qt6: "ON"
     steps:
       - uses: actions/checkout@v4
@@ -56,12 +56,12 @@ jobs:
           set -euo pipefail
           unset DISPLAY WAYLAND_DISPLAY
           export QT_QPA_PLATFORM=not-a-platform
-          for exe in view-navigation-session workspace-tree-model account-list-model workspace-layout workspace-account-catalog navigation-tabs-model ml-options; do
-            deps=$(ldd "build-headless/tests/$exe-test")
+          for exe in build-headless/tests/*-test; do
+            deps=$(ldd "$exe")
             echo "$deps"
             grep -q "libQt${{ matrix.qt }}Core" <<< "$deps"
             if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
-              echo "::error::GUI dependency in $exe-test"
+              echo "::error::GUI dependency in $exe"
               exit 1
             fi
           done
@@ -96,6 +96,24 @@ jobs:
             fi
           done
           ctest --test-dir build-runtime --output-on-failure -L headless-runtime
+      - name: Verify production runtime with platform keychain linked
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reuse the compiled dependency tree; only the runtime feature flags change.
+          cmake -S . -B build-runtime \
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
+          cmake --build build-runtime --target application-startup-test --parallel 4
+          unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
+          deps=$(ldd build-runtime/tests/runtime/application-startup-test)
+          echo "$deps"
+          grep -qi keychain <<< "$deps"
+          if grep -Eq 'libQt[56](Gui|Widgets|Qml|Quick)' <<< "$deps"; then
+            echo "::error::GUI dependency in credential-enabled runtime"
+            exit 1
+          fi
+          # This scenario constructs the real runtime without touching a user keyring.
+          build-runtime/tests/runtime/application-startup-test runtimeOwnsServicesAndPreservesPluginLookup
 
   dependency-lock:
     name: QCA and QtKeychain dependency lock
@@ -164,9 +182,16 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON \
             -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
             "-DMATTERLEAST_DEBIAN_EXTRA_DEPENDS=libqt6svg6, qt6-svg-plugins"
           cmake --build build --parallel 4
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
           ctest --test-dir build --output-on-failure
           cpack --config build/CPackConfig.cmake -G DEB -B package
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
@@ -180,6 +205,10 @@ jobs:
           bash scripts/check-linux-package-layout.sh deb "$deb" build
           test "$(dpkg-deb -f "$deb" Version)" = "$version"
           depends=$(dpkg-deb -f "$deb" Depends)
+          if grep -Eqi 'libqt[56](qml|quick)' <<< "$depends"; then
+            echo "::error::Desktop package depends on QML or Quick"
+            exit 1
+          fi
           [[ "$depends" == *"libqt6multimedia6"* ]] || {
             echo "::error::Debian 13 DEB does not depend on Qt 6 Multimedia"
             exit 1
@@ -238,6 +267,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
           -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
           -DBUILD_MULTIMEDIA=ON
           -DBUILD_TESTING=ON
@@ -246,6 +276,17 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
 
       - name: Unit tests
         id: unit_tests
@@ -295,6 +336,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DQT_6=OFF
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Quick=ON
           -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
           -DBUILD_MULTIMEDIA=ON
           -DMATTERLEAST_ENABLE_AI=ON
@@ -303,6 +345,17 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
@@ -363,6 +416,7 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
           -DMATTERLEAST_USE_KEYCHAIN=ON
           -DMATTERLEAST_INSTALL_ID="$env:MATTERLEAST_CI_BUILD_ID"
           -DBUILD_TESTING=ON
@@ -553,6 +607,274 @@ jobs:
           $exe = Join-Path $runtime "bin/matterleast.exe"
           $imports = & dumpbin.exe /DEPENDENTS "$exe" | Out-String
           if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          if ($imports -match '(?im)^\s*Qt6(?:Qml|Quick)[\w.-]*\.dll\s*
+          if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
+            throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
+          }
+
+          # The update ZIP contract requires exactly one MatterLeast/
+          # root, not the CI-only stage/ name. Match packages.yml verbatim.
+          $portable = Join-Path $env:RUNNER_TEMP "MatterLeast"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          Copy-Item (Join-Path (Resolve-Path stage) "*") $portable -Recurse -Force
+          New-Item -ItemType Directory -Force package | Out-Null
+          $zip = "package/matterleast-$version-windows-x64-portable.zip"
+          Compress-Archive -Path $portable -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "Portable archive not created" }
+          # Catch incompatible directory layouts before publishing an artifact
+          # that the updater's ZIP safety audit would necessarily reject.
+          $contents = @(tar -tf $zip)
+          if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate ZIP contents" }
+          foreach ($entry in @(
+              "MatterLeast/MatterLeastLauncher.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/matterleast.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/MatterLeastUpdater.exe")) {
+            if ($contents -notcontains $entry) {
+              throw "Update ZIP is missing required entry $entry"
+            }
+          }
+          if ($contents | Where-Object { $_ -notmatch '^MatterLeast/' }) {
+            throw "Update ZIP must contain only paths below MatterLeast/"
+          }
+
+      - name: Package and inspect per-user NSIS installer on Windows
+        shell: pwsh
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          $makensis = Join-Path $nsisDir "makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $makensis)) {
+              throw "NSIS is unavailable for installer contract testing"
+            }
+          }
+          $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:PATH = "$nsisDir;$env:PATH"
+          cpack --config build/CPackConfig.cmake -G NSIS -B package
+          if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
+          $nsi = Get-ChildItem package -Filter project.nsi -Recurse -File |
+            Select-Object -First 1
+          if (-not $nsi) { throw "Generated NSIS project.nsi not found" }
+          $body = Get-Content -LiteralPath $nsi.FullName -Raw
+          foreach ($line in @(
+            'InstallDir "$LOCALAPPDATA\Programs\MatterLeast"',
+            'RequestExecutionLevel user',
+            'SetShellVarContext current')) {
+            if (-not $body.Contains($line)) {
+              throw "NSIS install script missing per-user contract: $line"
+            }
+          }
+          if (-not ($body -match 'Section\s+/o\s+"Development"')) {
+            throw "Development component must be unchecked by default in NSIS"
+          }
+          if ($body.Contains('StrCpy $INSTDIR "$DOCUMENTS') -or
+              $body.Contains('SetShellVarContext all') -or
+              $body.Contains('RequestExecutionLevel admin')) {
+            throw "NSIS installer would use Documents, all-users shortcuts, or require elevation"
+          }
+          if (-not (Get-ChildItem package -File -Filter "*.exe" |
+                Select-Object -First 1)) { throw "NSIS installer missing" }
+
+      - name: Upload installer for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-installer-pr
+          path: package/*.exe
+          if-no-files-found: error
+
+      - name: Upload portable ZIP for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-portable
+          path: package/matterleast-*-windows-x64-portable.zip
+          if-no-files-found: error
+
+  signed-plugins:
+    name: RSA/SHA256 signed plugins + updates / ${{ matrix.qca }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        qca: [system-qca2, bundled-qca3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare version
+        uses: ./.github/actions/prepare-version
+        with:
+          version: ""
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build qt6-base-dev qt6-svg-dev \
+            qt6-websockets-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libssl-dev openssl libhunspell-dev pkg-config
+      - name: Configure ephemeral corporate signing policy
+        shell: bash
+        env:
+          QCA_BUNDLED: ${{ matrix.qca == 'bundled-qca3' && 'ON' || 'OFF' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/matterleast-signing"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+            -out "$RUNNER_TEMP/matterleast-signing/private.pem"
+          openssl pkey -in "$RUNNER_TEMP/matterleast-signing/private.pem" \
+            -pubout -out "$RUNNER_TEMP/matterleast-signing/public.pem"
+          cmake -S . -B build-trusted -G Ninja -DQT_6=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=OFF \
+            -DBUILD_TESTING=ON -DMATTERLEAST_BUNDLED_QCA="$QCA_BUNDLED" -DWARNINGS_AS_ERRORS=ON \
+            -DMATTERLEAST_PLUGIN_VERIFY_KEY_FILE="$RUNNER_TEMP/matterleast-signing/public.pem" \
+            -DMATTERLEAST_PLUGIN_SIGNING_KEY_FILE="$RUNNER_TEMP/matterleast-signing/private.pem" \
+            '-DMATTERLEAST_UPDATE_MANIFEST_URL=https://updates.example.test/{channel}/windows-x64.json'
+      - name: Verify signed plugins and update manifests (QCA RSA/SHA256)
+        run: |
+          set -euo pipefail
+          printf '%s\n' '{"schema":1,"channel":"stable","platform":"windows-x64"}' \
+            > "$RUNNER_TEMP/matterleast-signing/windows-x64.json"
+          bash scripts/sign-update-manifest.sh \
+            "$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            "$RUNNER_TEMP/matterleast-signing/private.pem"
+          cmake --build build-trusted \
+            --target trusted-plugin-load-test update-trust-policy-test --parallel 4
+          MATTERLEAST_SIGNED_UPDATE_TEST_PATH="$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            ctest --test-dir build-trusted \
+              -R '^(trusted-plugin-load-test|update-trust-policy-test)$' \
+              --output-on-failure
+) {
+            throw "Desktop executable imports QML or Quick"
+          }
+          if (Get-ChildItem $runtime -Recurse -File | Where-Object { $_.Name -match '^Qt6(?:Qml|Quick).*\.dll
+          if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
+            throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
+          }
+
+          # The update ZIP contract requires exactly one MatterLeast/
+          # root, not the CI-only stage/ name. Match packages.yml verbatim.
+          $portable = Join-Path $env:RUNNER_TEMP "MatterLeast"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          Copy-Item (Join-Path (Resolve-Path stage) "*") $portable -Recurse -Force
+          New-Item -ItemType Directory -Force package | Out-Null
+          $zip = "package/matterleast-$version-windows-x64-portable.zip"
+          Compress-Archive -Path $portable -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "Portable archive not created" }
+          # Catch incompatible directory layouts before publishing an artifact
+          # that the updater's ZIP safety audit would necessarily reject.
+          $contents = @(tar -tf $zip)
+          if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate ZIP contents" }
+          foreach ($entry in @(
+              "MatterLeast/MatterLeastLauncher.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/matterleast.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/MatterLeastUpdater.exe")) {
+            if ($contents -notcontains $entry) {
+              throw "Update ZIP is missing required entry $entry"
+            }
+          }
+          if ($contents | Where-Object { $_ -notmatch '^MatterLeast/' }) {
+            throw "Update ZIP must contain only paths below MatterLeast/"
+          }
+
+      - name: Package and inspect per-user NSIS installer on Windows
+        shell: pwsh
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          $makensis = Join-Path $nsisDir "makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $makensis)) {
+              throw "NSIS is unavailable for installer contract testing"
+            }
+          }
+          $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:PATH = "$nsisDir;$env:PATH"
+          cpack --config build/CPackConfig.cmake -G NSIS -B package
+          if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
+          $nsi = Get-ChildItem package -Filter project.nsi -Recurse -File |
+            Select-Object -First 1
+          if (-not $nsi) { throw "Generated NSIS project.nsi not found" }
+          $body = Get-Content -LiteralPath $nsi.FullName -Raw
+          foreach ($line in @(
+            'InstallDir "$LOCALAPPDATA\Programs\MatterLeast"',
+            'RequestExecutionLevel user',
+            'SetShellVarContext current')) {
+            if (-not $body.Contains($line)) {
+              throw "NSIS install script missing per-user contract: $line"
+            }
+          }
+          if (-not ($body -match 'Section\s+/o\s+"Development"')) {
+            throw "Development component must be unchecked by default in NSIS"
+          }
+          if ($body.Contains('StrCpy $INSTDIR "$DOCUMENTS') -or
+              $body.Contains('SetShellVarContext all') -or
+              $body.Contains('RequestExecutionLevel admin')) {
+            throw "NSIS installer would use Documents, all-users shortcuts, or require elevation"
+          }
+          if (-not (Get-ChildItem package -File -Filter "*.exe" |
+                Select-Object -First 1)) { throw "NSIS installer missing" }
+
+      - name: Upload installer for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-installer-pr
+          path: package/*.exe
+          if-no-files-found: error
+
+      - name: Upload portable ZIP for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-portable
+          path: package/matterleast-*-windows-x64-portable.zip
+          if-no-files-found: error
+
+  signed-plugins:
+    name: RSA/SHA256 signed plugins + updates / ${{ matrix.qca }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        qca: [system-qca2, bundled-qca3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare version
+        uses: ./.github/actions/prepare-version
+        with:
+          version: ""
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build qt6-base-dev qt6-svg-dev \
+            qt6-websockets-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libssl-dev openssl libhunspell-dev pkg-config
+      - name: Configure ephemeral corporate signing policy
+        shell: bash
+        env:
+          QCA_BUNDLED: ${{ matrix.qca == 'bundled-qca3' && 'ON' || 'OFF' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/matterleast-signing"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+            -out "$RUNNER_TEMP/matterleast-signing/private.pem"
+          openssl pkey -in "$RUNNER_TEMP/matterleast-signing/private.pem" \
+            -pubout -out "$RUNNER_TEMP/matterleast-signing/public.pem"
+          cmake -S . -B build-trusted -G Ninja -DQT_6=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=OFF \
+            -DBUILD_TESTING=ON -DMATTERLEAST_BUNDLED_QCA="$QCA_BUNDLED" -DWARNINGS_AS_ERRORS=ON \
+            -DMATTERLEAST_PLUGIN_VERIFY_KEY_FILE="$RUNNER_TEMP/matterleast-signing/public.pem" \
+            -DMATTERLEAST_PLUGIN_SIGNING_KEY_FILE="$RUNNER_TEMP/matterleast-signing/private.pem" \
+            '-DMATTERLEAST_UPDATE_MANIFEST_URL=https://updates.example.test/{channel}/windows-x64.json'
+      - name: Verify signed plugins and update manifests (QCA RSA/SHA256)
+        run: |
+          set -euo pipefail
+          printf '%s\n' '{"schema":1,"channel":"stable","platform":"windows-x64"}' \
+            > "$RUNNER_TEMP/matterleast-signing/windows-x64.json"
+          bash scripts/sign-update-manifest.sh \
+            "$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            "$RUNNER_TEMP/matterleast-signing/private.pem"
+          cmake --build build-trusted \
+            --target trusted-plugin-load-test update-trust-policy-test --parallel 4
+          MATTERLEAST_SIGNED_UPDATE_TEST_PATH="$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            ctest --test-dir build-trusted \
+              -R '^(trusted-plugin-load-test|update-trust-policy-test)$' \
+              --output-on-failure
+ }) {
+            throw "Desktop deployment includes QML or Quick libraries"
+          }
           if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
             throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
           }

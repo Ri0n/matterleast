@@ -166,6 +166,16 @@ endif()
 
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core REQUIRED)
 include(cmake/MatterLeastModels.cmake)
+if(NOT MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
+    add_library(matterleast-core STATIC)
+    if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+        add_library(matterleast-widgets OBJECT)
+    endif()
+endif()
+# These directories own the model subset and, when requested, runtime/UI sources.
+foreach(subsystem IN ITEMS backend channel-tree migrations navigation long-list workspaces)
+    add_subdirectory(sources/${subsystem})
+endforeach()
 add_subdirectory(sources/options)
 
 if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
@@ -466,7 +476,6 @@ add_subdirectory(plugins)
 
 # Real shared runtime. Each subsystem declares its own source ownership.
 # The desktop target consumes this exact library, not a second compilation.
-add_library(matterleast-core STATIC)
 set_target_properties(matterleast-core PROPERTIES AUTOUIC OFF AUTORCC OFF)
 target_include_directories(matterleast-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/sources")
 target_include_directories(matterleast-core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -491,11 +500,7 @@ endif()
 if(MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_TRUSTED_PLUGINS_ONLY)
 endif()
-if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
-    add_library(matterleast-widgets OBJECT)
-endif()
-foreach(subsystem IN ITEMS backend application config crypto migrations navigation
-        chat-area channel-tree notifications plugins reactions)
+foreach(subsystem IN ITEMS application config crypto chat-area notifications plugins reactions)
     add_subdirectory(sources/${subsystem})
 endforeach()
 
