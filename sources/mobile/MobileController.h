@@ -16,6 +16,7 @@
 
 #include "MobileTimelineModel.h"
 #include "MobileCollectionModel.h"
+#include "MobileDirectoryModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -36,6 +37,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
     Q_PROPERTY(QAbstractItemModel* collection READ collection CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* directory READ directory CONSTANT)
     Q_PROPERTY(QAbstractItemModel* queue READ queue CONSTANT)
     Q_PROPERTY(int queueMode READ queueMode NOTIFY queueChanged)
     Q_PROPERTY(bool unreadFollowing READ unreadFollowing NOTIFY queueChanged)
@@ -77,6 +79,10 @@ public:
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     QAbstractItemModel* collection() { return &_collection; }
+    QAbstractItemModel* directory() { return &_directory; }
+    Q_INVOKABLE QVariantList directoryTeams() const;
+    Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
+    Q_INVOKABLE void openMemberDirectory();
     QAbstractItemModel* queue() { return &_queueModel; }
     int queueMode() const { return _queueMode; }
     bool unreadFollowing() const { return _unreadFilters.following; }
@@ -223,6 +229,7 @@ private:
     QString _conversationSearch;
     MobileTimelineModel _timeline;
     MobileCollectionModel _collection;
+    MobileDirectoryModel _directory;
     SidebarTreeModel _queueModel;
     SidebarQueueSources _queueSources;
     UnreadViewFilters _unreadFilters;

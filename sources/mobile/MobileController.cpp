@@ -102,6 +102,10 @@ MobileController::MobileController(AccountManager& manager)
             send(currentDraft().message, context);
     });
     _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
+    connect(&_directory, &MobileDirectoryModel::channelSelected, this, [this](const QString& account, const QString& channel) {
+        _directory.clear();
+        if (bindVisibleAccount(account)) openChannel(channel);
+    });
     _readCheckpointTimer.setSingleShot(true);
     _readCheckpointTimer.setInterval(1000);
     connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
@@ -835,6 +839,40 @@ void MobileController::activateSidebar(const QModelIndex& index)
         });
 }
 
+QVariantList MobileController::directoryTeams() const
+{
+    QVariantList rows;
+    for (const auto& id : _visibleAccountIds) {
+        const auto* account = _manager.account(id);
+        if (!account || !account->backend() || _manager.isRetiring(account->backend()))
+            continue;
+        for (const auto& entry : account->storage()->teams) {
+            const auto& team = entry.second;
+            if (team.delete_at) continue;
+            const auto label = _visibleAccountIds.size() > 1 && account->record()
+                ? account->record()->name + QStringLiteral(" · ") + team.display_name
+                : team.display_name;
+            rows.append(QVariantMap{{"account", id}, {"team", team.id}, {"label", label}});
+        }
+    }
+    return rows;
+}
+
+void MobileController::openPublicDirectory(const QString& account, const QString& team)
+{
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (!owner || !owner->backend() || _manager.isRetiring(owner->backend())) return;
+    auto* target = owner->storage()->getTeamById(team);
+    if (target && !target->delete_at)
+        _directory.openChannels(*owner, *target);
+}
+
+void MobileController::openMemberDirectory()
+{
+    if (canSend() && _channel)
+        _directory.openMembers(*_account, *_channel);
+}
+
 void MobileController::openChannel(const QString& id)
 {
     cancelReferenceNavigation();
@@ -1135,6 +1173,7 @@ void MobileController::flushReadCheckpoint()
 
 void MobileController::closeChannel(bool flush)
 {
+    _directory.clear();
     cancelReferenceNavigation();
     cancelVoice();
     resetThreadFollow();

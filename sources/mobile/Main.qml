@@ -52,6 +52,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    DirectoryPopup {
+        id: directoryPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = directoryPopup
+        onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
+    }
     MediaGallery {
         id: gallery
         parent: Overlay.overlay
@@ -223,6 +230,12 @@ ApplicationWindow {
                             color: parent.highlighted || parent.down
                                 ? MobileTheme.headerBackground : "transparent"
                         }
+                    }
+                    MenuItem {
+                        height: 48
+                        text: qsTr("Members")
+                        enabled: window.controller.canSend
+                        onTriggered: directoryPopup.showMembers()
                     }
                     MenuItem {
                         visible: !window.controller.rootId.length
@@ -665,6 +678,14 @@ ApplicationWindow {
                 visible: window.controller.queueMode === 0
                 text: qsTr("Search messages")
                 onClicked: window.controller.openCollection(4)
+            }
+            Button {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: window.controller.queueMode === 0
+                text: qsTr("Browse public channels")
+                onClicked: directoryPopup.chooseTeam()
             }
             TextField {
                 id: conversationSearch
