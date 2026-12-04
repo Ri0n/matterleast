@@ -65,6 +65,10 @@ ApplicationWindow {
         Connections {
             target: window.controller
             function onChannelChanged() { if (gallery.visible) gallery.close() }
+            function onAccountChanged() {
+                if (gallery.visible && gallery.service !== window.controller.attachmentService)
+                    gallery.close()
+            }
         }
     }
     AttachmentFilePopup {

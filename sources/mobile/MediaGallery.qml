@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import QtMultimedia
 
 Popup {
@@ -10,6 +11,8 @@ Popup {
     signal saveRequested(var file)
     property var files: []
     readonly property int currentIndex: pages.currentIndex
+    readonly property var currentTransfer: pages.currentItem ? pages.currentItem.transfer : null
+    property string feedback: ""
     x: 0
     y: 0
     width: parent ? parent.width : 0
@@ -29,7 +32,7 @@ Popup {
     }
     function previous() { if (pages.currentIndex > 0) pages.decrementCurrentIndex() }
     function next() { if (pages.currentIndex + 1 < files.length) pages.incrementCurrentIndex() }
-    onClosed: { files = []; service = null }
+    onClosed: { saveDialog.close(); files = []; service = null; feedback = "" }
 
     contentItem: Item {
         Keys.onLeftPressed: gallery.previous()
@@ -47,7 +50,9 @@ Popup {
                     id: page
                     required property int index
                     readonly property var file: gallery.files[index]
+                    readonly property var transfer: pageLoader.item ? pageLoader.item.transferSource : null
                     Loader {
+                        id: pageLoader
                         anchors.fill: parent
                         // No hidden video player or downloads on other pages.
                         active: gallery.visible && page.SwipeView.isCurrentItem && !!page.file
@@ -56,6 +61,7 @@ Popup {
                     Component {
                         id: imagePage
                         Item {
+                            property var transferSource: null
                             MobileAttachmentImage {
                                 id: fullImage
                                 anchors.fill: parent
@@ -75,12 +81,14 @@ Popup {
                     Component {
                         id: videoPage
                         Item {
+                            property alias transferSource: videoSource
                             MobileFileSource {
                                 id: videoSource
                                 service: gallery.service
                                 fileId: page.file ? page.file.id : ""
                                 fileName: page.file ? page.file.name : ""
                                 fileSize: page.file && page.file.size !== undefined ? page.file.size : -1
+                                onSaved: function(error) { gallery.feedback = error || qsTr("Attachment saved") }
                             }
                             MediaPlayer {
                                 id: player
@@ -168,7 +176,18 @@ Popup {
             text: "↓"
             Accessible.name: qsTr("Save attachment")
             enabled: !!gallery.files[pages.currentIndex]
-            onClicked: gallery.saveRequested(gallery.files[pages.currentIndex])
+                && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0
+                    && !gallery.currentTransfer.loading && !gallery.currentTransfer.saving))
+            onClicked: {
+                if (!gallery.currentTransfer) {
+                    gallery.saveRequested(gallery.files[pages.currentIndex])
+                    return
+                }
+                saveDialog.transfer = gallery.currentTransfer
+                saveDialog.originalSource = String(gallery.currentTransfer.source)
+                saveDialog.selectedFile = gallery.currentTransfer.suggestedSaveUrl()
+                saveDialog.open()
+            }
         }
         ToolButton {
             id: previousButton
@@ -179,6 +198,34 @@ Popup {
             enabled: pages.currentIndex > 0
             Accessible.name: qsTr("Previous attachment")
             onClicked: gallery.previous()
+        }
+        FileDialog {
+            id: saveDialog
+            title: qsTr("Save attachment")
+            fileMode: FileDialog.SaveFile
+            property var transfer: null
+            property string originalSource: ""
+            onAccepted: {
+                if (gallery.opened && transfer && gallery.currentTransfer === transfer
+                    && String(transfer.source) === originalSource) {
+                    if (!transfer.saveAs(selectedFile))
+                        gallery.feedback = qsTr("Cannot save to this destination.")
+                }
+                transfer = null
+            }
+            onRejected: transfer = null
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 62
+            width: Math.max(0, parent.width - 32)
+            text: gallery.feedback
+            visible: text.length > 0
+            color: "white"
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
         }
         ToolButton {
             id: nextButton

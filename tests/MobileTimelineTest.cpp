@@ -155,7 +155,10 @@ private slots:
         QCOMPARE(media[1].toMap().value("id").toString(), QStringLiteral("video"));
         QVERIFY(media[1].toMap().value("video").toBool());
         QVERIFY(!media[2].toMap().value("allowOriginal").toBool());
-        QVERIFY(payload.value("message").toString().contains(QStringLiteral("[Attachments]")));
+        QCOMPARE(payload.value("message").toString(), QStringLiteral("0"));
+        const auto files = payload.value("attachments").toList();
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().toMap().value("id").toString(), QStringLiteral("other"));
     }
 
     void boundedTailAndStickyMeasurement()

@@ -77,6 +77,7 @@ void MobileFileSource::reset()
     _source = QUrl();
     _directory.reset();
     _loading = false;
+    _saving = false;
     _progress = 0;
     _error.clear();
     emit changed();
@@ -165,6 +166,7 @@ bool MobileFileSource::saveAs(const QUrl& destination)
         return false;
     const QString sourcePath = _source.toLocalFile();
     const auto generation = _service->dataGeneration();
+    const auto viewGeneration = _generation;
     const auto id = _id;
     const QPointer<AttachmentService> owner(_service);
     const auto directory = _directory; // Retain the private source through the explicit export.
@@ -197,7 +199,9 @@ bool MobileFileSource::saveAs(const QUrl& destination)
         if (owner && !provider && error->isEmpty() && owner->dataGeneration() == generation)
             owner->rememberLocalFile(id, targetPath);
     });
-    connect(worker, &QThread::finished, this, [this, error] {
+    connect(worker, &QThread::finished, this, [this, error, viewGeneration] {
+        if (_generation != viewGeneration)
+            return;
         _saving = false;
         emit changed();
         emit saved(*error);

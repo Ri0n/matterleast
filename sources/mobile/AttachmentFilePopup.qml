@@ -22,7 +22,7 @@ Popup {
         feedback = ""
         open()
     }
-    onClosed: { file = ({}); service = null }
+    onClosed: { saveDialog.close(); file = ({}); service = null }
     contentItem: ColumnLayout {
         spacing: 10
         MobileFileSource {
@@ -72,6 +72,9 @@ Popup {
                 text: transfer.saving ? qsTr("Saving…") : qsTr("Save")
                 enabled: String(transfer.source).length > 0 && !transfer.loading && !transfer.saving
                 onClicked: {
+                    saveDialog.originalId = transfer.fileId
+                    saveDialog.originalSource = String(transfer.source)
+                    saveDialog.originalOwner = popup.service
                     saveDialog.selectedFile = transfer.suggestedSaveUrl()
                     saveDialog.open()
                 }
@@ -81,7 +84,16 @@ Popup {
             id: saveDialog
             title: qsTr("Save attachment")
             fileMode: FileDialog.SaveFile
-            onAccepted: if (!transfer.saveAs(selectedFile)) popup.feedback = qsTr("Cannot save to this destination.")
+            property string originalId: ""
+            property string originalSource: ""
+            property var originalOwner: null
+            onAccepted: {
+                if (popup.opened && originalId === transfer.fileId && originalOwner === popup.service
+                    && originalSource === String(transfer.source) && !transfer.saveAs(selectedFile))
+                    popup.feedback = qsTr("Cannot save to this destination.")
+                originalOwner = null
+            }
+            onRejected: originalOwner = null
         }
     }
 }
