@@ -1850,14 +1850,14 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
 }
 
 void Backend::sendPostAction(const BackendPost& post, const QString& action,
-                             const QString& teamContextId, StatusUpdateResult callback)
+                             const QString& teamContextId, StatusUpdateResult callback, const QString& requestContext)
 {
     const QString channelId = post.channel_id;
     const auto* channel = storage.getChannelById(channelId);
     const QString teamId = channel && channel->team ? channel->team->id : teamContextId;
     NetworkRequest request(_networkSession, "posts/" + post.id + "/actions/" + action);
     const QPointer<Backend> session(this);
-    httpConnector.post(request, QByteArray(), HttpResponseCallback([session, channelId, teamId, callback](
+    httpConnector.post(request, QByteArray(), HttpResponseCallback([session, channelId, teamId, callback, requestContext](
         const QJsonDocument& doc, const QNetworkReply& reply) {
         const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const bool success = session && !session->_networkSession.retired()
@@ -1865,7 +1865,7 @@ void Backend::sendPostAction(const BackendPost& post, const QString& action,
         if (success && doc.object().value("status").toString() == QLatin1String("OK")) {
             const auto trigger = doc.object().value("trigger_id").toString();
             if (!trigger.isEmpty())
-                session->serverDialogsMap.addEvent(trigger, channelId, teamId);
+                session->serverDialogsMap.addEvent(trigger, channelId, teamId, requestContext);
         }
         if (callback)
             callback(success, success || reply.error() == QNetworkReply::OperationCanceledError

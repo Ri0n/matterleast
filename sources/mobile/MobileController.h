@@ -60,6 +60,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString conversationNotice READ conversationNotice NOTIFY conversationNoticeChanged)
+    Q_PROPERTY(quint64 postActionRevision READ postActionRevision NOTIFY postActionsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
@@ -134,6 +136,10 @@ public:
     QString server() const;
     QString loginName() const;
     QString status() const { return _status; }
+    QString conversationNotice() const { return _conversationNotice; }
+    quint64 postActionRevision() const { return _postActionRevision; }
+    Q_INVOKABLE bool postActionPending(const QString& key, quint64 revision) const;
+    Q_INVOKABLE QVariantMap pollDefinition(const QString& key, const QString& context) const;
     bool busy() const { return _busy; }
     bool canSend() const;
     QVariantMap composerDraft() const;
@@ -239,6 +245,11 @@ signals:
     void channelChanged();
     void channelsChanged();
     void statusChanged();
+    void conversationNoticeChanged();
+    void postActionsChanged();
+    void pollDefinitionChanged();
+    void pollActionFinished(const QString& key, const QString& context, const QString& request,
+                            bool success, bool management, const QString& error);
     void notificationChanged();
     void loginSucceeded();
     void draftChanged();
@@ -277,6 +288,10 @@ private:
     void bindAccount(Account* account);
     void bindServerUi();
     void invalidateServerDialog();
+    QString serverActionContext() const;
+    void setConversationNotice(const QString& message);
+    void clearConversationNotice();
+    void clearPostActions();
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
     void scheduleQueueRefresh();
@@ -328,6 +343,11 @@ private:
     QString _collectionDraftRoot;
     QString _collectionRecoveredKey;
     QPointer<Backend> _serverUiSession;
+    quint64 _serverActionEpoch = 0;
+    quint64 _postActionRevision = 0;
+    QSet<QString> _pendingPostActions;
+    QString _conversationNotice;
+    QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
     QString _serverDialogToken;
     QString _serverDialogUrl;

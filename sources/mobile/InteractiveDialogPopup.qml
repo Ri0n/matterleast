@@ -10,6 +10,10 @@ Popup {
     property var definition: ({})
     property bool busy: false
     property string error: ""
+    function defaultText(field) {
+        const value = field.default
+        return value === undefined || value === null ? "" : String(value)
+    }
     function supported(field) {
         return ["text", "textarea", "bool", "radio", "date", "datetime"].includes(field.type)
             || (field.type === "select" && !field.data_source)
@@ -121,7 +125,7 @@ Popup {
                         TextField {
                             readonly property var fieldValue: text
                             text: {
-                                const value = String(field.modelData.default || "")
+                                const value = popup.defaultText(field.modelData)
                                 if (field.modelData.type === "datetime" && value.length) {
                                     const date = new Date(value)
                                     return isNaN(date.getTime()) ? "" : Qt.formatDateTime(date, "yyyy-MM-dd HH:mm")
@@ -140,7 +144,7 @@ Popup {
                         id: textareaField
                         TextArea {
                             readonly property var fieldValue: text
-                            text: String(field.modelData.default || "")
+                            text: popup.defaultText(field.modelData)
                             placeholderText: String(field.modelData.placeholder || "")
                             wrapMode: TextEdit.Wrap
                             implicitHeight: Math.max(80, contentHeight + 12)
@@ -151,21 +155,22 @@ Popup {
                         CheckBox {
                             readonly property var fieldValue: checked
                             checked: field.modelData.default === true
-                                || ["true", "1", "yes"].includes(String(field.modelData.default || "").toLowerCase())
+                                || ["true", "1", "yes"].includes(popup.defaultText(field.modelData).toLowerCase())
                             text: String(field.modelData.placeholder || "")
                         }
                     }
                     Component {
                         id: selectField
                         ComboBox {
-                            readonly property var choices: (field.modelData.optional
-                                ? [{text: String(field.modelData.placeholder || ""), value: ""}] : [])
+                            readonly property bool radio: field.modelData.type === "radio"
+                            readonly property var choices: (radio || field.modelData.optional
+                                ? [{text: String(field.modelData.placeholder || qsTr("Choose an option")), value: ""}] : [])
                                 .concat(field.modelData.options || [])
                             readonly property var fieldValue: currentIndex < 0 ? "" : String(choices[currentIndex].value)
                             model: choices
                             textRole: "text"
                             Component.onCompleted: {
-                                const index = choices.findIndex(item => String(item.value) === String(field.modelData.default || ""))
+                                const index = choices.findIndex(item => String(item.value) === popup.defaultText(field.modelData))
                                 currentIndex = index >= 0 ? index : choices.length ? 0 : -1
                             }
                         }
@@ -174,7 +179,8 @@ Popup {
                         id: multiField
                         Column {
                             id: multi
-                            property var selected: String(field.modelData.default || "").split(",").filter(v => v.length)
+                            property var selected: popup.defaultText(field.modelData).split(",").filter(v =>
+                                v.length && (field.modelData.options || []).some(option => String(option.value) === v))
                             readonly property var fieldValue: selected
                             Repeater {
                                 model: field.modelData.options || []
@@ -185,7 +191,7 @@ Popup {
                                     text: String(modelData.text || "")
                                     onToggled: {
                                         const value = String(modelData.value)
-                                        multi.selected = checked ? multi.selected.concat([value])
+                                        multi.selected = checked ? (multi.selected.includes(value) ? multi.selected : multi.selected.concat([value]))
                                             : multi.selected.filter(item => item !== value)
                                     }
                                 }

@@ -43,6 +43,8 @@ signals:
                                     const QString& url,
                                     const QString& channelId,
                                     const QString& teamId);
+    void scopedInteractiveDialogRequested(const QJsonObject& dialog, const QString& url,
+                                          const QString& channelId, const QString& teamId, const QString& requestContext);
     void ephemeralMessageReceived(const QString& message);
     void customWebSocketEventReceived(const QString& eventName,
                                       const QJsonObject& data,

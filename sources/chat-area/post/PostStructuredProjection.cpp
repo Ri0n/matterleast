@@ -177,10 +177,10 @@ QVariantList structuredPostCards(const QJsonObject& props)
             continue;
         const auto markdown = attachmentCardMarkdown(attachment);
         const auto pretext = attachment.value(QStringLiteral("pretext")).toString().trimmed();
-        if (!markdown.isEmpty() || !pretext.isEmpty())
+        const auto actions = poll ? QVariantList{} : buttonActions(attachment);
+        if (!markdown.isEmpty() || !pretext.isEmpty() || !actions.isEmpty())
             result.append(QVariantMap{{"markdown", markdown}, {"pretext", pretext},
-                {"color", attachment.value(QStringLiteral("color")).toString()},
-                {"actions", poll ? QVariantList{} : buttonActions(attachment)}});
+                {"color", attachment.value(QStringLiteral("color")).toString()}, {"actions", actions}});
     }
     const auto blocks = props.value(QStringLiteral("mm_blocks"));
     if (attachments.isEmpty() && ((blocks.isArray() && !blocks.toArray().isEmpty())

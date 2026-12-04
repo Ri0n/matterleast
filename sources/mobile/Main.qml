@@ -1229,6 +1229,7 @@ ApplicationWindow {
                         poll: rowData.poll || ({})
                         onPollRequested: pollPopup.showPoll(rowKey)
                         structuredInteractive: window.controller.canSend && !rowData.delivery
+                            && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
                         onStructuredActionRequested: function(action) {
                             window.controller.invokeStructuredAction(rowKey, action)
                         }
@@ -1350,6 +1351,14 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 text: window.controller.status
                 textFormat: Text.PlainText
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: window.controller.conversationNotice.length > 0
+                text: window.controller.conversationNotice
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
             RowLayout {
                 Layout.fillWidth: true

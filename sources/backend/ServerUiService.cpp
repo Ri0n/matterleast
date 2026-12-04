@@ -30,6 +30,8 @@ ServerUiService::ServerUiService(Backend& backend)
 {
     connect(&backend, &Backend::serverInteractiveDialog,
             this, &ServerUiService::requestInteractiveDialog);
+    connect(&backend, &Backend::serverScopedInteractiveDialog,
+            this, &ServerUiService::scopedInteractiveDialogRequested);
     connect(&backend, &Backend::serverCustomEvent,
             this, &ServerUiService::notifyCustomWebSocketEvent);
     connect(&backend, &Backend::serverEphemeralPost, this, [this](const QJsonObject& post) {

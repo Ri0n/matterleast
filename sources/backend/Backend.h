@@ -244,7 +244,7 @@ public:
 
 	//send a post action (/posts/{post_id}/actions/{action})
 	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
-                         StatusUpdateResult callback = {});
+                         StatusUpdateResult callback = {}, const QString& requestContext = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(
@@ -464,6 +464,8 @@ signals:
     void serverEphemeralPost(const QJsonObject& post);
     void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
                                  const QString& channelId, const QString& teamId);
+    void serverScopedInteractiveDialog(const QJsonObject& dialog, const QString& url,
+                                      const QString& channelId, const QString& teamId, const QString& requestContext);
     void serverCustomEvent(const QString& eventName, const QJsonObject& data,
                            const QJsonObject& broadcast);
 private:

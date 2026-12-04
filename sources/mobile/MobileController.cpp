@@ -124,6 +124,9 @@ MobileController::MobileController(AccountManager& manager)
     _notificationTimer.setSingleShot(true);
     _notificationTimer.setInterval(6000);
     connect(&_notificationTimer, &QTimer::timeout, this, &MobileController::clearNotification);
+    _conversationNoticeTimer.setSingleShot(true);
+    _conversationNoticeTimer.setInterval(6000);
+    connect(&_conversationNoticeTimer, &QTimer::timeout, this, &MobileController::clearConversationNotice);
     const auto openDiscovered = [this](const QString& account, const QString& channel) {
         // Copy signal arguments before clearing the picker, which owns their
         // originating account/source projection.
@@ -1696,8 +1699,14 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });
     connect(channel, &QObject::destroyed, _channelContext, [this] { closeChannel(false); });
     connect(channel, &BackendChannel::onUpdated, _channelContext, [this] { emit channelChanged(); });
-    connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] { _timeline.contentChanged(); });
-    connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] { _timeline.contentChanged(); });
+    connect(channel, &BackendChannel::onPostEdited, _channelContext, [this] {
+        _timeline.contentChanged();
+        emit pollDefinitionChanged();
+    });
+    connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] {
+        _timeline.contentChanged();
+        emit pollDefinitionChanged();
+    });
     connect(channel, &BackendChannel::onThreadSummaryChanged, _channelContext,
         [this] { _timeline.contentChanged(); });
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
@@ -1765,7 +1774,9 @@ void MobileController::openConversation(const QString& id, const QString& rootId
 void MobileController::checkpointForSuspend()
 {
     _applicationActive = false;
+    ++_serverActionEpoch;
     invalidateServerDialog();
+    clearConversationNotice();
     clearNotification();
     // Persist the last legitimate reading position and ordinary draft.
     // Recovered drafts are local-only; this never opens or reads a post.
@@ -1928,7 +1939,10 @@ void MobileController::flushReadCheckpoint()
 
 void MobileController::closeChannel(bool flush)
 {
+    ++_serverActionEpoch;
     invalidateServerDialog();
+    clearConversationNotice();
+    clearPostActions();
     _directory.clear();
     _userPicker.clear();
     cancelReferenceNavigation();
@@ -2870,13 +2884,75 @@ void MobileController::abandonForward(const QString& context)
     _forwardSubmitting = false;
 }
 
+bool MobileController::postActionPending(const QString& key, quint64 revision) const
+{
+    Q_UNUSED(revision);
+    return _pendingPostActions.contains(key);
+}
+
+void MobileController::clearPostActions()
+{
+    if (_pendingPostActions.isEmpty())
+        return;
+    _pendingPostActions.clear();
+    ++_postActionRevision;
+    emit postActionsChanged();
+}
+
+void MobileController::setConversationNotice(const QString& message)
+{
+    if (!_channel || !_applicationActive || message.isEmpty())
+        return;
+    _conversationNotice = message;
+    _conversationNoticeTimer.start();
+    emit conversationNoticeChanged();
+}
+
+void MobileController::clearConversationNotice()
+{
+    _conversationNoticeTimer.stop();
+    if (_conversationNotice.isEmpty())
+        return;
+    _conversationNotice.clear();
+    emit conversationNoticeChanged();
+}
+
+QString MobileController::serverActionContext() const
+{
+    return postActionContext() + QLatin1Char(':') + QString::number(_serverActionEpoch);
+}
+
 void MobileController::invokeStructuredAction(const QString& key, const QString& action)
 {
     const auto* post = actionablePost(key);
-    if (!canSend() || !post || !hasStructuredButtonAction(post->props.toObject(), action))
+    if (!canSend() || !post || _pendingPostActions.contains(key)
+        || !hasStructuredButtonAction(post->props.toObject(), action))
         return;
     const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
-    _account->backend()->sendPostAction(*post, action, team);
+    const auto context = postActionContext();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    _pendingPostActions.insert(key);
+    ++_postActionRevision;
+    emit postActionsChanged();
+    session->sendPostAction(*post, action, team, [guard, session, key, context](bool success, const QString& error) {
+        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+            || guard->postActionContext() != context)
+            return;
+        guard->_pendingPostActions.remove(key);
+        ++guard->_postActionRevision;
+        emit guard->postActionsChanged();
+        if (success)
+            guard->setConversationNotice(guard->tr("Action accepted."));
+        else if (!error.isEmpty())
+            guard->setConversationNotice(error);
+    }, serverActionContext());
+}
+
+QVariantMap MobileController::pollDefinition(const QString& key, const QString& context) const
+{
+    const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
+    return post && post->poll ? pollCard(*post->poll) : QVariantMap{};
 }
 
 void MobileController::requestPoll(const QString& key, const QString& context, const QString& request)
@@ -2892,14 +2968,19 @@ void MobileController::requestPoll(const QString& key, const QString& context, c
     }
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
-    session->retrievePollMetadata(*post->poll, [guard, session, key, context, request](bool success, const QString& error) {
+    const QPointer<BackendPoll> poll(post->poll.get());
+    session->retrievePollMetadata(*post->poll, [guard, session, poll, key, context, request](bool success, const QString& error) {
         if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
             || guard->postActionContext() != context)
             return;
         const auto* current = guard->actionablePost(key);
-        if (!current || !current->poll || !success) {
+        if (current && current->poll && current->poll->hasEnded) {
+            emit guard->pollDetailsReceived(key, context, request, pollCard(*current->poll), {});
+            return;
+        }
+        if (!current || !current->poll || current->poll.get() != poll.data() || !success) {
             emit guard->pollDetailsReceived(key, context, request, {}, error.isEmpty()
-                ? guard->tr("Could not retrieve poll details.") : error);
+                ? guard->tr("Could not retrieve current poll details.") : error);
             return;
         }
         emit guard->pollDetailsReceived(key, context, request, pollCard(*current->poll, true), {});
@@ -2910,25 +2991,28 @@ void MobileController::votePoll(const QString& key, const QString& context, cons
     const QString& action)
 {
     const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
-    if (!canSend() || !post || !post->poll
+    if (!canSend() || !post || !post->poll || _pendingPostActions.contains(key)
         || (!isPollVoteAction(*post->poll, action) && !isPollManagementActionAllowed(*post->poll, action))) {
-        emit pollDetailsReceived(key, context, request, {}, tr("Poll option is no longer available."));
+        emit pollActionFinished(key, context, request, false, false, tr("Poll option is no longer available."));
         return;
     }
+    const bool management = isPollManagementActionAllowed(*post->poll, action);
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
-    session->sendPostAction(*post, action, team, [guard, session, key, context, request](bool success, const QString& error) {
+    _pendingPostActions.insert(key);
+    ++_postActionRevision;
+    emit postActionsChanged();
+    session->sendPostAction(*post, action, team, [guard, session, key, context, request, management](bool success, const QString& error) {
         if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
             || guard->postActionContext() != context)
             return;
-        if (success) {
-            guard->requestPoll(key, context, request);
-        } else {
-            emit guard->pollDetailsReceived(key, context, request, {}, error.isEmpty()
-                ? guard->tr("Could not send vote.") : error);
-        }
-    });
+        guard->_pendingPostActions.remove(key);
+        ++guard->_postActionRevision;
+        emit guard->postActionsChanged();
+        emit guard->pollActionFinished(key, context, request, success, management,
+            !success && error.isEmpty() ? guard->tr("Poll action was not confirmed.") : error);
+    }, serverActionContext());
 }
 
 void MobileController::createPoll(const QString& context, const QString& request, const QString& question,
@@ -2988,7 +3072,10 @@ void MobileController::bindServerUi()
     auto* session = _account ? _account->backend() : nullptr;
     if (_serverUiSession == session)
         return;
+    ++_serverActionEpoch;
     invalidateServerDialog();
+    clearConversationNotice();
+    clearPostActions();
     disconnect(_serverDialogConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
@@ -2997,10 +3084,12 @@ void MobileController::bindServerUi()
         return;
     auto& service = ServerUiService::instance(*session);
     const QPointer<Backend> guard(session);
-    _serverDialogConnection = connect(&service, &ServerUiService::interactiveDialogRequested, this,
-        [this, guard](const QJsonObject& dialog, const QString& url, const QString& channel, const QString& team) {
+    _serverDialogConnection = connect(&service, &ServerUiService::scopedInteractiveDialogRequested, this,
+        [this, guard](const QJsonObject& dialog, const QString& url, const QString& channel, const QString& team,
+                      const QString& context) {
             if (!guard || !_account || _account->backend() != guard.data() || !canSend()
-                || !_applicationActive || channel != channelId() || !_serverDialogToken.isEmpty())
+                || !_applicationActive || channel != channelId() || context != serverActionContext()
+                || !_serverDialogToken.isEmpty())
                 return;
             _serverDialogDefinition = dialog;
             _serverDialogUrl = url;
@@ -3022,7 +3111,7 @@ void MobileController::bindServerUi()
         const auto message = post.value("message").toString();
         if (message.isEmpty())
             return false;
-        setStatus(message);
+        setConversationNotice(message);
         return true;
     });
 }

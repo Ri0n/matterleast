@@ -39,6 +39,10 @@ Popup {
         topic.text = details.topic || ""
         open()
     }
+    onAboutToHide: {
+        request = ""
+        operation = ""
+    }
     Connections {
         target: popup.controller
         function onChannelChanged() {
@@ -63,7 +67,7 @@ Popup {
             popup.feedback = error || (rows.length ? "" : qsTr("No common teams are available."))
         }
         function onChannelActionFinished(context, request, success, error) {
-            if (!popup.opened || context !== popup.details.context || request !== popup.request || !popup.operation.length) return
+            if (!popup.visible || context !== popup.details.context || request !== popup.request || !popup.operation.length) return
             const action = popup.operation
             popup.operation = ""
             if (!success) {

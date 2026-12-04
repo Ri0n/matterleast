@@ -13,6 +13,9 @@ Popup {
     property bool busy: false
     property var details: ({})
     property string error: ""
+    property string feedback: ""
+    property string definitionSignature: ""
+    property bool detailsValid: false
     property string confirmingAction: ""
     property string confirmingLabel: ""
     function showPoll(post) {
@@ -23,6 +26,9 @@ Popup {
         context = String(action.context)
         details = ({})
         error = ""
+        feedback = ""
+        detailsValid = false
+        definitionSignature = JSON.stringify(controller.pollDefinition(key, context))
         confirmingAction = ""
         confirmingLabel = ""
         open()
@@ -31,14 +37,16 @@ Popup {
     function load() {
         request = String(++serial)
         error = ""
+        detailsValid = false
         busy = true
         controller.requestPoll(key, context, request)
     }
     function vote(action) {
-        if (busy)
+        if (busy || !detailsValid || controller.postActionPending(key, controller.postActionRevision))
             return
         request = String(++serial)
         error = ""
+        feedback = ""
         busy = true
         controller.votePoll(key, context, request, action)
     }
@@ -55,9 +63,44 @@ Popup {
             if (!popup.visible || popup.key !== key || popup.context !== context || popup.request !== request)
                 return
             popup.busy = false
-            if (details.options)
-                popup.details = details
+            popup.detailsValid = !!details.options && !error.length
+            popup.details = popup.detailsValid ? details : ({})
+            popup.definitionSignature = JSON.stringify(popup.controller.pollDefinition(key, context))
             popup.error = error
+        }
+        function onPollActionFinished(key, context, request, success, management, error) {
+            if (!popup.visible || popup.key !== key || popup.context !== context || popup.request !== request)
+                return
+            popup.busy = false
+            if (!success) {
+                popup.error = error
+                return
+            }
+            // Management may open another server dialog, or delete the post.
+            // A successful HTTP action is not proof of the final mutation.
+            if (management) {
+                popup.close()
+                return
+            }
+            popup.feedback = qsTr("Vote accepted.")
+            popup.load()
+        }
+        function onPollDefinitionChanged() {
+            if (!popup.visible)
+                return
+            const definition = popup.controller.pollDefinition(popup.key, popup.context)
+            if (!definition.options) {
+                popup.close()
+                return
+            }
+            const signature = JSON.stringify(definition)
+            if (signature === popup.definitionSignature)
+                return
+            popup.definitionSignature = signature
+            popup.detailsValid = false
+            popup.confirmingAction = ""
+            if (!popup.busy)
+                popup.load()
         }
     }
     anchors.centerIn: parent
@@ -90,7 +133,8 @@ Popup {
                 ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
-                    enabled: !popup.busy && !popup.details.ended && !!modelData.action
+                    enabled: !popup.busy && popup.detailsValid && !popup.details.ended && !!modelData.action
+                        && !popup.confirmingAction.length && !popup.controller.postActionPending(popup.key, popup.controller.postActionRevision)
                     contentItem: Label {
                         text: (modelData.selected ? "✓ " : "") + String(modelData.name || "")
                         textFormat: Text.PlainText
@@ -122,7 +166,7 @@ Popup {
                 }
                 Button {
                     text: qsTr("Confirm")
-                    enabled: !popup.busy
+                    enabled: !popup.busy && popup.detailsValid
                     onClicked: {
                         const action = popup.confirmingAction
                         popup.confirmingAction = ""
@@ -131,6 +175,13 @@ Popup {
                 }
             }
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }
+            Label {
+                Layout.fillWidth: true
+                visible: popup.feedback.length > 0
+                text: popup.feedback
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
             Label {
                 Layout.fillWidth: true
                 visible: popup.error.length > 0

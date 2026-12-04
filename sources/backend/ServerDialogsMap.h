@@ -49,7 +49,8 @@ public:
     explicit ServerDialogsMap(Backend& backend);
     ~ServerDialogsMap() override;
     void addEvent(const OpenDialogEvent& event);
-    void addEvent(const QString& triggerID, const QString& channelId, const QString& teamId);
+    void addEvent(const QString& triggerID, const QString& channelId, const QString& teamId,
+                  const QString& requestContext = {});
     void clear();
 private:
     struct Pending {
@@ -57,6 +58,7 @@ private:
         std::optional<OpenDialogEvent> event;
         QString channelId;
         QString teamId;
+        QString requestContext;
         bool completed = false;
     };
     Pending& pending(const QString& triggerID);
