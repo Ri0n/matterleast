@@ -125,7 +125,8 @@ void ConversationsManager::hideDirectConversation(BackendChannel& channel,
         }
         // Activity after admission of the hide wins even if its HTTP reply is late.
         auto* live = storage_.getChannelById(id);
-        if (*pending && live)
+        if (*pending && live && (live->type == BackendChannel::directChannel
+                                  || live->type == BackendChannel::groupChannel))
             resurfaceDirectConversation(*live, live->last_post_at);
         else if (ok && !preferencesLoaded)
             retrieveChannelPreferences();

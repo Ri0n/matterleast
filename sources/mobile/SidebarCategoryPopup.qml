@@ -227,7 +227,7 @@ Popup {
                 Layout.fillWidth: true
                 visible: ["delete", "read", "hide", "leaveTeam"].indexOf(popup.mode) >= 0
                 text: popup.mode === "delete" ? qsTr("Delete this category? Conversations return to their default categories.")
-                    : popup.mode === "hide" ? qsTr("Hide this conversation from Direct Messages? Unread and favorite conversations remain visible. New messages can bring it back.")
+                    : popup.mode === "hide" ? qsTr("Hide this conversation from Direct Messages? Unread conversations, Favorites and custom categories retain their existing visibility. New messages can bring it back.")
                     : popup.mode === "leaveTeam" ? qsTr("Leave this team and its channels?")
                     : qsTr("Mark every conversation in this category as read?")
                 wrapMode: Text.Wrap

@@ -41,7 +41,11 @@ public:
                     const bool categoryOrderWrite = categoryFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/channels/categories/order ");
-                    if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite) {
+                    const bool directPreferenceWrite = directVisibilityFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/preferences ");
+                    if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
+                        || directPreferenceWrite) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -231,8 +235,7 @@ public:
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
-                    } else if (directVisibilityFixture && requestLine.startsWith("PUT /api/v4/users/")
-                               && requestLine.contains("/preferences ")) {
+                    } else if (directPreferenceWrite) {
                         const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
                         directPreferenceWrites.append(payload);
                         if (rejectDirectVisibility) {
