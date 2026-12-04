@@ -322,6 +322,12 @@ void MentionGroupService::updateCustomGroupAndMembers(const QString& groupId,
     const QString& displayName, const QString& mention, QSet<QString> confirmed,
     const QSet<QString>& desired, MembershipUpdateCallback callback)
 {
+    if (groupId.isEmpty() || backend.networkSession().retired()) {
+        MentionGroupMutationResult result;
+        result.errorMessage = tr("User group is unavailable.");
+        if (callback) callback(std::move(result), std::move(confirmed));
+        return;
+    }
     const auto additions = (desired - confirmed).values();
     const auto removals = (confirmed - desired).values();
     const QPointer<MentionGroupService> guard(this);
@@ -330,7 +336,11 @@ void MentionGroupService::updateCustomGroupAndMembers(const QString& groupId,
             callback = std::move(callback)](MentionGroupMutationResult result) mutable {
             if (!guard)
                 return;
-            if (!result.ok) {
+            if (!result.ok || guard->backend.networkSession().retired()) {
+                if (result.ok) {
+                    result.ok = false;
+                    result.errorMessage = tr("Session is no longer available.");
+                }
                 if (callback) callback(std::move(result), std::move(confirmed));
                 return;
             }
@@ -345,6 +355,12 @@ void MentionGroupService::updateCustomGroupAndMembers(const QString& groupId,
                     }
                     for (const auto& id : additions)
                         confirmed.insert(id);
+                    if (guard->backend.networkSession().retired()) {
+                        added.ok = false;
+                        added.errorMessage = tr("Session is no longer available.");
+                        if (callback) callback(std::move(added), std::move(confirmed));
+                        return;
+                    }
                     guard->removeMembers(groupId, removals,
                         [confirmed = std::move(confirmed), removals,
                             callback = std::move(callback)](MentionGroupMutationResult removed) mutable {

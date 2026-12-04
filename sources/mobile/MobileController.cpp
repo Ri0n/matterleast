@@ -228,6 +228,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager.listModel(), &QAbstractItemModel::rowsInserted, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
+    connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &MobileUserGroups::clear);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::historyChanged);
     connect(this, &MobileController::accountChanged, this, &MobileController::historyChanged);
@@ -1863,7 +1864,8 @@ void MobileController::openUserGroups(const QString& account)
 {
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
     if (owner && owner->backend() && owner->state() == AccountConnectionState::Connected
-        && !_manager.isRetiring(owner->backend()) && !_channel)
+        && !_manager.isRetiring(owner->backend()) && !_channel && _queueMode == 0
+        && _collection.mode() == MobileCollectionModel::None)
         _userGroups.open(*owner);
     else
         _userGroups.clear();

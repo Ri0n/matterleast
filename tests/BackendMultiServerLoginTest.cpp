@@ -348,6 +348,48 @@ private slots:
         QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
     }
 
+    void groupEditRetriesOnlyUnconfirmedMembershipChanges()
+    {
+        FakeMattermostServer server("group-editor-user");
+        server.groupMutationFixture = true;
+        server.rejectGroupRemoval = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("group-editor-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& service = MentionGroupService::instance(backend);
+        QSet<QString> confirmed{QStringLiteral("keep"), QStringLiteral("remove")};
+        const QSet<QString> desired{QStringLiteral("keep"), QStringLiteral("add")};
+        bool accepted = false;
+        int completed = 0;
+        const auto done = [&](MentionGroupMutationResult result, QSet<QString> members) {
+            accepted = result.ok;
+            confirmed = std::move(members);
+            ++completed;
+        };
+        service.updateCustomGroupAndMembers(QStringLiteral("group"), QStringLiteral("Group"),
+            QStringLiteral("group"), confirmed, desired, done);
+        QTRY_COMPARE(completed, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(confirmed, (QSet<QString>{QStringLiteral("keep"), QStringLiteral("remove"), QStringLiteral("add")}));
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "POST", "DELETE"}));
+        QCOMPARE(server.groupMutationPayloads.at(1).value("user_ids").toArray(), (QJsonArray{"add"}));
+        QCOMPARE(server.groupMutationPayloads.at(2).value("user_ids").toArray(), (QJsonArray{"remove"}));
+
+        server.rejectGroupRemoval = false;
+        server.groupMutationRequests.clear();
+        server.groupMutationPayloads.clear();
+        service.updateCustomGroupAndMembers(QStringLiteral("group"), QStringLiteral("Group"),
+            QStringLiteral("group"), confirmed, desired, done);
+        QTRY_COMPARE(completed, 2);
+        QVERIFY(accepted);
+        QCOMPARE(confirmed, desired);
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+        QCOMPARE(server.groupMutationPayloads.at(1).value("user_ids").toArray(), (QJsonArray{"remove"}));
+    }
+
     void groupMemberDirectoryRejectsIncompleteMembership()
     {
         FakeMattermostServer server("mention-group-user");

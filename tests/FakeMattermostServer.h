@@ -47,8 +47,12 @@ public:
                     const bool directPreferenceWrite = directVisibilityFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/preferences ");
+                    const bool groupMutation = groupMutationFixture
+                        && (requestLine.startsWith("PUT /api/v4/groups/group/patch ")
+                            || requestLine.startsWith("POST /api/v4/groups/group/members ")
+                            || requestLine.startsWith("DELETE /api/v4/groups/group/members "));
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite) {
+                        || directPreferenceWrite || categoryWrite || groupMutation) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -74,7 +78,19 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (categoryOrderWrite) {
+                    if (groupMutation) {
+                        groupMutationRequests.append(requestLine.split(' ').first());
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        groupMutationPayloads.append(payload.object());
+                        if (!payload.isObject() || (rejectGroupRemoval && requestLine.startsWith("DELETE "))) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"group mutation rejected"})");
+                        } else {
+                            body = requestLine.startsWith("PUT ")
+                                ? QByteArrayLiteral(R"({"id":"group","name":"group","source":"custom"})")
+                                : QByteArrayLiteral("[]");
+                        }
+                    } else if (categoryOrderWrite) {
                         ++categoryOrderRequests;
                         const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
                         if (holdRejectedOrder || rejectCategoryOrder || !payload.isArray()) {
@@ -432,6 +448,10 @@ public:
     int rejectedGroupMemberPage = -1;
     QList<int> groupMemberPages;
     QList<QJsonArray> groupMemberRows;
+    bool groupMutationFixture = false;
+    bool rejectGroupRemoval = false;
+    QList<QByteArray> groupMutationRequests;
+    QList<QJsonObject> groupMutationPayloads;
     QJsonArray ownChannels;
     int ownChannelRequests = 0;
     QJsonArray ownMemberships;

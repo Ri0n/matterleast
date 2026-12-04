@@ -89,19 +89,20 @@ inline UserGroupValidationError validateUserGroupEditor(
 
 inline QString userGroupValidationMessage(UserGroupValidationError error)
 {
-    const auto translate = [](const char* text) {
-        return QCoreApplication::translate("UserGroupEditor", text);
-    };
     switch (error) {
     case UserGroupValidationError::None: return {};
-    case UserGroupValidationError::EmptyDisplayName: return translate("Name is required.");
-    case UserGroupValidationError::EmptyMention: return translate("Mention is required.");
+    case UserGroupValidationError::EmptyDisplayName:
+        return QCoreApplication::translate("UserGroupEditor", "Name is required.");
+    case UserGroupValidationError::EmptyMention:
+        return QCoreApplication::translate("UserGroupEditor", "Mention is required.");
     case UserGroupValidationError::InvalidMention:
-        return translate("Mention may contain only lowercase letters, numbers, '.', '-' and '_', and must be at most 64 characters.");
-    case UserGroupValidationError::ReservedMention: return translate("This mention is reserved by Mattermost.");
-    case UserGroupValidationError::MissingMembers: return translate("Add at least one person to the group.");
+        return QCoreApplication::translate("UserGroupEditor", "Mention may contain only lowercase letters, numbers, '.', '-' and '_', and must be at most 64 characters.");
+    case UserGroupValidationError::ReservedMention:
+        return QCoreApplication::translate("UserGroupEditor", "This mention is reserved by Mattermost.");
+    case UserGroupValidationError::MissingMembers:
+        return QCoreApplication::translate("UserGroupEditor", "Add at least one person to the group.");
     }
-    return translate("Invalid group.");
+    return QCoreApplication::translate("UserGroupEditor", "Invalid group.");
 }
 
 } // namespace Mattermost

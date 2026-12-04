@@ -178,7 +178,11 @@ Popup {
                     required property var modelData
                     width: memberList.width
                     enabled: popup.groupsModel.canEdit && !popup.groupsModel.busy
-                    text: String(modelData.label) + (enabled ? "   ×" : "")
+                    contentItem: Label {
+                        text: String(modelData.label) + (popup.groupsModel.canEdit ? "   ×" : "")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
                     onClicked: popup.groupsModel.toggleMember(String(modelData.id))
                 }
                 ScrollBar.vertical: ScrollBar {}
@@ -202,7 +206,11 @@ Popup {
                     required property var modelData
                     width: candidateList.width
                     enabled: !popup.groupsModel.saving
-                    text: "+  " + modelData.label + " (@" + modelData.username + ")"
+                    contentItem: Label {
+                        text: "+  " + modelData.label + " (@" + modelData.username + ")"
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                    }
                     onClicked: popup.groupsModel.toggleMember(String(modelData.id))
                 }
                 ScrollBar.vertical: ScrollBar {}

@@ -61,6 +61,8 @@ ApplicationWindow {
     onChannelActionsVisibleChanged: {
         if (!channelActionsVisible) {
             closeChannelSearch()
+            if (userGroupsPopup && userGroupsPopup.visible)
+                userGroupsPopup.close()
             if (channelActionsMenu && channelActionsMenu.visible)
                 channelActionsMenu.close()
         }

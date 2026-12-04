@@ -192,7 +192,7 @@ bool MobileUserGroups::createGroup()
 
 void MobileUserGroups::loadMembers()
 {
-    if (!active() || !_editing || newGroup() || busy())
+    if (!active() || !_editing || newGroup() || busy() || _membersReady)
         return;
     const auto generation = ++_generation;
     _membersReady = false;
