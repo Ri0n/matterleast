@@ -1380,16 +1380,21 @@ void Backend::retrieveTeamMember (BackendTeam& team, const BackendUser& user)
 void Backend::retrieveChannel (BackendTeam& team,
                                QString channelID,
                                std::function<void(BackendChannel&)> callback,
-                               bool membershipKnown)
+                               bool membershipKnown, std::function<void()> failure)
 {
+    if (_sessionEndingNotified || _networkSession.retired()) {
+        if (failure) failure();
+        return;
+    }
     NetworkRequest request(_networkSession, "channels/" + channelID);
     LOG_DEBUG("retrieveChannel '" << channelID << "' of team '" << team.name << "'");
 
     QPointer<BackendTeam> teamGuard(&team);
     httpConnector.get(request, HttpResponseCallback(
-        [this, teamGuard, channelID, membershipKnown, callback = std::move(callback)]
+        [this, teamGuard, channelID, membershipKnown, callback = std::move(callback), failure = std::move(failure)]
         (const QJsonDocument& doc, const QNetworkReply& reply) mutable {
-        if (!teamGuard) {
+        if (!teamGuard || _sessionEndingNotified || _networkSession.retired()) {
+            if (failure) failure();
             return;
         }
 
@@ -1399,6 +1404,7 @@ void Backend::retrieveChannel (BackendTeam& team,
             || httpStatus < 200 || httpStatus >= 300 || !doc.isObject()) {
             qWarning() << "retrieveChannel failed:" << channelID
                        << "HTTP" << httpStatus << "network error" << reply.error();
+            if (failure) failure();
             return;
         }
 
@@ -1408,22 +1414,28 @@ void Backend::retrieveChannel (BackendTeam& team,
             || (channelType != BackendChannel::publicChannel
                 && channelType != BackendChannel::privateChannel)) {
             qWarning() << "retrieveChannel: invalid channel data for" << channelID;
+            if (failure) failure();
             return;
         }
 
-        if (channelData.value(QStringLiteral("team_id")).toString() != teamGuard->id)
+        if (channelData.value(QStringLiteral("team_id")).toString() != teamGuard->id) {
+            if (failure) failure();
             return;
+        }
         BackendChannel* channel = storage.getChannelById(channelID);
         if (channel && channel->type == BackendChannel::groupChannel
             && channelType == BackendChannel::privateChannel) {
             channel = applyConvertedGroupChannel(channelData);
             if (channel && callback)
                 callback(*channel);
+            else if (!channel && failure)
+                failure();
             return;
         }
         if (!channel)
             channel = storage.addTeamChannel(*teamGuard, channelData, membershipKnown);
         if (!channel) {
+            if (failure) failure();
             return;
         }
 
@@ -2053,10 +2065,13 @@ void Backend::createChannel(BackendTeam& team,
                             const QString& displayName,
                             const QString& purpose,
                             bool privateChannel,
-                            std::function<void(BackendChannel&)> callback)
+                            std::function<void(BackendChannel&)> callback,
+                            std::function<void(const QString&)> failure)
 {
-    if (!validChannelUrlName(name) || !validChannelDisplayName(displayName)) {
-        qWarning("Cannot create a channel with an invalid name");
+    if (_sessionEndingNotified || _networkSession.retired()
+        || storage.getTeamById(team.id) != &team
+        || !validChannelUrlName(name) || !validChannelDisplayName(displayName)) {
+        if (failure) failure(tr("Invalid channel name or unavailable team."));
         return;
     }
     QJsonObject payload {
@@ -2071,17 +2086,32 @@ void Backend::createChannel(BackendTeam& team,
     QPointer<BackendTeam> teamGuard(&team);
     NetworkRequest request(_networkSession, QStringLiteral("channels"));
     httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
-        [this, teamGuard, callback = std::move(callback)](
-            QVariant status, const QJsonDocument& doc) mutable {
-            if (status.toInt() != QNetworkReply::NoError || !teamGuard
+        [this, teamGuard, callback = std::move(callback), failure = std::move(failure)](
+            const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (_sessionEndingNotified || _networkSession.retired() || !teamGuard
+                || reply.error() != QNetworkReply::NoError || status < 200 || status >= 300
                 || !doc.isObject()) {
+                if (failure) {
+                    const auto error = doc.object().value(QStringLiteral("message")).toString();
+                    failure(error.isEmpty() ? tr("Could not create channel.") : error);
+                }
                 return;
             }
 
-            BackendChannel* channel = storage.addTeamChannel(*teamGuard, doc.object());
-            if (!channel) {
+            const auto object = doc.object();
+            const auto id = object.value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || object.value(QStringLiteral("team_id")).toString() != teamGuard->id) {
+                if (failure) failure(tr("Invalid channel response."));
                 return;
             }
+            auto* channel = storage.getChannelById(id);
+            if (!channel) channel = storage.addTeamChannel(*teamGuard, object);
+            if (!channel || channel->team != teamGuard.data()) {
+                if (failure) failure(tr("Invalid channel response."));
+                return;
+            }
+            storage.confirmChannelMembership(id);
 
             emit teamGuard->onNewChannel(*channel);
             if (callback) {

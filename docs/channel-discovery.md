@@ -117,3 +117,5 @@ Do not add a second DM-only dialog path. Sidebar + actions, legacy TeamItem cont
 `UserDiscovery` owns the reusable picker projection, remote search generations and GM hydration, exact/superset matching and DM/GM creation dispatch. The Widgets picker owns selection, participant chips, presentation and navigation; all channel/user identity remains in the canonical Storage catalog.
 
 Creation and GM conversion use the same QtCore `ChannelNamePolicy` for URL name generation and validation in both the form and the submitting Backend. Existing display-name metadata editing remains separate from URL name generation.
+
+Quick uses the same PublicChannelDirectory/ChannelMemberDirectory with a bounded sparse adapter. Team selection carries account identity. Public directory opening now completes on rejected membership or failed channel retrieval (empty ID), rather than relying on a UI timeout. Channel creation uses ChannelNamePolicy and the shared Backend creation callback with explicit server failure; successful response is canonicalized before navigation. Existing Widgets success callbacks remain compatible; device UX acceptance remains pending.

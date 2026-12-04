@@ -179,7 +179,7 @@ public:
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
 	                     std::function<void(BackendChannel&)> callback = {},
-                             bool membershipKnown = true);
+                             bool membershipKnown = true, std::function<void()> failure = {});
     void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
@@ -257,7 +257,8 @@ public:
 	                   const QString& displayName,
 	                   const QString& purpose,
 	                   bool privateChannel,
-	                   std::function<void(BackendChannel&)> callback = {});
+	                   std::function<void(BackendChannel&)> callback = {},
+                           std::function<void(const QString&)> failure = {});
 
 	//create a direct channel with given user (/channels/direct)
 	void createDirectChannel(const BackendUser& user,

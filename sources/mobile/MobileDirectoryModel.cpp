@@ -5,6 +5,7 @@
 #include "backend/Backend.h"
 #include "backend/ChannelMemberDirectory.h"
 #include "backend/PublicChannelDirectory.h"
+#include "backend/ChannelNamePolicy.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
@@ -71,6 +72,7 @@ void MobileDirectoryModel::clear()
         _members.clear();
     }
     _owner.clear();
+    _team.clear();
     _mode = None;
     _title.clear();
     resetProjection();
@@ -82,6 +84,7 @@ void MobileDirectoryModel::openChannels(Account& owner, BackendTeam& team)
     if (!owner.backend()) return;
     _owner = &owner;
     _mode = Channels;
+    _team = &team;
     _title = tr("Public channels · %1").arg(team.display_name);
     _channels = new PublicChannelDirectory(*owner.backend(), team, this);
     auto* source = _channels.data();
@@ -222,23 +225,52 @@ void MobileDirectoryModel::activate(const QString& key, const QString& id)
     const auto generation = _generation;
     const auto accountId = _owner->id();
     const QPointer<MobileDirectoryModel> guard(this);
-    // Existing source owns join/admission. The current API reports success
-    // only; keep the picker usable on rejection rather than blocking forever.
+    // Existing source owns join/admission and reports success or failure.
     _opening = true;
     emit changed();
     _channels->openChannel(*channel, [guard, generation, accountId](const QString& selected) {
         if (!guard || guard->_generation != generation || !guard->_opening) return;
         guard->_opening = false;
+        if (selected.isEmpty()) guard->_error = guard->tr("Could not join or open channel.");
         emit guard->changed();
         if (!selected.isEmpty()) emit guard->channelSelected(accountId, selected);
     });
-    QTimer::singleShot(15000, this, [this, generation] {
-        if (_generation != generation || !_opening) return;
-        ++_generation;
-        _opening = false;
-        _error = tr("Channel opening did not complete. Refresh and try again.");
-        emit changed();
-    });
+}
+
+QString MobileDirectoryModel::generateName(const QString& displayName) const
+{
+    return generatedChannelName(displayName);
+}
+
+bool MobileDirectoryModel::validName(const QString& name) const
+{
+    return validChannelUrlName(name);
+}
+
+void MobileDirectoryModel::createChannel(const QString& displayName, const QString& name,
+                                         const QString& purpose, bool privateChannel)
+{
+    if (!_channels || !_owner || !_team || !_owner->backend() || _opening
+        || !validChannelDisplayName(displayName) || !validChannelUrlName(name))
+        return;
+    const auto generation = _generation;
+    const auto accountId = _owner->id();
+    const QPointer<MobileDirectoryModel> guard(this);
+    _opening = true;
+    _error.clear();
+    emit changed();
+    _owner->backend()->createChannel(*_team, name, displayName.trimmed(), purpose, privateChannel,
+        [guard, generation, accountId](BackendChannel& channel) {
+            if (!guard || guard->_generation != generation || !guard->_opening) return;
+            guard->_opening = false;
+            emit guard->changed();
+            emit guard->channelSelected(accountId, channel.id);
+        }, [guard, generation](const QString& error) {
+            if (!guard || guard->_generation != generation || !guard->_opening) return;
+            guard->_opening = false;
+            guard->_error = error;
+            emit guard->changed();
+        });
 }
 
 void MobileDirectoryModel::setAdmin(const QString& key, const QString& id, bool admin)

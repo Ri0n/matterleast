@@ -60,23 +60,32 @@ bool PublicChannelDirectory::isJoined(const BackendChannel& channel) const
 void PublicChannelDirectory::openChannel(BackendChannel& channel,
                                         std::function<void(QString)> done)
 {
-    if (!active_ || !team_ || !done || channel.id.isEmpty()
-        || &channel.storage != &backend_.getStorage()) return;
+    if (!done) return;
+    if (!active_ || !team_ || channel.id.isEmpty()
+        || &channel.storage != &backend_.getStorage()) {
+        done({});
+        return;
+    }
     if (isJoined(channel)) {
         done(channel.id);
         return;
     }
-    if (channel.type != BackendChannel::publicChannel || channel.team != team_.data())
+    if (channel.type != BackendChannel::publicChannel || channel.team != team_.data()) {
+        done({});
         return;
+    }
     const QString channelId = channel.id;
     QPointer<PublicChannelDirectory> guard(this);
-    backend_.joinChannel(channel, [guard, channelId, done = std::move(done)]() mutable {
-        if (!guard || !guard->active_ || !guard->team_) return;
-        guard->backend_.retrieveChannel(*guard->team_, channelId,
-            [guard, done = std::move(done)](BackendChannel& admitted) {
-                if (guard && guard->active_) done(admitted.id);
-            });
-    });
+    const auto complete = [guard, done](const QString& id) {
+        if (guard && guard->active_) done(id);
+    };
+    backend_.addUserToChannel(channel, backend_.getLoginUser().id,
+        [guard, channelId, complete] {
+            if (!guard || !guard->active_ || !guard->team_) return;
+            guard->backend_.retrieveChannel(*guard->team_, channelId,
+                [complete](BackendChannel& admitted) { complete(admitted.id); },
+                true, [complete] { complete({}); });
+        }, [complete] { complete({}); });
 }
 
 void PublicChannelDirectory::requestRange(int first, int last)

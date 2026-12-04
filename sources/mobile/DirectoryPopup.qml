@@ -15,6 +15,7 @@ Popup {
     focus: true
     padding: 10
     property var teams: []
+    property bool creating: false
     function chooseTeam() {
         teams = controller.directoryTeams()
         search.text = ""
@@ -26,9 +27,10 @@ Popup {
         controller.openMemberDirectory()
         if (directory.mode === 2) open()
     }
-    onClosed: { directory.clear(); teams = []; search.text = "" }
+    onClosed: { directory.clear(); teams = []; search.text = ""; creating = false }
     Connections {
         target: popup.directory
+        function onChannelSelected(account, channel) { popup.close() }
         function onChanged() {
             if (popup.opened && popup.directory.mode === 0 && !popup.teams.length)
                 popup.close()
@@ -44,7 +46,7 @@ Popup {
         ComboBox {
             id: team
             Layout.fillWidth: true
-            visible: popup.teams.length > 0
+            visible: popup.teams.length > 0 && !popup.creating
             model: popup.teams
             textRole: "label"
             onActivated: function(index) {
@@ -58,7 +60,8 @@ Popup {
         TextField {
             id: search
             Layout.fillWidth: true
-            enabled: popup.directory.mode !== 0
+            visible: !popup.creating
+            enabled: popup.directory.mode !== 0 && !popup.directory.busy
             placeholderText: qsTr("Search")
             onTextEdited: popup.directory.search(text)
         }
@@ -69,8 +72,39 @@ Popup {
             wrapMode: Text.Wrap
             color: MobileTheme.secondaryText
         }
+        ColumnLayout {
+            visible: popup.creating
+            Layout.fillWidth: true
+            TextField {
+                id: displayName
+                Layout.fillWidth: true
+                placeholderText: qsTr("Display name")
+                onTextEdited: if (!urlName.edited) urlName.text = popup.directory.generateName(text)
+            }
+            TextField {
+                id: urlName
+                property bool edited: false
+                Layout.fillWidth: true
+                placeholderText: qsTr("URL name")
+                onTextEdited: edited = true
+            }
+            TextArea {
+                id: purpose
+                Layout.fillWidth: true
+                placeholderText: qsTr("Purpose")
+                wrapMode: Text.Wrap
+            }
+            CheckBox { id: privateChannel; text: qsTr("Private channel") }
+            Button {
+                text: qsTr("Create")
+                enabled: !popup.directory.busy && displayName.text.trim().length > 0 && popup.directory.validName(urlName.text)
+                onClicked: popup.directory.createChannel(displayName.text, urlName.text, purpose.text, privateChannel.checked)
+            }
+            Item { Layout.fillHeight: true }
+        }
         QuickLongList {
             id: list
+            visible: !popup.creating
             Layout.fillWidth: true
             Layout.fillHeight: true
             listModel: popup.directory
@@ -130,9 +164,16 @@ Popup {
         }
         RowLayout {
             Layout.fillWidth: true
-            Button { text: qsTr("Close"); onClicked: popup.close() }
+            Button { text: popup.creating ? qsTr("Back") : qsTr("Close"); onClicked: { if (popup.creating && !popup.directory.busy) popup.creating = false; else popup.close() } }
             Item { Layout.fillWidth: true }
             Button {
+                visible: popup.directory.mode === 1 && !popup.creating
+                enabled: !popup.directory.busy
+                text: qsTr("New channel")
+                onClicked: { displayName.clear(); urlName.clear(); urlName.edited = false; purpose.clear(); privateChannel.checked = false; popup.creating = true }
+            }
+            Button {
+                visible: !popup.creating
                 text: qsTr("Retry")
                 enabled: popup.directory.mode !== 0 && !popup.directory.busy
                 onClicked: popup.directory.retry()

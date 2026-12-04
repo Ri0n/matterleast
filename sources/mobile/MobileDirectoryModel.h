@@ -37,6 +37,9 @@ public:
     Q_INVOKABLE void search(const QString& text);
     Q_INVOKABLE void retry();
     Q_INVOKABLE void activate(const QString& key, const QString& id);
+    Q_INVOKABLE QString generateName(const QString& displayName) const;
+    Q_INVOKABLE bool validName(const QString& name) const;
+    Q_INVOKABLE void createChannel(const QString& displayName, const QString& name, const QString& purpose, bool privateChannel);
     Q_INVOKABLE void setAdmin(const QString& key, const QString& id, bool admin);
 signals:
     void changed();
@@ -51,6 +54,7 @@ private:
     QVariantMap payload(int index) const;
     Mode _mode = None;
     QPointer<Account> _owner;
+    QPointer<BackendTeam> _team;
     QPointer<PublicChannelDirectory> _channels;
     QPointer<ChannelMemberDirectory> _members;
     QString _title;
