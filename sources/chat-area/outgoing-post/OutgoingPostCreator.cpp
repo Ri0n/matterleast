@@ -941,6 +941,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 
 	const bool wasEdit = outgoingPostData->postToEdit != nullptr;
 	const bool wasPoll = outgoingPostData->pollData != nullptr;
+    const bool wasRecovered = draftSession.recovered();
 	if (wasEdit) {
 		emit postEditFinished();
 	}
@@ -978,7 +979,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	setStatusLabelText(QString());
 	updateSendButtonState();
 
-    if (wasEdit) {
+    if (wasEdit || wasRecovered) {
         restorePersistentDraft();
     }
 
@@ -2026,7 +2027,7 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 
     if (draftKey.isEmpty())
         draftSession.selectOrdinary();
-    else if (!draftSession.selectRecovered(draftKey))
+    else if (!draftSession.selectDraft(draftKey))
         return;
     const auto draft = draftSession.snapshot();
     const bool found = !draft.message.isEmpty() || !draft.attachmentPaths.isEmpty()

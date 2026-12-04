@@ -2289,7 +2289,8 @@ void MobileController::refreshComposerQuote()
 
 void MobileController::activateRecoveredDraft(const QString& key)
 {
-    if (!_draftSession.selectRecovered(key))
+    _draftSession.flush();
+    if (!_draftSession.selectDraft(key, true))
         return;
     cancelVoice();
     if (_importThread)

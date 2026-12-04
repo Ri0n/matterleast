@@ -17,7 +17,7 @@ public:
     bool active() const { return _drafts && !_channel.isEmpty(); }
     bool updating() const { return _updating; }
     bool recovered() const { return !_recovery.isEmpty(); }
-    bool selectRecovered(const QString& key);
+    bool selectDraft(const QString& key, bool recoveredOnly = false);
     void selectOrdinary();
     DraftEntry snapshot() const;
     bool matches(const DraftEntry& entry) const;

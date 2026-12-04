@@ -178,10 +178,13 @@ private slots:
         QCOMPARE(stored.replyToPostId, entry.replyToPostId);
         QCOMPARE(stored.message, entry.message);
         // A regular draft key is not a recovered-draft selection.
-        QVERIFY(!session.selectRecovered(stored.key()));
+        QVERIFY(!session.selectDraft(stored.key(), true));
+        QVERIFY(session.selectDraft(stored.key()));
+        QVERIFY(!session.recovered());
         session.setConversation(entry.channelId, QStringLiteral("thread"));
         QVERIFY(!session.matches(entry));
         QVERIFY(!session.update(entry));
+        QVERIFY(!session.selectDraft(stored.key()));
         QVERIFY(session.snapshot().message.isEmpty());
         QVERIFY(session.snapshot().replyToPostId.isEmpty());
         auto thread = session.snapshot();

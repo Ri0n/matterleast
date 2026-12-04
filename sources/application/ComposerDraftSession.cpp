@@ -36,11 +36,11 @@ void ComposerDraftSession::selectOrdinary()
     _emptyQuote.clear();
 }
 
-bool ComposerDraftSession::selectRecovered(const QString& key)
+bool ComposerDraftSession::selectDraft(const QString& key, bool recoveredOnly)
 {
     DraftEntry entry;
     if (!active() || key.isEmpty() || !_drafts->findDraftByKey(key, entry)
-        || !entry.isRecovered() || entry.channelId != _channel || entry.rootId != _root)
+        || (recoveredOnly && !entry.isRecovered()) || entry.channelId != _channel || entry.rootId != _root)
         return false;
     _recovery = entry.recoveryId;
     _emptyQuote.clear();
