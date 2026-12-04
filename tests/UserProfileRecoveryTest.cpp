@@ -30,6 +30,7 @@
 #include "chat-area/post/MessageContentWidget.h"
 #include "info-dialogs/UserProfileDialog.h"
 #include "application/UserProfileModel.h"
+#include "application/ComposerQuoteModel.h"
 #include "ui/PresenceAvatarLabel.h"
 
 using namespace Mattermost;
@@ -407,6 +408,40 @@ private slots:
         user->props.customStatus = {};
         emit user->onCustomStatusChanged();
         QVERIFY(emoji->isHidden());
+    }
+
+    void sharedComposerQuoteKeepsAccountAndChannelScope()
+    {
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("quote-first"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("quote-second"));
+        const auto makeChannel = [](Account& account, const QString& name) {
+            account.storage()->addUser(QJsonObject{{"id", "self"}, {"username", "self"}}, true);
+            return account.storage()->addGroupChannel(QJsonObject{{"id", "quote-channel"},
+                {"type", "G"}, {"name", name}, {"display_name", name}});
+        };
+        auto* channelA = makeChannel(first, QStringLiteral("First"));
+        auto* channelB = makeChannel(second, QStringLiteral("Second"));
+        QVERIFY(channelA && channelB);
+        const auto add = [](BackendChannel& channel, const QString& text) {
+            return channel.addPost(QJsonObject{{"id", "quoted-id"}, {"channel_id", channel.id},
+                {"message", text}, {"create_at", 1000}, {"update_at", 1000}});
+        };
+        auto* postA = add(*channelA, QStringLiteral("A"));
+        auto* postB = add(*channelB, QStringLiteral("B"));
+        QVERIFY(postA && postB);
+        ComposerQuoteModel quote;
+        quote.setTarget(first, *channelA, postA->id);
+        QCOMPARE(quote.post(), postA);
+        quote.setTarget(first, *channelB, postB->id);
+        QVERIFY(!quote.post());
+        quote.setTarget(second, *channelB, postB->id);
+        QCOMPARE(quote.post(), postB);
+        quote.clear();
+        QVERIFY(!quote.post());
+        quote.setTarget(first, *channelA, postA->id);
+        emit first.retainedDataClearing();
+        QVERIFY(!quote.post());
     }
 
     void sharedProfileModelKeepsAccountAndObservationScope()

@@ -26,6 +26,7 @@
 #include "application/UserProfileModel.h"
 #include "application/InteractiveDialogModel.h"
 #include "application/ComposerDraftSession.h"
+#include "application/ComposerQuoteModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -403,8 +404,7 @@ private:
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
     ComposerDraftSession _draftSession;
-    QString _quoteLoadId;
-    PostResidencyLease _quoteLease;
+    ComposerQuoteModel _quoteModel;
     quint64 _composerRevision = 0;
     PostPriority _composerPriority;
     QThread* _importThread = nullptr;

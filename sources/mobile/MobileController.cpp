@@ -93,6 +93,7 @@ MobileController::MobileController(AccountManager& manager)
             if (_account && account == accountId())
                 openChannel(channel);
         });
+    connect(&_quoteModel, &ComposerQuoteModel::changed, this, &MobileController::draftChanged);
     _voice = new VoiceMessageRecorder(this);
     connect(_voice, &VoiceMessageRecorder::elapsedChanged, this, [this](qint64 elapsed) {
         _voiceElapsed = elapsed;
@@ -871,7 +872,6 @@ void MobileController::bindAccount(Account* account)
                     _timeline.source()->authoritativeSource()->setTypingRequested(_applicationActive);
                 if (const auto anchor = _timeline.pendingViewportBookmark())
                     restoreViewportBookmark(*anchor);
-                _quoteLoadId.clear();
                 refreshComposerQuote();
                 emit draftChanged();
             }
@@ -1992,8 +1992,7 @@ void MobileController::closeChannel(bool flush)
         _draftSession.flush();
     if (_importThread)
         _importThread->requestInterruption();
-    _quoteLease.reset();
-    _quoteLoadId.clear();
+    _quoteModel.clear();
     _draftSession.clear();
     ++_composerRevision;
     resetComposerPriority();
@@ -2239,7 +2238,7 @@ void MobileController::resetComposerPriority()
 QVariantMap MobileController::composerDraft() const
 {
     const auto entry = currentDraft();
-    const auto* quoted = _quoteLease.get();
+    const auto* quoted = _quoteModel.post();
     const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
     QVariantList inlineImages;
     for (const auto& path : entry.attachmentPaths)
@@ -2256,35 +2255,10 @@ QVariantMap MobileController::composerDraft() const
 
 void MobileController::refreshComposerQuote()
 {
-    const auto id = currentDraft().replyToPostId;
-    if (!_account || !_channel || id.isEmpty()) {
-        _quoteLease.reset();
-        _quoteLoadId.clear();
-        return;
-    }
-    if (const auto* post = _channel->postIdToPost.value(id, nullptr)) {
-        if (_quoteLease.get() != post)
-            _quoteLease = _account->posts().leasePost(*post);
-        _quoteLoadId.clear();
-        return;
-    }
-    _quoteLease.reset();
-    if (_quoteLoadId == id || !_account->posts().online())
-        return;
-    _quoteLoadId = id;
-    const auto context = composerContext();
-    const QPointer<MobileController> guard(this);
-    _account->posts().loadPost(id, [guard, id, context](const PostRepository::PostResult& result) {
-        if (!guard || context != guard->composerContext() || guard->_quoteLoadId != id)
-            return;
-        guard->_quoteLoadId.clear();
-        if (result.success && guard->_channel && result.channelId == guard->channelId()
-            && guard->currentDraft().replyToPostId == id) {
-            if (const auto* post = guard->_channel->postIdToPost.value(id, nullptr))
-                guard->_quoteLease = guard->_account->posts().leasePost(*post);
-            emit guard->draftChanged();
-        }
-    });
+    if (_account && _channel)
+        _quoteModel.setTarget(*_account, *_channel, currentDraft().replyToPostId);
+    else
+        _quoteModel.clear();
 }
 
 void MobileController::activateRecoveredDraft(const QString& key)
@@ -2299,7 +2273,6 @@ void MobileController::activateRecoveredDraft(const QString& key)
         _autocomplete->clear();
     ++_composerRevision;
     resetComposerPriority();
-    _quoteLoadId.clear();
     refreshComposerQuote();
     emit draftChanged();
 }
@@ -2316,7 +2289,6 @@ void MobileController::finishRecoveredDraft(const QString& context)
     _draftSession.selectOrdinary();
     ++_composerRevision;
     resetComposerPriority();
-    _quoteLoadId.clear();
     refreshComposerQuote();
     emit draftChanged();
 }

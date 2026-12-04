@@ -13,7 +13,6 @@
 #include "backend/Account.h"
 #include "QuotedPostPreview.h"
 #include "backend/PostProps.h"
-#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/outgoing-post/OutgoingPostCreator.h"
@@ -40,6 +39,7 @@ QuotedReplyController::QuotedReplyController(ChatArea& sourceArea)
     : QObject(&sourceArea)
     , area(sourceArea)
 {
+    connect(&quoteModel, &ComposerQuoteModel::changed, this, &QuotedReplyController::presentReply);
     ensureUi();
 }
 
@@ -86,12 +86,12 @@ void QuotedReplyController::begin(const BackendPost& post)
         return;
     }
 
-    mode = Mode::Reply;
-    replyResidencyLease = area.account()->posts().leasePost(post);
-    preview->setActivatedCallback({});
-    preview->setPost(post);
-    editor->setProperty(PostProps::ReplyToPostId, post.id);
-    syncVisibility();
+    // A changed property triggers restoreReply synchronously. An unchanged
+    // property still needs to refresh the selected body.
+    if (editor->property(PostProps::ReplyToPostId).toString() == post.id)
+        restoreReply(post.id);
+    else
+        editor->setProperty(PostProps::ReplyToPostId, post.id);
     editor->setFocus(Qt::OtherFocusReason);
 }
 
@@ -107,7 +107,7 @@ void QuotedReplyController::cancel()
     }
 
     editor->setProperty(PostProps::ReplyToPostId, QString());
-    replyResidencyLease.reset();
+    quoteModel.clear();
     if (mode == Mode::Reply) {
         mode = Mode::None;
     }
@@ -128,13 +128,10 @@ bool QuotedReplyController::eventFilter(QObject* watched, QEvent* event)
             editor->property(PostProps::ReplyToPostId).toString();
         const bool hasReply = !replyPostId.isEmpty();
         if (!hasReply) {
-            if (mode == Mode::Reply) {
+            quoteModel.clear();
+            if (mode == Mode::Reply)
                 mode = Mode::None;
-                replyResidencyLease.reset();
-            }
-            pendingReplyPostId.clear();
-        } else if (mode == Mode::None
-                   && !editor->property(EditingPostProperty).toBool()) {
+        } else if (!editor->property(EditingPostProperty).toBool()) {
             restoreReply(replyPostId);
         }
         syncVisibility();
@@ -142,7 +139,7 @@ bool QuotedReplyController::eventFilter(QObject* watched, QEvent* event)
         const bool editing = editor->property(EditingPostProperty).toBool();
         if (editing) {
             mode = Mode::Editing;
-            replyResidencyLease.reset();
+            quoteModel.clear();
             preview->setActivatedCallback({});
 
             QString title = tr("Editing message");
@@ -175,62 +172,25 @@ bool QuotedReplyController::eventFilter(QObject* watched, QEvent* event)
 void QuotedReplyController::restoreReply(const QString& postId)
 {
     if (postId.isEmpty() || !editor || !preview
-        || editor->property(EditingPostProperty).toBool()) {
+        || editor->property(EditingPostProperty).toBool())
         return;
-    }
+    quoteModel.setTarget(*area.account(), area.channel, postId);
+    presentReply();
+}
 
-    auto present = [this, &postId](BackendPost* post) {
-        if (!post || post->isDeleted
-            || editor->property(PostProps::ReplyToPostId).toString() != postId) {
-            return false;
-        }
+void QuotedReplyController::presentReply()
+{
+    if (!editor || !preview || editor->property(EditingPostProperty).toBool())
+        return;
+    const auto* post = quoteModel.post();
+    if (post && editor->property(PostProps::ReplyToPostId).toString() == post->id) {
         mode = Mode::Reply;
-        replyResidencyLease =
-            area.account()->posts().leasePost(*post);
         preview->setActivatedCallback({});
         preview->setPost(*post);
-        syncVisibility();
-        return true;
-    };
-
-    if (present(area.channel.postIdToPost.value(postId, nullptr))) {
-        pendingReplyPostId.clear();
-        return;
+    } else {
+        mode = Mode::None;
     }
-
-    if (pendingReplyPostId == postId) {
-        return;
-    }
-    pendingReplyPostId = postId;
-
-    QPointer<QuotedReplyController> guard(this);
-    area.account()->posts().loadPost(
-        postId,
-        [guard, postId](const PostRepository::PostResult& result) {
-            if (!guard || guard->pendingReplyPostId != postId) {
-                return;
-            }
-            guard->pendingReplyPostId.clear();
-            if (!result.success || result.channelId != guard->area.channel.id
-                || !guard->editor
-                || guard->editor->property(PostProps::ReplyToPostId).toString()
-                    != postId) {
-                return;
-            }
-
-            BackendPost* post =
-                guard->area.channel.postIdToPost.value(postId, nullptr);
-            if (!post || post->isDeleted) {
-                return;
-            }
-
-            guard->mode = Mode::Reply;
-            guard->replyResidencyLease =
-                guard->area.account()->posts().leasePost(*post);
-            guard->preview->setActivatedCallback({});
-            guard->preview->setPost(*post);
-            guard->syncVisibility();
-        });
+    syncVisibility();
 }
 
 void QuotedReplyController::syncVisibility()
