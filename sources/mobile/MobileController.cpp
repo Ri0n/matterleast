@@ -102,10 +102,16 @@ MobileController::MobileController(AccountManager& manager)
             send(currentDraft().message, context);
     });
     _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
-    connect(&_directory, &MobileDirectoryModel::channelSelected, this, [this](const QString& account, const QString& channel) {
+    const auto openDiscovered = [this](const QString& account, const QString& channel) {
+        // Copy signal arguments before clearing the picker, which owns their
+        // originating account/source projection.
+        const QString ownerId = account, channelId = channel;
         _directory.clear();
-        if (bindVisibleAccount(account)) openChannel(channel);
-    });
+        _userPicker.clear();
+        if (bindVisibleAccount(ownerId)) openChannel(channelId);
+    };
+    connect(&_directory, &MobileDirectoryModel::channelSelected, this, openDiscovered);
+    connect(&_userPicker, &MobileUserPicker::channelSelected, this, openDiscovered);
     _readCheckpointTimer.setSingleShot(true);
     _readCheckpointTimer.setInterval(1000);
     connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
@@ -867,6 +873,30 @@ void MobileController::openPublicDirectory(const QString& account, const QString
         _directory.openChannels(*owner, *target);
 }
 
+QVariantList MobileController::pickerAccounts() const
+{
+    QVariantList rows;
+    for (const auto& id : _visibleAccountIds) {
+        const auto* owner = _manager.account(id);
+        if (owner && owner->backend() && owner->record() && !_manager.isRetiring(owner->backend()))
+            rows.append(QVariantMap{{"id", id}, {"label", owner->record()->name}});
+    }
+    return rows;
+}
+
+void MobileController::openConversationPicker(const QString& account)
+{
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (owner && owner->backend() && !_manager.isRetiring(owner->backend()))
+        _userPicker.open(*owner);
+}
+
+void MobileController::openInvitePicker()
+{
+    if (canSend() && _channel && _directory.canAddMembers())
+        _userPicker.open(*_account, _channel.data());
+}
+
 void MobileController::openMemberDirectory()
 {
     if (canSend() && _channel)
@@ -1174,6 +1204,7 @@ void MobileController::flushReadCheckpoint()
 void MobileController::closeChannel(bool flush)
 {
     _directory.clear();
+    _userPicker.clear();
     cancelReferenceNavigation();
     cancelVoice();
     resetThreadFollow();

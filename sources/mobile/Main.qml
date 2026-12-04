@@ -58,6 +58,20 @@ ApplicationWindow {
         controller: window.controller
         onOpened: window.activeBackPopup = directoryPopup
         onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
+        onAddMembersRequested: {
+            window.controller.openInvitePicker()
+            if (window.controller.userPicker.active) {
+                directoryPopup.close()
+                userPickerPopup.showInvitations()
+            }
+        }
+    }
+    UserPickerPopup {
+        id: userPickerPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = userPickerPopup
+        onClosed: if (window.activeBackPopup === userPickerPopup) window.activeBackPopup = null
     }
     MediaGallery {
         id: gallery
@@ -678,6 +692,14 @@ ApplicationWindow {
                 visible: window.controller.queueMode === 0
                 text: qsTr("Search messages")
                 onClicked: window.controller.openCollection(4)
+            }
+            Button {
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                visible: window.controller.queueMode === 0
+                text: qsTr("New conversation")
+                onClicked: userPickerPopup.showConversations()
             }
             Button {
                 Layout.fillWidth: true

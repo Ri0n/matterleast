@@ -271,7 +271,8 @@ public:
 
 	//create/open a group direct channel (/channels/group)
 	void createGroupChannel(const QStringList& userIds,
-	                        std::function<void(BackendChannel&)> callback = {});
+	                        std::function<void(BackendChannel&)> callback = {},
+                            std::function<void(const QString&)> failure = {});
     void retrieveGroupConversionTeams(const QString& channelId,
         std::function<void(QJsonArray, const QString&)> callback);
     void convertGroupMessageToChannel(const QString& channelId, const QString& teamId,

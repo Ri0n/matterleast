@@ -2188,8 +2188,13 @@ void Backend::createDirectChannelDetailed(
 
 void Backend::createGroupChannel(
     const QStringList& requestedUserIds,
-    std::function<void(BackendChannel&)> callback)
+    std::function<void(BackendChannel&)> callback,
+    std::function<void(const QString&)> failure)
 {
+    if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser) {
+        if (failure) failure(tr("No active session."));
+        return;
+    }
     QStringList userIds = requestedUserIds;
     userIds.removeAll(QString());
     userIds.removeDuplicates();
@@ -2200,14 +2205,21 @@ void Backend::createGroupChannel(
         payload.append(userId);
     }
     if (payload.isEmpty()) {
+        if (failure) failure(tr("Choose participants."));
         return;
     }
 
     NetworkRequest request(_networkSession, QStringLiteral("channels/group"));
     httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
-        [this, callback = std::move(callback)](
-            QVariant status, const QJsonDocument& doc) mutable {
-            if (status.toInt() != QNetworkReply::NoError || !doc.isObject()) {
+        [this, callback = std::move(callback), failure = std::move(failure)](
+            const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (_sessionEndingNotified || _networkSession.retired()
+                || reply.error() != QNetworkReply::NoError || status < 200 || status >= 300 || !doc.isObject()) {
+                if (failure) {
+                    const auto error = doc.object().value(QStringLiteral("message")).toString();
+                    failure(error.isEmpty() ? tr("Could not create group conversation.") : error);
+                }
                 return;
             }
 
@@ -2218,6 +2230,7 @@ void Backend::createGroupChannel(
 
             BackendChannel* channel = storage.addGroupChannel(doc.object());
             if (!channel) {
+                if (failure) failure(tr("Invalid group conversation response."));
                 return;
             }
 

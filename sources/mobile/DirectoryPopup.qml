@@ -16,6 +16,7 @@ Popup {
     padding: 10
     property var teams: []
     property bool creating: false
+    signal addMembersRequested()
     function chooseTeam() {
         teams = controller.directoryTeams()
         search.text = ""
@@ -166,6 +167,11 @@ Popup {
             Layout.fillWidth: true
             Button { text: popup.creating ? qsTr("Back") : qsTr("Close"); onClicked: { if (popup.creating && !popup.directory.busy) popup.creating = false; else popup.close() } }
             Item { Layout.fillWidth: true }
+            Button {
+                visible: popup.directory.mode === 2 && popup.directory.canAddMembers
+                text: qsTr("Add members")
+                onClicked: popup.addMembersRequested()
+            }
             Button {
                 visible: popup.directory.mode === 1 && !popup.creating
                 enabled: !popup.directory.busy
