@@ -354,7 +354,7 @@ private:
     QString composerContext() const;
     void resetComposerPriority();
     void resetComposerInteraction();
-    void updateComposerDraft(const DraftEntry& entry);
+    bool updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
     void cancelVoice();

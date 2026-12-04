@@ -330,3 +330,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Composer pre-admission recovery and draft transition cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: broader attachment/edit lifecycle review, dead-code/test-overlap audit and device acceptance.
 
 - Desktop edit attachment identity and retry preservation addressed in [B6](android/b6-feature-parity.md); current CI pending.
+
+- Attachment ownership handoff and obsolete attachment-list getter cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: review duplicate tests, draft persistence errors and remaining application ownership boundaries.

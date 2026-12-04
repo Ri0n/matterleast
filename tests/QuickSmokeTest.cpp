@@ -47,6 +47,7 @@
 #include <QTemporaryFile>
 #include <QDir>
 #include "backend/DraftService.h"
+#include "backend/AttachmentUploadService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "backend/ServerDialogSubmission.h"
@@ -738,6 +739,26 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // A draft notification can navigate away during import handoff.
+            const auto navigateOnImport = QObject::connect(&controller, &Mattermost::MobileController::draftChanged, &app, [&] {
+                if (controller.channelId() == QStringLiteral("smoke-one")
+                    && !controller.composerDraft().value("attachments").toStringList().isEmpty())
+                    controller.openChannel(QStringLiteral("smoke-two"));
+            });
+            const bool imported = controller.addDraftFiles({QUrl::fromLocalFile(path)}, context)
+                && waitFor([&] { return !controller.importingFiles(); });
+            QObject::disconnect(navigateOnImport);
+            Mattermost::DraftEntry retained;
+            if (!imported || controller.channelId() != QStringLiteral("smoke-two")
+                || !account->drafts().findDraft(QStringLiteral("smoke-one"), {}, retained)
+                || retained.attachmentPaths.size() != 1 || !QFile::exists(retained.attachmentPaths.first())) {
+                qWarning("Import handoff lost the original draft attachment");
+                app.exit(1);
+                return;
+            }
+            controller.openChannel(QStringLiteral("smoke-one"));
+            controller.removeDraftFile(0, retained.attachmentPaths.first(), controller.composerDraft().value("context").toString());
+            Mattermost::AttachmentUploadService::removeManagedLocalFile(retained.attachmentPaths.first());
             // Pinned collection must use the existing channel snapshot
             // even offline and return to the owning conversation.
             auto* pinnedChannel = storage.getChannelById(QStringLiteral("smoke-one"));

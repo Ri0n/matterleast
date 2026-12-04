@@ -42,7 +42,6 @@ public:
 
 	QSize sizeHint () const override;
 
-	QList<QString> getAllFiles() const;
     QList<OutgoingAttachmentItem> attachments() const;
 
 	void setDisableInput (bool flag);

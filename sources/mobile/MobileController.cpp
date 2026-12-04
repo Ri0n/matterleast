@@ -104,29 +104,25 @@ MobileController::MobileController(AccountManager& manager)
         const auto context = _voiceContext;
         _voiceContext.clear();
         _voiceElapsed = 0;
+        const QPointer<MobileController> guard(this);
         emit voiceChanged();
-        if (context.isEmpty() || !_channel || context != composerContext()) {
+        if (!guard || context.isEmpty() || !_channel || context != composerContext() || !error.isEmpty()) {
             AttachmentUploadService::removeManagedLocalFile(path);
-            return;
-        }
-        if (!error.isEmpty()) {
-            setStatus(error);
+            if (guard && !context.isEmpty() && context == composerContext() && !error.isEmpty())
+                setStatus(error);
             return;
         }
         if (path.isEmpty())
             return;
         auto entry = _draftSession.snapshot();
         entry.attachmentPaths.append(path);
-        updateComposerDraft(entry);
-        if (!_draftSession.snapshot().attachmentPaths.contains(path)) {
+        if (!updateComposerDraft(entry)) {
             AttachmentUploadService::removeManagedLocalFile(path);
-            setStatus(tr("Could not retain the recording."));
             return;
         }
-        // Same behavior as desktop: finalize first, hand off to the outbox
-        // only after the durable draft owns the file. A failed enqueue leaves
-        // the recording in the composer so it can be retried.
-        if (canSend())
+        // Ownership belongs to the original draft, even if a notification
+        // switched the active composer.
+        if (guard && context == composerContext() && canSend())
             send(_draftSession.snapshot().message, context);
     });
     _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
@@ -2182,16 +2178,23 @@ void MobileController::resetComposerInteraction()
     emit draftChanged();
 }
 
-void MobileController::updateComposerDraft(const DraftEntry& entry)
+bool MobileController::updateComposerDraft(const DraftEntry& entry)
 {
     if (!_draftSession.matches(entry))
-        return;
+        return false;
+    const auto context = composerContext();
+    const QPointer<MobileController> guard(this);
     if (!_draftSession.update(entry)) {
-        setStatus(tr("Recovered draft could not be stored."));
-        return;
+        if (guard && context == composerContext())
+            setStatus(tr("Recovered draft could not be stored."));
+        return false;
     }
-    refreshComposerQuote();
-    emit draftChanged();
+    if (guard && context == composerContext()) {
+        refreshComposerQuote();
+        if (guard && context == composerContext())
+            emit draftChanged();
+    }
+    return true;
 }
 
 bool MobileController::voiceBusy() const
@@ -2418,47 +2421,34 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
         }
         if (!keepGoing() && result->error.isEmpty())
             result->error = tr("Attachment import cancelled.");
-        if (!result->error.isEmpty()) {
-            for (const auto& path : result->paths)
-                AttachmentUploadService::removeManagedLocalFile(path);
-            result->paths.clear();
-        }
     });
     _importThread = worker;
     connect(worker, &QThread::finished, this, [this, worker, result, context] {
         if (_importThread != worker)
             return;
         _importThread = nullptr;
-        if (!_channel || context != composerContext() || !result->error.isEmpty()) {
-            for (const auto& path : result->paths)
-                AttachmentUploadService::removeManagedLocalFile(path);
-            if (_channel && context == composerContext() && !result->error.isEmpty())
+        const QPointer<MobileController> guard(this);
+        if (_channel && context == composerContext()) {
+            if (!result->error.isEmpty()) {
                 setStatus(result->error);
-        } else {
-            // Merge with the latest text/quote/attachments, not the snapshot
-            // from before the picker or copy operation started.
-            auto entry = _draftSession.snapshot();
-            entry.attachmentPaths.append(result->paths);
-            updateComposerDraft(entry);
-            const auto retained = _draftSession.snapshot().attachmentPaths;
-            bool accepted = true;
-            for (const auto& path : result->paths) {
-                if (!retained.contains(path)) {
-                    AttachmentUploadService::removeManagedLocalFile(path);
-                    accepted = false;
+            } else {
+                // Merge into the original draft and transfer ownership once.
+                // The result destructor removes only unclaimed imports.
+                auto entry = _draftSession.snapshot();
+                entry.attachmentPaths.append(result->paths);
+                if (updateComposerDraft(entry)) {
+                    result->paths.clear();
+                    if (guard && context == composerContext())
+                        setStatus({});
                 }
             }
-            if (accepted)
-                setStatus({});
         }
-        // Retained paths have transferred to DraftService; rejected ones
-        // were removed above. The result destructor only owns unclaimed paths.
-        result->paths.clear();
-        emit importingFilesChanged();
+        if (guard)
+            emit importingFilesChanged();
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    emit importingFilesChanged();
     worker->start();
+    emit importingFilesChanged();
     return true;
 }
 
