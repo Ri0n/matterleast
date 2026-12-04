@@ -405,6 +405,13 @@ int main(int argc, char** argv)
                 }
                 auto& storage = *account->storage();
                 storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
+                if (!controller.profileExpiry(QStringLiteral("invalid")).isEmpty()
+                    || !controller.profileExpiry(QStringLiteral("2000-01-01 12:00")).isEmpty()
+                    || controller.profileExpiry(QStringLiteral("2099-01-01 12:00")).isEmpty()) {
+                    qWarning("Profile smoke: custom status expiry validation failed");
+                    app.exit(1);
+                    return;
+                }
                 const auto profile = controller.userProfile(QStringLiteral("b"), QStringLiteral("smoke-user"), 0);
                 if (profile.value("username").toString() != QStringLiteral("smoke-user")
                     || profile.value("online").toBool()

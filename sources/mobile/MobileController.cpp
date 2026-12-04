@@ -10,6 +10,7 @@
 #include <QMimeDatabase>
 #include <QUuid>
 #include <QScopedValueRollback>
+#include <QDateTime>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -537,6 +538,8 @@ QVariantMap MobileController::userProfile(const QString& account, const QString&
         {QStringLiteral("duration"), custom.duration},
         {QStringLiteral("expiry"), custom.expiresAt},
         {QStringLiteral("own"), _account->storage()->loginUser == profile},
+        {QStringLiteral("canOpenConversation"), !profile->delete_at
+            && (_account->storage()->getDirectChannelByUserId(user) || _account->backend())},
         {QStringLiteral("online"), _account->backend()
             && _account->state() == AccountConnectionState::Connected
             && !_manager.isRetiring(_account->backend())}};
@@ -599,10 +602,121 @@ void MobileController::setProfileCustomStatus(const QString& account, const QStr
             && owner->backend() == session.data() && guard->ownProfileId() == user)
             emit guard->profileActionFinished(account, user, request, success, error);
     };
-    if (emoji.trimmed().isEmpty() && text.trimmed().isEmpty())
+    if (emoji.trimmed().isEmpty() && text.trimmed().isEmpty()) {
         session->clearOwnCustomStatus(completed);
-    else
+    } else {
+        if (duration == QLatin1String("date_and_time")) {
+            const auto date = QDateTime::fromString(expiry, Qt::ISODate);
+            if (!date.isValid() || date <= QDateTime::currentDateTimeUtc()) {
+                completed(false, tr("Choose a future date and time."));
+                return;
+            }
+        }
         session->setOwnCustomStatus(emoji, text, duration, expiry, completed);
+    }
+}
+
+void MobileController::requestRecentStatuses(const QString& account, const QString& user, const QString& request)
+{
+    if (!_account || accountId() != account || user.isEmpty() || user != ownProfileId()
+        || !_account->backend() || _manager.isRetiring(_account->backend()))
+        return;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(_account->backend());
+    session->retrieveRecentCustomStatuses([guard, owner, session, account, user, request](
+        QVector<BackendUserCustomStatus> statuses) {
+        if (!guard || !owner || !session || guard->_account != owner
+            || owner->backend() != session.data() || guard->ownProfileId() != user)
+            return;
+        QVariantList rows;
+        for (const auto& status : statuses)
+            rows.append(QVariantMap{{"emoji", status.emoji}, {"text", status.text},
+                                    {"duration", status.duration}, {"expiry", status.expiresAt}});
+        emit guard->recentStatusesReceived(account, user, request, rows);
+    });
+}
+
+void MobileController::removeRecentStatus(const QString& account, const QString& user,
+    const QString& request, const QVariantMap& row)
+{
+    if (!_account || accountId() != account || user.isEmpty() || user != ownProfileId()
+        || !_account->backend() || _account->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(_account->backend())) {
+        emit profileActionFinished(account, user, request, false, tr("Profile is no longer available."));
+        return;
+    }
+    BackendUserCustomStatus status;
+    status.emoji = row.value("emoji").toString();
+    status.text = row.value("text").toString();
+    status.duration = row.value("duration").toString();
+    status.expiresAt = row.value("expiry").toString();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(_account->backend());
+    session->removeRecentCustomStatus(status, [guard, owner, session, account, user, request](bool success, const QString& error) {
+        if (guard && owner && session && guard->_account == owner
+            && owner->backend() == session.data() && guard->ownProfileId() == user)
+            emit guard->profileActionFinished(account, user, request, success, error);
+    });
+}
+
+QString MobileController::profileExpiry(const QString& localDateTime) const
+{
+    const auto parsed = QDateTime::fromString(localDateTime, QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (!parsed.isValid() || parsed.toString(QStringLiteral("yyyy-MM-dd HH:mm")) != localDateTime
+        || parsed <= QDateTime::currentDateTime())
+        return {};
+    return parsed.toUTC().toString(Qt::ISODateWithMs);
+}
+
+void MobileController::cancelProfileConversation(const QString& request)
+{
+    if (_profileConversationRequest == request)
+        _profileConversationRequest.clear();
+}
+
+void MobileController::openProfileConversation(const QString& account, const QString& user, const QString& request)
+{
+    if (!_account || accountId() != account || user.isEmpty() || request.isEmpty()) {
+        emit profileActionFinished(account, user, request, false, tr("Profile is no longer available."));
+        return;
+    }
+    if (auto* channel = _account->storage()->getDirectChannelByUserId(user)) {
+        if (!channel->delete_at && !_account->storage()->channelMembershipUnconfirmed(channel->id)) {
+            const auto id = channel->id;
+            emit profileActionFinished(account, user, request, true, {});
+            openChannel(id);
+            return;
+        }
+    }
+    auto* profile = _account->storage()->getUserById(user);
+    auto* backend = _account->backend();
+    if (!profile || profile->delete_at || !backend || _account->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(backend)) {
+        emit profileActionFinished(account, user, request, false, tr("Conversation is not available offline."));
+        return;
+    }
+    _profileConversationRequest = request;
+    const auto generation = _navigationGeneration;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(backend);
+    backend->createDirectChannelDetailed(*profile,
+        [guard, owner, session, generation, account, user, request](BackendChannel* channel, const QString& error) {
+            if (!guard || !owner || !session || guard->_account != owner || owner->backend() != session.data()
+                || guard->_navigationGeneration != generation || guard->_profileConversationRequest != request)
+                return;
+            guard->_profileConversationRequest.clear();
+            if (!channel) {
+                emit guard->profileActionFinished(account, user, request, false,
+                    error.isEmpty() ? guard->tr("Could not open conversation.") : error);
+                return;
+            }
+            const auto id = channel->id;
+            emit guard->profileActionFinished(account, user, request, true, {});
+            guard->openChannel(id);
+        });
 }
 
 QObject* MobileController::attachmentService() const
@@ -1511,6 +1625,7 @@ void MobileController::closeChannel(bool flush)
     resetReadCheckpoint();
     abandonForward(_forwardContext);
     ++_navigationGeneration;
+    _profileConversationRequest.clear();
     _creatingPersonal = false;
     if (flush && _account && _channel)
         _account->drafts().flushDraft(_channel->id, _rootId);

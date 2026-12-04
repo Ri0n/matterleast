@@ -16,13 +16,26 @@ Popup {
     property bool choosingEmoji: false
     property string statusEmoji: ""
     property string statusExpiry: ""
+    property string action: ""
+    property string historyRequest: ""
+    property var recentStatuses: []
+    readonly property var suggestions: [
+        {emoji: "calendar", text: qsTr("In a meeting"), duration: "one_hour"},
+        {emoji: "hamburger", text: qsTr("Out for lunch"), duration: "thirty_minutes"},
+        {emoji: "sneezing_face", text: qsTr("Out sick"), duration: "today"},
+        {emoji: "house", text: qsTr("Working from home"), duration: "today"},
+        {emoji: "palm_tree", text: qsTr("On a vacation"), duration: "this_week"}
+    ]
+    readonly property var filteredSuggestions: suggestions.filter(item => !recentStatuses.some(row =>
+        row.emoji === item.emoji && row.text === item.text && row.duration === item.duration))
     readonly property var durations: [
         {value: "", label: qsTr("Don't clear")},
         {value: "thirty_minutes", label: qsTr("30 minutes")},
         {value: "one_hour", label: qsTr("1 hour")},
         {value: "four_hours", label: qsTr("4 hours")},
         {value: "today", label: qsTr("Today")},
-        {value: "this_week", label: qsTr("This week")}
+        {value: "this_week", label: qsTr("This week")},
+        {value: "date_and_time", label: qsTr("Date and time")}
     ]
     readonly property var profile: controller.userProfile(account, user, controller.profileRevision + controller.avatarRevision)
     function showProfile(owner, id) {
@@ -39,6 +52,9 @@ Popup {
         controller.requestUserProfile(account, user)
     }
     onClosed: {
+        controller.cancelProfileConversation(request)
+        historyRequest = ""
+        recentStatuses = []
         account = ""
         user = ""
         request = ""
@@ -57,10 +73,20 @@ Popup {
                 return
             popup.submitting = false
             popup.error = success ? "" : error
-            if (success) {
+            if (success && popup.action === "conversation") {
+                popup.close()
+            } else if (success && popup.action === "removeRecent") {
+                popup.loadRecent()
+            } else if (success && popup.action === "status") {
                 popup.editingStatus = false
                 popup.choosingEmoji = false
+                popup.historyRequest = ""
             }
+        }
+        function onRecentStatusesReceived(account, user, request, rows) {
+            if (popup.opened && popup.editingStatus && popup.account === account
+                && popup.user === user && popup.historyRequest === request)
+                popup.recentStatuses = rows
         }
     }
     function setAvailability(value) {
@@ -68,28 +94,65 @@ Popup {
             return
         error = ""
         submitting = true
+        action = "presence"
         request = String(++serial)
         controller.setProfileAvailability(account, user, request, value)
     }
+    function loadRecent() {
+        historyRequest = String(++serial)
+        controller.requestRecentStatuses(account, user, historyRequest)
+    }
+    function applyStatus(row) {
+        statusEmoji = String(row.emoji || "")
+        statusField.text = String(row.text || "")
+        const expiry = new Date(String(row.expiry || ""))
+        const validExpiry = !isNaN(expiry.getTime()) && expiry.getTime() > Date.now()
+        statusExpiry = validExpiry ? Qt.formatDateTime(expiry, "yyyy-MM-dd HH:mm") : ""
+        dateField.text = statusExpiry
+        const selected = durations.findIndex(item => item.value === row.duration)
+        durationBox.currentIndex = selected >= 0 ? selected : 0
+    }
     function editStatus() {
-        statusEmoji = String(profile.emoji || "")
-        statusField.text = String(profile.statusText || "")
-        statusExpiry = String(profile.expiry || "")
-        const selected = durations.findIndex(item => item.value === profile.duration)
-        durationBox.currentIndex = selected >= 0 ? selected : (statusExpiry.length ? durations.length : 0)
+        applyStatus({emoji: profile.emoji, text: profile.statusText, duration: profile.duration, expiry: profile.expiry})
         error = ""
+        recentStatuses = []
         editingStatus = true
+        loadRecent()
     }
     function saveStatus(clear) {
         if (!profile.own || !profile.online || submitting)
             return
         error = ""
+        const empty = !statusEmoji.trim().length && !statusField.text.trim().length
+        const duration = clear || empty ? "" : durations[Math.max(0, durationBox.currentIndex)].value
+        const expiry = duration === "date_and_time" ? controller.profileExpiry(dateField.text.trim()) : ""
+        if (duration === "date_and_time" && !expiry.length) {
+            error = qsTr("Enter a future local date and time (YYYY-MM-DD HH:mm).")
+            return
+        }
+        action = "status"
         submitting = true
         request = String(++serial)
-        const keep = durationBox.currentIndex === durations.length && statusExpiry.length > 0
-        const duration = clear ? "" : keep ? "date_and_time" : durations[Math.max(0, Math.min(durations.length - 1, durationBox.currentIndex))].value
         controller.setProfileCustomStatus(account, user, request, clear ? "" : statusEmoji,
-            clear ? "" : statusField.text, duration, keep && !clear ? statusExpiry : "")
+            clear ? "" : statusField.text, duration, expiry)
+    }
+    function removeRecent(row) {
+        if (submitting || !profile.online)
+            return
+        action = "removeRecent"
+        error = ""
+        submitting = true
+        request = String(++serial)
+        controller.removeRecentStatus(account, user, request, row)
+    }
+    function openConversation() {
+        if (submitting || !profile.canOpenConversation)
+            return
+        action = "conversation"
+        error = ""
+        submitting = true
+        request = String(++serial)
+        controller.openProfileConversation(account, user, request)
     }
     anchors.centerIn: parent
     width: Math.min(360, parent.width - 24)
@@ -213,7 +276,7 @@ Popup {
                 RadioButton {
                     required property var modelData
                     Layout.fillWidth: true
-                    visible: !!popup.profile.own
+                    visible: !!popup.profile.own && !popup.editingStatus
                     enabled: !!popup.profile.online && !popup.submitting
                     text: modelData.label
                     // The backend-confirmed profile remains authoritative.
@@ -264,16 +327,86 @@ Popup {
                     id: durationBox
                     Layout.fillWidth: true
                     textRole: "label"
-                    model: popup.statusExpiry.length
-                        ? popup.durations.concat([{value: "date_and_time", label: qsTr("Keep existing expiry")}])
-                        : popup.durations
+                    model: popup.durations
+                }
+                TextField {
+                    id: dateField
+                    Layout.fillWidth: true
+                    visible: durationBox.currentIndex === popup.durations.length - 1
+                    placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
+                    inputMethodHints: Qt.ImhNoPredictiveText
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.recentStatuses.length > 0
+                    text: qsTr("Recent")
+                    font.bold: true
+                }
+                Repeater {
+                    model: popup.recentStatuses
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        ItemDelegate {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            contentItem: RowLayout {
+                                EmojiGlyph {
+                                    presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
+                                        popup.controller.emojiRevision)
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: String(modelData.text || "")
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            onClicked: popup.applyStatus(modelData)
+                        }
+                        ToolButton {
+                            icon.source: "qrc:/sidebar-icons/trash.svg"
+                            icon.color: MobileTheme.secondaryText
+                            Accessible.name: qsTr("Remove recent status")
+                            onClicked: popup.removeRecent(modelData)
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.filteredSuggestions.length > 0
+                    text: qsTr("Suggestions")
+                    font.bold: true
+                }
+                Repeater {
+                    model: popup.filteredSuggestions
+                    ItemDelegate {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        contentItem: RowLayout {
+                            EmojiGlyph {
+                                presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
+                                    popup.controller.emojiRevision)
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(modelData.text || "")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                        onClicked: popup.applyStatus(modelData)
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     Button {
                         Layout.fillWidth: true
                         text: qsTr("Cancel")
-                        onClicked: popup.editingStatus = false
+                        onClicked: {
+                            popup.editingStatus = false
+                            popup.historyRequest = ""
+                        }
                     }
                     Button {
                         Layout.fillWidth: true
@@ -299,6 +432,13 @@ Popup {
                 enabled: !!popup.profile.online && !popup.submitting
                 text: qsTr("Clear custom status")
                 onClicked: popup.saveStatus(true)
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.profile.id && !popup.editingStatus
+                enabled: !!popup.profile.canOpenConversation && !popup.submitting
+                text: popup.profile.own ? qsTr("Personal") : qsTr("Message")
+                onClicked: popup.openConversation()
             }
             BusyIndicator {
                 Layout.alignment: Qt.AlignHCenter

@@ -142,6 +142,12 @@ public:
     Q_INVOKABLE QString ownProfileId() const;
     Q_INVOKABLE QVariantMap userProfile(const QString& account, const QString& user, quint64 revision);
     Q_INVOKABLE void requestUserProfile(const QString& account, const QString& user);
+    Q_INVOKABLE void requestRecentStatuses(const QString& account, const QString& user, const QString& request);
+    Q_INVOKABLE void removeRecentStatus(const QString& account, const QString& user,
+        const QString& request, const QVariantMap& row);
+    Q_INVOKABLE QString profileExpiry(const QString& localDateTime) const;
+    Q_INVOKABLE void openProfileConversation(const QString& account, const QString& user, const QString& request);
+    Q_INVOKABLE void cancelProfileConversation(const QString& request);
     Q_INVOKABLE void setProfileAvailability(const QString& account, const QString& user,
         const QString& request, const QString& availability);
     Q_INVOKABLE void setProfileCustomStatus(const QString& account, const QString& user,
@@ -216,6 +222,8 @@ signals:
     void voiceChanged();
     void avatarsChanged();
     void profilesChanged();
+    void recentStatusesReceived(const QString& account, const QString& user, const QString& request,
+                                const QVariantList& rows);
     void profileActionFinished(const QString& account, const QString& user, const QString& request,
                                bool success, const QString& error);
     void emojisChanged();
@@ -316,6 +324,7 @@ private:
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
     quint64 _profileRevision = 0;
+    QString _profileConversationRequest;
     quint64 _emojiRevision = 0;
     std::optional<PostCreateService::ForwardSource> _forwardSource;
     QPointer<Backend> _forwardSession;
