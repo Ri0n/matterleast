@@ -12,6 +12,18 @@ Popup {
     property int serial: 0
     property bool submitting: false
     property string error: ""
+    property bool editingStatus: false
+    property bool choosingEmoji: false
+    property string statusEmoji: ""
+    property string statusExpiry: ""
+    readonly property var durations: [
+        {value: "", label: qsTr("Don't clear")},
+        {value: "thirty_minutes", label: qsTr("30 minutes")},
+        {value: "one_hour", label: qsTr("1 hour")},
+        {value: "four_hours", label: qsTr("4 hours")},
+        {value: "today", label: qsTr("Today")},
+        {value: "this_week", label: qsTr("This week")}
+    ]
     readonly property var profile: controller.userProfile(account, user, controller.profileRevision + controller.avatarRevision)
     function showProfile(owner, id) {
         if (!owner || !id || owner !== controller.accountId)
@@ -20,6 +32,8 @@ Popup {
         user = id
         request = ""
         submitting = false
+        editingStatus = false
+        choosingEmoji = false
         error = ""
         open()
         controller.requestUserProfile(account, user)
@@ -29,6 +43,8 @@ Popup {
         user = ""
         request = ""
         submitting = false
+        editingStatus = false
+        choosingEmoji = false
     }
     Connections {
         target: popup.controller
@@ -41,6 +57,10 @@ Popup {
                 return
             popup.submitting = false
             popup.error = success ? "" : error
+            if (success) {
+                popup.editingStatus = false
+                popup.choosingEmoji = false
+            }
         }
     }
     function setAvailability(value) {
@@ -50,6 +70,26 @@ Popup {
         submitting = true
         request = String(++serial)
         controller.setProfileAvailability(account, user, request, value)
+    }
+    function editStatus() {
+        statusEmoji = String(profile.emoji || "")
+        statusField.text = String(profile.statusText || "")
+        statusExpiry = String(profile.expiry || "")
+        const selected = durations.findIndex(item => item.value === profile.duration)
+        durationBox.currentIndex = selected >= 0 ? selected : (statusExpiry.length ? durations.length : 0)
+        error = ""
+        editingStatus = true
+    }
+    function saveStatus(clear) {
+        if (!profile.own || !profile.online || submitting)
+            return
+        error = ""
+        submitting = true
+        request = String(++serial)
+        const keep = durationBox.currentIndex === durations.length && statusExpiry.length > 0
+        const duration = clear ? "" : keep ? "date_and_time" : durations[Math.max(0, Math.min(durations.length - 1, durationBox.currentIndex))].value
+        controller.setProfileCustomStatus(account, user, request, clear ? "" : statusEmoji,
+            clear ? "" : statusField.text, duration, keep && !clear ? statusExpiry : "")
     }
     anchors.centerIn: parent
     width: Math.min(360, parent.width - 24)
@@ -182,6 +222,83 @@ Popup {
                     checked: popup.profile.presence === modelData.value
                     onClicked: popup.setAvailability(modelData.value)
                 }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.profile.own && !popup.editingStatus
+                enabled: !!popup.profile.online && !popup.submitting
+                text: qsTr("Set custom status")
+                onClicked: popup.editStatus()
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: popup.editingStatus && !popup.choosingEmoji
+                enabled: !!popup.profile.online && !popup.submitting
+                RowLayout {
+                    Layout.fillWidth: true
+                    ToolButton {
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 48
+                        Accessible.name: qsTr("Choose emoji")
+                        contentItem: EmojiGlyph {
+                            presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face",
+                                popup.controller.emojiRevision)
+                        }
+                        onClicked: popup.choosingEmoji = true
+                    }
+                    TextField {
+                        id: statusField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        maximumLength: 100
+                        placeholderText: qsTr("Set a status")
+                    }
+                    ToolButton {
+                        visible: popup.statusEmoji.length > 0
+                        text: "×"
+                        Accessible.name: qsTr("Remove emoji")
+                        onClicked: popup.statusEmoji = ""
+                    }
+                }
+                ComboBox {
+                    id: durationBox
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    model: popup.statusExpiry.length
+                        ? popup.durations.concat([{value: "date_and_time", label: qsTr("Keep existing expiry")}])
+                        : popup.durations
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Cancel")
+                        onClicked: popup.editingStatus = false
+                    }
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Save")
+                        onClicked: popup.saveStatus(false)
+                    }
+                }
+            }
+            MobileEmojiPicker {
+                Layout.fillWidth: true
+                controller: popup.controller
+                visible: popup.editingStatus && popup.choosingEmoji
+                active: popup.opened && visible
+                onPicked: function(name) {
+                    popup.statusEmoji = name
+                    popup.choosingEmoji = false
+                }
+                onCancelled: popup.choosingEmoji = false
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.profile.own && (!!popup.profile.emoji || !!popup.profile.statusText) && !popup.editingStatus
+                enabled: !!popup.profile.online && !popup.submitting
+                text: qsTr("Clear custom status")
+                onClicked: popup.saveStatus(true)
             }
             BusyIndicator {
                 Layout.alignment: Qt.AlignHCenter

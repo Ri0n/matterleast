@@ -534,6 +534,8 @@ QVariantMap MobileController::userProfile(const QString& account, const QString&
         {QStringLiteral("presence"), profile->status},
         {QStringLiteral("emoji"), custom.emoji},
         {QStringLiteral("statusText"), custom.text},
+        {QStringLiteral("duration"), custom.duration},
+        {QStringLiteral("expiry"), custom.expiresAt},
         {QStringLiteral("own"), _account->storage()->loginUser == profile},
         {QStringLiteral("online"), _account->backend()
             && _account->state() == AccountConnectionState::Connected
@@ -547,9 +549,16 @@ void MobileController::requestUserProfile(const QString& account, const QString&
     auto* session = _account->backend();
     if (!session || _manager.isRetiring(session))
         return;
-    auto& service = UserProfileService::instance(*session);
-    service.ensureUser(user);
-    service.ensureStatuses({user});
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> transport(session);
+    UserProfileService::instance(*session).ensureUser(user,
+        [guard, owner, transport, user](const BackendUser* profile) {
+            if (!profile || !guard || !owner || !transport || guard->_account != owner
+                || owner->backend() != transport.data())
+                return;
+            UserProfileService::instance(*transport).ensureStatuses({user});
+        });
 }
 
 void MobileController::setProfileAvailability(const QString& account, const QString& user,
@@ -570,6 +579,30 @@ void MobileController::setProfileAvailability(const QString& account, const QStr
                 && owner->backend() == session.data() && guard->ownProfileId() == user)
                 emit guard->profileActionFinished(account, user, request, success, error);
         });
+}
+
+void MobileController::setProfileCustomStatus(const QString& account, const QString& user,
+    const QString& request, const QString& emoji, const QString& text,
+    const QString& duration, const QString& expiry)
+{
+    if (!_account || accountId() != account || user.isEmpty() || user != ownProfileId()
+        || !_account->backend() || _account->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(_account->backend())) {
+        emit profileActionFinished(account, user, request, false, tr("Profile is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(_account->backend());
+    const auto completed = [guard, owner, session, account, user, request](bool success, const QString& error) {
+        if (guard && owner && session && guard->_account == owner
+            && owner->backend() == session.data() && guard->ownProfileId() == user)
+            emit guard->profileActionFinished(account, user, request, success, error);
+    };
+    if (emoji.trimmed().isEmpty() && text.trimmed().isEmpty())
+        session->clearOwnCustomStatus(completed);
+    else
+        session->setOwnCustomStatus(emoji, text, duration, expiry, completed);
 }
 
 QObject* MobileController::attachmentService() const

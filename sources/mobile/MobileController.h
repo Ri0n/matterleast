@@ -144,6 +144,9 @@ public:
     Q_INVOKABLE void requestUserProfile(const QString& account, const QString& user);
     Q_INVOKABLE void setProfileAvailability(const QString& account, const QString& user,
         const QString& request, const QString& availability);
+    Q_INVOKABLE void setProfileCustomStatus(const QString& account, const QString& user,
+        const QString& request, const QString& emoji, const QString& text,
+        const QString& duration, const QString& expiry);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
     Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
