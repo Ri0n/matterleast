@@ -54,12 +54,19 @@ void VirtualListModel::remapGeometry()
     QString identity;
     qint64 within = 0;
     if (!atEnd()) {
-        for (const auto& row : _rows) {
-            if (row.top <= _offset) {
-                identity = row.key;
-                within = _offset - row.top;
-            } else {
-                break;
+        // Retained rows may be disconnected from the visible window. Only
+        // anchor to an actual resident occurrence intersecting its top edge.
+        const int index = _geometry.indexAtPixel(_offset);
+        if (index >= 0) {
+            const auto top = _geometry.prefixHeight(index);
+            for (const auto& row : _rows) {
+                if (row.top == top) {
+                    identity = row.key;
+                    within = _offset - top;
+                    break;
+                }
+                if (row.top > top)
+                    break;
             }
         }
     }

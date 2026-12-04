@@ -56,8 +56,15 @@ private slots:
         QTRY_VERIFY(model.refreshCount > oldRefreshCount);
         QVERIFY(first.isValid());
         QVERIFY(model.rowCount() <= 96);
-        model.setViewport(800 * 82, 400, 300);
-        QTRY_VERIFY(!first.isValid());
+        // A remote jump alone need not exhaust the budget. Visit enough
+        // disjoint windows to force the same farthest-first eviction as Widgets.
+        for (int index = 600; index <= 900; index += 30) {
+            const auto before = model.refreshCount;
+            model.setViewport(index * 82, 400, 300);
+            QTRY_VERIFY(model.refreshCount > before);
+            QVERIFY(model.rowCount() <= 96);
+        }
+        QVERIFY(!first.isValid());
         QVERIFY(model.rowCount() <= 96);
     }
 
