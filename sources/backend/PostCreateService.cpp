@@ -283,6 +283,16 @@ PostCreateService::EditRequest PostCreateService::captureEdit(
     return request;
 }
 
+bool PostCreateService::EditRequest::appendFiles(const QList<QString>& added, QString& error)
+{
+    QString resolved;
+    if (!LocalAttachmentMarkdown::resolveForDelivery(wireMessage, added, resolved, error))
+        return false;
+    wireMessage = std::move(resolved);
+    fileIds.append(added);
+    return true;
+}
+
 void PostCreateService::editPost(const EditRequest& request, PostCallback callback)
 {
     editPost(request.postId, request.wireMessage, request.fileIds, std::move(callback));

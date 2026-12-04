@@ -18,6 +18,7 @@
 #include "backend/PostCreateService.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "backend/DraftService.h"
 #include "application/ComposerDraftSession.h"
 #include "backend/PostProps.h"
@@ -298,6 +299,15 @@ private slots:
         post->message = QStringLiteral("changed by server");
         post->files.clear();
         QCOMPARE(request.wireMessage, prefix + QStringLiteral("new text"));
+        QCOMPARE(request.fileIds.size(), 2);
+        auto withImage = request;
+        withImage.wireMessage += LocalAttachmentMarkdown::image("new", "abcd-1234", 0);
+        QString error;
+        QVERIFY(!withImage.appendFiles({}, error));
+        QCOMPARE(withImage.fileIds, request.fileIds);
+        QVERIFY(withImage.appendFiles({"new-file"}, error));
+        QCOMPARE(withImage.fileIds, (QList<QString>{"first-file", "second-file", "new-file"}));
+        QVERIFY(withImage.wireMessage.endsWith("![new](/api/v4/files/new-file)"));
         QCOMPARE(request.fileIds.size(), 2);
     }
 

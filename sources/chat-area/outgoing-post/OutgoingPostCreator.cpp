@@ -863,10 +863,15 @@ void OutgoingPostCreator::sendPost()
     QPointer<OutgoingPostCreator> guard(this);
     const auto generation = sessionGeneration_;
     if (outgoingPostData->postToEdit) {
-        auto& request = outgoingPostData->edit;
-        request.fileIds.clear();
+        auto request = outgoingPostData->edit;
+        QList<QString> added;
         for (const auto& attachment : outgoingPostData->attachments)
-            request.fileIds.push_back(attachment.fileId);
+            added.push_back(attachment.fileId);
+        QString error;
+        if (!request.appendFiles(added, error)) {
+            failBeforeAdmission(error);
+            return;
+        }
         backend->postCreator().editPost(request, [guard, generation](BackendPost* post) {
                 if (!guard || guard->sessionGeneration_ != generation)
                     return;

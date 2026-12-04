@@ -77,12 +77,13 @@ public:
                   PostCallback callback = {});
 
     // Freeze the edit body and original attachment IDs before asynchronous
-    // uploads or retries. Frontends that edit files replace fileIds with the
-    // resolved editor selection; text-only edits keep the original IDs.
+    // uploads or retries. New editor attachments are appended after resolving
+    // their local inline references; text-only edits keep the original IDs.
     struct EditRequest {
         QString postId;
         QString wireMessage;
         QList<QString> fileIds;
+        bool appendFiles(const QList<QString>& added, QString& error);
     };
     static EditRequest captureEdit(const BackendPost& post, const QString& editorText);
     void editPost(const EditRequest& request, PostCallback callback = {});

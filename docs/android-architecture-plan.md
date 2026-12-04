@@ -328,3 +328,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Forwarding preflight consolidated in existing PostCreateService rather than introducing a new controller/model. Frontend-specific destination presentation remains local; existing rejection test extended. See [B6](android/b6-feature-parity.md); current CI pending.
 
 - Composer pre-admission recovery and draft transition cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: broader attachment/edit lifecycle review, dead-code/test-overlap audit and device acceptance.
+
+- Desktop edit attachment identity and retry preservation addressed in [B6](android/b6-feature-parity.md); current CI pending.
