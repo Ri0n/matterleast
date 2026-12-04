@@ -32,7 +32,8 @@ This file is the entry point for automated coding agents working in this reposit
 
 MatterLeast releases can be created or retargeted without a local checkout through `.github/workflows/release-control.yml`.
 
-- For a normal release request such as `release v1.6`, create the owner-only command issue with the exact title `[matterleast release]` and a JSON body like `{"tag":"v1.6","target":"master","move_existing":false,"run_release":true}`.
+- For a normal release request, after explicit authorization verify current master CI and create `release/vX.Y.Z` (for example `release/v1.6`) at that exact SHA. `.github/workflows/release.yml` handles branch creation, builds the full package matrix with the requested version, creates the immutable tag after asset verification, publishes the release, and promotes the signed stable update pointer. Never retarget the release branch or move the tag in this normal flow.
+- The legacy owner-only command issue remains available for exceptional operations: exact title `[matterleast release]` and JSON body such as `{"tag":"v1.6","target":"master","move_existing":false,"run_release":true}`. Moving a published tag requires separate explicit approval. Verify the assets and stable update pointer before reporting release completion.
 - To move an existing release tag, set `move_existing` to `true` and point `target` at the desired branch, tag, or commit SHA.
 - To update only the tag without starting a release build, set `run_release` to `false`.
 - The issue-trigger path is intentionally restricted to commands created by the repository owner. Do not weaken that guard.
