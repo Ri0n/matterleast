@@ -64,6 +64,12 @@ must not rerun the test, change its timeout, or replace its exit status.
 Windows CI keeps linker PDBs for symbol resolution without changing Release
 optimization flags.
 
+The hidden-history loopback test measures bounded cursor requests, not wall-clock
+performance. Resolve synthetic cursor IDs directly and observe a quiet interval
+across event-loop polls, rather than calling qWait inside a QtTest retry predicate.
+Its idle watchdog allows ten seconds on loaded CI workers; viewport checks and
+the existing request-count limits remain unchanged.
+
 ## Windows widget theme compatibility
 
 Qt 6 selects the `windowsvista` widget style on Windows 10. That style

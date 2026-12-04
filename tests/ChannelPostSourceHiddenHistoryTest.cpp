@@ -1,4 +1,7 @@
 #include <QtTest>
+#include <QElapsedTimer>
+#include <functional>
+#include <tuple>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -143,13 +146,10 @@ public:
         const QString before = query.queryItemValue(QStringLiteral("before"));
         const QString after = query.queryItemValue(QStringLiteral("after"));
         const QString anchor = after.isEmpty() ? before : after;
-        int anchorIndex = -1;
-        for (int i = 0; i < total; ++i) {
-            if (postId(i) == anchor) {
-                anchorIndex = i;
-                break;
-            }
-        }
+        bool validIndex = false;
+        const int index = anchor.mid(4).toInt(&validIndex);
+        const int anchorIndex = validIndex && index >= 0 && index < total
+            && anchor == postId(index) ? index : -1;
 
         int first = qMax(0, total - (page + 1) * perPage);
         int last = total - 1 - page * perPage;
@@ -200,6 +200,30 @@ public:
         return QStringLiteral("http://127.0.0.1:%1/").arg(serverPort());
     }
 };
+
+// A quiet period must be observed across polls, not by pumping the event
+// loop from inside a QtTest retry predicate. The request bound is asserted
+// separately; this deadline is only a watchdog for the loopback fixture.
+bool waitForHistoryIdle(const HiddenHistoryServer& server, const QSignalSpy& demands,
+    const QSignalSpy& completions, const std::function<bool()>& ready = [] { return true; })
+{
+    QElapsedTimer quiet;
+    quiet.start();
+    auto activity = std::make_tuple(server.requests, demands.size(), completions.size());
+    const bool settled = QTest::qWaitFor([&] {
+        const auto current = std::make_tuple(server.requests, demands.size(), completions.size());
+        if (current != activity || demands.size() != completions.size() || !ready()) {
+            activity = current;
+            quiet.restart();
+            return false;
+        }
+        return quiet.elapsed() >= 100;
+    }, 10000);
+    if (!settled)
+        qWarning() << "History did not settle:" << server.requests << demands.size()
+                   << completions.size() << server.requestUrls;
+    return settled;
+}
 
 QJsonObject channelJson(int ordinaryCount, int hiddenCount)
 {
@@ -351,18 +375,14 @@ private slots:
         list.scrollToIndex(presentation.indexOfPost(postId(320)), LongListWidget::Alignment::Center);
         QVERIFY(list.lockViewportToItem(presentation.indexOfPost(postId(320)),
                                         LongListWidget::Alignment::Center, 0));
-        const auto settled = [&] {
-            if (demands.size() != finished.size()) return false;
+        QVERIFY(waitForHistoryIdle(server, demands, finished, [&] {
             const auto range = list.visibleRange();
             if (!range.isValid()) return false;
             for (int index = range.first; index <= range.last; ++index) {
                 if (!presentation.isAvailable(index) || !list.widgetFor(index)) return false;
             }
-            const int requests = server.requests;
-            QTest::qWait(100);
-            return server.requests == requests && demands.size() == finished.size();
-        };
-        QTRY_VERIFY_WITH_TIMEOUT(settled(), 5000);
+            return true;
+        }));
         qInfo() << "Mixed navigation requests/widgets/destroyed:"
                 << server.requests << list.created << list.destroyed
                 << server.requestUrls;
@@ -884,13 +904,7 @@ private slots:
         // flight. Wait for request completion and a quiet event-loop interval
         // before asserting the bounded final transport count. Sampling the
         // count immediately after materialization races platform scheduling.
-        const auto settled = [&] {
-            if (demands.size() != completions.size()) return false;
-            const int requests = server.requests;
-            QTest::qWait(100);
-            return server.requests == requests && demands.size() == completions.size();
-        };
-        QTRY_VERIFY_WITH_TIMEOUT(settled(), 5000);
+        QVERIFY(waitForHistoryIdle(server, demands, completions));
         QVERIFY(server.requests <= 9);
         QCOMPARE(remapped.size(), 0);
         // All materialized identities remain ordinary and correctly ordered.
