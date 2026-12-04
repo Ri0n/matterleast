@@ -86,13 +86,13 @@ void MobileController::saveHistoryLocation()
 bool MobileController::canHistoryBack() const
 {
     auto* session = historySession();
-    return session && session->canGoBack() && _recoveryId.isEmpty();
+    return session && session->canGoBack() && !_draftSession.recovered();
 }
 
 bool MobileController::canHistoryForward() const
 {
     auto* session = historySession();
-    return session && session->canGoForward() && _recoveryId.isEmpty();
+    return session && session->canGoForward() && !_draftSession.recovered();
 }
 
 bool MobileController::historyLocationAvailable(const Location& location) const
@@ -169,7 +169,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
 bool MobileController::historyStep(bool forward)
 {
     auto* session = historySession();
-    if (!session || _replayingHistory || busy() || voiceBusy() || importingFiles() || !_recoveryId.isEmpty())
+    if (!session || _replayingHistory || busy() || voiceBusy() || importingFiles() || _draftSession.recovered())
         return false;
     saveHistoryLocation();
     // Discard inaccessible destinations (removed account/channel/thread)
@@ -226,7 +226,7 @@ void MobileController::back()
     auto* session = historySession();
     const QScopedValueRollback<bool> replay(_replayingHistory, true);
     // Android Back remains a parent return, independent of title gestures.
-    if (_channel && !_recoveryId.isEmpty())
+    if (_channel && _draftSession.recovered())
         closeChannel();
     else if (_channel && !_rootId.isEmpty())
         openChannel(channelId());
