@@ -39,6 +39,7 @@
 #include <QDir>
 #include "backend/DraftService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/post/PostStructuredProjection.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -265,6 +266,20 @@ int main(int argc, char** argv)
             || !combined.contains(QStringLiteral("Local")) || !combined.contains(QStringLiteral("After"))
             || inlineProjection.value("remaining").toList() != QVariantList{1, 2, 3})
             return 1;
+        const QJsonObject structuredProps{{"attachments", QJsonArray{QJsonObject{
+            {"title", "Review"}, {"text", "A structured message"},
+            {"actions", QJsonArray{QJsonObject{{"id", "approve"}, {"name", "Approve"}, {"type", "button"}},
+                QJsonObject{{"id", "../invalid"}, {"name", "Invalid"}},
+                QJsonObject{{"id", "select"}, {"name", "Select"}, {"type", "select"}}}}}}}};
+        const auto cards = Mattermost::structuredPostCards(structuredProps);
+        if (cards.size() != 1 || cards.first().toMap().value("actions").toList().size() != 1
+            || !cards.first().toMap().value("markdown").toString().contains(QStringLiteral("Review"))
+            || !Mattermost::hasStructuredButtonAction(structuredProps, QStringLiteral("approve"))
+            || Mattermost::hasStructuredButtonAction(structuredProps, QStringLiteral("../invalid"))
+            || Mattermost::hasStructuredButtonAction(structuredProps, QStringLiteral("select"))) {
+            qWarning("Structured post smoke: invalid projection or action admission");
+            return 1;
+        }
         const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
         if (tiles.size() != media.size())
             return 1;

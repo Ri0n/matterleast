@@ -4,6 +4,7 @@
 
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
+#include "channel-tree/SidebarManualOrder.h"
 #include <QTimer>
 #include <QUrl>
 #include <QFileInfo>
@@ -1216,7 +1217,12 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     return {{"account", account}, {"team", team}, {"channel", channel},
         {"category", category ? category->id : QString()},
         {"label", row->data(Qt::DisplayRole).toString()},
-        {"custom", category && category->isCustom()}, {"muted", category && category->muted}};
+        {"custom", category && category->isCustom()}, {"muted", category && category->muted},
+        {"sorting", category ? category->sorting : QString()},
+        {"manualAllowed", category && category->type != QLatin1String("direct_messages")},
+        {"canMoveUp", category && state->order.indexOf(category->id) > 0},
+        {"canMoveDown", category && state->order.indexOf(category->id) >= 0
+            && state->order.indexOf(category->id) + 1 < state->order.size()}};
 }
 
 QVariantList MobileController::sidebarCategoryTeams(const QString& account, const QString& channel) const
@@ -1294,6 +1300,29 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         conversations.deleteCategory(team, category, done);
     } else if (action == QLatin1String("read") && selected) {
         conversations.markCategoryRead(team, category, done);
+    } else if (selected && (action == QLatin1String("up") || action == QLatin1String("down"))) {
+        auto order = state->order;
+        const int from = order.indexOf(category);
+        const int to = from + (action == QLatin1String("up") ? -1 : 1);
+        if (from < 0 || to < 0 || to >= order.size()) {
+            done(false);
+            return;
+        }
+        order.move(from, to);
+        conversations.updateCategoryOrder(team, order, [done] { done(true); }, [done] { done(false); });
+    } else if (selected && action == QLatin1String("sort")) {
+        if (value != QLatin1String("alpha") && value != QLatin1String("recent")
+            && (value != QLatin1String("manual") || selected->type == QLatin1String("direct_messages"))) {
+            done(false);
+            return;
+        }
+        auto updated = *selected;
+        if (value == QLatin1String("manual") && updated.sorting != value)
+            updated.channelIds = sidebarManualOrder(updated.channelIds,
+                conversations.visibleChannelIds(*selected, false, owner == _account ? _channel.data() : nullptr));
+        updated.sorting = value;
+        conversations.updateCategory(updated, [done](const SidebarCategory&) { done(true); },
+                                      [done] { done(false); });
     } else if (selected && (action == QLatin1String("mute")
             || (action == QLatin1String("rename") && selected->isCustom() && !value.trimmed().isEmpty()))) {
         auto updated = *selected;
@@ -2697,7 +2726,8 @@ void MobileController::invokeStructuredAction(const QString& key, const QString&
     const auto* post = actionablePost(key);
     if (!canSend() || !post || !hasStructuredButtonAction(post->props.toObject(), action))
         return;
-    _account->backend()->sendPostAction(*post, action, favoriteTeamContext());
+    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+    _account->backend()->sendPostAction(*post, action, team);
 }
 
 QString MobileController::postActionContext() const

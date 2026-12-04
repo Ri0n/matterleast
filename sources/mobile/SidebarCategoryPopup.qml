@@ -143,10 +143,46 @@ Popup {
             }
             Button {
                 Layout.fillWidth: true
+                visible: !!popup.target.category && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Sort category")
+                onClicked: popup.mode = "sort"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !!popup.target.category && popup.mode === ""
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Move up")
+                    enabled: !popup.busy && !!popup.target.canMoveUp
+                    onClicked: popup.submit("up", "")
+                }
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Move down")
+                    enabled: !popup.busy && !!popup.target.canMoveDown
+                    onClicked: popup.submit("down", "")
+                }
+            }
+            Button {
+                Layout.fillWidth: true
                 visible: !!popup.target.custom && popup.mode === ""
                 enabled: !popup.busy
                 text: qsTr("Delete category")
                 onClicked: popup.mode = "delete"
+            }
+            Repeater {
+                model: popup.mode === "sort"
+                    ? [{value: "alpha", label: qsTr("Alphabetically")},
+                       {value: "recent", label: qsTr("Recent activity")}].concat(popup.target.manualAllowed
+                        ? [{value: "manual", label: qsTr("Manually")}] : []) : []
+                ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    enabled: !popup.busy && popup.target.sorting !== modelData.value
+                    text: modelData.label + (popup.target.sorting === modelData.value ? " ✓" : "")
+                    onClicked: popup.submit("sort", modelData.value)
+                }
             }
             TextField {
                 id: nameField
@@ -164,7 +200,7 @@ Popup {
             }
             Button {
                 Layout.fillWidth: true
-                visible: popup.mode.length > 0
+                visible: popup.mode.length > 0 && popup.mode !== "sort"
                 enabled: !popup.busy && (popup.mode === "delete" || popup.mode === "read" || nameField.text.trim().length > 0)
                 text: qsTr("Confirm")
                 onClicked: popup.submit(popup.mode, nameField.text)
