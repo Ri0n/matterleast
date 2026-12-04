@@ -31,11 +31,6 @@
 #include <QPushButton>
 #include <QTimer>
 
-#include "backend/Backend.h"
-#include "backend/Storage.h"
-#include "backend/UserProfileService.h"
-#include "backend/types/BackendChannel.h"
-#include "backend/types/BackendDirectChannelsTeam.h"
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
 #include "navigation/AppNavigationService.h"
@@ -66,9 +61,6 @@ UserProfileDialog::UserProfileDialog(Account* account,
                                      const BackendUser& user, QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::UserProfileDialog)
-    , backend(account ? account->backend() : nullptr)
-    , account_(account)
-    , userId(user.id)
 {
     ui->setupUi(this);
 
@@ -80,95 +72,41 @@ UserProfileDialog::UserProfileDialog(Account* account,
         delete item;
     }
 
-    setWindowTitle(QStringLiteral("Profile for ") + user.getDisplayName()
-                   + QStringLiteral(" - Mattermost"));
-
     ui->avatar->setAlignment(Qt::AlignCenter);
+    renderProfile(user);
+    ui->messageButton->setVisible(account && !user.id.isEmpty());
+    if (!account || user.id.isEmpty())
+        return;
 
-    if (account && !user.id.isEmpty()) {
-        // Backend-backed profile windows must share the same avatar state as
-        // chat headers, post rows and member lists. The old private GET path
-        // only painted this dialog and left BackendUser::avatar unchanged.
-        if (BackendUser* storedUser = account->storage()->getUserById(user.id)) {
-            connect(storedUser, &BackendUser::onAvatarChanged,
-                    this, &UserProfileDialog::refreshSharedAvatar);
-            refreshSharedAvatar();
-            if (account)
-                AvatarService::forAccount(*account)->ensureAvatar(*storedUser);
-        } else if (!user.avatar.isNull()) {
-            ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
-                                                      ProfileAvatarSize,
-                                                      Qt::KeepAspectRatio,
-                                                      Qt::SmoothTransformation));
-        } else {
-            ui->avatar->clear();
-        }
-    } else {
-        // Without a Backend there is no trustworthy server identity.
-        // Display the avatar already supplied by the caller, but never fetch
-        // it from the process-global last-login host.
-        if (!user.avatar.isNull()) {
-            ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize,
-                                                      ProfileAvatarSize,
-                                                      Qt::KeepAspectRatio,
-                                                      Qt::SmoothTransformation));
-        } else {
-            ui->avatar->clear();
-        }
-
-
-    }
-
-    ui->fullnameValue->setText(user.first_name + QLatin1Char(' ') + user.last_name);
-    ui->nicknameValue->setText(getString(user.nickname));
-    ui->usernameValue->setText(user.username);
-    ui->emailValue->setText(user.email);
-    ui->positionValue->setText(getString(user.position));
-    ui->statusValue->setText(user.status);
-    ui->timezoneValue->setText(user.timezone.automaticTimezone);
-
-    // Custom status is distinct from the availability state above.
-    // Reuse the cached user.props payload; do not fetch it separately.
-    refreshCustomStatus(user);
-    if (account && !userId.isEmpty()) {
-        connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
-                this, [this](const QString& emojiName) {
-            if (!account_) return;
-            const BackendUser* stored = account_->storage()->getUserById(userId);
-            if (stored && UserStatusEmoji::name(*stored) == emojiName) {
-                refreshCustomStatus(*stored);
+    connect(account, &QObject::destroyed, this, &QDialog::close);
+    connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, this, [this](const QString& name) {
+        const auto* stored = model.user();
+        if (stored && UserStatusEmoji::name(*stored) == name)
+            refreshCustomStatus(*stored);
+    });
+    connect(&model, &UserProfileModel::changed, this, &UserProfileDialog::refreshProfile);
+    connect(&model, &UserProfileModel::actionFinished, this,
+        [this](const QString&, const QString&, const QString&, bool success, const QString& error) {
+            if (!openingConversation)
+                return;
+            openingConversation = false;
+            if (!success) {
+                ui->messageButton->setText(tr("Message"));
+                ui->messageButton->setToolTip(error);
+                ui->messageButton->setEnabled(model.canOpenConversation());
             }
         });
-        refreshStoredCustomStatus();
-    }
-
-    ui->messageButton->setVisible(account_ && !user.id.isEmpty());
-    if (account) {
-        connect(account, &QObject::destroyed, this, &QDialog::close);
-        const auto updateSession = [this](Backend* session) {
-            disconnect(profileResolvedConnection);
-            disconnect(sessionEndingConnection);
-            backend = session;
-            ui->messageButton->setEnabled(session != nullptr);
-            if (session) {
-                profileResolvedConnection = connect(&UserProfileService::instance(*session),
-                    &UserProfileService::profileResolved, this,
-                    [this](const QString& resolvedId) {
-                        if (resolvedId == userId) refreshStoredCustomStatus();
-                    });
-                sessionEndingConnection = connect(session, &Backend::sessionEnding, this, [this] {
-                    disconnect(profileResolvedConnection);
-                    backend.clear();
-                    ui->messageButton->setEnabled(false);
-                });
-            }
-            refreshStoredCustomStatus();
-        };
-        connect(account, &Account::sessionChanged, this, updateSession);
-        updateSession(account->backend());
-        connect(ui->messageButton, &QPushButton::clicked,
-                this, &UserProfileDialog::startDirectMessage);
-    }
+    connect(&model, &UserProfileModel::conversationReady, this, [this](const QString& accountId, const QString& channel) {
+        auto* owner = model.account();
+        if (!owner || owner->id() != accountId)
+            return;
+        const QPointer<UserProfileDialog> guard(this);
+        owner->navigation().openChannel(channel);
+        if (guard)
+            guard->accept();
+    });
+    connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
+    model.open(*account, user.id);
 }
 
 UserProfileDialog::~UserProfileDialog()
@@ -176,15 +114,35 @@ UserProfileDialog::~UserProfileDialog()
     delete ui;
 }
 
-void UserProfileDialog::refreshStoredCustomStatus()
+void UserProfileDialog::refreshProfile()
 {
-    if (!account_ || userId.isEmpty()) return;
-    BackendUser* stored = account_->storage()->getUserById(userId);
-    if (!stored) return;
-    connect(stored, &BackendUser::onCustomStatusChanged,
-            this, &UserProfileDialog::refreshStoredCustomStatus,
-            Qt::UniqueConnection);
-    refreshCustomStatus(*stored);
+    const auto* stored = model.user();
+    ui->messageButton->setEnabled(!openingConversation && model.canOpenConversation());
+    if (!stored)
+        return;
+    renderProfile(*stored);
+    if (auto* account = model.account())
+        AvatarService::forAccount(*account)->ensureAvatar(*stored);
+}
+
+void UserProfileDialog::renderProfile(const BackendUser& user)
+{
+    setWindowTitle(QStringLiteral("Profile for ") + user.getDisplayName()
+                   + QStringLiteral(" - Mattermost"));
+    if (!user.avatar.isNull()) {
+        ui->avatar->setPixmap(avatarPixmap(user.avatar).scaled(ProfileAvatarSize, ProfileAvatarSize,
+            Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+        ui->avatar->clear();
+    }
+    ui->fullnameValue->setText(user.first_name + QLatin1Char(' ') + user.last_name);
+    ui->nicknameValue->setText(getString(user.nickname));
+    ui->usernameValue->setText(user.username);
+    ui->emailValue->setText(user.email);
+    ui->positionValue->setText(getString(user.position));
+    ui->statusValue->setText(user.status);
+    ui->timezoneValue->setText(user.timezone.automaticTimezone);
+    refreshCustomStatus(user);
 }
 
 void UserProfileDialog::refreshCustomStatus(const BackendUser& user)
@@ -202,7 +160,8 @@ void UserProfileDialog::refreshCustomStatus(const BackendUser& user)
     if (!emojiName.isEmpty()) {
         // Backend-less legacy dialogs can still render built-in emoji.
         static EmojiRegistry builtins;
-        EmojiRegistry& registry = account_ ? account_->emojiRegistry() : builtins;
+        auto* owner = model.account();
+        EmojiRegistry& registry = owner ? owner->emojiRegistry() : builtins;
         const QPixmap image = UserStatusEmoji::pixmap(
             registry, user, 20, ui->customStatusEmoji->font());
         if (!image.isNull()) {
@@ -222,24 +181,6 @@ void UserProfileDialog::refreshCustomStatus(const BackendUser& user)
     ui->customStatusText->setVisible(!message.isEmpty());
     // Show the containing row last, after the emoji-only layout is complete.
     ui->customStatusRow->show();
-}
-
-void UserProfileDialog::refreshSharedAvatar()
-{
-    if (!account_ || !ui || userId.isEmpty()) {
-        return;
-    }
-
-    const BackendUser* user = account_->storage()->getUserById(userId);
-    if (!user || user->avatar.isNull()) {
-        ui->avatar->clear();
-        return;
-    }
-
-    ui->avatar->setPixmap(avatarPixmap(user->avatar).scaled(ProfileAvatarSize,
-                                               ProfileAvatarSize,
-                                               Qt::KeepAspectRatio,
-                                               Qt::SmoothTransformation));
 }
 
 UserProfileDialog* UserProfileDialog::showTransient(Account& account,
@@ -282,33 +223,13 @@ bool UserProfileDialog::event(QEvent* event)
 
 void UserProfileDialog::startDirectMessage()
 {
-    if (!backend || !account_ || account_->backend() != backend.data() || userId.isEmpty()) {
+    if (openingConversation || !model.canOpenConversation())
         return;
-    }
-
-    BackendUser* user = backend->getStorage().getUserById(userId);
-    if (!user) {
-        return;
-    }
-
-    if (BackendChannel* channel = backend->getStorage().getDirectChannelByUserId(userId)) {
-        account_->navigation().openChannel(channel->id);
-        accept();
-        return;
-    }
-
-    // The REST completion also covers an existing channel that arrives
-    // through WebSocket before the create response. Catalog signals alone
-    // cannot correlate a successful create with this navigation intent.
-    const QPointer<Backend> session = backend;
-    const QPointer<Account> owner = account_;
+    openingConversation = true;
     ui->messageButton->setEnabled(false);
     ui->messageButton->setText(tr("Starting…"));
-    backend->createDirectChannel(*user, [session, owner](BackendChannel& channel) {
-        if (owner && session && owner->backend() == session.data())
-            owner->navigation().openChannel(channel.id);
-    });
-    accept();
+    ui->messageButton->setToolTip({});
+    model.requestConversation(QStringLiteral("desktop"));
 }
 
 } /* namespace Mattermost */

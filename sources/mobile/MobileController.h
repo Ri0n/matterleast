@@ -23,6 +23,7 @@
 #include "MobileDirectoryModel.h"
 #include "MobileUserPicker.h"
 #include "application/UserGroupsModel.h"
+#include "application/UserProfileModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -97,7 +98,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString voiceElapsed READ voiceElapsed NOTIFY voiceChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
-    Q_PROPERTY(quint64 profileRevision READ profileRevision NOTIFY profilesChanged)
+    Q_PROPERTY(QObject* profileModel READ profileModel CONSTANT)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
@@ -189,23 +190,9 @@ public:
     Q_INVOKABLE void clearDraftQuote(const QString& context);
     Q_INVOKABLE void finishRecoveredDraft(const QString& context);
     quint64 avatarRevision() const { return _avatarRevision; }
-    quint64 profileRevision() const { return _profileRevision; }
+    UserProfileModel* profileModel() { return &_profileModel; }
     Q_INVOKABLE QString ownProfileId() const;
-    Q_INVOKABLE QVariantMap userProfile(const QString& account, const QString& user, quint64 revision) const;
-    Q_INVOKABLE void closeUserProfile();
-    Q_INVOKABLE QVariantList customStatusSuggestions(const QVariantList& recent) const;
-    Q_INVOKABLE void requestUserProfile(const QString& account, const QString& user);
-    Q_INVOKABLE void requestRecentStatuses(const QString& account, const QString& user, const QString& request);
-    Q_INVOKABLE void removeRecentStatus(const QString& account, const QString& user,
-        const QString& request, const QVariantMap& row);
-    Q_INVOKABLE QString profileExpiry(const QString& localDateTime) const;
-    Q_INVOKABLE void openProfileConversation(const QString& account, const QString& user, const QString& request);
-    Q_INVOKABLE void cancelProfileConversation(const QString& request);
-    Q_INVOKABLE void setProfileAvailability(const QString& account, const QString& user,
-        const QString& request, const QString& availability);
-    Q_INVOKABLE void setProfileCustomStatus(const QString& account, const QString& user,
-        const QString& request, const QString& emoji, const QString& text,
-        const QString& duration, const QString& expiry);
+    Q_INVOKABLE bool openUserProfile(const QString& account, const QString& user);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
     Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
@@ -302,7 +289,6 @@ signals:
     void importingFilesChanged();
     void voiceChanged();
     void avatarsChanged();
-    void profilesChanged();
     void serverDialogOpened(const QString& token, const QVariantMap& presentation);
     void serverDialogInvalidated(const QString& token);
     void serverDialogFinished(const QString& token, bool success, const QString& error);
@@ -312,10 +298,6 @@ signals:
     void joinableTeamsReceived(const QString& request, const QVariantList& rows, const QString& error);
     void teamJoinFinished(const QString& request, bool success, const QString& error);
     void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
-    void recentStatusesReceived(const QString& account, const QString& user, const QString& request,
-                                const QVariantList& rows);
-    void profileActionFinished(const QString& account, const QString& user, const QString& request,
-                               bool success, const QString& error);
     void emojisChanged();
     void typingChanged();
     void queueChanged();
@@ -446,9 +428,7 @@ private:
     quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
-    quint64 _profileRevision = 0;
-    QPointer<QObject> _profileContext;
-    QString _profileConversationRequest;
+    UserProfileModel _profileModel;
     quint64 _emojiRevision = 0;
     std::optional<PostCreateService::ForwardSource> _forwardSource;
     QPointer<Backend> _forwardSession;

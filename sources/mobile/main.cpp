@@ -632,37 +632,37 @@ int main(int argc, char** argv)
                 }
                 auto& storage = *account->storage();
                 storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
-                if (!controller.profileExpiry(QStringLiteral("invalid")).isEmpty()
-                    || !controller.profileExpiry(QStringLiteral("2000-01-01 12:00")).isEmpty()
-                    || controller.profileExpiry(QStringLiteral("2099-01-01 12:00")).isEmpty()) {
+                if (!controller.profileModel()->profileExpiry(QStringLiteral("invalid")).isEmpty()
+                    || !controller.profileModel()->profileExpiry(QStringLiteral("2000-01-01 12:00")).isEmpty()
+                    || controller.profileModel()->profileExpiry(QStringLiteral("2099-01-01 12:00")).isEmpty()) {
                     qWarning("Profile smoke: custom status expiry validation failed");
                     app.exit(1);
                     return;
                 }
-                const auto profile = controller.userProfile(QStringLiteral("b"), QStringLiteral("smoke-user"), 0);
-                if (profile.value("username").toString() != QStringLiteral("smoke-user")
-                    || profile.value("online").toBool()
-                    || !controller.userProfile(QStringLiteral("a"), QStringLiteral("smoke-user"), 0).isEmpty()) {
+                const bool wrongAccount = controller.openUserProfile(QStringLiteral("a"), QStringLiteral("smoke-user"));
+                const bool openedProfile = controller.openUserProfile(QStringLiteral("b"), QStringLiteral("smoke-user"));
+                const auto profile = controller.profileModel()->details();
+                if (wrongAccount || !openedProfile || profile.value("username").toString() != QStringLiteral("smoke-user")
+                    || profile.value("online").toBool()) {
                     qWarning("Profile smoke: missing retained profile or incorrect account scope");
                     app.exit(1);
                     return;
                 }
                 // The profile binding is pure; only the popup's explicit
                 // observation owns a subscription, and closing releases it.
-                controller.requestUserProfile(QStringLiteral("b"), QStringLiteral("smoke-user"));
                 auto* observed = storage.getUserById(QStringLiteral("smoke-user"));
                 if (!observed) { app.exit(1); return; }
-                const auto subscribedRevision = controller.profileRevision();
+                const auto subscribedRevision = controller.profileModel()->revision();
                 emit observed->onStatusChanged();
-                if (controller.profileRevision() != subscribedRevision + 1) {
+                if (controller.profileModel()->revision() != subscribedRevision + 1) {
                     qWarning("Profile smoke: scoped observer did not refresh");
                     app.exit(1);
                     return;
                 }
-                controller.closeUserProfile();
-                const auto closedRevision = controller.profileRevision();
+                controller.profileModel()->clear();
+                const auto closedRevision = controller.profileModel()->revision();
                 emit observed->onStatusChanged();
-                if (controller.profileRevision() != closedRevision) {
+                if (controller.profileModel()->revision() != closedRevision) {
                     qWarning("Profile smoke: observer survived popup closure");
                     app.exit(1);
                     return;

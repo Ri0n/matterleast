@@ -38,7 +38,8 @@ Popup {
     property string action: ""
     property string historyRequest: ""
     property var recentStatuses: []
-    readonly property var filteredSuggestions: controller.customStatusSuggestions(recentStatuses)
+    readonly property var profileModel: controller.profileModel
+    readonly property var filteredSuggestions: profileModel.customStatusSuggestions(recentStatuses)
     readonly property var durations: [
         {value: "", label: qsTr("Don't clear")},
         {value: "thirty_minutes", label: qsTr("30 minutes")},
@@ -48,9 +49,9 @@ Popup {
         {value: "this_week", label: qsTr("This week")},
         {value: "date_and_time", label: qsTr("Date and time")}
     ]
-    readonly property var profile: controller.userProfile(account, user, controller.profileRevision + controller.avatarRevision)
+    readonly property var profile: profileModel.details
     function showProfile(owner, id) {
-        if (!owner || !id || owner !== controller.accountId)
+        if (!owner || !id || !controller.openUserProfile(owner, id))
             return
         account = owner
         user = id
@@ -60,11 +61,9 @@ Popup {
         choosingEmoji = false
         error = ""
         open()
-        controller.requestUserProfile(account, user)
     }
     onAboutToHide: {
-        controller.cancelProfileConversation(request)
-        controller.closeUserProfile()
+        profileModel.clear()
         request = ""
         historyRequest = ""
     }
@@ -84,7 +83,10 @@ Popup {
             if (popup.visible)
                 popup.close()
         }
-        function onProfileActionFinished(account, user, request, success, error) {
+    }
+    Connections {
+        target: popup.profileModel
+        function onActionFinished(account, user, request, success, error) {
             if (!popup.visible || popup.account !== account || popup.user !== user || popup.request !== request)
                 return
             popup.submitting = false
@@ -112,11 +114,11 @@ Popup {
         submitting = true
         action = "presence"
         request = String(++serial)
-        controller.setProfileAvailability(account, user, request, value)
+        profileModel.setAvailability(request, value)
     }
     function loadRecent() {
         historyRequest = String(++serial)
-        controller.requestRecentStatuses(account, user, historyRequest)
+        profileModel.requestRecentStatuses(historyRequest)
     }
     function applyStatus(row) {
         statusEmoji = String(row.emoji || "")
@@ -144,7 +146,7 @@ Popup {
         const duration = clear || empty ? "" : durations[Math.max(0, durationBox.currentIndex)].value
         const expiry = duration !== "date_and_time" ? ""
             : originalExpiry.length && dateField.text.trim() === statusExpiry ? originalExpiry
-            : controller.profileExpiry(dateField.text.trim())
+            : profileModel.profileExpiry(dateField.text.trim())
         if (duration === "date_and_time" && !expiry.length) {
             error = qsTr("Enter a future local date and time (YYYY-MM-DD HH:mm).")
             return
@@ -152,7 +154,7 @@ Popup {
         action = "status"
         submitting = true
         request = String(++serial)
-        controller.setProfileCustomStatus(account, user, request, clear ? "" : statusEmoji,
+        profileModel.setCustomStatus(request, clear ? "" : statusEmoji,
             clear ? "" : statusField.text, duration, expiry)
     }
     function removeRecent(row) {
@@ -162,7 +164,7 @@ Popup {
         error = ""
         submitting = true
         request = String(++serial)
-        controller.removeRecentStatus(account, user, request, row)
+        profileModel.removeRecentStatus(request, row)
     }
     function openConversation() {
         if (submitting || !profile.canOpenConversation)
@@ -171,7 +173,7 @@ Popup {
         error = ""
         submitting = true
         request = String(++serial)
-        controller.openProfileConversation(account, user, request)
+        profileModel.requestConversation(request)
     }
     anchors.centerIn: parent
     width: Math.min(360, parent.width - 24)

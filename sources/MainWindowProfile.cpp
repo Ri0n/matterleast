@@ -22,6 +22,7 @@
 #include "ui_mainwindow.h"
 #include "backend/Backend.h"
 #include "backend/CustomStatusValidation.h"
+#include "application/UserProfileModel.h"
 #include "ui/CustomStatusEditorDialog.h"
 #include "backend/types/BackendUser.h"
 #include "info-dialogs/UserProfileDialog.h"
@@ -232,12 +233,8 @@ void MainWindow::on_usericon_label_clicked()
             if (mainWindowGuard)
                 mainWindowGuard->reportStatusResult(ok, error);
         };
-        if (!hasCustomStatusContent(emoji, message)) {
-            source->clearOwnCustomStatus(finished);
-        } else {
-            source->setOwnCustomStatus(emoji, message, editor.statusDuration(),
-                                       editor.statusExpiresAt(), finished);
-        }
+        UserProfileModel::applyCustomStatus(*source,
+            {emoji, message, editor.statusDuration(), editor.statusExpiresAt()}, finished);
     });
 
     QAction* clear = menu.addAction(tr("Clear custom status"));
