@@ -23,6 +23,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
+#include "backend/MentionGroupService.h"
 #include "backend/ServerUiService.h"
 #include "backend/ServerDialogSubmission.h"
 #include "backend/AccountManager.h"
@@ -345,6 +346,51 @@ private slots:
         QTRY_VERIFY(server.directPreferenceWrites.size() >= writes + 2);
         QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
         QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+    }
+
+    void groupMemberDirectoryRejectsIncompleteMembership()
+    {
+        FakeMattermostServer server("mention-group-user");
+        server.groupMemberFixture = true;
+        QJsonArray first;
+        for (int i = 0; i < 100; ++i)
+            first.append(QJsonObject{{"id", QStringLiteral("member-%1").arg(i)}});
+        server.groupMemberRows = {first, QJsonArray{QJsonObject{{"id", "member-99"}},
+                                                   QJsonObject{{"id", "member-100"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("mention-group-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        int completed = 0, failed = 0;
+        QVector<MentionGroupMember> members;
+        const auto done = [&](QVector<MentionGroupMember> rows) { members = std::move(rows); ++completed; };
+        const auto error = [&](const QString&) { ++failed; };
+        auto& service = MentionGroupService::instance(backend);
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(completed || failed);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
+        QCOMPARE(completed, 1);
+        QCOMPARE(failed, 0);
+        QCOMPARE(members.size(), 101);
+
+        server.groupMemberPages.clear();
+        server.rejectedGroupMemberPage = 1;
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(failed || completed > 1);
+        QCOMPARE(failed, 1);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
+
+        server.groupMemberPages.clear();
+        server.rejectedGroupMemberPage = -1;
+        server.repeatGroupMemberPage = true;
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(failed > 1 || completed > 1);
+        QCOMPARE(failed, 2);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
     }
 
     void joinableTeamsPaginateAndReportIncompleteDirectory()

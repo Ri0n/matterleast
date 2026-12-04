@@ -63,11 +63,12 @@ UserGroupEditorDialog::UserGroupEditorDialog(
     const bool canEdit = editable();
     displayNameEdit->setReadOnly(!canEdit);
     mentionEdit->setReadOnly(!canEdit);
-    userSearchEdit->setEnabled(canEdit);
-    userSearchResults->setEnabled(canEdit);
+    userSearchEdit->setEnabled(canEdit && (!group || membersLoaded));
+    userSearchResults->setEnabled(canEdit && (!group || membersLoaded));
     addPersonButton->setEnabled(false);
     removeMemberButton->setEnabled(false);
     saveButton->setVisible(canEdit);
+    saveButton->setEnabled(canEdit && (!group || membersLoaded));
     if (!canEdit) {
         if (auto* buttonBox = findChild<QDialogButtonBox*>()) {
             if (QPushButton* closeButton =
@@ -235,7 +236,16 @@ void UserGroupEditorDialog::loadMembers()
                 guard->initialMemberIds.insert(member.id);
                 guard->members.insert(member.id, std::move(member));
             }
+            guard->membersLoaded = true;
             guard->rebuildMembers();
+            guard->userSearchEdit->setEnabled(guard->editable());
+            guard->userSearchResults->setEnabled(guard->editable());
+            guard->saveButton->setEnabled(guard->editable());
+        }, [guard](const QString& error) {
+            if (!guard)
+                return;
+            guard->memberCountLabel->setText(tr("Could not load group members: %1").arg(error));
+            guard->saveButton->setEnabled(false);
         });
 }
 
@@ -405,7 +415,7 @@ QString UserGroupEditorDialog::validationMessage() const
 
 void UserGroupEditorDialog::save()
 {
-    if (!editable() || saving) {
+    if (!editable() || saving || (group && !membersLoaded)) {
         return;
     }
 

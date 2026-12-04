@@ -71,6 +71,7 @@ private:
     int searchGeneration = 0;
     bool mentionEditedManually = false;
     bool saving = false;
+    bool membersLoaded = false;
 
     QMap<QString, MentionGroupMember> members;
     QSet<QString> initialMemberIds;
