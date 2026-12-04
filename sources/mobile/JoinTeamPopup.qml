@@ -45,19 +45,20 @@ Popup {
         error = ""
         controller.joinSelectedTeam(account, joining, request)
     }
-    onClosed: { request = ""; busy = false; joining = ""; teams = [] }
+    onAboutToHide: request = ""
+    onClosed: { busy = false; joining = ""; teams = [] }
     Connections {
         target: popup.controller
-        function onAccountChanged() { if (popup.opened) popup.close() }
+        function onAccountChanged() { if (popup.visible) popup.close() }
         function onJoinableTeamsReceived(request, rows, error) {
-            if (!popup.opened || popup.request !== request)
+            if (!popup.visible || popup.request !== request)
                 return
             popup.busy = false
             popup.teams = rows
             popup.error = error
         }
         function onTeamJoinFinished(request, success, error) {
-            if (!popup.opened || popup.request !== request)
+            if (!popup.visible || popup.request !== request)
                 return
             popup.busy = false
             if (success)

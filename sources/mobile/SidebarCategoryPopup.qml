@@ -44,9 +44,9 @@ Popup {
     }
     Connections {
         target: popup.controller
-        function onAccountChanged() { if (popup.opened) popup.close() }
+        function onAccountChanged() { if (popup.visible) popup.close() }
         function onSidebarCategoryActionFinished(request, success, error) {
-            if (!popup.opened || popup.request !== request)
+            if (!popup.visible || popup.request !== request)
                 return
             popup.busy = false
             if (success)
@@ -55,10 +55,8 @@ Popup {
                 popup.error = error
         }
     }
-    onClosed: {
-        request = ""
-        busy = false
-    }
+    onAboutToHide: request = ""
+    onClosed: busy = false
     anchors.centerIn: parent
     width: Math.min(360, parent.width - 24)
     height: Math.min(parent.height - 24, content.implicitHeight + 24)
@@ -108,7 +106,12 @@ Popup {
                 ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
-                    text: String(modelData.label) + (modelData.current ? " ✓" : "")
+                    contentItem: Label {
+                        text: String(modelData.label) + (modelData.current ? " ✓" : "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.primaryText
+                    }
                     enabled: !popup.busy && !modelData.current
                     onClicked: popup.submit("move", String(modelData.id))
                 }

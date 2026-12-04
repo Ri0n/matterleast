@@ -42,16 +42,17 @@ Popup {
         busy = true
         controller.votePoll(key, context, request, action)
     }
-    onClosed: { request = ""; busy = false; details = ({}) }
+    onAboutToHide: request = ""
+    onClosed: { busy = false; details = ({}) }
     Connections {
         target: popup.controller
         function onChannelChanged() {
-            if (popup.opened && String(popup.controller.postActionDetails(popup.key).context || "") !== popup.context)
+            if (popup.visible && String(popup.controller.postActionDetails(popup.key).context || "") !== popup.context)
                 popup.close()
         }
-        function onAccountChanged() { if (popup.opened) popup.close() }
+        function onAccountChanged() { if (popup.visible) popup.close() }
         function onPollDetailsReceived(key, context, request, details, error) {
-            if (!popup.opened || popup.key !== key || popup.context !== context || popup.request !== request)
+            if (!popup.visible || popup.key !== key || popup.context !== context || popup.request !== request)
                 return
             popup.busy = false
             if (details.options)
@@ -90,7 +91,12 @@ Popup {
                     required property var modelData
                     Layout.fillWidth: true
                     enabled: !popup.busy && !popup.details.ended && !!modelData.action
-                    text: (modelData.selected ? "✓ " : "") + String(modelData.name || "")
+                    contentItem: Label {
+                        text: (modelData.selected ? "✓ " : "") + String(modelData.name || "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.primaryText
+                    }
                     onClicked: {
                         if (modelData.management && modelData.action !== "addOption") {
                             popup.confirmingAction = String(modelData.action)

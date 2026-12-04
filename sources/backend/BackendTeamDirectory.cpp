@@ -47,7 +47,8 @@ void Backend::joinTeam(const QString& teamId, StatusUpdateResult callback)
     httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
         [guard, teamId, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
             const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+            const bool success = guard && !guard->_networkSession.retired()
+                && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
             // The websocket user-added event normally resolves the new team.
             // Fetch after a confirmed join as a fallback, never after rejection.
             if (guard && success && !guard->storage.getTeamById(teamId))

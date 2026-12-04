@@ -327,7 +327,6 @@ private:
     QString _collectionRecoveredKey;
     QPointer<Backend> _serverUiSession;
     QMetaObject::Connection _serverDialogConnection;
-    QMetaObject::Connection _serverEphemeralConnection;
     QString _serverDialogToken;
     QString _serverDialogUrl;
     QString _serverDialogTeam;

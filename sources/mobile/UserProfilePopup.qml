@@ -69,11 +69,11 @@ Popup {
     Connections {
         target: popup.controller
         function onAccountChanged() {
-            if (popup.opened)
+            if (popup.visible)
                 popup.close()
         }
         function onProfileActionFinished(account, user, request, success, error) {
-            if (!popup.opened || popup.account !== account || popup.user !== user || popup.request !== request)
+            if (!popup.visible || popup.account !== account || popup.user !== user || popup.request !== request)
                 return
             popup.submitting = false
             popup.error = success ? "" : error
@@ -88,7 +88,7 @@ Popup {
             }
         }
         function onRecentStatusesReceived(account, user, request, rows) {
-            if (popup.opened && popup.editingStatus && popup.account === account
+            if (popup.visible && popup.editingStatus && popup.account === account
                 && popup.user === user && popup.historyRequest === request)
                 popup.recentStatuses = rows
         }
@@ -210,7 +210,7 @@ Popup {
                     Image {
                         id: picture
                         anchors.fill: parent
-                        source: popup.opened ? popup.controller.accountAvatarSource(popup.account, popup.user,
+                        source: popup.visible ? popup.controller.accountAvatarSource(popup.account, popup.user,
                             popup.controller.avatarRevision) : ""
                         sourceSize: Qt.size(144, 144)
                         fillMode: Image.PreserveAspectFit
@@ -427,7 +427,7 @@ Popup {
                 Layout.fillWidth: true
                 controller: popup.controller
                 visible: popup.editingStatus && popup.choosingEmoji
-                active: popup.opened && visible
+                active: popup.visible && visible
                 onPicked: function(name) {
                     popup.statusEmoji = name
                     popup.choosingEmoji = false

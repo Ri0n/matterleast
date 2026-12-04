@@ -12,6 +12,7 @@
 #include <QUuid>
 #include <QScopedValueRollback>
 #include <QDateTime>
+#include <QSet>
 #include <algorithm>
 
 #include "backend/AccountManager.h"
@@ -2950,7 +2951,8 @@ void MobileController::bindServerUi()
         return;
     invalidateServerDialog();
     disconnect(_serverDialogConnection);
-    disconnect(_serverEphemeralConnection);
+    if (_serverUiSession)
+        ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
     if (!session)
         return;
@@ -2971,11 +2973,19 @@ void MobileController::bindServerUi()
                 {"elements", dialog.value("elements").toArray().toVariantList()}};
             emit serverDialogOpened(_serverDialogToken, presentation);
         });
-    _serverEphemeralConnection = connect(&service, &ServerUiService::ephemeralMessageReceived, this,
-        [this, guard](const QString& message) {
-            if (guard && _account && _account->backend() == guard.data() && _channel && _applicationActive)
-                setStatus(message);
-        });
+    // Ephemeral messages have an exact destination. Do not route the
+    // service's account-wide text fallback into an unrelated open chat.
+    service.registerEphemeralPostHandler(this, [this, guard](const QJsonObject& post) {
+        if (!guard || !_account || _account->backend() != guard.data() || !_channel
+            || !_applicationActive || post.value("channel_id").toString() != channelId()
+            || post.value("root_id").toString() != _rootId)
+            return false;
+        const auto message = post.value("message").toString();
+        if (message.isEmpty())
+            return false;
+        setStatus(message);
+        return true;
+    });
 }
 
 void MobileController::invalidateServerDialog()

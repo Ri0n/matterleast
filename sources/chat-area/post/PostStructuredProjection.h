@@ -3,8 +3,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
-#include <QVariantList>
-#include <QVariantMap>
+#include <QVariant>
 
 namespace Mattermost {
 
