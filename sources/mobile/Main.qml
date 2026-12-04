@@ -81,6 +81,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    JoinTeamPopup {
+        id: joinTeamPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = joinTeamPopup
+        onClosed: if (window.activeBackPopup === joinTeamPopup) window.activeBackPopup = null
+    }
     SidebarCategoryPopup {
         id: categoryPopup
         parent: Overlay.overlay
@@ -271,6 +278,10 @@ ApplicationWindow {
                     ChannelActionItem {
                         text: qsTr("Browse public channels")
                         onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
+                    }
+                    ChannelActionItem {
+                        text: qsTr("Add another team")
+                        onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
                     }
                     ChannelActionItem {
                         text: qsTr("My profile")

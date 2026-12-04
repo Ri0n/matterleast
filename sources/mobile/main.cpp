@@ -454,7 +454,7 @@ int main(int argc, char** argv)
                 auto* channelPage = loader->property("item").value<QObject*>();
                 auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
                 if (!headerActions || !headerActions->isVisible() || !channelMenu
-                    || channelMenu->property("count").toInt() != 4 || !searchAction || !filter || !filter->isVisible()
+                    || channelMenu->property("count").toInt() != 5 || !searchAction || !filter || !filter->isVisible()
                     || !QMetaObject::invokeMethod(searchAction, "triggered")
                     || controller.collection()->property("mode").toInt() != 4
                     || headerActions->isVisible()) {

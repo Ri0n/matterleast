@@ -142,10 +142,11 @@ public:
 	void retrieveAllPublicTeams ();
 
     // Retrieve public teams suitable for the sidebar's "Add team" action.
-    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback);
+    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback,
+                               std::function<void()> failed = {});
 
     // Join an existing server team as the logged-in user.
-    void joinTeam(const QString& teamId);
+    void joinTeam(const QString& teamId, StatusUpdateResult callback = {});
 
 	//get a team (/teams/teamID)
 	void retrieveTeam (QString teamID);

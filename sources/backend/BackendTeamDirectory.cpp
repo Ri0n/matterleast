@@ -6,23 +6,34 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPointer>
 
 namespace Mattermost {
 
-void Backend::retrieveJoinableTeams(std::function<void(QJsonArray)> callback)
+void Backend::retrieveJoinableTeams(std::function<void(QJsonArray)> callback, std::function<void()> failed)
 {
     NetworkRequest request(_networkSession, QStringLiteral("teams?per_page=200&page=0"));
     httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](const QJsonDocument& doc) mutable {
-            if (callback) {
-                callback(doc.array());
+        [callback = std::move(callback), failed = std::move(failed)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (reply.error() != QNetworkReply::NoError || !doc.isArray()) {
+                if (failed) failed();
+                else if (callback) callback({});
+                return;
             }
+            if (callback) callback(doc.array());
         }));
 }
 
-void Backend::joinTeam(const QString& teamId)
+void Backend::joinTeam(const QString& teamId, StatusUpdateResult callback)
 {
-    if (teamId.isEmpty() || storage.getTeamById(teamId)) {
+    if (teamId.isEmpty() || !storage.loginUser) {
+        if (callback) callback(false, tr("Team is not available."));
+        return;
+    }
+    if (storage.getTeamById(teamId)) {
+        if (callback) callback(true, {});
         return;
     }
 
@@ -32,14 +43,18 @@ void Backend::joinTeam(const QString& teamId)
     };
     NetworkRequest request(_networkSession, QStringLiteral("teams/") + teamId
                            + QStringLiteral("/members"));
+    const QPointer<Backend> guard(this);
     httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
-        [this, teamId](QVariant, QByteArray) {
+        [guard, teamId, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
             // The websocket user-added event normally resolves the new team.
-            // Also retrieve it from the successful HTTP path so the sidebar is
-            // not dependent on realtime delivery to expose a team we just joined.
-            if (!storage.getTeamById(teamId)) {
-                retrieveTeam(teamId);
-            }
+            // Fetch after a confirmed join as a fallback, never after rejection.
+            if (guard && success && !guard->storage.getTeamById(teamId))
+                guard->retrieveTeam(teamId);
+            if (callback)
+                callback(success, success || reply.error() == QNetworkReply::OperationCanceledError
+                    ? QString() : reply.errorString());
         }));
 }
 

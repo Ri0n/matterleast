@@ -1414,6 +1414,62 @@ void MobileController::activateSidebar(const QModelIndex& index)
         });
 }
 
+void MobileController::requestJoinableTeams(const QString& account, const QString& request)
+{
+    auto* owner = _sidebar.account(account);
+    auto* session = owner ? owner->backend() : nullptr;
+    if (!session || owner->state() != AccountConnectionState::Connected || _manager.isRetiring(session)) {
+        emit joinableTeamsReceived(request, {}, tr("Account is offline."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> transport(session);
+    const auto view = _manager.activeViewId();
+    const auto active = [guard, accountGuard, transport, account, view] {
+        return guard && accountGuard && transport && guard->_manager.activeViewId() == view
+            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data();
+    };
+    session->retrieveJoinableTeams([guard, accountGuard, active, request](const QJsonArray& array) {
+        if (!active())
+            return;
+        QVariantList rows;
+        for (const auto& value : array) {
+            const auto team = value.toObject();
+            const auto id = team.value("id").toString();
+            if (id.isEmpty() || team.value("delete_at").toDouble() != 0
+                || accountGuard->storage()->getTeamById(id)
+                || !team.value("allow_open_invite").toBool())
+                continue;
+            rows.append(QVariantMap{{"id", id}, {"label", team.value("display_name").toString()},
+                                    {"description", team.value("description").toString()}});
+        }
+        emit guard->joinableTeamsReceived(request, rows, {});
+    }, [guard, active, request] {
+        if (active())
+            emit guard->joinableTeamsReceived(request, {}, guard->tr("Could not retrieve teams."));
+    });
+}
+
+void MobileController::joinSelectedTeam(const QString& account, const QString& team, const QString& request)
+{
+    auto* owner = _sidebar.account(account);
+    auto* session = owner ? owner->backend() : nullptr;
+    if (!session || owner->state() != AccountConnectionState::Connected || _manager.isRetiring(session) || team.isEmpty()) {
+        emit teamJoinFinished(request, false, tr("Team is not available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> transport(session);
+    const auto view = _manager.activeViewId();
+    session->joinTeam(team, [guard, accountGuard, transport, account, view, request](bool success, const QString& error) {
+        if (guard && accountGuard && transport && guard->_manager.activeViewId() == view
+            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data())
+            emit guard->teamJoinFinished(request, success, error);
+    });
+}
+
 QVariantList MobileController::directoryTeams() const
 {
     QVariantList rows;

@@ -94,6 +94,8 @@ public:
     QAbstractItemModel* collection() { return &_collection; }
     QAbstractItemModel* directory() { return &_directory; }
     Q_INVOKABLE QVariantList directoryTeams() const;
+    Q_INVOKABLE void requestJoinableTeams(const QString& account, const QString& request);
+    Q_INVOKABLE void joinSelectedTeam(const QString& account, const QString& team, const QString& request);
     Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
     Q_INVOKABLE void openMemberDirectory();
     QObject* userPicker() { return &_userPicker; }
@@ -232,6 +234,8 @@ signals:
     void voiceChanged();
     void avatarsChanged();
     void profilesChanged();
+    void joinableTeamsReceived(const QString& request, const QVariantList& rows, const QString& error);
+    void teamJoinFinished(const QString& request, bool success, const QString& error);
     void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
     void recentStatusesReceived(const QString& account, const QString& user, const QString& request,
                                 const QVariantList& rows);
