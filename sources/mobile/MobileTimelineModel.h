@@ -67,6 +67,10 @@ private:
     int logicalIndex(const QString& key) const override;
     void refresh() override;
     bool restoreSpecialAnchor() override;
+    void demandCoordinatesChanged() override;
+    void seekStarted() override;
+    bool hasCurrentDemand() const;
+    void finishDemand(int first, int last);
     QVariantMap payloadAt(int index) const;
     bool lowerEdgeVisible(const QString& key, int index) const;
 
@@ -82,7 +86,13 @@ private:
     bool _observedTail = false;
     ManualUnreadVisibilityGate _manualUnreadGate;
     bool _earlierPending = false;
-    bool _requestPending = false;
+    struct PendingRange {
+        LongListCore::Range range;
+        quint64 epoch;
+    };
+    QVector<PendingRange> _pendingRanges;
+    quint64 _demandEpoch = 0;
+    static constexpr int MaxPendingRanges = 3;
     std::optional<NavigationTabsModel::ViewportAnchor> _restoreAnchor;
     // Keep semantic placement after the first authoritative measurement. It
     // no longer gates read observations, but later reflow must retain it.

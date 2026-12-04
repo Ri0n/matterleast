@@ -55,8 +55,9 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _repository = repository;
     _loginUserId = loginUserId;
     _storage = storage;
-    _requestPending = false;
+    _pendingRanges.clear();
     _earlierPending = false;
+    _thumbDragging = false;
     _serverUnreadCount = 0;
     _firstUnreadId.clear();
     _observedReadId.clear();
@@ -90,13 +91,9 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
             scheduleRefresh();
         });
         connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
-        connect(source, &AbstractPostSource::rangeRequestFinished, this, [this] {
-            _requestPending = false;
-            _earlierPending = false;
-            _geometry.clearPendingRequests();
-            if (_geometry.shouldSyncAfterCompletion(desiredRange()))
-                _geometry.invalidateViewportSync();
-            scheduleRefresh();
+        connect(source, &AbstractPostSource::rangeRequestFinished, this, &MobileTimelineModel::finishDemand);
+        connect(source, &AbstractPostSource::seekTargetResolved, this, [this](int index, quint64 generation) {
+            resolveSeekTarget(index, generation);
         });
         if (auto* outbox = qobject_cast<OutboxPostSource*>(source)) {
             connect(outbox, &OutboxPostSource::pendingPresentationChanged, this,
@@ -143,7 +140,7 @@ bool MobileTimelineModel::restoreSpecialAnchor()
 
 std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
 {
-    if (!_source || _tail || _restoreAnchor || !_height)
+    if (!_source || _tail || _restoreAnchor || !_height || thumbDragging() || !seekTargetMeasured())
         return std::nullopt;
     const auto visible = _geometry.visibleRange(_offset, _height);
     if (!visible.isValid())
@@ -179,6 +176,7 @@ std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewport
 void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
 {
     if (anchor.isValid()) {
+        cancelSeek();
         _lockedAnchor.reset();
         _restoreAnchor = anchor;
     }
@@ -211,6 +209,7 @@ bool MobileTimelineModel::tryRestoreViewport()
 
 void MobileTimelineModel::cancelViewportRestore()
 {
+    cancelSeek();
     _lockedAnchor.reset();
     if (_restoreAnchor) {
         _restoreAnchor.reset();
@@ -220,7 +219,8 @@ void MobileTimelineModel::cancelViewportRestore()
 
 MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool requireNextPost) const
 {
-    if (!_source || _manualUnreadGate.active() || _restoreAnchor || _observedReadId.isEmpty())
+    if (!_source || _manualUnreadGate.active() || _restoreAnchor || thumbDragging()
+        || !seekTargetMeasured() || _observedReadId.isEmpty())
         return {};
     const int index = _source->indexOfPost(_observedReadId);
     if (index < 0 || index + 1 >= _source->authoritativeItemCount()
@@ -322,7 +322,7 @@ bool MobileTimelineModel::lowerEdgeVisible(const QString& key, int index) const
 
 void MobileTimelineModel::observeVisibleEdges(bool active)
 {
-    if (!active || !_source || _height <= 0 || _restoreAnchor)
+    if (!active || !_source || _height <= 0 || _restoreAnchor || thumbDragging() || !seekTargetMeasured())
         return;
     QVector<int> indices;
     indices.reserve(_rows.size());
@@ -375,7 +375,7 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
 
 void MobileTimelineModel::loadEarlier()
 {
-    if (canLoadEarlier() && !_earlierPending && !_requestPending) {
+    if (canLoadEarlier() && !_earlierPending && !hasCurrentDemand() && !thumbDragging()) {
         _earlierPending = true;
         _tail = false;
         emit edgeChanged();
@@ -385,6 +385,7 @@ void MobileTimelineModel::loadEarlier()
 
 void MobileTimelineModel::retryDemand()
 {
+    _earlierPending = false;
     _geometry.invalidateViewportSync();
     scheduleRefresh();
 }
@@ -531,6 +532,47 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     return result;
 }
 
+void MobileTimelineModel::demandCoordinatesChanged()
+{
+    ++_demandEpoch;
+    _geometry.clearPendingRequests();
+    _geometry.invalidateViewportSync();
+    _geometry.takeAvailabilityProgress();
+}
+
+void MobileTimelineModel::seekStarted()
+{
+    _restoreAnchor.reset();
+    _lockedAnchor.reset();
+    emit edgeChanged();
+}
+
+bool MobileTimelineModel::hasCurrentDemand() const
+{
+    return std::any_of(_pendingRanges.cbegin(), _pendingRanges.cend(),
+        [this](const PendingRange& entry) { return entry.epoch == _demandEpoch; });
+}
+
+void MobileTimelineModel::finishDemand(int first, int last)
+{
+    const auto it = std::find_if(_pendingRanges.begin(), _pendingRanges.end(),
+        [first, last](const PendingRange& entry) {
+            return entry.range.first == first && entry.range.last == last;
+        });
+    if (it != _pendingRanges.end()) {
+        const bool current = it->epoch == _demandEpoch;
+        _pendingRanges.erase(it);
+        if (current) {
+            _geometry.clearPendingRequest(first, last);
+            if (_geometry.shouldSyncAfterCompletion(desiredRange()))
+                _geometry.invalidateViewportSync();
+        }
+    }
+    // A superseded response may free a transport slot but cannot clear
+    // another generation's pending range or restore its navigation target.
+    scheduleRefresh();
+}
+
 void MobileTimelineModel::refresh()
 {
     if (!_source || !_height || !_width) {
@@ -583,14 +625,27 @@ void MobileTimelineModel::refresh()
     reconcile(next);
     if (availabilityChanged)
         _geometry.invalidateViewportSync();
-    if (!_requestPending && desired.isValid() && _geometry.needsViewportSync(desired)) {
-        _geometry.noteViewportSync(desired);
+    if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges
+        && desired.isValid() && _geometry.needsViewportSync(desired)) {
         const auto missing = _geometry.takeMissingRange(desired);
         if (missing.isValid()) {
-            _requestPending = true;
-            _source->requestRange(missing.first, missing.last,
-                _restoreAnchor ? AbstractPostSource::RequestReason::EnsureVisible
-                               : AbstractPostSource::RequestReason::Scroll, 0);
+            // The source completion contract has exact coordinates, not a
+            // request ID. Never dispatch identical coordinates concurrently.
+            const bool duplicate = std::any_of(_pendingRanges.cbegin(), _pendingRanges.cend(),
+                [&missing](const PendingRange& entry) { return entry.range == missing; });
+            if (duplicate) {
+                _geometry.clearPendingRequest(missing.first, missing.last);
+                return;
+            }
+            _geometry.noteViewportSync(desired);
+            _pendingRanges.append({missing, _demandEpoch});
+            const auto reason = _geometry.hasSeek() ? AbstractPostSource::RequestReason::Seek
+                : _restoreAnchor ? AbstractPostSource::RequestReason::EnsureVisible
+                                 : AbstractPostSource::RequestReason::Scroll;
+            _source->requestRange(missing.first, missing.last, reason,
+                _geometry.hasSeek() ? _geometry.seekGeneration() : 0);
+        } else {
+            _geometry.noteViewportSync(desired);
         }
     }
 }

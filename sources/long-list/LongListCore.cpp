@@ -66,7 +66,7 @@ QBitArray removedBits(const QBitArray& source, int first, int count)
 
 }
 
-void LongListCore::reset(int count, int height)
+void LongListCore::reset(int count, int height, bool preserveSeek)
 {
     count = std::max(0, count);
     height = boundedHeight(height);
@@ -75,7 +75,8 @@ void LongListCore::reset(int count, int height)
     available.fill(false, count);
     pendingRequest.fill(false, count);
     availabilityProgress = false;
-    clearSeek();
+    if (!preserveSeek || seekTarget() >= count)
+        clearSeek();
     clearViewportLock();
     endIntent = false;
     invalidateViewportSync();

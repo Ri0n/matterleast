@@ -1209,7 +1209,7 @@ ApplicationWindow {
                         id: readTimer
                         interval: 120
                         onTriggered: history.listModel.observeVisibleEdges(history.observeReads
-                            && history.visible && !history.moving)
+                            && history.visible && !history.moving && !history.listModel.thumbDragging)
                     }
                     rowDelegate: MessageBubble {
                         id: messageBubble

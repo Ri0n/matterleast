@@ -41,6 +41,23 @@ public:
 class VirtualListModelTest final : public QObject {
     Q_OBJECT
 private slots:
+    void thumbSeekRecentersAcrossResizeAndPrepend()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        model.beginThumbDrag();
+        model.setViewport(500 * 82, 400, 300);
+        model.endThumbDrag(500 * 82);
+        QTRY_VERIFY(model.rowCount() > 0);
+        const auto before = model.viewportOffset();
+        model.prepend();
+        QCOMPARE(model.viewportOffset(), before + 82);
+        model.setViewport(model.viewportOffset(), 500, 300);
+        QCOMPARE(model.viewportOffset(), before + 82 - 50);
+        model.cancelSeek();
+        QVERIFY(!model.thumbDragging());
+    }
+
     void keepsResidentRowsAndDoesNotRebuildOnPixelMotion()
     {
         TestList model(1000);
