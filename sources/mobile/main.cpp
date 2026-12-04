@@ -494,7 +494,6 @@ int main(int argc, char** argv)
         return app.exec();
     }
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, [&controller] {
-        controller.setApplicationActive(false);
         controller.checkpointForSuspend();
     });
     return app.exec();

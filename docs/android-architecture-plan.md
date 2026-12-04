@@ -204,3 +204,10 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 ### B2/B3 continuation after media viewer integration
 
 Initial text client #473 and read observation #474 are merged, as is the first media viewer. Next work package implements transport-suspension retention, semantic channel viewport bookmarks and partial read checkpoints using existing services. See [B3 details](android/b3-quick-long-list.md). No device acceptance claimed for the new package; complete B2/B3, B4 upload/composer, B5 notification feasibility and B6 parity remain open.
+
+## PR #477 continuation — current implementation checkpoint
+
+- B3: QtCore VirtualListModel and generic QuickLongList extracted; compared against desktop resident retention and exact sticky-end invariants, added shared eviction planning, one-batch height measurement and stale delegate revision fencing. Tests added; complete persistent seek lock parity, device timing/performance and physical visibility confirmation are not yet accepted.
+- B2/B4: merged account views, collections including pinned messages, thread subscription, rich composer, reactions, voice and ordinary attachments, structured quote/permalink cards are implemented in the branch. Authenticated device acceptance and remaining channel/user administration, inline attachments and structured post actions are outstanding.
+- B5: suspend checkpoint and foreground gating implemented using existing runtime; no native notification delivery or background push yet. Notification feasibility and process-death acceptance remain separate gates.
+- Latest full green before these changes: 950bbbd9. The later structured preview build had a missing const Storage lookup; corrected in e5020b40. New commits require CI and device review. See detailed B2/B3/B5 notes; do not treat implementation status as release acceptance.

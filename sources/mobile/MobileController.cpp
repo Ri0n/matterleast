@@ -973,6 +973,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
 
 void MobileController::checkpointForSuspend()
 {
+    _applicationActive = false;
     // Persist the last legitimate reading position and ordinary draft.
     // Recovered drafts are local-only; this never opens or reads a post.
     _readCheckpointTimer.stop();
@@ -1704,6 +1705,14 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
     struct ImportResult {
         QStringList paths;
         QString error;
+        ~ImportResult()
+        {
+            // If the view disappears before the finished callback runs, no
+            // draft has claimed these unique imports. Clean them without
+            // retaining the controller or waiting on a document provider.
+            for (const auto& path : paths)
+                AttachmentUploadService::removeManagedLocalFile(path);
+        }
     };
     auto result = std::make_shared<ImportResult>();
     // The worker owns no Account, Backend, QObject view or mutable draft.
@@ -1751,6 +1760,9 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
             if (accepted)
                 setStatus({});
         }
+        // Retained paths have transferred to DraftService; rejected ones
+        // were removed above. The result destructor only owns unclaimed paths.
+        result->paths.clear();
         emit importingFilesChanged();
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
