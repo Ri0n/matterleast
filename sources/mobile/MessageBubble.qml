@@ -10,6 +10,9 @@ Item {
     required property string message
     property string author: ""
     property var media: []
+    readonly property var markdownProjection: MobileMarkdown.project(message, media, body.font,
+        MobileTheme.primaryText, MobileTheme.senderText)
+    readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var quote: ({})
     property var previews: []
@@ -129,15 +132,42 @@ Item {
             Text {
                 id: body
                 objectName: "messageBody"
-                visible: root.message.length > 0
+                visible: root.message.length > 0 && root.markdownProjection.parts.length === 0
                 width: parent.width
-                text: MobileMarkdown.render(root.message, font, MobileTheme.primaryText,
-                                            MobileTheme.senderText)
+                text: root.markdownProjection.html
                 textFormat: Text.RichText
                 wrapMode: Text.Wrap
                 color: MobileTheme.primaryText
                 clip: true
                 onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+            }
+            Repeater {
+                model: root.markdownProjection.parts
+                delegate: Loader {
+                    id: part
+                    required property var modelData
+                    width: content.width
+                    sourceComponent: modelData.mediaIndex >= 0 ? inlineTile : richPart
+                    Component {
+                        id: richPart
+                        Text {
+                            text: String(part.modelData.html || "")
+                            textFormat: Text.RichText
+                            font: body.font
+                            color: MobileTheme.primaryText
+                            wrapMode: Text.Wrap
+                            onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                        }
+                    }
+                    Component {
+                        id: inlineTile
+                        MessageImageGrid {
+                            media: [root.media[part.modelData.mediaIndex]]
+                            service: root.attachmentService
+                            onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
+                        }
+                    }
+                }
             }
             Repeater {
                 model: root.previews
@@ -151,10 +181,10 @@ Item {
             MessageImageGrid {
                 objectName: "messageImageGrid"
                 width: Math.min(parent.width, 600)
-                media: root.media
+                media: root.galleryMedia
                 service: root.attachmentService
-                visible: root.media.length > 0
-                onMediaActivated: function(index) { root.mediaActivated(index) }
+                visible: media.length > 0
+                onMediaActivated: function(index) { root.mediaActivated(root.markdownProjection.remaining[index]) }
             }
             Repeater {
                 model: root.attachments

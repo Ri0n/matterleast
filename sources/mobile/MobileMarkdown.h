@@ -6,6 +6,8 @@
 #include <QFont>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 namespace Mattermost {
@@ -20,6 +22,8 @@ public:
     using QObject::QObject;
     Q_INVOKABLE QString render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor) const;
+    Q_INVOKABLE QVariantMap project(const QString& message, const QVariantList& media,
+        const QFont& font, const QColor& textColor, const QColor& linkColor) const;
     Q_INVOKABLE bool openLink(const QString& link) const;
 };
 

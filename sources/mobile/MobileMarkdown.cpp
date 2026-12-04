@@ -7,6 +7,9 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextFragment>
+#include <QTextDocumentFragment>
+#include <QHash>
+#include <QSet>
 #include <QUrl>
 #include <QVector>
 
@@ -17,29 +20,44 @@ namespace Mattermost {
 QString MobileMarkdown::render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor) const
 {
+    return project(message, {}, font, textColor, linkColor).value(QStringLiteral("html")).toString();
+}
+
+QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
+                                    const QFont& font, const QColor& textColor,
+                                    const QColor& linkColor) const
+{
     QTextDocument document;
     document.setDefaultFont(font);
     MessageFormatter::buildMarkdownDocument(document, message, nullptr, textColor);
 
-    // The mobile attachment pipeline is not ready. Never let QML RichText
-    // fetch arbitrary URLs or read local files just by displaying a post.
-    // Preserve the alt label instead; the shared formatter has disabled HTML.
-    struct Image { int position; int length; QString label; };
+    QHash<QString, int> allowed;
+    for (int index = 0; index < media.size(); ++index) {
+        const auto file = media.at(index).toMap();
+        const auto id = file.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty() && !file.value(QStringLiteral("video")).toBool())
+            allowed.insert(id, index);
+    }
+    // Inspect the parsed document, never regex-match Markdown code examples.
+    // All other image sources become alt text; no RichText item sees an img
+    // URL, including URLs which happen to look like local Mattermost files.
+    struct Image { int position; int length; QString label; int mediaIndex; };
     QVector<Image> images;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
-            if (!fragment.isValid())
+            if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
                 continue;
-            const auto format = fragment.charFormat();
-            if (format.isImageFormat()) {
-                const auto alt = format.stringProperty(QTextFormat::ImageAltText);
-                images.append({fragment.position(), fragment.length(),
-                               alt.isEmpty() ? tr("[Image]") : alt});
-            }
+            const auto format = fragment.charFormat().toImageFormat();
+            const auto id = MessageFormatter::attachmentFileIdForImageSource(format.name());
+            const auto alt = format.stringProperty(QTextFormat::ImageAltText);
+            images.append({fragment.position(), fragment.length(),
+                           alt.isEmpty() ? tr("[Image]") : alt, allowed.value(id, -1)});
         }
     }
     for (auto it = images.crbegin(); it != images.crend(); ++it) {
+        if (it->mediaIndex >= 0)
+            continue;
         QTextCursor cursor(&document);
         cursor.setPosition(it->position);
         cursor.setPosition(it->position + it->length, QTextCursor::KeepAnchor);
@@ -47,11 +65,25 @@ QString MobileMarkdown::render(const QString& message, const QFont& font,
     }
 
     QVector<QPair<int, int>> links;
+    QVector<QPair<int, int>> inlineImages;
+    QSet<int> inlineIndices;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
-            if (fragment.isValid() && fragment.charFormat().isAnchor())
+            if (!fragment.isValid())
+                continue;
+            const auto format = fragment.charFormat();
+            if (format.isAnchor())
                 links.append({fragment.position(), fragment.length()});
+            if (format.isImageFormat()) {
+                const int index = allowed.value(MessageFormatter::attachmentFileIdForImageSource(
+                    format.toImageFormat().name()), -1);
+                if (index >= 0) {
+                    for (int offset = 0; offset < fragment.length(); ++offset)
+                        inlineImages.append({fragment.position() + offset, index});
+                    inlineIndices.insert(index);
+                }
+            }
         }
     }
     QTextCharFormat linkStyle;
@@ -62,7 +94,32 @@ QString MobileMarkdown::render(const QString& message, const QFont& font,
         cursor.setPosition(link.first + link.second, QTextCursor::KeepAnchor);
         cursor.mergeCharFormat(linkStyle);
     }
-    return document.toHtml();
+    QVariantList remaining;
+    for (int index = 0; index < media.size(); ++index)
+        if (!inlineIndices.contains(index))
+            remaining.append(index);
+    if (inlineImages.isEmpty())
+        return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining}};
+
+    QVariantList parts;
+    const auto addText = [&](int from, int to) {
+        if (from >= to)
+            return;
+        QTextCursor cursor(&document);
+        cursor.setPosition(from);
+        cursor.setPosition(to, QTextCursor::KeepAnchor);
+        const QTextDocumentFragment fragment(cursor);
+        if (!fragment.toPlainText().trimmed().isEmpty())
+            parts.append(QVariantMap{{"html", fragment.toHtml()}, {"mediaIndex", -1}});
+    };
+    int start = 0;
+    for (const auto& image : inlineImages) {
+        addText(start, image.first);
+        parts.append(QVariantMap{{"mediaIndex", image.second}});
+        start = image.first + 1;
+    }
+    addText(start, document.characterCount() - 1);
+    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}};
 }
 
 bool MobileMarkdown::openLink(const QString& link) const

@@ -210,6 +210,31 @@ int main(int argc, char** argv)
             QVariantMap{{"id", "c"}, {"name", "Video"}, {"video", true}},
             QVariantMap{{"id", "d"}, {"name", "Panorama"}, {"width", 1}, {"height", 1000}, {"video", false}}
         };
+        const auto inlineProjection = markdown.project(QStringLiteral(
+            "Before **bold**\n![One](/api/v4/files/a)\nBetween\n"
+            "![Again](/api/v4/files/a)\n![Unknown](/api/v4/files/unknown)\n"
+            "![Video](/api/v4/files/c)\n![Local](file:///private.png)\n"
+            "`![Code](/api/v4/files/b)`\nAfter"), media, app.font(), QColor(Qt::white), QColor(Qt::cyan));
+        const auto parts = inlineProjection.value("parts").toList();
+        QString combined;
+        int inlineCount = 0;
+        for (const auto& value : parts) {
+            const auto part = value.toMap();
+            if (part.value("mediaIndex").toInt() >= 0) {
+                if (part.value("mediaIndex").toInt() != 0) return 1;
+                ++inlineCount;
+            } else {
+                const auto fragment = part.value("html").toString();
+                if (fragment.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) return 1;
+                rendered.setHtml(fragment);
+                combined += rendered.toPlainText();
+            }
+        }
+        if (inlineCount != 2 || !combined.contains(QStringLiteral("Before bold"))
+            || !combined.contains(QStringLiteral("Between")) || !combined.contains(QStringLiteral("Unknown"))
+            || !combined.contains(QStringLiteral("Local")) || !combined.contains(QStringLiteral("After"))
+            || inlineProjection.value("remaining").toList() != QVariantList{1, 2, 3})
+            return 1;
         const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
         if (tiles.size() != media.size())
             return 1;
