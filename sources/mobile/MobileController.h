@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QObject>
+#include <functional>
 #include <QPointer>
 #include <QModelIndex>
 #include <QUrl>
@@ -318,6 +319,8 @@ private:
     void setConversationNotice(const QString& message);
     void clearConversationNotice();
     void clearPostActions();
+    void dispatchPostAction(const BackendPost& post, const QString& action,
+                            std::function<void(bool, const QString&)> finished);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
     ViewNavigationSession* historySession() const;
@@ -351,7 +354,6 @@ private:
     QString postActionContext() const;
     QString composerContext() const;
     void resetComposerPriority();
-    DraftEntry currentDraft() const;
     void updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);

@@ -62,7 +62,6 @@
 #include "RecentMentionsIcon.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
-#include "channel-tree/SidebarManualOrder.h"
 #include "ui/IconUtils.h"
 #include "channel-tree/SidebarDragScrollPolicy.h"
 #include "log.h"
@@ -1217,14 +1216,13 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     if (!liveCategory) {
         return;
     }
-    const auto update = [this, &sidebar](SidebarCategory changed) {
-        QPointer<ChannelTree> guard(this);
-        sidebar.updateCategory(changed, {}, [guard] {
-            if (guard) {
-                QMessageBox::warning(guard, QObject::tr("Category update"),
-                                     QObject::tr("Could not update this category."));
-            }
-        });
+    const auto updateFinished = [guard = QPointer<ChannelTree>(this)](bool success) {
+        if (!success && guard)
+            QMessageBox::warning(guard, QObject::tr("Category update"),
+                                 QObject::tr("Could not update this category."));
+    };
+    const auto update = [&sidebar, updateFinished](SidebarCategory changed) {
+        sidebar.updateCategory(changed, {}, [updateFinished] { updateFinished(false); });
     };
 
     if (chosen == read) {
@@ -1288,19 +1286,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         const QString sorting = chosen == alpha ? QStringLiteral("alpha")
             : chosen == recent ? QStringLiteral("recent")
                                : QStringLiteral("manual");
-        if (liveCategory->sorting == sorting) {
-            return;
-        }
-        SidebarCategory changed = *liveCategory;
-        if (sorting == QLatin1String("manual")
-            && changed.sorting != QLatin1String("manual")) {
-            // Materialize the displayed alpha/recent order BEFORE the mode
-            // switch, otherwise the arbitrary server channel_ids reorder rows.
-            changed.channelIds = sidebarManualOrder(
-                changed.channelIds, sidebar.visibleChannelIds(*liveCategory, true, currentChannelFor(owner->getStorage())));
-        }
-        changed.sorting = sorting;
-        update(std::move(changed));
+        sidebar.setCategorySorting(teamId, categoryId, sorting, updateFinished);
     } else if (chosen == create) {
         bool accepted = false;
         const QString name = QInputDialog::getText(

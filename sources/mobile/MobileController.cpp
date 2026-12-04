@@ -4,7 +4,6 @@
 
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
-#include "channel-tree/SidebarManualOrder.h"
 #include <QTimer>
 #include <QUrl>
 #include <QFileInfo>
@@ -114,10 +113,10 @@ MobileController::MobileController(AccountManager& manager)
         }
         if (path.isEmpty())
             return;
-        auto entry = currentDraft();
+        auto entry = _draftSession.snapshot();
         entry.attachmentPaths.append(path);
         updateComposerDraft(entry);
-        if (!currentDraft().attachmentPaths.contains(path)) {
+        if (!_draftSession.snapshot().attachmentPaths.contains(path)) {
             AttachmentUploadService::removeManagedLocalFile(path);
             setStatus(tr("Could not retain the recording."));
             return;
@@ -126,7 +125,7 @@ MobileController::MobileController(AccountManager& manager)
         // only after the durable draft owns the file. A failed enqueue leaves
         // the recording in the composer so it can be retried.
         if (canSend())
-            send(currentDraft().message, context);
+            send(_draftSession.snapshot().message, context);
     });
     _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
     _notificationTimer.setSingleShot(true);
@@ -1418,18 +1417,7 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
             || !conversations.moveCategoryRelative(team, category, order.at(to), down, done))
             done(false);
     } else if (selected && action == QLatin1String("sort")) {
-        if (value != QLatin1String("alpha") && value != QLatin1String("recent")
-            && (value != QLatin1String("manual") || !selected->supportsManualSort())) {
-            done(false);
-            return;
-        }
-        auto updated = *selected;
-        if (value == QLatin1String("manual") && updated.sorting != value)
-            updated.channelIds = sidebarManualOrder(updated.channelIds,
-                conversations.visibleChannelIds(*selected, false, owner == _account ? _channel.data() : nullptr));
-        updated.sorting = value;
-        conversations.updateCategory(updated, [done](const SidebarCategory&) { done(true); },
-                                      [done] { done(false); });
+        conversations.setCategorySorting(team, category, value, done);
     } else if (selected && ((action == QLatin1String("mute") && selected->supportsMute())
             || (action == QLatin1String("rename") && selected->isCustom() && !value.trimmed().isEmpty()))) {
         auto updated = *selected;
@@ -2200,11 +2188,6 @@ QString MobileController::composerContext() const
     return QString::number(_navigationGeneration) + QLatin1Char(':') + QString::number(_composerRevision);
 }
 
-DraftEntry MobileController::currentDraft() const
-{
-    return _draftSession.snapshot();
-}
-
 QVariantMap MobileController::composerPriority() const
 {
     return {{"value", _composerPriority.value}, {"requestedAck", _composerPriority.requestedAck},
@@ -2237,7 +2220,7 @@ void MobileController::resetComposerPriority()
 
 QVariantMap MobileController::composerDraft() const
 {
-    const auto entry = currentDraft();
+    const auto entry = _draftSession.snapshot();
     const auto* quoted = _quoteModel.post();
     const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
     QVariantList inlineImages;
@@ -2256,7 +2239,7 @@ QVariantMap MobileController::composerDraft() const
 void MobileController::refreshComposerQuote()
 {
     if (_account && _channel)
-        _quoteModel.setTarget(*_account, *_channel, currentDraft().replyToPostId);
+        _quoteModel.setTarget(*_account, *_channel, _draftSession.snapshot().replyToPostId);
     else
         _quoteModel.clear();
 }
@@ -2324,7 +2307,7 @@ void MobileController::startVoice(const QString& context)
 {
     if (!canSend() || context != composerContext() || voiceBusy() || _importThread)
         return;
-    const auto draft = currentDraft();
+    const auto draft = _draftSession.snapshot();
     if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
             !draft.attachmentPaths.isEmpty(), false, false))
         return;
@@ -2360,7 +2343,7 @@ void MobileController::startVoiceGranted(const QString& context)
     if (!canSend() || voiceBusy() || _importThread || context != composerContext()
         || QGuiApplication::applicationState() != Qt::ApplicationActive)
         return;
-    const auto draft = currentDraft();
+    const auto draft = _draftSession.snapshot();
     if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
             !draft.attachmentPaths.isEmpty(), false, false))
         return;
@@ -2481,7 +2464,7 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 {
     if (context != composerContext() || !_channel)
         return;
-    auto entry = currentDraft();
+    auto entry = _draftSession.snapshot();
     entry.message = message;
     updateComposerDraft(entry);
 }
@@ -2548,10 +2531,10 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
         } else {
             // Merge with the latest text/quote/attachments, not the snapshot
             // from before the picker or copy operation started.
-            auto entry = currentDraft();
+            auto entry = _draftSession.snapshot();
             entry.attachmentPaths.append(result->paths);
             updateComposerDraft(entry);
-            const auto retained = currentDraft().attachmentPaths;
+            const auto retained = _draftSession.snapshot().attachmentPaths;
             bool accepted = true;
             for (const auto& path : result->paths) {
                 if (!retained.contains(path)) {
@@ -2576,7 +2559,7 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
 QUrl MobileController::draftImageSource(int index, const QString& path, const QString& context) const
 {
     if (!_channel || context != composerContext()) return {};
-    const auto entry = currentDraft();
+    const auto entry = _draftSession.snapshot();
     if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path
         || !isInlineImagePath(path))
         return {};
@@ -2591,7 +2574,7 @@ QVariantMap MobileController::makeInlineAttachment(const QString& text, int star
         return {};
     // The current draft owns the attachment order. Never accept an arbitrary
     // file path from the editor, or an old ordinal after removal/reordering.
-    const auto entry = currentDraft();
+    const auto entry = _draftSession.snapshot();
     if (entry.message != text || index < 0 || index >= entry.attachmentPaths.size()
         || entry.attachmentPaths.at(index) != path || !isInlineImagePath(path))
         return {};
@@ -2610,7 +2593,7 @@ void MobileController::removeDraftFile(int index, const QString& path, const QSt
 {
     if (context != composerContext() || !_channel)
         return;
-    auto entry = currentDraft();
+    auto entry = _draftSession.snapshot();
     if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path)
         return;
     entry.message = LocalAttachmentMarkdown::removeAttachmentAt(entry.message, index);
@@ -2622,7 +2605,7 @@ void MobileController::clearDraftQuote(const QString& context)
 {
     if (context != composerContext() || !_channel)
         return;
-    auto entry = currentDraft();
+    auto entry = _draftSession.snapshot();
     entry.replyToPostId.clear();
     updateComposerDraft(entry);
 }
@@ -2631,7 +2614,7 @@ bool MobileController::send(const QString& message, const QString& context)
 {
     if (!canSend() || _importThread || voiceBusy() || context != composerContext())
         return false;
-    auto entry = currentDraft();
+    auto entry = _draftSession.snapshot();
     entry.message = message;
     QList<PendingAttachment> attachments;
     for (const auto& path : entry.attachmentPaths)
@@ -2903,31 +2886,47 @@ QString MobileController::serverActionContext() const
     return postActionContext() + QLatin1Char(':') + QString::number(_serverActionEpoch);
 }
 
+void MobileController::dispatchPostAction(const BackendPost& post, const QString& action,
+    std::function<void(bool, const QString&)> finished)
+{
+    const auto key = post.id;
+    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+    const auto context = postActionContext();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    const auto current = [guard, session, context] {
+        return guard && session && guard->_account && guard->_account->backend() == session.data()
+            && guard->postActionContext() == context;
+    };
+    _pendingPostActions.insert(key);
+    ++_postActionRevision;
+    // Admit the request before notifying QML: a direct signal handler may
+    // change the active conversation or release the original post.
+    session->sendPostAction(post, action, team, [guard, current, key, finished](bool success, const QString& error) {
+        if (!current())
+            return;
+        guard->_pendingPostActions.remove(key);
+        ++guard->_postActionRevision;
+        emit guard->postActionsChanged();
+        if (current())
+            finished(success, error);
+    }, serverActionContext());
+    if (current() && guard->_pendingPostActions.contains(key))
+        emit guard->postActionsChanged();
+}
+
 void MobileController::invokeStructuredAction(const QString& key, const QString& action)
 {
     const auto* post = actionablePost(key);
     if (!canSend() || !post || _pendingPostActions.contains(key)
         || !hasStructuredButtonAction(post->props.toObject(), action))
         return;
-    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
-    const auto context = postActionContext();
-    const QPointer<MobileController> guard(this);
-    const QPointer<Backend> session(_account->backend());
-    _pendingPostActions.insert(key);
-    ++_postActionRevision;
-    emit postActionsChanged();
-    session->sendPostAction(*post, action, team, [guard, session, key, context](bool success, const QString& error) {
-        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-            || guard->postActionContext() != context)
-            return;
-        guard->_pendingPostActions.remove(key);
-        ++guard->_postActionRevision;
-        emit guard->postActionsChanged();
+    dispatchPostAction(*post, action, [this](bool success, const QString& error) {
         if (success)
-            guard->setConversationNotice(guard->tr("Action accepted."));
+            setConversationNotice(tr("Action accepted."));
         else if (!error.isEmpty())
-            guard->setConversationNotice(error);
-    }, serverActionContext());
+            setConversationNotice(error);
+    });
 }
 
 QVariantMap MobileController::pollDefinition(const QString& key, const QString& context) const
@@ -2978,22 +2977,10 @@ void MobileController::votePoll(const QString& key, const QString& context, cons
         return;
     }
     const bool management = isPollManagementActionAllowed(*post->poll, action);
-    const QPointer<MobileController> guard(this);
-    const QPointer<Backend> session(_account->backend());
-    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
-    _pendingPostActions.insert(key);
-    ++_postActionRevision;
-    emit postActionsChanged();
-    session->sendPostAction(*post, action, team, [guard, session, key, context, request, management](bool success, const QString& error) {
-        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-            || guard->postActionContext() != context)
-            return;
-        guard->_pendingPostActions.remove(key);
-        ++guard->_postActionRevision;
-        emit guard->postActionsChanged();
-        emit guard->pollActionFinished(key, context, request, success, management,
-            !success && error.isEmpty() ? guard->tr("Poll action was not confirmed.") : error);
-    }, serverActionContext());
+    dispatchPostAction(*post, action, [this, key, context, request, management](bool success, const QString& error) {
+        emit pollActionFinished(key, context, request, success, management,
+            !success && error.isEmpty() ? tr("Poll action was not confirmed.") : error);
+    });
 }
 
 void MobileController::createPoll(const QString& context, const QString& request, const QString& question,
@@ -3004,7 +2991,7 @@ void MobileController::createPoll(const QString& context, const QString& request
         emit pollCreationFinished(context, request, false, tr("Conversation is no longer available."));
         return;
     }
-    const auto draft = currentDraft();
+    const auto draft = _draftSession.snapshot();
     if (!draft.message.trimmed().isEmpty() || !draft.attachmentPaths.isEmpty() || !draft.replyToPostId.isEmpty()) {
         emit pollCreationFinished(context, request, false, tr("Send or clear the current draft before creating a poll."));
         return;
@@ -3134,7 +3121,7 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return true;
     }
     if (action == QLatin1String("quote")) {
-        auto entry = currentDraft();
+        auto entry = _draftSession.snapshot();
         entry.replyToPostId = key;
         updateComposerDraft(entry);
         return true;

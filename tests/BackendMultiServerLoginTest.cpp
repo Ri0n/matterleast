@@ -289,6 +289,19 @@ private slots:
         QVERIFY(!accepted);
         QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds, moved);
         QCOMPARE(server.categoryWriteRequests, 2);
+
+        server.rejectCategoryWrite = false;
+        conversations.setCategorySorting(teamId, categoryId, "alpha", done);
+        QTRY_COMPARE(completions, 3);
+        QVERIFY(accepted);
+        conversations.setCategorySorting(teamId, categoryId, "manual", done);
+        QTRY_COMPARE(completions, 4);
+        QVERIFY(accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds,
+                 (QStringList{"first", "second", "unresolved"}));
+        conversations.setCategorySorting(teamId, categoryId, "manual", done);
+        QCOMPARE(completions, 5);
+        QCOMPARE(server.categoryWriteRequests, 4);
     }
 
     void directVisibilityUsesNormalizedPeerAndConfirmedPreference()

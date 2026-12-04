@@ -318,3 +318,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Edit submission uses PostCreateService::EditRequest for both frontends. Capture the interoperability prefix and existing file IDs once; Widgets substitutes its resolved attachment selection, Quick text-only edits preserve the original list. Existing edit HTTP path retained; no additional edit controller or cache. Desktop rejects whitespace-only new messages before locking its editor, consistent with common submission. Added immutable-edit regression.
 
 - Architecture audit checkpoint: group reentrancy, stale draft submission, Windows moc and production/test separation addressed; see [B6 audit details](android/b6-feature-parity.md). Controller reduction and dead-code/test-overlap audit remain open; current revision requires full CI.
+
+- Next controller cleanup checkpoint: shared category sorting, unified Quick post-action dispatch and redundant draft forwarder removal; see [B6](android/b6-feature-parity.md). Previous smoke separation revision 2863c94b passed desktop, Android and Calls CI. New revision requires verification; controller audit remains open.

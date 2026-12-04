@@ -141,6 +141,8 @@ public:
                         std::function<void(const SidebarCategory&)> callback = {},
                         const QString& insertBeforeCategoryId = {},
                         std::function<void()> errorCallback = {});
+    void setCategorySorting(const QString& teamId, const QString& categoryId,
+                            const QString& sorting, std::function<void(bool)> callback = {});
     void deleteCategory(const QString& teamId, const QString& categoryId,
                         std::function<void(bool)> callback = {});
     void setCategoryCollapsed(const QString& teamId, const QString& categoryId, bool collapsed);

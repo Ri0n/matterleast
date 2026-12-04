@@ -6,6 +6,30 @@
 
 namespace Mattermost {
 
+void ConversationsManager::setCategorySorting(const QString& teamId, const QString& categoryId,
+    const QString& sorting, std::function<void(bool)> callback)
+{
+    const auto* state = teamState(teamId);
+    const auto* category = state ? state->category(categoryId) : nullptr;
+    if (!backend || !httpConnector || !category || category->teamId != teamId
+        || (sorting != QLatin1String("alpha") && sorting != QLatin1String("recent")
+            && (sorting != QLatin1String("manual") || !category->supportsManualSort()))) {
+        if (callback) callback(false);
+        return;
+    }
+    if (category->sorting == sorting) {
+        if (callback) callback(true);
+        return;
+    }
+    auto updated = *category;
+    // Persist the semantic order, never a transient frontend filter.
+    if (sorting == QLatin1String("manual"))
+        updated.channelIds = sidebarManualOrder(updated.channelIds, visibleChannelIds(*category, false));
+    updated.sorting = sorting;
+    updateCategory(updated, [callback](const SidebarCategory&) { if (callback) callback(true); },
+                            [callback] { if (callback) callback(false); });
+}
+
 bool ConversationsManager::moveChannelRelative(
     const QString& teamId, const QString& sourceCategoryId,
     const QString& targetCategoryId, const QString& channelId,
