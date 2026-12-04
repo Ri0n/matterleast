@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ComposerQuoteModel.h"
 #include "backend/Account.h"
+#include "backend/Backend.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
