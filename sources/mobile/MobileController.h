@@ -185,6 +185,13 @@ public:
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
+    Q_INVOKABLE QVariantMap sidebarCategoryTarget(const QModelIndex& index) const;
+    Q_INVOKABLE QVariantList sidebarCategoryTeams(const QString& account, const QString& channel) const;
+    Q_INVOKABLE QVariantList sidebarCategoryOptions(const QString& account, const QString& team,
+                                                   const QString& channel) const;
+    Q_INVOKABLE void performSidebarCategoryAction(const QString& account, const QString& team,
+        const QString& category, const QString& channel, const QString& action,
+        const QString& value, const QString& request);
     Q_INVOKABLE void back();
     bool voiceBusy() const;
     bool voiceRecording() const;
@@ -224,6 +231,7 @@ signals:
     void voiceChanged();
     void avatarsChanged();
     void profilesChanged();
+    void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
     void recentStatusesReceived(const QString& account, const QString& user, const QString& request,
                                 const QVariantList& rows);
     void profileActionFinished(const QString& account, const QString& user, const QString& request,

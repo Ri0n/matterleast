@@ -81,6 +81,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    SidebarCategoryPopup {
+        id: categoryPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = categoryPopup
+        onClosed: if (window.activeBackPopup === categoryPopup) window.activeBackPopup = null
+    }
     UserProfilePopup {
         id: profilePopup
         parent: Overlay.overlay
@@ -1043,7 +1050,14 @@ ApplicationWindow {
                                 Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
+                        onPressAndHold: {
+                            const target = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
+                            if (target.account)
+                                categoryPopup.showTarget(target)
+                        }
                         onClicked: {
+                            if (categoryPopup.visible)
+                                return
                             if (entry.section) {
                                 const next = !entry.expanded
                                 if (entry.kind === 2 && !conversationSearch.text.trim().length)

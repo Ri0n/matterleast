@@ -117,3 +117,5 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 - Custom status editor now supports explicit local date/time, suggestions, server recent status retrieval/removal, and profile-to-DM navigation via existing direct-channel storage/REST. Recent selection fills the editor without saving; removal refreshes server history after success. No new network implementation. CI/device verification pending.
 
 - Profile entry points added to the DM header and member directory. Existing explicit expiry is retained without losing seconds if the displayed local value is unchanged. DM navigation cancellation begins when the popup starts closing.
+
+- Sidebar long-press category administration uses canonical ConversationsManager state/operations for create, rename, delete, mute, mark-read and move. Merged direct conversations require explicit team selection when ambiguous. No duplicated category storage. Order/sorting and authenticated device verification remain pending.

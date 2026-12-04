@@ -244,3 +244,7 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Profile continuation: explicit local date/time validated and converted to UTC, Mattermost-compatible suggestions and server-owned recent statuses (retrieve/remove using existing Backend APIs), no local recent history. DM opens an existing retained channel or uses the shared direct-channel creation path; account/session/navigation/request fence prevents navigation after dismissal. Smoke tests invalid/past/future custom expiry. CI and authenticated device verification pending; profile entry points from member/DM header still outstanding.
 
 - User profile entry points now include the direct conversation header and member-directory rows as well as message avatars and My profile. Member directory closes before opening the account-scoped popup. Explicit expiry retains the exact existing wire timestamp when unchanged; dismissal cancels pending DM navigation at the start of the hide transition. Device/CI checks pending.
+
+### B6 category administration
+
+- Long-press team/category/channel sidebar rows opens account-qualified category administration. Reuse ConversationsManager for create/rename/delete/mute/mark-read and moving channels (including explicit team selection for merged DMs). Delete/read require confirmation; result callbacks are fenced by account/session/view and popup request. No additional category storage or REST. Category order/sorting controls and team join remain pending; CI/device acceptance pending.

@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Popup {
+    id: popup
+    required property var controller
+    property var target: ({})
+    property var teams: []
+    property var categories: []
+    property string team: ""
+    property string mode: ""
+    property string request: ""
+    property int serial: 0
+    property bool busy: false
+    property string error: ""
+    function showTarget(row) {
+        target = row
+        mode = ""
+        request = ""
+        busy = false
+        error = ""
+        teams = row.channel ? controller.sidebarCategoryTeams(row.account, row.channel) : []
+        team = String(row.team || "")
+        if (!team.length && teams.length === 1)
+            team = String(teams[0].id)
+        teamBox.currentIndex = teams.findIndex(item => item.id === team)
+        refreshCategories()
+        open()
+    }
+    function refreshCategories() {
+        categories = target.channel && team.length
+            ? controller.sidebarCategoryOptions(target.account, team, target.channel) : []
+    }
+    function submit(action, value) {
+        if (busy || !team.length)
+            return
+        busy = true
+        error = ""
+        request = String(++serial)
+        controller.performSidebarCategoryAction(target.account, team, String(target.category || ""),
+            String(target.channel || ""), action, value || "", request)
+    }
+    Connections {
+        target: popup.controller
+        function onAccountChanged() { if (popup.opened) popup.close() }
+        function onSidebarCategoryActionFinished(request, success, error) {
+            if (!popup.opened || popup.request !== request)
+                return
+            popup.busy = false
+            if (success)
+                popup.close()
+            else
+                popup.error = error
+        }
+    }
+    onClosed: {
+        request = ""
+        busy = false
+    }
+    anchors.centerIn: parent
+    width: Math.min(360, parent.width - 24)
+    height: Math.min(parent.height - 24, content.implicitHeight + 24)
+    padding: 12
+    modal: true
+    focus: true
+    background: Rectangle {
+        radius: 14
+        color: MobileTheme.surface
+        border.color: MobileTheme.divider
+        border.width: 1
+    }
+    contentItem: ScrollView {
+        contentWidth: availableWidth
+        ColumnLayout {
+            id: content
+            width: parent.width
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: String(popup.target.label || "")
+                textFormat: Text.PlainText
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+            ComboBox {
+                id: teamBox
+                Layout.fillWidth: true
+                visible: !!popup.target.channel && popup.teams.length > 1
+                enabled: !popup.busy
+                model: popup.teams
+                textRole: "label"
+                displayText: currentIndex < 0 ? qsTr("Choose team") : currentText
+                onActivated: {
+                    popup.team = String(popup.teams[currentIndex].id)
+                    popup.refreshCategories()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: !!popup.target.channel
+                text: qsTr("Move to category")
+                color: MobileTheme.secondaryText
+            }
+            Repeater {
+                model: popup.categories
+                ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: String(modelData.label) + (modelData.current ? " ✓" : "")
+                    enabled: !popup.busy && !modelData.current
+                    onClicked: popup.submit("move", String(modelData.id))
+                }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !popup.target.channel && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Create category")
+                onClicked: { nameField.text = ""; popup.mode = "create" }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.custom && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Rename category")
+                onClicked: { nameField.text = String(popup.target.label); popup.mode = "rename" }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.category && popup.mode === ""
+                enabled: !popup.busy
+                text: popup.target.muted ? qsTr("Unmute category") : qsTr("Mute category")
+                onClicked: popup.submit("mute", popup.target.muted ? "false" : "true")
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.category && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Mark category read")
+                onClicked: popup.mode = "read"
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.custom && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Delete category")
+                onClicked: popup.mode = "delete"
+            }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                visible: popup.mode === "create" || popup.mode === "rename"
+                enabled: !popup.busy
+                placeholderText: qsTr("Category name")
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: popup.mode === "delete" || popup.mode === "read"
+                text: popup.mode === "delete" ? qsTr("Delete this category? Conversations return to their default categories.")
+                    : qsTr("Mark every conversation in this category as read?")
+                wrapMode: Text.Wrap
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: popup.mode.length > 0
+                enabled: !popup.busy && (popup.mode === "delete" || popup.mode === "read" || nameField.text.trim().length > 0)
+                text: qsTr("Confirm")
+                onClicked: popup.submit(popup.mode, nameField.text)
+            }
+            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }
+            Label {
+                Layout.fillWidth: true
+                visible: popup.error.length > 0
+                text: popup.error
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Button {
+                Layout.alignment: Qt.AlignRight
+                text: popup.mode.length ? qsTr("Back") : qsTr("Close")
+                onClicked: {
+                    if (popup.mode.length && !popup.busy)
+                        popup.mode = ""
+                    else
+                        popup.close()
+                }
+            }
+        }
+    }
+}

@@ -11,6 +11,7 @@
 #include <QUuid>
 #include <QScopedValueRollback>
 #include <QDateTime>
+#include <algorithm>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -1184,6 +1185,135 @@ void MobileController::setConversationSearch(const QString& term)
         if (auto* owner = _sidebar.account(id))
             owner->conversations().setConversationSearchTerm(term);
     scheduleChannels();
+}
+
+QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) const
+{
+    const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
+    if (!row)
+        return {};
+    const auto kind = row->data(SidebarItem::KindRole).toInt();
+    if (kind != SidebarItem::Team && kind != SidebarItem::Category && kind != SidebarItem::Channel)
+        return {};
+    const auto account = row->data(SidebarItem::AccountIdRole).toString();
+    const auto team = row->data(SidebarItem::TeamIdRole).toString();
+    auto* owner = _sidebar.account(account);
+    if (!owner || !owner->backend() || owner->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(owner->backend()))
+        return {};
+    const auto* state = owner->conversations().teamState(team);
+    const auto* category = kind == SidebarItem::Category && state
+        ? state->category(row->data(SidebarItem::IdRole).toString()) : nullptr;
+    if (kind != SidebarItem::Channel && !state)
+        return {};
+    if (kind == SidebarItem::Category && !category)
+        return {};
+    const auto channel = kind == SidebarItem::Channel
+        ? row->data(SidebarItem::ChannelIdRole).toString() : QString();
+    if (kind == SidebarItem::Channel && !owner->storage()->getChannelById(channel))
+        return {};
+    return {{"account", account}, {"team", team}, {"channel", channel},
+        {"category", category ? category->id : QString()},
+        {"label", row->data(Qt::DisplayRole).toString()},
+        {"custom", category && category->isCustom()}, {"muted", category && category->muted}};
+}
+
+QVariantList MobileController::sidebarCategoryTeams(const QString& account, const QString& channel) const
+{
+    QVariantList result;
+    auto* owner = _sidebar.account(account);
+    const auto* conversation = owner ? owner->storage()->getChannelById(channel) : nullptr;
+    if (!conversation)
+        return result;
+    for (const auto& entry : owner->storage()->teams) {
+        const auto& team = entry.second;
+        if (!team.delete_at && (!conversation->team || conversation->team->id == team.id)
+            && owner->conversations().teamState(team.id))
+            result.append(QVariantMap{{"id", team.id}, {"label", team.display_name}});
+    }
+    return result;
+}
+
+QVariantList MobileController::sidebarCategoryOptions(const QString& account, const QString& team,
+                                                       const QString& channel) const
+{
+    QVariantList result;
+    auto* owner = _sidebar.account(account);
+    const auto* conversation = owner ? owner->storage()->getChannelById(channel) : nullptr;
+    const auto* state = owner ? owner->conversations().teamState(team) : nullptr;
+    if (!conversation || !state || (conversation->team && conversation->team->id != team))
+        return result;
+    const bool direct = conversation->type == BackendChannel::directChannel
+        || conversation->type == BackendChannel::groupChannel;
+    for (const auto& id : state->order) {
+        const auto* category = state->category(id);
+        if (!category || (category->type == QLatin1String("channels") && direct)
+            || (category->type == QLatin1String("direct_messages") && !direct))
+            continue;
+        const auto label = category->type == QLatin1String("favorites") ? tr("Favorites")
+            : category->type == QLatin1String("channels") ? tr("Channels")
+            : category->type == QLatin1String("direct_messages") ? tr("Direct Messages")
+            : category->displayName;
+        result.append(QVariantMap{{"id", id}, {"label", label},
+                                  {"current", category->channelIds.contains(channel)}});
+    }
+    return result;
+}
+
+void MobileController::performSidebarCategoryAction(const QString& account, const QString& team,
+    const QString& category, const QString& channel, const QString& action,
+    const QString& value, const QString& request)
+{
+    auto* owner = _sidebar.account(account);
+    auto* session = owner ? owner->backend() : nullptr;
+    auto* teamObject = owner ? owner->storage()->getTeamById(team) : nullptr;
+    const auto* state = owner ? owner->conversations().teamState(team) : nullptr;
+    if (!owner || !session || owner->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(session) || !teamObject || teamObject->delete_at || !state) {
+        emit sidebarCategoryActionFinished(request, false, tr("Team is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> sessionGuard(session);
+    const auto view = _manager.activeViewId();
+    const auto done = [guard, accountGuard, sessionGuard, account, view, request](bool success) {
+        if (guard && accountGuard && sessionGuard && guard->_manager.activeViewId() == view
+            && guard->_sidebar.account(account) == accountGuard.data()
+            && accountGuard->backend() == sessionGuard.data())
+            emit guard->sidebarCategoryActionFinished(request, success,
+                success ? QString() : guard->tr("Category operation failed."));
+    };
+    auto& conversations = owner->conversations();
+    const auto* selected = state->category(category);
+    if (action == QLatin1String("create") && !value.trimmed().isEmpty()) {
+        conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },
+                                     category, [done] { done(false); });
+    } else if (action == QLatin1String("delete") && selected && selected->isCustom()) {
+        conversations.deleteCategory(team, category, done);
+    } else if (action == QLatin1String("read") && selected) {
+        conversations.markCategoryRead(team, category, done);
+    } else if (selected && (action == QLatin1String("mute")
+            || (action == QLatin1String("rename") && selected->isCustom() && !value.trimmed().isEmpty()))) {
+        auto updated = *selected;
+        if (action == QLatin1String("mute"))
+            updated.muted = value == QLatin1String("true");
+        else
+            updated.displayName = value.trimmed();
+        conversations.updateCategory(updated, [done](const SidebarCategory&) { done(true); },
+                                     [done] { done(false); });
+    } else if (action == QLatin1String("move")) {
+        const auto options = sidebarCategoryOptions(account, team, channel);
+        const auto valid = std::any_of(options.cbegin(), options.cend(), [&value](const QVariant& option) {
+            return option.toMap().value("id").toString() == value;
+        });
+        if (valid)
+            conversations.moveChannelToCategory(team, channel, value, done);
+        else
+            done(false);
+    } else {
+        done(false);
+    }
 }
 
 void MobileController::setCategoryCollapsed(const QModelIndex& index, bool collapsed)
