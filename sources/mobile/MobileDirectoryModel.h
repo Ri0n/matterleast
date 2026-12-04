@@ -21,6 +21,7 @@ class MobileDirectoryModel final : public VirtualListModel
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool mutating READ mutating NOTIFY changed)
     Q_PROPERTY(bool canAddMembers READ canAddMembers NOTIFY changed)
 public:
     enum Mode { None, Channels, Members };
@@ -30,6 +31,7 @@ public:
     QString title() const { return _title; }
     QString status() const;
     bool busy() const { return _requestPending || _opening; }
+    bool mutating() const { return _opening; }
     bool canAddMembers() const;
     void openChannels(Account& owner, BackendTeam& team);
     void openMembers(Account& owner, BackendChannel& channel);
@@ -59,6 +61,7 @@ private:
     QPointer<ChannelMemberDirectory> _members;
     QString _title;
     QString _error;
+    QString _search;
     LongListCore::Range _lastDemand;
     bool _requestPending = false;
     bool _opening = false;

@@ -867,10 +867,15 @@ QVariantList MobileController::directoryTeams() const
 void MobileController::openPublicDirectory(const QString& account, const QString& team)
 {
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
-    if (!owner || !owner->backend() || _manager.isRetiring(owner->backend())) return;
+    if (!owner || !owner->backend() || _manager.isRetiring(owner->backend())) {
+        _directory.clear();
+        return;
+    }
     auto* target = owner->storage()->getTeamById(team);
     if (target && !target->delete_at)
         _directory.openChannels(*owner, *target);
+    else
+        _directory.clear();
 }
 
 QVariantList MobileController::pickerAccounts() const
@@ -889,6 +894,8 @@ void MobileController::openConversationPicker(const QString& account)
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
     if (owner && owner->backend() && !_manager.isRetiring(owner->backend()))
         _userPicker.open(*owner);
+    else
+        _userPicker.clear();
 }
 
 void MobileController::openInvitePicker()

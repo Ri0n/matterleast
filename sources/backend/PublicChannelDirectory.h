@@ -41,6 +41,7 @@ public:
     void requestRange(int first, int last);
     void setSearchText(const QString& text);
     // Join only when needed and return a canonical, admitted channel ID.
+    // An empty ID reports failure while this directory remains active.
     void openChannel(BackendChannel& channel, std::function<void(QString)> done);
 
 signals:

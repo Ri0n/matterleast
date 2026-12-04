@@ -167,8 +167,10 @@ void MobileUserPicker::openExisting(const QString& id)
 {
     if (!active() || inviting() || _busy || !_openable.contains(id)) return;
     const auto* channel = _owner->storage()->getChannelById(id);
-    if (!channel || channel->delete_at || _owner->storage()->channelMembershipUnconfirmed(id))
+    if (!channel || channel->delete_at || _owner->storage()->channelMembershipUnconfirmed(id)) {
+        fail(tr("Conversation is not available."));
         return;
+    }
     emit channelSelected(_owner->id(), id);
 }
 
@@ -210,6 +212,27 @@ void MobileUserPicker::fail(const QString& error)
 void MobileUserPicker::submit()
 {
     if (!active() || _busy || _selected.isEmpty()) return;
+    if (!inviting()) {
+        // Only exact matches are marked open by UserDiscovery::actions
+        // when participants are selected. Do not POST an existing GM.
+        for (const auto& id : _openable) {
+            const auto* channel = _owner->storage()->getChannelById(id);
+            if (channel && !channel->delete_at && !_owner->storage()->channelMembershipUnconfirmed(id)) {
+                openExisting(id);
+                return;
+            }
+        }
+    } else {
+        // Membership may have changed since the search response.
+        for (auto it = _channel->members.cbegin(); it != _channel->members.cend(); ++it)
+            _disabled.insert(it.key());
+        _selected.subtract(_disabled);
+        if (_selected.isEmpty()) {
+            _status = tr("Selected users are already members.");
+            rebuild();
+            return;
+        }
+    }
     QStringList ids(_selected.cbegin(), _selected.cend());
     ids.sort();
     _busy = true;
@@ -231,18 +254,28 @@ void MobileUserPicker::submit()
             });
         return;
     }
-    _batch = std::make_unique<QObject>();
-    _session->addChannelMembers(*_channel, ids, *_batch,
-        [guard, generation](const QString& id) {
-            if (!guard || guard->_generation != generation) return;
-            guard->_selected.remove(id);
-            guard->_disabled.insert(id);
-            guard->rebuild();
-        }, [guard, generation](bool success, const QString& error) {
-            if (!guard || guard->_generation != generation) return;
-            guard->_busy = false;
-            guard->_status = success ? guard->tr("Members added.") : error;
-            guard->rebuild();
-        });
+    // Recheck the same effective permission at submission, not merely
+    // the earlier visibility of the Add button.
+    _session->canAddChannelMembers(*_channel, [guard, generation, ids](bool allowed) {
+        if (!guard || !guard->active() || guard->_generation != generation || !guard->_channel)
+            return;
+        if (!allowed) {
+            guard->fail(guard->tr("You no longer have permission to add members."));
+            return;
+        }
+        guard->_batch = std::make_unique<QObject>();
+        guard->_session->addChannelMembers(*guard->_channel, ids, *guard->_batch,
+            [guard, generation](const QString& id) {
+                if (!guard || guard->_generation != generation) return;
+                guard->_selected.remove(id);
+                guard->_disabled.insert(id);
+                guard->rebuild();
+            }, [guard, generation](bool success, const QString& error) {
+                if (!guard || guard->_generation != generation) return;
+                guard->_busy = false;
+                guard->_status = success ? guard->tr("Members added.") : error;
+                guard->rebuild();
+            });
+    });
 }
 }

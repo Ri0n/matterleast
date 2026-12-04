@@ -2136,7 +2136,8 @@ void Backend::createDirectChannelDetailed(
     const BackendUser& user,
     std::function<void(BackendChannel*, const QString&)> callback)
 {
-    if (user.id.isEmpty() || getLoginUser().id.isEmpty()) {
+    if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+        || user.id.isEmpty() || getLoginUser().id.isEmpty()) {
         if (callback) {
             callback(nullptr, tr("Cannot create a direct conversation without user IDs."));
         }
@@ -2151,7 +2152,8 @@ void Backend::createDirectChannelDetailed(
         const QJsonDocument doc = QJsonDocument::fromJson(response);
         const int httpStatus = reply.attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status.toInt() != QNetworkReply::NoError || httpStatus < 200
+        if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+            || status.toInt() != QNetworkReply::NoError || httpStatus < 200
             || httpStatus >= 300 || !doc.isObject()) {
             if (callback) {
                 const QString serverError = doc.object().value(

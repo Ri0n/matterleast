@@ -75,6 +75,7 @@ void MobileDirectoryModel::clear()
     _team.clear();
     _mode = None;
     _title.clear();
+    _search.clear();
     resetProjection();
 }
 
@@ -203,15 +204,21 @@ void MobileDirectoryModel::refresh()
 
 void MobileDirectoryModel::search(const QString& text)
 {
+    if (_opening) return;
     _error.clear();
-    if (_channels) _channels->setSearchText(text);
-    else if (_members) _members->setSearchText(text);
+    _search = text.trimmed();
+    if (_channels) _channels->setSearchText(_search);
+    else if (_members) _members->setSearchText(_search);
 }
 
 void MobileDirectoryModel::retry()
 {
     if (busy()) return;
     _error.clear();
+    if (!_search.isEmpty()) {
+        search(_search);
+        return;
+    }
     _lastDemand = {};
     scheduleRefresh();
     emit changed();
@@ -227,6 +234,7 @@ void MobileDirectoryModel::activate(const QString& key, const QString& id)
     const QPointer<MobileDirectoryModel> guard(this);
     // Existing source owns join/admission and reports success or failure.
     _opening = true;
+    _error.clear();
     emit changed();
     _channels->openChannel(*channel, [guard, generation, accountId](const QString& selected) {
         if (!guard || guard->_generation != generation || !guard->_opening) return;

@@ -48,6 +48,7 @@ Popup {
             id: team
             Layout.fillWidth: true
             visible: popup.teams.length > 0 && !popup.creating
+            enabled: !popup.directory.mutating
             model: popup.teams
             textRole: "label"
             onActivated: function(index) {
@@ -62,7 +63,7 @@ Popup {
             id: search
             Layout.fillWidth: true
             visible: !popup.creating
-            enabled: popup.directory.mode !== 0 && !popup.directory.busy
+            enabled: popup.directory.mode !== 0 && !popup.directory.mutating
             placeholderText: qsTr("Search")
             onTextEdited: popup.directory.search(text)
         }
@@ -70,6 +71,7 @@ Popup {
             Layout.fillWidth: true
             visible: text.length > 0
             text: popup.directory.status
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: MobileTheme.secondaryText
         }
@@ -151,7 +153,7 @@ Popup {
                     Button {
                         visible: popup.directory.mode === 1
                         text: item.rowData.joined ? qsTr("Open") : qsTr("Join")
-                        enabled: !popup.directory.busy
+                        enabled: !popup.directory.mutating
                         onClicked: popup.directory.activate(item.rowKey, String(item.rowData.id))
                     }
                     Button {
