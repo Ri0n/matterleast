@@ -18,14 +18,14 @@ void ComposerQuoteModel::clear()
     _lease.reset();
     _owner.clear();
     _channel.clear();
-    _id.clear();
+    _postId.clear();
     _attempted = _pending = false;
 }
 
 const BackendPost* ComposerQuoteModel::post() const
 {
     const auto* body = _lease.get();
-    return _owner && _channel && body && body->id == _id
+    return _owner && _channel && body && body->id == _postId
         && body->channel_id == _channel->id && !body->isDeleted ? body : nullptr;
 }
 
@@ -35,11 +35,11 @@ void ComposerQuoteModel::setTarget(Account& owner, BackendChannel& channel, cons
         clear();
         return;
     }
-    if (_owner != &owner || _channel != &channel || _id != id) {
+    if (_owner != &owner || _channel != &channel || _postId != id) {
         clear();
         _owner = &owner;
         _channel = &channel;
-        _id = id;
+        _postId = id;
         const auto invalidate = [this] { clear(); emit changed(); };
         connect(&owner, &Account::retainedDataClearing, this, invalidate);
         connect(&owner, &QObject::destroyed, this, invalidate);
@@ -57,8 +57,8 @@ bool ComposerQuoteModel::adoptResident()
 {
     if (!_owner || !_channel)
         return false;
-    const auto* body = _channel->postIdToPost.value(_id, nullptr);
-    if (!body || body->id != _id || body->channel_id != _channel->id || body->isDeleted) {
+    const auto* body = _channel->postIdToPost.value(_postId, nullptr);
+    if (!body || body->id != _postId || body->channel_id != _channel->id || body->isDeleted) {
         _lease.reset();
         return false;
     }
@@ -79,7 +79,7 @@ void ComposerQuoteModel::retry()
 
 void ComposerQuoteModel::resolve()
 {
-    if (!_owner || !_channel || _id.isEmpty())
+    if (!_owner || !_channel || _postId.isEmpty())
         return;
     if (adoptResident() || _attempted)
         return;
@@ -87,7 +87,7 @@ void ComposerQuoteModel::resolve()
     // Avoid reissuing a failed request on every composer keystroke.
     _attempted = _pending = true;
     const auto generation = _generation;
-    const auto id = _id;
+    const auto id = _postId;
     const QPointer<ComposerQuoteModel> guard(this);
     _owner->posts().loadPost(id, [guard, generation, id](const PostRepository::PostResult& result) {
         if (!guard || guard->_generation != generation)
