@@ -151,14 +151,9 @@ int main(int argc, char** argv)
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &runtime,
-        [&runtime, &controller](Qt::ApplicationState state) {
-            if (state == Qt::ApplicationActive)
-                runtime.accounts().onNetworkChanged();
-            else if (state == Qt::ApplicationSuspended || state == Qt::ApplicationInactive) {
-                controller.saveViewportBookmark();
-                runtime.accounts().persistViewSessions();
-            }
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &controller,
+        [&controller](Qt::ApplicationState state) {
+            controller.setApplicationActive(state == Qt::ApplicationActive);
         });
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
@@ -498,9 +493,9 @@ int main(int argc, char** argv)
         loginEdits.start(50);
         return app.exec();
     }
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime, &controller] {
-        controller.saveViewportBookmark();
-        runtime.accounts().persistViewSessions();
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, [&controller] {
+        controller.setApplicationActive(false);
+        controller.checkpointForSuspend();
     });
     return app.exec();
 }

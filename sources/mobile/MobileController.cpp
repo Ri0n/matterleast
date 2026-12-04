@@ -101,10 +101,7 @@ MobileController::MobileController(AccountManager& manager)
         if (canSend())
             send(currentDraft().message, context);
     });
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state != Qt::ApplicationActive && _voice->active())
-            cancelVoice();
-    });
+    _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
     _readCheckpointTimer.setSingleShot(true);
     _readCheckpointTimer.setInterval(1000);
     connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
@@ -583,7 +580,7 @@ void MobileController::bindAccount(Account* account)
                 _timeline.resetReadObservation({}, true);
                 refreshUnreadEdge();
                 if (_timeline.source())
-                    _timeline.source()->authoritativeSource()->setTypingRequested(true);
+                    _timeline.source()->authoritativeSource()->setTypingRequested(_applicationActive);
                 if (const auto anchor = _timeline.pendingViewportBookmark())
                     restoreViewportBookmark(*anchor);
                 _quoteLoadId.clear();
@@ -919,7 +916,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         auto* authoritative = source->authoritativeSource();
         connect(authoritative, &AbstractPostSource::typingChanged, _channelContext,
                 [this] { emit typingChanged(); });
-        authoritative->setTypingRequested(true);
+        authoritative->setTypingRequested(_applicationActive);
     }
     connect(channel, &BackendChannel::onPostReactionUpdated, _channelContext,
         [this] { _timeline.contentChanged(); ++_emojiRevision; emit emojisChanged(); });
@@ -927,7 +924,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { _timeline.contentChanged(); });
     connect(&_timeline, &MobileTimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
-            if (!canSend() || !source)
+            if (!_applicationActive || !canSend() || !source)
                 return;
             const int index = source->indexOfPost(postId);
             if (index < 0 || !source->isAuthoritativeRow(index)
@@ -971,6 +968,45 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
+    emit typingChanged();
+}
+
+void MobileController::checkpointForSuspend()
+{
+    // Persist the last legitimate reading position and ordinary draft.
+    // Recovered drafts are local-only; this never opens or reads a post.
+    _readCheckpointTimer.stop();
+    if (_timeline.source())
+        _timeline.source()->authoritativeSource()->setTypingRequested(false);
+    if (_voice && _voice->active())
+        cancelVoice();
+    saveViewportBookmark();
+    if (_account && _channel)
+        _account->drafts().flushDraft(channelId(), _rootId);
+    _manager.persistViewSessions();
+    emit typingChanged();
+}
+
+void MobileController::setApplicationActive(bool active)
+{
+    if (_applicationActive == active)
+        return;
+    _applicationActive = active;
+    if (!active) {
+        checkpointForSuspend();
+        if (_autocomplete)
+            _autocomplete->clear();
+        return;
+    }
+    // Existing AccountManager owns reconnect/replay and transport lifetime.
+    // Do not recreate sessions, sources, or force unread acknowledgement.
+    _manager.onNetworkChanged();
+    if (_timeline.source())
+        _timeline.source()->authoritativeSource()->setTypingRequested(_applicationActive);
+    refreshUnreadEdge();
+    if (canSend() && !_readCheckpointInFlight && _timeline.unreadCount()
+        && _timeline.readCheckpoint(_rootId.isEmpty()).timestamp > _readCheckpointSentAt)
+        _readCheckpointTimer.start();
     emit typingChanged();
 }
 
@@ -1064,7 +1100,7 @@ void MobileController::resetReadCheckpoint()
 
 void MobileController::flushReadCheckpoint()
 {
-    if (!canSend() || _readCheckpointInFlight || !_timeline.unreadCount())
+    if (!_applicationActive || !canSend() || _readCheckpointInFlight || !_timeline.unreadCount())
         return;
     const auto checkpoint = _timeline.readCheckpoint(_rootId.isEmpty());
     if (!checkpoint.timestamp || checkpoint.timestamp <= _readCheckpointSentAt)
@@ -1087,7 +1123,8 @@ void MobileController::flushReadCheckpoint()
                 guard->_account->conversations(), *guard->_channel, guard->_rootId,
                 guard->_timeline.observedAuthoritativeTailAt());
             guard->refreshUnreadEdge();
-            if (guard->_timeline.readCheckpoint(guard->_rootId.isEmpty()).timestamp > timestamp
+            if (guard->_applicationActive
+                && guard->_timeline.readCheckpoint(guard->_rootId.isEmpty()).timestamp > timestamp
                 && guard->_timeline.unreadCount())
                 guard->_readCheckpointTimer.start();
         });
@@ -1781,7 +1818,7 @@ bool MobileController::send(const QString& message, const QString& context)
 
 QString MobileController::typingText() const
 {
-    if (!_account || !_channel || !canSend() || !_timeline.source())
+    if (!_applicationActive || !_account || !_channel || !canSend() || !_timeline.source())
         return {};
     QStringList names;
     for (const auto& id : _timeline.source()->authoritativeSource()->typingUsers()) {
@@ -1796,7 +1833,7 @@ QString MobileController::typingText() const
 
 void MobileController::publishTyping()
 {
-    if (canSend())
+    if (_applicationActive && canSend())
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
 }
 

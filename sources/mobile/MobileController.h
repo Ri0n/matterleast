@@ -70,6 +70,8 @@ public:
     QAbstractItemModel* workspace() const;
     void restoreWorkspaceSelection();
     void saveViewportBookmark();
+    void setApplicationActive(bool active);
+    void checkpointForSuspend();
     Q_INVOKABLE void cancelViewportRestore();
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
@@ -278,6 +280,7 @@ private:
     QString _status;
     bool _busy = false;
     bool _channelsScheduled = false;
+    bool _applicationActive = false;
 };
 
 } // namespace Mattermost
