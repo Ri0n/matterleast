@@ -36,3 +36,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Regression coverage added for scoped trigger arrival orders, form defaults, category defaults/restrictions, preset deduplication and scoped profile subscription. Full authenticated mutation and real device tests remain open. Android APK/Quick and Calls passed on 35fc503e, not yet on this updated revision.
 
 - Loopback integration fixtures now exercise an out-of-order rejected category reorder followed by an accepted newer reorder, rollback of a current rejected reorder, and rejected versus accepted post-action trigger admission. These are transport-level tests, not a substitute for authenticated mobile interaction/device acceptance.
+
+- Qt 5 CI exposed a transport-order assumption in the loopback test: do not wait for a later PUT response while retaining the first. Assert that the newer optimistic state survives the obsolete rejection at callback time, then await the newer acceptance. Qt 6 and Android passed on 2e071b4a; Qt 5 rerun required.

@@ -197,21 +197,30 @@ private slots:
         conversations.applyLocalTeamState(teamId, state);
         int firstCompletions = 0, secondCompletions = 0;
         bool firstSuccess = true, secondSuccess = false;
+        QStringList orderAtFirstCompletion;
         QVERIFY(conversations.moveCategoryRelative(teamId, "a", "b", true,
-            [&](bool success) { firstSuccess = success; ++firstCompletions; }));
+            [&](bool success) {
+                firstSuccess = success;
+                orderAtFirstCompletion = conversations.teamState(teamId)->order;
+                ++firstCompletions;
+            }));
         QTRY_COMPARE(server.categoryOrderRequests, 1);
         QVERIFY(server.heldCategoryOrder);
         QCOMPARE(conversations.teamState(teamId)->order, (QStringList{"b", "a", "c"}));
 
+        const QStringList accepted{"c", "b", "a"};
         QVERIFY(conversations.moveCategoryRelative(teamId, "c", "b", false,
             [&](bool success) { secondSuccess = success; ++secondCompletions; }));
-        QTRY_COMPARE(secondCompletions, 1);
-        QVERIFY(secondSuccess);
-        const QStringList accepted{"c", "b", "a"};
         QCOMPARE(conversations.teamState(teamId)->order, accepted);
+        // Qt 5 may serialize PUTs to the same endpoint. The newer semantic
+        // mutation is already installed locally, regardless of wire order.
+        // Release the obsolete rejection before waiting for either reply.
         server.releaseRejectedCategoryOrder();
         QTRY_COMPARE(firstCompletions, 1);
         QVERIFY(!firstSuccess);
+        QCOMPARE(orderAtFirstCompletion, accepted);
+        QTRY_COMPARE(secondCompletions, 1);
+        QVERIFY(secondSuccess);
         QCOMPARE(conversations.teamState(teamId)->order, accepted);
         QTRY_VERIFY(server.categoryReads > 0);
 
