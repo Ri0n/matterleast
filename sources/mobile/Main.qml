@@ -81,6 +81,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    NewPollPopup {
+        id: newPollPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = newPollPopup
+        onClosed: if (window.activeBackPopup === newPollPopup) window.activeBackPopup = null
+    }
     PollPopup {
         id: pollPopup
         parent: Overlay.overlay
@@ -371,6 +378,12 @@ ApplicationWindow {
                             color: parent.highlighted || parent.down
                                 ? MobileTheme.headerBackground : "transparent"
                         }
+                    }
+                    MenuItem {
+                        height: 48
+                        text: qsTr("Create poll")
+                        enabled: window.controller.canSend
+                        onTriggered: newPollPopup.showEditor()
                     }
                     MenuItem {
                         visible: !window.controller.rootId.length

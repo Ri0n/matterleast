@@ -219,6 +219,9 @@ public:
     Q_INVOKABLE void invokeStructuredAction(const QString& key, const QString& action);
     Q_INVOKABLE void requestPoll(const QString& key, const QString& context, const QString& request);
     Q_INVOKABLE void votePoll(const QString& key, const QString& context, const QString& request, const QString& action);
+    Q_INVOKABLE void createPoll(const QString& context, const QString& request, const QString& question,
+        const QStringList& options, bool anonymous, bool anonymousCreator, bool progress,
+        bool allowAdd, int maxVotes);
     Q_INVOKABLE void publishTyping();
     QString typingText() const;
 
@@ -236,6 +239,7 @@ signals:
     void voiceChanged();
     void avatarsChanged();
     void profilesChanged();
+    void pollCreationFinished(const QString& context, const QString& request, bool success, const QString& error);
     void pollDetailsReceived(const QString& key, const QString& context, const QString& request,
                              const QVariantMap& details, const QString& error);
     void joinableTeamsReceived(const QString& request, const QVariantList& rows, const QString& error);

@@ -39,6 +39,7 @@
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
+#include "backend/types/BackendNewPollData.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/AppNavigationService.h"
@@ -2836,6 +2837,58 @@ void MobileController::votePoll(const QString& key, const QString& context, cons
                 ? guard->tr("Could not send vote.") : error);
         }
     });
+}
+
+void MobileController::createPoll(const QString& context, const QString& request, const QString& question,
+    const QStringList& options, bool anonymous, bool anonymousCreator, bool progress,
+    bool allowAdd, int maxVotes)
+{
+    if (!canSend() || context != composerContext() || _importThread || voiceBusy()) {
+        emit pollCreationFinished(context, request, false, tr("Conversation is no longer available."));
+        return;
+    }
+    const auto draft = currentDraft();
+    if (!draft.message.trimmed().isEmpty() || !draft.attachmentPaths.isEmpty() || !draft.replyToPostId.isEmpty()) {
+        emit pollCreationFinished(context, request, false, tr("Send or clear the current draft before creating a poll."));
+        return;
+    }
+    BackendNewPollData poll;
+    poll.question = question.trimmed();
+    poll.rootId = _rootId;
+    poll.commandTeamId = _channel->team ? _channel->team->id : _composerTeamContext;
+    poll.isAnonymous = anonymous;
+    poll.isAnonymousCreator = anonymousCreator;
+    poll.showProgress = progress;
+    poll.allowAddOptions = allowAdd;
+    QSet<QString> unique;
+    for (const auto& option : options) {
+        const auto text = option.trimmed();
+        if (text.isEmpty())
+            continue;
+        if (unique.contains(text)) {
+            emit pollCreationFinished(context, request, false, tr("Poll options must be distinct."));
+            return;
+        }
+        unique.insert(text);
+        poll.options.append(text);
+    }
+    if (poll.question.isEmpty() || poll.options.size() < 2 || poll.options.size() > 30
+        || maxVotes < 1 || maxVotes > poll.options.size() || poll.commandTeamId.isEmpty()
+        || !_account->storage()->getTeamById(poll.commandTeamId)) {
+        emit pollCreationFinished(context, request, false, tr("Enter a question, at least two options and a valid team context."));
+        return;
+    }
+    poll.maxVotes = maxVotes;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    PostCreateService::instance(*session).submitPoll(*_channel, poll,
+        [guard, session, context, request](bool success) {
+            if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+                || context != guard->composerContext())
+                return;
+            emit guard->pollCreationFinished(context, request, success,
+                success ? QString() : guard->tr("Poll creation was not confirmed."));
+        });
 }
 
 QString MobileController::postActionContext() const
