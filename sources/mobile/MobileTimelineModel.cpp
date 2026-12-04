@@ -56,7 +56,6 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _loginUserId = loginUserId;
     _storage = storage;
     _pendingRanges.clear();
-    _earlierPending = false;
     _thumbDragging = false;
     _serverUnreadCount = 0;
     _firstUnreadId.clear();
@@ -92,6 +91,10 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
         });
         connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
         connect(source, &AbstractPostSource::rangeRequestFinished, this, &MobileTimelineModel::finishDemand);
+        connect(source, &AbstractPostSource::beforeFirstRequestFinished, this, [this] {
+            emit extentChanged(); // canLoadEarlier may change without a prepend.
+            scheduleRefresh();
+        });
         connect(source, &AbstractPostSource::seekTargetResolved, this, [this](int index, quint64 generation) {
             resolveSeekTarget(index, generation);
         });
@@ -375,8 +378,9 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
 
 void MobileTimelineModel::loadEarlier()
 {
-    if (canLoadEarlier() && !_earlierPending && !hasCurrentDemand() && !thumbDragging()) {
-        _earlierPending = true;
+    if (canLoadEarlier() && !thumbDragging()) {
+        // The authoritative source owns the in-flight before-first guard.
+        // An adapter flag tied to rangeRequestFinished can stick forever.
         _tail = false;
         emit edgeChanged();
         _source->requestBeforeFirst(AbstractPostSource::RequestReason::Scroll, 0);
@@ -385,7 +389,6 @@ void MobileTimelineModel::loadEarlier()
 
 void MobileTimelineModel::retryDemand()
 {
-    _earlierPending = false;
     _geometry.invalidateViewportSync();
     scheduleRefresh();
 }

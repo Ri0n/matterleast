@@ -1204,6 +1204,8 @@ ApplicationWindow {
                     onViewportActivity: if (observeReads) readTimer.restart()
                     onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
                         listModel.loadEarlier()
+                    onThumbDragFinished: if (atYBeginning && listModel.canLoadEarlier)
+                        listModel.loadEarlier()
                     onUserScrollStarted: window.controller.cancelViewportRestore()
                     Timer {
                         id: readTimer

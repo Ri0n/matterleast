@@ -85,7 +85,6 @@ private:
     quint64 _observedReadAt = 0;
     bool _observedTail = false;
     ManualUnreadVisibilityGate _manualUnreadGate;
-    bool _earlierPending = false;
     struct PendingRange {
         LongListCore::Range range;
         quint64 epoch;

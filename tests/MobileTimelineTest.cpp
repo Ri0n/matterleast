@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <memory>
 #include <vector>
+#include <cmath>
 
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
@@ -78,6 +79,14 @@ public:
         const int old = itemCount();
         bodies_.push_back(nullptr);
         emit itemsInserted(old, 1);
+    }
+    bool earlierAvailable = false;
+    int earlierRequests = 0;
+    bool canRequestBeforeFirst() const override { return earlierAvailable; }
+    void requestBeforeFirst(RequestReason, quint64) override
+    {
+        ++earlierRequests;
+        emit beforeFirstRequestFinished();
     }
     QJsonObject metadata;
     int requests = 0;
@@ -241,7 +250,13 @@ private slots:
         const int resolved = (second.first + second.last) / 2;
         emit source->seekTargetResolved(resolved, second.generation);
         source->finish(second.first, second.last, true);
-        QTRY_VERIFY(model.rowCount() > 0);
+        const auto targetResident = [&model, resolved] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QString::number(resolved))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(targetResident());
         QTRY_VERIFY(std::abs(model.viewportOffset() - (resolved * 82 + 41 - 200)) <= 1);
         model.measure(QString::number(resolved), 182, 360);
         QCOMPARE(model.viewportOffset(), qreal(resolved * 82 + 91 - 200));
@@ -426,6 +441,25 @@ private slots:
         const auto ordinaryOffset = model.viewportOffset();
         model.measure(QStringLiteral("500"), 300, 360);
         QCOMPARE(model.viewportOffset(), ordinaryOffset);
+    }
+
+    void compatibilityEarlierRequestsDoNotStickAfterCompletion()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 100);
+        source->earlierAvailable = true;
+        model.setSource(source);
+        model.setViewport(0, 400, 360);
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 1);
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 2);
+        source->earlierAvailable = false;
+        emit source->beforeFirstRequestFinished();
+        QVERIFY(!model.canLoadEarlier());
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 2);
     }
 
     void failedDemandDoesNotSpin()

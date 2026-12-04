@@ -32,6 +32,8 @@ FilteredPostSource::FilteredPostSource(AbstractPostSource& sourceInstance,
             this, &FilteredPostSource::handleBodyAvailabilityChanged);
     connect(&sourceInstance, &AbstractPostSource::layoutChanged,
             this, &FilteredPostSource::handleLayoutChanged);
+    connect(&sourceInstance, &AbstractPostSource::beforeFirstRequestFinished,
+            this, &AbstractPostSource::beforeFirstRequestFinished);
     connect(&sourceInstance, &AbstractPostSource::seekTargetResolved,
             this, &FilteredPostSource::handleSeekTargetResolved);
     connect(&sourceInstance, &AbstractPostSource::rangeRequestFinished,

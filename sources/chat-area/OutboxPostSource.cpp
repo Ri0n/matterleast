@@ -108,6 +108,8 @@ OutboxPostSource::OutboxPostSource(AbstractPostSource& sourceInstance,
         }
         scheduleSourceStructureSync();
     });
+    connect(&sourceInstance, &AbstractPostSource::beforeFirstRequestFinished,
+            this, &AbstractPostSource::beforeFirstRequestFinished);
     connect(&sourceInstance, &AbstractPostSource::seekTargetResolved,
             this, &OutboxPostSource::seekTargetResolved);
     connect(&sourceInstance, &AbstractPostSource::layoutChanged,

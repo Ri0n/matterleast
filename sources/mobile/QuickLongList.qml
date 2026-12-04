@@ -12,6 +12,7 @@ Flickable {
     required property Component rowDelegate
     signal viewportActivity()
     signal userScrollStarted()
+    signal thumbDragFinished()
     property bool initialized: false
     clip: true
     contentWidth: width
@@ -65,6 +66,7 @@ Flickable {
                 viewport.listModel.beginThumbDrag()
             } else {
                 viewport.listModel.endThumbDrag(viewport.contentY)
+                viewport.thumbDragFinished()
                 viewport.viewportActivity()
             }
         }
