@@ -121,8 +121,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
 {
     if (!historyLocationAvailable(location))
         return false;
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
+    cancelPendingNavigation();
     if (!bindVisibleAccount(location.accountId))
         return false;
     _composerTeamContext = location.teamContextId;
@@ -219,8 +218,7 @@ bool MobileController::historyForward() { return historyStep(true); }
 
 void MobileController::back()
 {
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
+    cancelPendingNavigation();
     setStatus({});
     saveHistoryLocation();
     auto* session = historySession();

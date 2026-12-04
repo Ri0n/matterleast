@@ -334,8 +334,7 @@ private:
     bool _replayingHistory = false;
     void scheduleQueueRefresh();
     void refreshQueue();
-    void cancelQueueNavigation();
-    void cancelReferenceNavigation();
+    void cancelPendingNavigation();
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
@@ -376,12 +375,12 @@ private:
     UnreadViewFilters _unreadFilters;
     int _queueMode = 0;
     bool _queueRefreshScheduled = false;
-    QString _queueTargetChannel;
-    quint64 _queueGeneration = 0;
-    QString _collectionTarget;
-    QString _referenceTarget;
-    QString _collectionDraftRoot;
-    QString _collectionRecoveredKey;
+    struct NavigationTarget {
+        enum Kind { None, Post, Draft, Queue };
+        Kind kind = None;
+        QString id;
+        QString recoveredKey;
+    } _pendingNavigation;
     QPointer<Backend> _serverUiSession;
     quint64 _serverActionEpoch = 0;
     quint64 _postActionRevision = 0;

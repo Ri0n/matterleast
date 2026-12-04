@@ -322,3 +322,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Next controller cleanup checkpoint: shared category sorting, unified Quick post-action dispatch and redundant draft forwarder removal; see [B6](android/b6-feature-parity.md). Previous smoke separation revision 2863c94b passed desktop, Android and Calls CI. New revision requires verification; controller audit remains open.
 
 - Thread follow header state unified across frontends, removing independent mobile generation/connection/busy flags and desktop button-owned state; [B6](android/b6-feature-parity.md). Full CI pending.
+
+- Pending navigation consolidation in Quick removes redundant route state and reuses the account navigation request gate; [B6](android/b6-feature-parity.md). Remaining audit: forwarding and composer lifecycle, dead code and test overlap. Previous revision 30708e7a passed all CI.

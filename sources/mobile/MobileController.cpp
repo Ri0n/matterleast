@@ -266,6 +266,7 @@ void MobileController::restoreWorkspaceSelection()
 
 void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
 {
+    cancelPendingNavigation();
     saveHistoryLocation();
     if (_channel && _channelViewId != viewId)
         closeChannel();
@@ -652,12 +653,8 @@ void MobileController::activateNotification(const QString& token)
     if (!guard || !ownerGuard || _account != ownerGuard || ownerGuard->backend() != guard.data()
         || !_account->posts().online() || _manager.isRetiring(guard.data()))
         return;
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
-    _collectionTarget.clear();
-    _collectionDraftRoot.clear();
-    _collectionRecoveredKey.clear();
-    _referenceTarget = target.postId;
+    cancelPendingNavigation();
+    _pendingNavigation = {NavigationTarget::Post, target.postId, {}};
     _account->navigation().openPost(target.postId);
 }
 
@@ -728,7 +725,6 @@ void MobileController::bindAccount(Account* account)
     _profileModel.clear();
     closeChannel();
     closeCollection();
-    cancelQueueNavigation();
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
@@ -743,24 +739,15 @@ void MobileController::bindAccount(Account* account)
                    const QStringList& ids, bool oldest, bool newest, bool) {
                 if (!_account)
                     return;
-                const bool collectionRequest = !_collectionTarget.isEmpty() && post == _collectionTarget
-                    && _collection.mode() != MobileCollectionModel::None;
-                const bool queueRequest = !_queueTargetChannel.isEmpty() && channel == _queueTargetChannel;
-                const bool referenceRequest = !_referenceTarget.isEmpty() && post == _referenceTarget;
-                if (!collectionRequest && !queueRequest && !referenceRequest)
+                const auto target = _pendingNavigation;
+                if (target.kind == NavigationTarget::None
+                    || target.id != (target.kind == NavigationTarget::Queue ? channel : post))
                     return;
-                _referenceTarget.clear();
-                const auto draftRoot = collectionRequest ? _collectionDraftRoot : QString();
-                const auto recoveredKey = collectionRequest ? _collectionRecoveredKey : QString();
-                _collectionTarget.clear();
-                _collectionDraftRoot.clear();
-                _collectionRecoveredKey.clear();
-                _queueTargetChannel.clear();
-                ++_queueGeneration;
-                if (!draftRoot.isEmpty()) {
-                    openConversation(channel, draftRoot);
-                    if (!recoveredKey.isEmpty())
-                        activateRecoveredDraft(recoveredKey);
+                _pendingNavigation = {};
+                if (target.kind == NavigationTarget::Draft) {
+                    openConversation(channel, target.id);
+                    if (channelId() == channel && _rootId == target.id && !target.recoveredKey.isEmpty())
+                        activateRecoveredDraft(target.recoveredKey);
                     return;
                 }
                 openConversation(channel, root, post.isEmpty());
@@ -794,6 +781,7 @@ void MobileController::bindAccount(Account* account)
             scheduleChannels();
         });
         connect(account, &Account::sessionChanged, _accountContext, [this](Backend* session) {
+            cancelPendingNavigation();
             bindServerUi();
             bindThreadFollow();
             resetReadCheckpoint();
@@ -816,14 +804,12 @@ void MobileController::bindAccount(Account* account)
         connect(account, &Account::retainedDataClearing, _accountContext, [this] {
             closeChannel(false);
             closeCollection();
-            cancelQueueNavigation();
             scheduleQueueRefresh();
             scheduleChannels();
         });
         connect(account, &QObject::destroyed, _accountContext, [this] {
             closeChannel(false);
             closeCollection();
-            cancelQueueNavigation();
             _account.clear();
             refreshChannels();
             refreshQueue();
@@ -1578,14 +1564,13 @@ void MobileController::openMemberDirectory()
 
 void MobileController::openChannel(const QString& id)
 {
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
+    cancelPendingNavigation();
     openConversation(id, {});
 }
 
 void MobileController::openThread(const QString& rootId)
 {
-    cancelReferenceNavigation();
+    cancelPendingNavigation();
     if (_channel && _rootId.isEmpty() && !rootId.isEmpty())
         openConversation(channelId(), rootId);
 }
@@ -1893,6 +1878,7 @@ void MobileController::flushReadCheckpoint()
 
 void MobileController::closeChannel(bool flush)
 {
+    cancelPendingNavigation();
     ++_serverActionEpoch;
     _interactiveDialog.clear();
     clearConversationNotice();
@@ -1900,7 +1886,6 @@ void MobileController::closeChannel(bool flush)
     _directory.clear();
     _userPicker.clear();
     _userGroups.clear();
-    cancelReferenceNavigation();
     cancelVoice();
     _threadFollow.clear();
     if (flush)
@@ -1939,7 +1924,6 @@ void MobileController::openPinnedPosts()
     const QPointer<BackendChannel> channel(_channel);
     saveHistoryLocation();
     closeChannel();
-    cancelQueueNavigation();
     closeCollection();
     if (_account && channel)
         _collection.openPinned(*_account, *channel);
@@ -1959,7 +1943,6 @@ void MobileController::openCollection(int mode)
         return;
     saveHistoryLocation();
     closeChannel();
-    cancelQueueNavigation();
     closeCollection();
     _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode));
     recordHistoryLocation();
@@ -1968,55 +1951,44 @@ void MobileController::openCollection(int mode)
 
 void MobileController::closeCollection()
 {
-    const bool pending = !_collectionTarget.isEmpty();
-    _collectionTarget.clear();
-    _collectionDraftRoot.clear();
-    _collectionRecoveredKey.clear();
-    if (_account && pending)
-        _account->navigation().cancelPendingNavigation();
+    cancelPendingNavigation();
     if (_collection.mode() != MobileCollectionModel::None)
         _collection.clear();
 }
 
 void MobileController::activateCollectionEntry(const QString& key)
 {
-    cancelReferenceNavigation();
     if (!_account || _collection.mode() == MobileCollectionModel::None)
         return;
     const auto row = _collection.entry(key);
     if (row.isEmpty())
         return;
+    cancelPendingNavigation();
     const auto channel = row.value(QStringLiteral("channel")).toString();
     const auto root = row.value(QStringLiteral("root")).toString();
-    if (!_collectionTarget.isEmpty())
-        _account->navigation().cancelPendingNavigation();
-    _collectionTarget.clear();
-    _collectionDraftRoot.clear();
-    _collectionRecoveredKey.clear();
+    NavigationTarget target{NavigationTarget::Post, key, {}};
     if (row.value(QStringLiteral("draft")).toBool()) {
         DraftEntry entry;
         if (!_account->drafts().findDraftByKey(key, entry)
             || entry.channelId != channel || entry.rootId != root)
             return;
-        if (root.isEmpty() || (_account->storage()->getChannelById(channel)
-                && _account->storage()->getChannelById(channel)->postIdToPost.contains(root))) {
+        const auto* cached = _account->storage()->getChannelById(channel);
+        if (root.isEmpty() || (cached && cached->postIdToPost.contains(root))) {
             openConversation(channel, root);
-            if (entry.isRecovered())
+            if (channelId() == channel && _rootId == root && entry.isRecovered())
                 activateRecoveredDraft(key);
             return;
         }
-        _collectionDraftRoot = root;
-        _collectionRecoveredKey = entry.isRecovered() ? key : QString();
-        _collectionTarget = root;
-    } else {
-        _collectionTarget = key;
+        target = {NavigationTarget::Draft, root, entry.isRecovered() ? key : QString()};
     }
     if (!_account->backend()) {
         setStatus(tr("Reconnect to open this message."));
         return;
     }
+    _pendingNavigation = target;
     setStatus(tr("Opening message…"));
-    _account->navigation().openPost(_collectionTarget);
+    if (_account && _pendingNavigation.kind == target.kind && _pendingNavigation.id == target.id)
+        _account->navigation().openPost(target.id);
 }
 
 bool MobileController::removeSavedEntry(const QString& key)
@@ -2029,7 +2001,8 @@ void MobileController::setQueueMode(int mode)
 {
     if (mode < 0 || mode > 2 || _queueMode == mode)
         return;
-    cancelQueueNavigation();
+    if (_pendingNavigation.kind == NavigationTarget::Queue)
+        cancelPendingNavigation();
     _queueMode = mode;
     if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)
         saveHistoryLocation();
@@ -2069,17 +2042,17 @@ void MobileController::refreshQueue()
     _queueSources.reconcile(projection);
 }
 
-void MobileController::cancelQueueNavigation()
+void MobileController::cancelPendingNavigation()
 {
-    ++_queueGeneration;
-    if (!_queueTargetChannel.isEmpty() && _account)
+    if (_pendingNavigation.kind == NavigationTarget::None)
+        return;
+    _pendingNavigation = {};
+    if (_account)
         _account->navigation().cancelPendingNavigation();
-    _queueTargetChannel.clear();
 }
 
 void MobileController::activateQueueEntry(const QString& account, const QString& channel, const QString& thread)
 {
-    cancelReferenceNavigation();
     if (!_visibleAccountIds.contains(account) || !_queueMode || channel.isEmpty())
         return;
     bool present = false;
@@ -2103,17 +2076,18 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
             return;
         entry.channelId = channel;
     }
-    cancelQueueNavigation();
-    _queueTargetChannel = channel;
-    const auto generation = ++_queueGeneration;
+    cancelPendingNavigation();
+    _pendingNavigation = {NavigationTarget::Queue, channel, {}};
     if (entry.isThread()) {
         openFollowingThread(*_account, entry);
         return;
     }
     const QPointer<MobileController> guard(this);
     openFollowingConversation(*_account, _account->backend(), entry, modelEntry != nullptr,
-        channelId(), [guard, generation] {
-            return guard && guard->_queueGeneration == generation && guard->_queueMode != 0;
+        channelId(), [guard, channel] {
+            // AppNavigationService already fences superseded requests by generation.
+            return guard && guard->_pendingNavigation.kind == NavigationTarget::Queue
+                && guard->_pendingNavigation.id == channel && guard->_queueMode != 0;
         });
 }
 
@@ -3113,13 +3087,6 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     return true;
 }
 
-void MobileController::cancelReferenceNavigation()
-{
-    if (_account && !_referenceTarget.isEmpty())
-        _account->navigation().cancelPendingNavigation();
-    _referenceTarget.clear();
-}
-
 void MobileController::openPostReference(const QString& key, const QString& target)
 {
     if (!_account || target.isEmpty())
@@ -3144,12 +3111,8 @@ void MobileController::openPostReference(const QString& key, const QString& targ
         setStatus(tr("Reconnect to open the referenced message."));
         return;
     }
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
-    _collectionTarget.clear();
-    _collectionDraftRoot.clear();
-    _collectionRecoveredKey.clear();
-    _referenceTarget = target;
+    cancelPendingNavigation();
+    _pendingNavigation = {NavigationTarget::Post, target, {}};
     _account->navigation().openPost(target);
 }
 
