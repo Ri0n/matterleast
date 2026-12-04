@@ -16,6 +16,7 @@
 #include <QPainterPath>
 #include <QThread>
 #include "backend/AccountManager.h"
+#include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
 #include "channel-tree/ChannelIcons.h"

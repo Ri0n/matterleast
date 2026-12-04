@@ -363,7 +363,7 @@ ApplicationWindow {
 
     Rectangle {
         id: notice
-        readonly property var data: window.controller.notification
+        readonly property var notificationData: window.controller.notification
         anchors.top: mobileHeader.bottom
         anchors.topMargin: 6
         anchors.left: parent.left
@@ -374,7 +374,7 @@ ApplicationWindow {
         color: MobileTheme.surface
         border.color: MobileTheme.divider
         height: noticeContent.implicitHeight + 16
-        visible: !!data.token && window.catalogReady && !window.loginVisible && window.active
+        visible: !!notificationData.token && window.catalogReady && !window.loginVisible && window.active
             && window.activeBackPopup === null
         RowLayout {
             id: noticeContent
@@ -387,7 +387,7 @@ ApplicationWindow {
                 spacing: 3
                 Label {
                     Layout.fillWidth: true
-                    text: String(notice.data.account || "")
+                    text: String(notice.notificationData.account || "")
                     visible: text.length > 0
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -396,28 +396,28 @@ ApplicationWindow {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: String(notice.data.title || "")
+                    text: String(notice.notificationData.title || "")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.bold: true
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: String(notice.data.body || "")
+                    text: String(notice.notificationData.body || "")
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
                 }
                 TapHandler {
-                    enabled: !!notice.data.actionable
-                    onTapped: window.controller.activateNotification(String(notice.data.token))
+                    enabled: !!notice.notificationData.actionable
+                    onTapped: window.controller.activateNotification(String(notice.notificationData.token))
                 }
             }
             ToolButton {
                 text: "×"
                 Accessible.name: qsTr("Dismiss notification")
-                onClicked: window.controller.dismissNotification(String(notice.data.token))
+                onClicked: window.controller.dismissNotification(String(notice.notificationData.token))
             }
         }
     }

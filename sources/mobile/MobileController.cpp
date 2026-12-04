@@ -621,8 +621,9 @@ void MobileController::activateNotification(const QString& token)
     }
     if (viewId.isEmpty()) return;
     const QPointer<Backend> guard(session);
+    const QPointer<Account> ownerGuard(owner);
     openWorkspace(viewId, ownerId);
-    if (!guard || _account != owner || owner->backend() != guard.data()
+    if (!guard || !ownerGuard || _account != ownerGuard || ownerGuard->backend() != guard.data()
         || !_account->posts().online() || _manager.isRetiring(guard.data()))
         return;
     cancelReferenceNavigation();
