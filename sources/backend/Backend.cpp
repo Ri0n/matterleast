@@ -2355,12 +2355,26 @@ void Backend::addUserToChannel (const BackendChannel& channel,
         }));
 }
 
-void Backend::removeUserFromChannel (const BackendChannel& channel, const QString& userID)
+void Backend::removeUserFromChannel(const BackendChannel& channel, const QString& userID,
+                                    StatusUpdateResult completed)
 {
-	NetworkRequest request (_networkSession, "channels/" + channel.id + "/members/" + userID);
-	httpConnector.del (request);
-
-	//there is no need of response callback, because a webSocket event 'user_removed' will come
+    if (_sessionEndingNotified || _networkSession.retired() || channel.id.isEmpty()
+        || userID.isEmpty() || storage.getChannelById(channel.id) != &channel) {
+        if (completed) completed(false, tr("Channel member is unavailable."));
+        return;
+    }
+    NetworkRequest request(_networkSession, QStringLiteral("channels/") + channel.id
+        + QStringLiteral("/members/") + userID);
+    // WebSocket membership events still own canonical catalog mutation.
+    // The initiating UI additionally needs a real success/failure response.
+    httpConnector.del(request, QByteArrayCreator(QByteArray()), HttpResponseCallback(
+        [completed = std::move(completed)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (!completed) return;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+            const auto error = doc.object().value(QStringLiteral("message")).toString();
+            completed(success, success ? QString() : error.isEmpty() ? reply.errorString() : error);
+        }));
 }
 
 void Backend::joinChannel (const BackendChannel& channel,
@@ -2369,9 +2383,13 @@ void Backend::joinChannel (const BackendChannel& channel,
 	return addUserToChannel(channel, getLoginUser().id, std::move(callback));
 }
 
-void Backend::leaveChannel (const BackendChannel& channel)
+void Backend::leaveChannel(const BackendChannel& channel, StatusUpdateResult completed)
 {
-	return removeUserFromChannel (channel, getLoginUser().id);
+    if (!storage.loginUser) {
+        if (completed) completed(false, tr("No active user."));
+        return;
+    }
+    removeUserFromChannel(channel, storage.loginUser->id, std::move(completed));
 }
 
 void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)

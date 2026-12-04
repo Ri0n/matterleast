@@ -126,8 +126,12 @@ void MobileDirectoryModel::countChanged(int count)
 {
     count = qMax(0, count);
     const int old = _geometry.size();
-    if (count > old)
+    if (count > old) {
+        // A growing directory is not a live message tail. Preserve the old
+        // visible row when its speculative page count expands.
+        _tail = false;
         insertGeometry(old, count - old);
+    }
     else if (count < old)
         removeGeometry(count, old - count);
     else

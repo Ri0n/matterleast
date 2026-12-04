@@ -287,6 +287,74 @@ bool MobileController::canCopyChannelReference() const
         && !ConversationReference::copyText(*_account->backend(), *_channel).isEmpty();
 }
 
+QString MobileController::favoriteTeamContext() const
+{
+    if (!_account || !_channel) return {};
+    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+    const auto* state = _account->conversations().teamState(team);
+    return state && state->categoryByType(QStringLiteral("favorites")) ? team : QString();
+}
+
+QVariantMap MobileController::channelDetails() const
+{
+    if (!_channel || !_account) return {};
+    const auto team = favoriteTeamContext();
+    const bool teamChannel = _channel->team && (_channel->type == BackendChannel::publicChannel
+        || _channel->type == BackendChannel::privateChannel);
+    return {{"context", postActionContext()}, {"title", channelTitle()},
+        {"topic", _channel->header}, {"purpose", _channel->purpose},
+        {"canEdit", canSend() && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
+        {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
+        {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
+}
+
+void MobileController::saveChannelTopic(const QString& context, const QString& topic)
+{
+    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) return;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    session->editChannelHeader(*_channel, topic, [guard, session, context](bool success, const QString& error) {
+        if (guard && session && guard->_account && guard->_account->backend() == session.data()
+            && guard->postActionContext() == context)
+            emit guard->channelActionFinished(context, success, error);
+    });
+}
+
+void MobileController::setChannelFavorite(const QString& context, bool favorite)
+{
+    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) return;
+    const auto team = favoriteTeamContext();
+    if (team.isEmpty()) return;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    _account->conversations().setChannelFavorite(team, channelId(), favorite,
+        [guard, session, context](bool success) {
+            if (guard && session && guard->_account && guard->_account->backend() == session.data()
+                && guard->postActionContext() == context)
+                emit guard->channelActionFinished(context, success, success ? QString() : guard->tr("Could not update Favorites."));
+        });
+}
+
+void MobileController::leaveCurrentChannel(const QString& context)
+{
+    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()
+        || !_channel->team || (_channel->type != BackendChannel::publicChannel
+                                && _channel->type != BackendChannel::privateChannel))
+        return;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    session->leaveChannel(*_channel, [guard, session, context](bool success, const QString& error) {
+        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+            || guard->postActionContext() != context) return;
+        emit guard->channelActionFinished(context, success, error);
+        if (success && guard->postActionContext() == context) {
+            // Close the current presentation after the confirmed response;
+            // the common WebSocket/catalog reconciliation owns membership.
+            guard->closeChannel();
+        }
+    });
+}
+
 void MobileController::toggleChannelMuted()
 {
     if (canSend())

@@ -73,6 +73,13 @@ ApplicationWindow {
         onOpened: window.activeBackPopup = userPickerPopup
         onClosed: if (window.activeBackPopup === userPickerPopup) window.activeBackPopup = null
     }
+    ChannelDetailsPopup {
+        id: channelDetailsPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = channelDetailsPopup
+        onClosed: if (window.activeBackPopup === channelDetailsPopup) window.activeBackPopup = null
+    }
     MediaGallery {
         id: gallery
         parent: Overlay.overlay
@@ -244,6 +251,12 @@ ApplicationWindow {
                             color: parent.highlighted || parent.down
                                 ? MobileTheme.headerBackground : "transparent"
                         }
+                    }
+                    MenuItem {
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        text: qsTr("Channel information")
+                        onTriggered: channelDetailsPopup.showDetails()
                     }
                     MenuItem {
                         height: 48

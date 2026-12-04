@@ -303,14 +303,15 @@ public:
                                std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
-	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
+	void removeUserFromChannel (const BackendChannel& channel, const QString& userID,
+                                StatusUpdateResult completed = {});
 
 	//join a channel (addUserToChannel for loginUser)
 	void joinChannel (const BackendChannel& channel,
 	                  std::function<void()> callback = {});
 
 	//leave a channel (/channels/{channel_id}/members/{user_id})
-	void leaveChannel (const BackendChannel& channel);
+	void leaveChannel (const BackendChannel& channel, StatusUpdateResult completed = {});
 
 	//add a user to a team (/teams/{team_id}/members)
 	void addUserToTeam (const BackendTeam& team, const QString& userID);
