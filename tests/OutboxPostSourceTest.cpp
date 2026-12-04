@@ -239,6 +239,14 @@ private slots:
             {{QString(), directory.filePath(QStringLiteral("missing")), QString()}}, id).accepted());
         QCOMPARE(session.snapshot().message, entry.message);
         QVERIFY(!outbox.pendingPost(id));
+        entry = session.snapshot();
+        auto newer = entry;
+        newer.message = QStringLiteral("newer draft");
+        QVERIFY(session.update(newer));
+        QVERIFY(!session.submit(outbox, channel, entry, {}, id).accepted());
+        QCOMPARE(session.snapshot().message, newer.message);
+        QVERIFY(!outbox.pendingPost(id));
+        entry = session.snapshot();
         const auto metadata = PostPriority{QStringLiteral("urgent"), true, false}.metadata();
         const auto result = session.submit(outbox, channel, entry, {}, id, metadata);
         QCOMPARE(result.pendingId, id);
