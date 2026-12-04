@@ -171,7 +171,7 @@ Popup {
             }
             Button {
                 Layout.fillWidth: true
-                visible: !popup.target.channel && popup.mode === ""
+                visible: !!popup.target.canCreateCategory && popup.mode === ""
                 enabled: !popup.busy
                 text: qsTr("Create category")
                 onClicked: { nameField.text = ""; popup.mode = "create" }

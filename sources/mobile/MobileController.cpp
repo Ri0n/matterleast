@@ -1162,12 +1162,122 @@ void MobileController::scheduleChannels()
     });
 }
 
+void MobileSidebarProxy::selectTeam(const TeamKey& team)
+{
+    if (_selectedTeam == team)
+        return;
+    _selectedTeam = team;
+    invalidateFilter();
+}
+
+bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const
+{
+    if (!QSortFilterProxyModel::filterAcceptsRow(row, parent))
+        return false;
+    const auto index = sourceModel()->index(row, 0, parent);
+    const int kind = index.data(SidebarItem::KindRole).toInt();
+    if (kind == SidebarItem::Team)
+        return TeamKey{index.data(SidebarItem::AccountIdRole).toString(),
+                       index.data(SidebarItem::TeamIdRole).toString()} == _selectedTeam;
+    if (kind == SidebarItem::AccountRoot)
+        return index.data(SidebarItem::AccountIdRole).toString() == _selectedTeam.first;
+    return true; // Keep the shared DM/GM branch in merged Views.
+}
+
+QList<MobileSidebarProxy::TeamKey> MobileController::sidebarTeamKeys() const
+{
+    QList<MobileSidebarProxy::TeamKey> keys;
+    for (const auto& account : _visibleAccountIds) {
+        const auto* owner = _sidebar.account(account);
+        if (!owner)
+            continue;
+        for (const auto& entry : owner->storage()->teams) {
+            if (!entry.second.delete_at && _sidebarModel.teamRows().contains({account, entry.first}))
+                keys.append({account, entry.first});
+        }
+    }
+    return keys;
+}
+
+QString MobileController::sidebarTeamTitle() const
+{
+    const auto key = _sidebarProxy.selectedTeam();
+    const auto* row = _sidebarModel.teamRows().value(key);
+    if (!row)
+        return {};
+    const auto* owner = _sidebar.account(key.first);
+    return _visibleAccountIds.size() > 1 && owner && owner->record()
+        ? owner->record()->name + QStringLiteral(" · ") + row->text() : row->text();
+}
+
+int MobileController::sidebarTeamCount() const
+{
+    return sidebarTeamKeys().size();
+}
+
+int MobileController::sidebarTeamPosition() const
+{
+    return sidebarTeamKeys().indexOf(_sidebarProxy.selectedTeam()) + 1;
+}
+
+void MobileController::synchronizeSidebarTeam()
+{
+    const auto keys = sidebarTeamKeys();
+    MobileSidebarProxy::TeamKey desired{accountId(), _composerTeamContext};
+    if (!keys.contains(desired)) {
+        const auto current = _sidebarProxy.selectedTeam();
+        if (current.first == accountId() && keys.contains(current))
+            desired = current;
+        else {
+            const auto first = std::find_if(keys.cbegin(), keys.cend(), [this](const auto& key) {
+                return key.first == accountId();
+            });
+            desired = first != keys.cend() ? *first
+                : keys.isEmpty() ? MobileSidebarProxy::TeamKey{} : keys.first();
+        }
+    }
+    _sidebarProxy.selectTeam(desired);
+    if (desired.first == accountId() && !_channel)
+        _composerTeamContext = desired.second;
+    emit sidebarTeamChanged();
+}
+
+bool MobileController::switchSidebarTeam(bool forward)
+{
+    if (!_account || _channel || _collection.mode() != MobileCollectionModel::None
+        || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
+        return false;
+    const auto keys = sidebarTeamKeys();
+    if (keys.size() < 2)
+        return false;
+    const int current = keys.indexOf(_sidebarProxy.selectedTeam());
+    if (current < 0)
+        return false;
+    const auto target = keys.at((current + (forward ? 1 : keys.size() - 1)) % keys.size());
+    saveHistoryLocation();
+    if (!bindVisibleAccount(target.first))
+        return false;
+    _composerTeamContext = target.second;
+    synchronizeSidebarTeam();
+    recordHistoryLocation();
+    return true;
+}
+
+QVariantMap MobileController::sidebarTeamTarget() const
+{
+    const auto* row = _sidebarModel.teamRows().value(_sidebarProxy.selectedTeam());
+    return row ? sidebarCategoryTarget(_sidebarProxy.mapFromSource(_sidebarModel.indexForNode(row)))
+        : QVariantMap{};
+}
+
 void MobileController::clearSidebar()
 {
     auto* root = _sidebarModel.rootNode();
     _sharedConversations = nullptr;
     while (root->childCount())
         delete root->takeChild(root->childCount() - 1);
+    _sidebarProxy.selectTeam({});
+    emit sidebarTeamChanged();
     emit channelsChanged();
 }
 
@@ -1244,7 +1354,8 @@ void MobileController::refreshChannels()
     const auto previous = _sidebarModel.teamRows().keys();
     for (const auto& key : previous) {
         auto* owner = _sidebar.account(key.first);
-        if (owner && owner->storage()->getTeamById(key.second))
+        const auto* team = owner ? owner->storage()->getTeamById(key.second) : nullptr;
+        if (team && !team->delete_at)
             continue;
         auto* node = _sidebarModel.teamRows().value(key);
         if (node && node->parentNode())
@@ -1259,6 +1370,8 @@ void MobileController::refreshChannels()
         auto& storage = *owner->storage();
         for (auto& entry : storage.teams) {
             auto& team = entry.second;
+            if (team.delete_at)
+                continue;
             auto* row = ensureSidebarTeam(_sidebarModel, id, team.id, team.display_name).first;
             if (!row)
                 continue;
@@ -1281,6 +1394,7 @@ void MobileController::refreshChannels()
         }
         _sidebar.reconcileMerged(*_sharedConversations, _visibleAccountIds, alphabetical, _channel.data());
     }
+    synchronizeSidebarTeam();
     emit channelsChanged();
 }
 
@@ -1312,7 +1426,7 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     const auto* state = owner->conversations().teamState(team);
     const auto* category = kind == SidebarItem::Category && state
         ? state->category(row->data(SidebarItem::IdRole).toString()) : nullptr;
-    if (kind != SidebarItem::Channel && !state)
+    if (kind == SidebarItem::Category && !state)
         return {};
     if (kind == SidebarItem::Category && !category)
         return {};
@@ -1325,6 +1439,7 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
         {"canHide", conversation && owner->conversations().canHideDirectConversation(*conversation)},
         {"canLeaveTeam", kind == SidebarItem::Team && owner->storage()->loginUser
             && owner->storage()->getTeamById(team)},
+        {"canCreateCategory", kind != SidebarItem::Channel && state},
         {"category", category ? category->id : QString()},
         {"label", row->data(Qt::DisplayRole).toString()},
         {"custom", category && category->isCustom()}, {"muted", category && category->muted},
@@ -1786,8 +1901,10 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         }
     }
     _channelContext = new QObject(this);
-    if (channel->team)
+    if (channel->team) {
         _composerTeamContext = channel->team->id;
+        synchronizeSidebarTeam();
+    }
     _autocomplete = new ComposerAutocomplete(*_account, *channel, _composerTeamContext,
         [this] { emit composerCompletionsChanged(); }, _channelContext);
     connect(channel, &BackendChannel::onLeave, _channelContext, [this] { closeChannel(false); });

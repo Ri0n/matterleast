@@ -33,6 +33,19 @@ class ComposerAutocomplete;
 class VoiceMessageRecorder;
 struct DraftEntry;
 
+// Presentation filter only: the source tree keeps all account/team nodes.
+class MobileSidebarProxy final : public QSortFilterProxyModel
+{
+public:
+    using TeamKey = QPair<QString, QString>;
+    const TeamKey& selectedTeam() const { return _selectedTeam; }
+    void selectTeam(const TeamKey& team);
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
+private:
+    TeamKey _selectedTeam;
+};
+
 class MobileController final : public QObject
 {
     Q_OBJECT
@@ -49,6 +62,9 @@ class MobileController final : public QObject
     Q_PROPERTY(bool unreadChannels READ unreadChannels NOTIFY queueChanged)
     Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
+    Q_PROPERTY(QString sidebarTeamTitle READ sidebarTeamTitle NOTIFY sidebarTeamChanged)
+    Q_PROPERTY(int sidebarTeamCount READ sidebarTeamCount NOTIFY sidebarTeamChanged)
+    Q_PROPERTY(int sidebarTeamPosition READ sidebarTeamPosition NOTIFY sidebarTeamChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
     Q_PROPERTY(QString rootId READ rootId NOTIFY channelChanged)
@@ -97,6 +113,11 @@ public:
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
+    QString sidebarTeamTitle() const;
+    int sidebarTeamCount() const;
+    int sidebarTeamPosition() const;
+    Q_INVOKABLE bool switchSidebarTeam(bool forward);
+    Q_INVOKABLE QVariantMap sidebarTeamTarget() const;
     QAbstractItemModel* collection() { return &_collection; }
     QAbstractItemModel* directory() { return &_directory; }
     Q_INVOKABLE QVariantList directoryTeams() const;
@@ -252,6 +273,7 @@ signals:
     void channelChanged();
     void historyChanged();
     void channelsChanged();
+    void sidebarTeamChanged();
     void statusChanged();
     void conversationNoticeChanged();
     void postActionsChanged();
@@ -326,6 +348,8 @@ private:
     void resetReadCheckpoint();
     void clearSidebar();
     void syncVisibleAccounts();
+    QList<MobileSidebarProxy::TeamKey> sidebarTeamKeys() const;
+    void synchronizeSidebarTeam();
     bool bindVisibleAccount(const QString& id);
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
@@ -338,7 +362,7 @@ private:
     void startVoiceGranted(const QString& context);
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
-    QSortFilterProxyModel _sidebarProxy;
+    MobileSidebarProxy _sidebarProxy;
     SidebarChannelSources _sidebar;
     QStringList _visibleAccountIds;
     SidebarTreeNode* _sharedConversations = nullptr;

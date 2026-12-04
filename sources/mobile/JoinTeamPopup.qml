@@ -31,7 +31,10 @@ Popup {
         request = ""
         error = ""
         busy = false
-        account = accounts.length === 1 ? String(accounts[0].id) : ""
+        // Default to the account of the currently displayed team, while
+        // retaining an explicit server selector in merged Views.
+        account = accounts.some(row => row.id === controller.accountId)
+            ? controller.accountId : accounts.length === 1 ? String(accounts[0].id) : ""
         accountBox.currentIndex = accounts.findIndex(row => row.id === account)
         open()
         if (account.length)

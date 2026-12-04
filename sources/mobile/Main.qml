@@ -35,6 +35,7 @@ ApplicationWindow {
                                               && controller.collection.mode > 0
     readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
         && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
+    readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0
     onChannelActionsVisibleChanged: {
         if (!channelActionsVisible && channelActionsMenu && channelActionsMenu.visible)
             channelActionsMenu.close()
@@ -452,6 +453,7 @@ ApplicationWindow {
                 onClicked: window.showLogin = true
             }
             Label {
+                objectName: "mobileNavigationTitle"
                 anchors.centerIn: parent
                 width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
                         + (forwardButton.visible ? forwardButton.width : 0),
@@ -467,6 +469,9 @@ ApplicationWindow {
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
+                    : window.teamTitleVisible ? window.controller.sidebarTeamTitle
+                        + (window.controller.sidebarTeamCount > 1
+                            ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
                 // Use the title rather than screen edges or the timeline:
                 // Android reserves edge swipes for system Back, and the media
@@ -475,7 +480,8 @@ ApplicationWindow {
                     id: historySwipe
                     objectName: "historySwipe"
                     enabled: window.historyGestureAvailable
-                        && (window.controller.canHistoryBack || window.controller.canHistoryForward)
+                        && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                            : window.controller.canHistoryBack || window.controller.canHistoryForward)
                     target: null
                     xAxis.enabled: true
                     yAxis.enabled: false
@@ -486,11 +492,24 @@ ApplicationWindow {
                         if (transition === PointerDevice.UngrabExclusive) {
                             const delta = distance
                             distance = 0
-                            if (Math.abs(delta) >= 64)
-                                window.moveHistory(delta < 0)
+                            if (Math.abs(delta) >= 64) {
+                                if (window.teamTitleVisible)
+                                    window.controller.switchSidebarTeam(delta < 0)
+                                else
+                                    window.moveHistory(delta < 0)
+                            }
                         } else if (transition === PointerDevice.CancelGrabExclusive) {
                             distance = 0
                         }
+                    }
+                }
+                TapHandler {
+                    enabled: window.teamTitleVisible && window.historyGestureAvailable
+                    gesturePolicy: TapHandler.DragThreshold
+                    onLongPressed: {
+                        const target = window.controller.sidebarTeamTarget()
+                        if (target.account)
+                            categoryPopup.showTarget(target)
                     }
                 }
                 TapHandler {
@@ -970,6 +989,11 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
+                property string teamPage: window.controller.sidebarTeamTitle
+                onTeamPageChanged: {
+                    initializedTeams = ({})
+                    contentY = originY
+                }
                 delegate: Item {
                     id: entry
                     required property int row
@@ -1145,7 +1169,8 @@ ApplicationWindow {
                             const key = JSON.stringify([kind, accountId || "", teamId || ""])
                             if (!tree.initializedTeams[key]) {
                                 tree.initializedTeams[key] = true
-                                tree.expand(row)
+                                if (!expanded)
+                                    tree.expand(row)
                             }
                         } else if (kind === 2) {
                             const shouldExpand = conversationSearch.text.trim().length > 0

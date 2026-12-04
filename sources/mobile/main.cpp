@@ -1046,12 +1046,15 @@ int main(int argc, char** argv)
                 using namespace Mattermost::SidebarItem;
                 QModelIndex draftA;
                 int teams = 0;
+                QString visibleOwner;
                 std::function<void(const QModelIndex&)> inspect = [&](const QModelIndex& parent) {
                     for (int i = 0; i < sidebar->rowCount(parent); ++i) {
                         const auto index = sidebar->index(i, 0, parent);
                         const auto kind = index.data(KindRole).toInt();
-                        if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team"))
+                        if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team")) {
                             ++teams;
+                            visibleOwner = index.data(AccountIdRole).toString();
+                        }
                         if (kind == VirtualDestination && index.data(AccountIdRole).toString() == QStringLiteral("a")
                             && index.data(DestinationRole).toInt() == DraftsDestination)
                             draftA = index;
@@ -1059,8 +1062,20 @@ int main(int argc, char** argv)
                     }
                 };
                 inspect({});
-                if (teams != 2 || !draftA.isValid()) {
-                    qWarning() << "Merged sidebar smoke: missing account-qualified teams" << teams;
+                if (controller.sidebarTeamCount() != 2 || teams != 1 || visibleOwner != QStringLiteral("b")
+                    || !controller.sidebarTeamTitle().contains(QStringLiteral("Team B"))
+                    || !controller.switchSidebarTeam(true)) {
+                    qWarning() << "Merged sidebar smoke: initial team or swipe target missing" << teams << visibleOwner;
+                    app.exit(1);
+                    return;
+                }
+                teams = 0;
+                visibleOwner.clear();
+                inspect({});
+                if (teams != 1 || visibleOwner != QStringLiteral("a") || !draftA.isValid()
+                    || !controller.sidebarTeamTitle().contains(QStringLiteral("Team A"))
+                    || controller.accountId() != QStringLiteral("a")) {
+                    qWarning("Merged sidebar smoke: team swipe did not select account-qualified branch");
                     app.exit(1);
                     return;
                 }

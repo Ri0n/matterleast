@@ -126,6 +126,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
     if (!bindVisibleAccount(location.accountId))
         return false;
     _composerTeamContext = location.teamContextId;
+    synchronizeSidebarTeam();
     if (location.isChat()) {
         // The source and bookmark restoration are the ordinary navigation
         // path, not another history-specific timeline implementation.
