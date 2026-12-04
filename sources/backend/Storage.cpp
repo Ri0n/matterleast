@@ -152,6 +152,12 @@ BackendChannel* Storage::getChannelById (const QString& channelID)
 	return *it;
 }
 
+const BackendChannel* Storage::getChannelById (const QString& channelID) const
+{
+    const auto it = channels.find(channelID);
+    return it == channels.end() ? nullptr : *it;
+}
+
 BackendChannel* Storage::getDirectChannelByUserId (const QString& userID) const
 {
 	auto it = directChannelsByUser.find (userID);

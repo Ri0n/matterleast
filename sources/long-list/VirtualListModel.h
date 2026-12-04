@@ -59,6 +59,9 @@ protected:
     void promoteRow(const QString& oldKey, const QString& newKey, const QVariantMap& payload);
     bool atEnd() const;
     LongListCore::Range desiredRange() const;
+    // Keep already resident rows until the shared eviction policy needs space.
+    // Desired missing slots reserve budget too; only the source decides availability.
+    QVector<int> materializationIndices(const LongListCore::Range& desired) const;
 
     LongListCore _geometry;
     QVector<Row> _rows;

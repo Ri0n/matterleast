@@ -128,13 +128,20 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
             publishGeometry(anchor);
         return;
     }
-    _offset = qBound<qint64>(0, qRound64(offset), _geometry.maximumOffset(_height));
-    const bool nextTail = _geometry.maximumOffset(_height) - _offset <= 2;
+    const auto previousRange = desiredRange();
+    const auto maximum = _geometry.maximumOffset(_height);
+    _offset = qBound<qint64>(0, qRound64(offset), maximum);
+    // Match the desktop's exact bottom intent. A fitting list cannot
+    // infer a new sticky-end intent merely from its zero scroll range.
+    const bool nextTail = maximum > 0 ? offset >= qreal(maximum) : _tail;
     if (_tail != nextTail) {
         _tail = nextTail;
         emit edgeChanged();
     }
-    scheduleRefresh();
+    // Moving within the same logical buffer does not rebuild payload maps.
+    // Source changes and geometry transactions schedule their own refresh.
+    if (previousRange != desiredRange())
+        scheduleRefresh();
 }
 
 
@@ -164,6 +171,30 @@ LongListCore::Range VirtualListModel::desiredRange() const
     return _geometry.planSync(desired, DelegateBudget).desired;
 }
 
+
+QVector<int> VirtualListModel::materializationIndices(const LongListCore::Range& desired) const
+{
+    if (!desired.isValid())
+        return {};
+    QSet<int> indices;
+    for (int index = desired.first; index <= desired.last; ++index)
+        indices.insert(index);
+    for (const auto& row : _rows) {
+        const int index = logicalIndex(row.key);
+        if (index >= 0 && index < _geometry.size())
+            indices.insert(index);
+    }
+    QVector<int> ordered;
+    ordered.reserve(indices.size());
+    for (int index : indices)
+        ordered.append(index);
+    std::sort(ordered.begin(), ordered.end());
+    for (int index : LongListCore::evictionPlan(ordered, desired, desired.center(), DelegateBudget))
+        indices.remove(index);
+    ordered.erase(std::remove_if(ordered.begin(), ordered.end(),
+        [&indices](int index) { return !indices.contains(index); }), ordered.end());
+    return ordered;
+}
 
 void VirtualListModel::scheduleRefresh()
 {

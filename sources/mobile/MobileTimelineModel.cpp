@@ -523,7 +523,7 @@ void MobileTimelineModel::refresh()
     QVector<Row> next;
     bool availabilityChanged = false;
     if (desired.isValid()) {
-        for (int i = desired.first; i <= desired.last; ++i) {
+        for (int i : materializationIndices(desired)) {
             const bool ready = _source->isAvailable(i);
             if (ready != _geometry.isAvailable(i)) {
                 _geometry.setAvailable(i, ready);

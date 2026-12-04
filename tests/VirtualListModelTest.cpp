@@ -13,13 +13,15 @@ public:
         resetGeometry();
     }
     QStringList keys;
+    int refreshCount = 0;
     int logicalCount() const override { return int(keys.size()); }
     int logicalIndex(const QString& key) const override { return int(keys.indexOf(key)); }
     void refresh() override {
+        ++refreshCount;
         QVector<Row> rows;
         const auto range = desiredRange();
         if (range.isValid()) {
-            for (int i = range.first; i <= range.last; ++i)
+            for (int i : materializationIndices(range))
                 rows.append({keys.at(i), _geometry.prefixHeight(i), {{"value", keys.at(i)}}});
         }
         reconcile(rows);
@@ -39,6 +41,42 @@ public:
 class VirtualListModelTest final : public QObject {
     Q_OBJECT
 private slots:
+    void keepsResidentRowsAndDoesNotRebuildOnPixelMotion()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        model.setViewport(200 * 82, 400, 300);
+        QTRY_VERIFY(model.rowCount() > 0);
+        QPersistentModelIndex first(model.index(0, 0));
+        const int oldRefreshCount = model.refreshCount;
+        model.setViewport(200 * 82 + 1, 400, 300);
+        QCoreApplication::processEvents();
+        QCOMPARE(model.refreshCount, oldRefreshCount);
+        model.setViewport(230 * 82, 400, 300);
+        QTRY_VERIFY(model.refreshCount > oldRefreshCount);
+        QVERIFY(first.isValid());
+        QVERIFY(model.rowCount() <= 96);
+        model.setViewport(800 * 82, 400, 300);
+        QTRY_VERIFY(!first.isValid());
+        QVERIFY(model.rowCount() <= 96);
+    }
+
+    void onePixelAboveEndIsNotSticky()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        model.setViewport(model.extent() - 401, 400, 300);
+        QVERIFY(!model.atTail());
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.prepend();
+        QCOMPARE(model.viewportOffset(), model.extent() - 401);
+        QVERIFY(!model.atTail());
+        model.setViewport(model.extent() - 400, 400, 300);
+        QVERIFY(model.atTail());
+        model.prepend();
+        QCOMPARE(model.viewportOffset(), model.extent() - 400);
+    }
+
     void genericProjectionPreservesResidentIdentity()
     {
         TestList model(1000);
