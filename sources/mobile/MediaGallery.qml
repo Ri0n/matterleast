@@ -7,6 +7,7 @@ Popup {
     id: gallery
     objectName: "attachmentMediaGallery"
     property var service: null
+    signal saveRequested(var file)
     property var files: []
     readonly property int currentIndex: pages.currentIndex
     x: 0
@@ -19,15 +20,16 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: Rectangle { color: "#111111" }
 
-    function showMedia(media, index) {
-        if (index < 0 || index >= media.length) return
+    function showMedia(owner, media, index) {
+        if (!owner || index < 0 || index >= media.length) return
+        service = owner
         files = Array.from(media)
         pages.setCurrentIndex(index)
         open()
     }
     function previous() { if (pages.currentIndex > 0) pages.decrementCurrentIndex() }
     function next() { if (pages.currentIndex + 1 < files.length) pages.incrementCurrentIndex() }
-    onClosed: files = []
+    onClosed: { files = []; service = null }
 
     contentItem: Item {
         Keys.onLeftPressed: gallery.previous()
@@ -49,7 +51,7 @@ Popup {
                         anchors.fill: parent
                         // No hidden video player or downloads on other pages.
                         active: gallery.visible && page.SwipeView.isCurrentItem && !!page.file
-                        sourceComponent: page.file && page.file.video ? videoPage : imagePage
+                        sourceComponent: page.file && (page.file.video || page.file.audio) ? videoPage : imagePage
                     }
                     Component {
                         id: imagePage
@@ -73,10 +75,12 @@ Popup {
                     Component {
                         id: videoPage
                         Item {
-                            MobileVideoSource {
+                            MobileFileSource {
                                 id: videoSource
                                 service: gallery.service
                                 fileId: page.file ? page.file.id : ""
+                                fileName: page.file ? page.file.name : ""
+                                fileSize: page.file && page.file.size !== undefined ? page.file.size : -1
                             }
                             MediaPlayer {
                                 id: player
@@ -87,9 +91,17 @@ Popup {
                             }
                             VideoOutput {
                                 id: output
+                                visible: !page.file.audio
                                 anchors.fill: parent
                                 anchors.bottomMargin: transport.height
                                 fillMode: VideoOutput.PreserveAspectFit
+                            }
+                            Label {
+                                anchors.centerIn: output
+                                visible: !!page.file.audio && !videoSource.loading && !videoSource.error.length
+                                text: "♫"
+                                font.pixelSize: 64
+                                color: "white"
                             }
                             BusyIndicator {
                                 anchors.centerIn: output
@@ -139,7 +151,7 @@ Popup {
         Label {
             anchors.left: parent.left
             anchors.leftMargin: 56
-            anchors.right: previousButton.left
+            anchors.right: saveButton.left
             height: 56
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideMiddle
@@ -147,6 +159,16 @@ Popup {
             text: gallery.files[pages.currentIndex]
                   ? (pages.currentIndex + 1) + "/" + gallery.files.length + " · " + gallery.files[pages.currentIndex].name : ""
             color: "white"
+        }
+        ToolButton {
+            id: saveButton
+            anchors.right: previousButton.left
+            width: 48
+            height: 56
+            text: "↓"
+            Accessible.name: qsTr("Save attachment")
+            enabled: !!gallery.files[pages.currentIndex]
+            onClicked: gallery.saveRequested(gallery.files[pages.currentIndex])
         }
         ToolButton {
             id: previousButton

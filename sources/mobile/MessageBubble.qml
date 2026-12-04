@@ -10,6 +10,8 @@ Item {
     required property string message
     property string author: ""
     property var media: []
+    property var attachments: []
+    signal fileActivated(var file)
     property var attachmentService: null
     property var reactions: []
     property var emojiController: null
@@ -69,6 +71,7 @@ Item {
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
+                                 root.attachments.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -123,6 +126,40 @@ Item {
                 service: root.attachmentService
                 visible: root.media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(index) }
+            }
+            Repeater {
+                model: root.attachments
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: content.width
+                    height: 52
+                    enabled: String(modelData.id || "").length > 0
+                    contentItem: RowLayout {
+                        Label {
+                            text: modelData.audio ? "▶" : "↓"
+                            font.pixelSize: 22
+                            color: MobileTheme.senderText
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(modelData.name || qsTr("Attachment"))
+                                textFormat: Text.PlainText
+                                elide: Text.ElideMiddle
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.audio ? qsTr("Audio") : qsTr("File")
+                                color: MobileTheme.secondaryText
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                    onClicked: root.fileActivated(modelData)
+                }
             }
             Flow {
                 id: reactionFlow

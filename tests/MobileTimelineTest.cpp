@@ -113,6 +113,24 @@ private slots:
         QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
     }
 
+    void filePayloadPreservesAudioAndBinaryAttachments()
+    {
+        Storage storage;
+        BackendPost post(QJsonObject{{"id", "files"}, {"channel_id", "channel"},
+            {"user_id", "author"}, {"message", ""},
+            {"metadata", QJsonObject{{"files", QJsonArray{
+                QJsonObject{{"id", "audio"}, {"name", "voice.m4a"}, {"mime_type", "audio/mp4"}, {"size", 1234}},
+                QJsonObject{{"id", "doc"}, {"name", "report.pdf"}, {"mime_type", "application/pdf"}, {"size", 4567}}
+            }}}}}, storage);
+        const auto payload = MobileTimelineModel::postPayload(post);
+        const auto files = payload.value("attachments").toList();
+        QCOMPARE(files.size(), 2);
+        QVERIFY(payload.value("message").toString().isEmpty());
+        QVERIFY(files.at(0).toMap().value("audio").toBool());
+        QCOMPARE(files.at(1).toMap().value("id").toString(), QStringLiteral("doc"));
+        QCOMPARE(files.at(1).toMap().value("size").toULongLong(), qulonglong(4567));
+    }
+
     void mixedMediaKeepsOrder()
     {
         Storage storage;

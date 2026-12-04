@@ -7,6 +7,8 @@ Item {
     id: page
     required property var controller
     readonly property var collection: controller.collection
+    signal fileRequested(var file)
+    signal mediaRequested(var media, int index)
     signal popupOpened(var popup)
     signal popupClosed(var popup)
     ChatBackground { anchors.fill: parent }
@@ -79,6 +81,8 @@ Item {
                     avatarSource: page.controller.avatarSource(String(result.rowData.authorId || ""),
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []
+                    attachments: result.rowData.attachments || []
+                    onFileActivated: function(file) { page.fileRequested(file) }
                     reactions: result.rowData.reactions || []
                     emojiController: page.controller
                     attachmentService: page.controller.attachmentService
@@ -89,7 +93,7 @@ Item {
                             savedMenu.open()
                         }
                     }
-                    onMediaActivated: page.controller.activateCollectionEntry(result.rowData.key)
+                    onMediaActivated: function(index) { page.mediaRequested(media, index) }
                 }
             }
             onMovementEnded: {

@@ -55,12 +55,30 @@ ApplicationWindow {
     MediaGallery {
         id: gallery
         parent: Overlay.overlay
-        service: window.controller.attachmentService
+        onSaveRequested: function(file) {
+            const owner = gallery.service
+            gallery.close()
+            filePopup.showFile(owner, file)
+        }
         onOpened: window.activeBackPopup = gallery
         onClosed: if (window.activeBackPopup === gallery) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (gallery.visible) gallery.close() }
+        }
+    }
+    AttachmentFilePopup {
+        id: filePopup
+        parent: Overlay.overlay
+        onOpened: window.activeBackPopup = filePopup
+        onClosed: if (window.activeBackPopup === filePopup) window.activeBackPopup = null
+        Connections {
+            target: window.controller
+            function onChannelChanged() { if (filePopup.opened) filePopup.close() }
+            function onAccountChanged() {
+                if (filePopup.opened && filePopup.service !== window.controller.attachmentService)
+                    filePopup.close()
+            }
         }
     }
     PostActionsPopup {
@@ -851,6 +869,15 @@ ApplicationWindow {
         CollectionPage {
             objectName: "mobileCollectionPage"
             controller: window.controller
+            onFileRequested: function(file) {
+                if (file.audio)
+                    gallery.showMedia(window.controller.attachmentService, [file], 0)
+                else
+                    filePopup.showFile(window.controller.attachmentService, file)
+            }
+            onMediaRequested: function(media, index) {
+                gallery.showMedia(window.controller.attachmentService, media, index)
+            }
             onPopupOpened: function(popup) { window.activeBackPopup = popup }
             onPopupClosed: function(popup) {
                 if (window.activeBackPopup === popup) window.activeBackPopup = null
@@ -900,12 +927,19 @@ ApplicationWindow {
                         outgoing: rowData.outgoing
                         message: rowData.message
                         media: rowData.media || []
+                        attachments: rowData.attachments || []
                         attachmentService: window.controller.attachmentService
+                        onFileActivated: function(file) {
+                            if (file.audio)
+                                gallery.showMedia(window.controller.attachmentService, [file], 0)
+                            else
+                                filePopup.showFile(window.controller.attachmentService, file)
+                        }
                         reactions: rowData.reactions || []
                         emojiController: window.controller
                         reactionInteractive: window.controller.canSend
                         onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
-                        onMediaActivated: function(index) { gallery.showMedia(media, index) }
+                        onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)

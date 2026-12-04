@@ -9,8 +9,8 @@ qt_add_qml_module(matterleast-mobile
     SOURCES MobileMarkdown.h MobileMarkdown.cpp
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
-        MobileVideoSource.h MobileVideoSource.cpp
-    QML_FILES Main.qml MessageBubble.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml CollectionPage.qml QueuePage.qml QuickLongList.qml PasswordField.qml
+        MobileFileSource.h MobileFileSource.cpp
+    QML_FILES Main.qml MessageBubble.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
