@@ -470,6 +470,8 @@ signals:
     void serverCustomEvent(const QString& eventName, const QJsonObject& data,
                            const QJsonObject& broadcast);
 private:
+    void retrieveJoinableTeamsPage(int page, QJsonArray accumulated, QSet<QString> seen,
+                                   std::function<void(QJsonArray)> callback, std::function<void()> failed);
     void resetSession(bool clearStorage);
     void recoverCatalogSnapshot(quint64 generation, int attempt);
     void failGapRecovery();

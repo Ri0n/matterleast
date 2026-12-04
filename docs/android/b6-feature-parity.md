@@ -14,7 +14,7 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | --- | --- |
 | Profiles, presence, custom status / server recent statuses | Implemented, device acceptance pending |
 | Sidebar category create/rename/delete/mute/read/sort/reorder/move | Implemented, including manual per-channel up/down and return to default; touch drag and combined-view sorting UI still open |
-| Public team discovery/join | Implemented, inherited first-page limit (200) |
+| Public team discovery/join | Implemented with shared paginated public directory and failure reporting |
 | Group DM conversion | Implemented using canonical live channel reconciliation |
 | Structured attachment and blocks rendering | Shared desktop/core projection; plain button actions, not select/dynamic actions |
 | Matterpoll create/vote/results/management | Implemented via shared backend and server UI service; authenticated acceptance pending |
@@ -47,3 +47,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Quick per-channel position controls use the existing shared semantic move transaction and its new completion callback. Move up/down appears only for manual categories and real adjacent displayed rows; merged DM/GM ordering remains view-owned. Hidden membership is preserved, and removing a channel from Favorites/custom category uses the existing return-to-default operation. Added loopback tests for positional PUT acceptance/rollback. Actual drag-and-drop gesture and merged sorting UI are still pending.
 
 - Team navigation: Channels header shows the selected team and position; title swipe left/right cycles account-qualified teams, long press opens the existing team menu (including confirmed leave). Add team stays in the hamburger, defaulting to the active account. The Quick proxy filters presentation only: all source teams and account data stay retained; shared DM/GM remains global in a merged View. Unread/Attention stay workspace-wide, chat-title history gestures remain unchanged, and the Forward button remains available. The initial team and same-ID cross-account switch are covered by Quick smoke. Device gesture acceptance pending.
+
+- Public team discovery now fetches all pages in the shared Backend, deduplicates by team ID, reports incomplete results as failures, and detects a server repeating a full page. Quick keeps its existing account-scoped filter and join confirmation. Loopback coverage includes a second page, duplicate boundary entry, second-page rejection and a repeated-page response. CI/device acceptance pending.

@@ -241,6 +241,16 @@ public:
                         }}).toJson(QJsonDocument::Compact);
                         if (!secondPage)
                             ++pageZeroResponses;
+                    } else if (teamDirectoryFixture && requestLine.startsWith("GET /api/v4/teams?per_page=200&page=")) {
+                        const int page = requestLine.mid(requestLine.indexOf("page=") + 5).split(' ').first().toInt();
+                        teamDirectoryPages.append(page);
+                        if (page == rejectedTeamDirectoryPage) {
+                            status = QByteArrayLiteral("503 Service Unavailable");
+                            body = QByteArrayLiteral("{}");
+                        } else {
+                            const int index = repeatTeamDirectoryPage ? 0 : page;
+                            body = QJsonDocument(teamDirectoryRows.value(index)).toJson(QJsonDocument::Compact);
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
                         body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
@@ -402,6 +412,11 @@ public:
     QJsonObject postActionResponse;
     QByteArray id;
     QJsonArray ownTeams;
+    bool teamDirectoryFixture = false;
+    bool repeatTeamDirectoryPage = false;
+    int rejectedTeamDirectoryPage = -1;
+    QList<int> teamDirectoryPages;
+    QList<QJsonArray> teamDirectoryRows;
     QJsonArray ownChannels;
     int ownChannelRequests = 0;
     QJsonArray ownMemberships;

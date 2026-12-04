@@ -347,6 +347,48 @@ private slots:
         QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
     }
 
+    void joinableTeamsPaginateAndReportIncompleteDirectory()
+    {
+        FakeMattermostServer server("team-directory-user");
+        server.teamDirectoryFixture = true;
+        QJsonArray first;
+        for (int i = 0; i < 200; ++i)
+            first.append(QJsonObject{{"id", QStringLiteral("team-%1").arg(i)}});
+        server.teamDirectoryRows = {first, QJsonArray{QJsonObject{{"id", "team-199"}},
+                                                      QJsonObject{{"id", "team-200"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("team-directory-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        int completed = 0, failed = 0;
+        QJsonArray result;
+        const auto done = [&](QJsonArray rows) { result = std::move(rows); ++completed; };
+        const auto error = [&] { ++failed; };
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_COMPARE(completed, 1);
+        QCOMPARE(failed, 0);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+        QCOMPARE(result.size(), 201);
+        QCOMPARE(result.last().toObject().value("id").toString(), QStringLiteral("team-200"));
+
+        server.teamDirectoryPages.clear();
+        server.rejectedTeamDirectoryPage = 1;
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_COMPARE(failed, 1);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+
+        server.teamDirectoryPages.clear();
+        server.rejectedTeamDirectoryPage = -1;
+        server.repeatTeamDirectoryPage = true;
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_COMPARE(failed, 2);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+    }
+
     void teamRemovalReportsServerResultWithoutErasingCatalog()
     {
         FakeMattermostServer server("leave-user");
