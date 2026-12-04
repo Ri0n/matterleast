@@ -5,6 +5,18 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "pollPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.confirmingAction.length) {
+                popup.confirmingAction = ""
+                return
+            }
+            if (!popup.busy)
+                popup.close()
+        }
+    }
     required property var controller
     property string key: ""
     property string context: ""

@@ -5,6 +5,20 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "sidebarCategoryPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.busy)
+                return
+            if (popup.mode.length) {
+                popup.mode = ""
+                popup.error = ""
+            } else {
+                popup.close()
+            }
+        }
+    }
     required property var controller
     property var target: ({})
     property var teams: []
@@ -82,7 +96,7 @@ Popup {
                 font.bold: true
                 wrapMode: Text.Wrap
             }
-            ComboBox {
+            BackComboBox {
                 id: teamBox
                 Layout.fillWidth: true
                 visible: !!popup.target.channel && popup.teams.length > 1

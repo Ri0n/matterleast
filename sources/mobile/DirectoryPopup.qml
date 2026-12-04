@@ -6,6 +6,20 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "directoryPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.directory.mutating)
+                return
+            if (popup.creating) {
+                if (!popup.directory.busy)
+                    popup.creating = false
+            } else {
+                popup.close()
+            }
+        }
+    }
     required property var controller
     readonly property var directory: controller.directory
     anchors.centerIn: parent
@@ -45,7 +59,7 @@ Popup {
             font.bold: true
             elide: Text.ElideRight
         }
-        ComboBox {
+        BackComboBox {
             id: team
             Layout.fillWidth: true
             visible: popup.teams.length > 0 && !popup.creating

@@ -12,6 +12,9 @@
 #include <QQmlProperty>
 #include <QFile>
 #include <QQuickWindow>
+#include <QKeyEvent>
+#include <QInputMethod>
+#include <QPointer>
 #include <memory>
 #include <QQuickImageProvider>
 #include <QPainter>
@@ -49,6 +52,47 @@
 #include "build-config.h"
 
 namespace {
+
+// Handle platform Back before Quick's focused control or shortcut dispatcher
+// can consume it. A native secondary window (file picker, permission dialog)
+// retains its own Back handling.
+class MobileBackFilter final : public QObject
+{
+public:
+    explicit MobileBackFilter(QQuickWindow* window) : _window(window) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (!_window || (event->type() != QEvent::ShortcutOverride
+            && event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease))
+            return false;
+        if (watched != _window.data()) {
+            const auto* item = qobject_cast<QQuickItem*>(watched);
+            if (!item || item->window() != _window.data())
+                return false;
+        }
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() != Qt::Key_Back && key->key() != Qt::Key_Escape)
+            return false;
+        key->accept();
+        if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+            _keyboardAtPress = QGuiApplication::inputMethod()->isVisible();
+        } else if (event->type() == QEvent::KeyRelease && !key->isAutoRepeat()) {
+            const bool keyboard = _keyboardAtPress;
+            _keyboardAtPress = false;
+            if (keyboard)
+                QGuiApplication::inputMethod()->hide();
+            else
+                QMetaObject::invokeMethod(_window.data(), "handleBack", Qt::DirectConnection);
+        }
+        return true;
+    }
+
+private:
+    QPointer<QQuickWindow> _window;
+    bool _keyboardAtPress = false;
+};
 
 class MobileAvatarProvider final : public QQuickImageProvider
 {
@@ -246,6 +290,11 @@ int main(int argc, char** argv)
     if (engine.rootObjects().isEmpty())
         return 1;
     auto* window = engine.rootObjects().constFirst();
+    auto* mainWindow = qobject_cast<QQuickWindow*>(window);
+    if (!mainWindow)
+        return 1;
+    MobileBackFilter backFilter(mainWindow);
+    app.installEventFilter(&backFilter);
     QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, window,
         [window, &controller](bool valid) {
             if (valid)
@@ -362,9 +411,17 @@ int main(int argc, char** argv)
                 || tile.value("x").toInt() + tile.value("tileWidth").toInt() > 240)
                 return 1;
         }
-        auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
-        if (!backShortcut)
-            return 1;
+        // Send actual key events through the application filter rather than
+        // invoking a Shortcut signal (which bypassed platform routing).
+        const auto pressBack = [mainWindow](int key = Qt::Key_Back) {
+            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+            press.setAccepted(false);
+            release.setAccepted(false);
+            QCoreApplication::sendEvent(mainWindow, &press);
+            QCoreApplication::sendEvent(mainWindow, &release);
+            return press.isAccepted() && release.isAccepted();
+        };
         // Notification presenter keeps only the latest foreground banner and
         // rejects a delayed action from a replaced banner.
         controller.setApplicationActive(true);
@@ -781,23 +838,31 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
-                controller.back();
-                // Exercise the window-level Back shortcut wiring. Platform
-                // gesture delivery itself still requires an Android device.
-                controller.openCollection(4);
-                if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))) {
+                if (!pressBack() || !controller.channelId().isEmpty()) {
+                    qWarning("Back smoke: chat did not return to channels");
                     app.exit(1);
                     return;
                 }
-                controller.back();
-                if (controller.accountId() != QStringLiteral("b")
-                    || !backShortcut->property("enabled").toBool()
-                    || !QMetaObject::invokeMethod(backShortcut, "activated")
+                controller.openCollection(4);
+                if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))
+                    || !pressBack() || controller.collection()->property("mode").toInt() != 0
+                    || controller.accountId() != QStringLiteral("b")
+                    || !pressBack(Qt::Key_Escape)
                     || !controller.accountId().isEmpty()) {
                     app.exit(1);
                     return;
                 }
-                if (!window->findChild<QQuickItem*>(QStringLiteral("serversPage"))) {
+                if (!window->findChild<QQuickItem*>(QStringLiteral("serversPage"))
+                    || !pressBack() || !mainWindow->isVisible()) {
+                    qWarning("Back smoke: root Back must not close the window");
+                    app.exit(1);
+                    return;
+                }
+                // Root login with existing accounts must return to Servers.
+                window->setProperty("showLogin", true);
+                if (!window->property("loginVisible").toBool() || !pressBack()
+                    || window->property("loginVisible").toBool()) {
+                    qWarning("Back smoke: login did not return to Servers");
                     app.exit(1);
                     return;
                 }

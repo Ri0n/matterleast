@@ -5,6 +5,10 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "userPickerPopup"
+    BackLayer {
+        surface: popup
+    }
     required property var controller
     readonly property var picker: controller.userPicker
     property var accounts: []
@@ -39,7 +43,7 @@ Popup {
             text: popup.picker.inviting ? qsTr("Add members") : qsTr("New conversation")
             font.bold: true
         }
-        ComboBox {
+        BackComboBox {
             id: account
             Layout.fillWidth: true
             visible: popup.accounts.length > 1

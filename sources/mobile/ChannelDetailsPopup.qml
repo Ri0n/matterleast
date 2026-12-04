@@ -5,6 +5,24 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "channelDetailsPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.operation.length)
+                return
+            if (popup.confirmingLeave) {
+                popup.confirmingLeave = false
+            } else if (popup.converting) {
+                popup.converting = false
+                popup.feedback = ""
+            } else if (popup.editing) {
+                popup.editing = false
+            } else {
+                popup.close()
+            }
+        }
+    }
     required property var controller
     anchors.centerIn: parent
     width: Math.min(parent.width - 24, 480)
@@ -185,7 +203,7 @@ Popup {
                     text: qsTr("Convert this group message into a private channel. The existing conversation and history are retained.")
                     wrapMode: Text.Wrap
                 }
-                ComboBox {
+                BackComboBox {
                     id: conversionTeam
                     Layout.fillWidth: true
                     model: popup.conversionTeams

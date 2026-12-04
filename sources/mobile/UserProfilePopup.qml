@@ -5,6 +5,23 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "userProfilePopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.submitting)
+                return
+            if (popup.choosingEmoji) {
+                popup.choosingEmoji = false
+            } else if (popup.editingStatus) {
+                popup.editingStatus = false
+                popup.historyRequest = ""
+                popup.error = ""
+            } else {
+                popup.close()
+            }
+        }
+    }
     required property var controller
     property string account: ""
     property string user: ""
@@ -325,7 +342,7 @@ Popup {
                         onClicked: popup.statusEmoji = ""
                     }
                 }
-                ComboBox {
+                BackComboBox {
                     id: durationBox
                     Layout.fillWidth: true
                     textRole: "label"

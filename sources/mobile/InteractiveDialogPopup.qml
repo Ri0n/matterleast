@@ -5,6 +5,14 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "interactiveDialogPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (!popup.busy)
+                popup.close()
+        }
+    }
     required property var controller
     property string token: ""
     property var definition: ({})
@@ -149,7 +157,7 @@ Popup {
                     }
                     Component {
                         id: selectField
-                        ComboBox {
+                        BackComboBox {
                             readonly property bool radio: field.modelData.type === "radio"
                             readonly property var choices: (radio || field.modelData.optional
                                 ? [{text: String(field.modelData.placeholder || qsTr("Choose an option")), value: ""}] : [])

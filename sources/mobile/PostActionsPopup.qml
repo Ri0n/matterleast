@@ -5,6 +5,26 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "postActionsPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.submitting)
+                return
+            if (popup.mode === "actions" || (popup.mode === "react" && popup.directReaction)) {
+                popup.close()
+            } else {
+                if (popup.mode === "forward") {
+                    forwardSearchTimer.stop()
+                    popup.controller.abandonForward(popup.details.context)
+                    popup.remoteForwardRows = []
+                    popup.forwardState = ({})
+                }
+                popup.error = ""
+                popup.mode = "actions"
+            }
+        }
+    }
     required property var controller
     property string key: ""
     property var details: ({})

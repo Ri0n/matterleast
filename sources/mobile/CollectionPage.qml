@@ -9,8 +9,6 @@ Item {
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
-    signal popupOpened(var popup)
-    signal popupClosed(var popup)
     ChatBackground { anchors.fill: parent }
     ColumnLayout {
         anchors.fill: parent
@@ -125,8 +123,8 @@ Item {
         width: Math.min(300, parent.width - 24)
         padding: 6
         background: Rectangle { color: MobileTheme.surface; radius: 12 }
-        onOpened: page.popupOpened(savedMenu)
-        onClosed: page.popupClosed(savedMenu)
+        objectName: "savedMenu"
+        BackLayer { surface: savedMenu }
         MenuItem {
             height: 48
             text: page.collection.mode === 5 ? qsTr("Unpin message") : qsTr("Remove from saved")

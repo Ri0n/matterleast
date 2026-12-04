@@ -43,7 +43,9 @@ ApplicationWindow {
         if (!chatVisible && conversationMenu && conversationMenu.visible)
             conversationMenu.close()
     }
-    property var activeBackPopup: null
+    readonly property var activeBackPopup: MobileBackNavigation.topSurface
+    // Isolate the IME input for the offscreen navigation regression test.
+    property bool keyboardVisible: Qt.inputMethod.visible
 
     // Keep the desktop's flat composer appearance without reducing touch targets.
     component ComposerActionButton: ToolButton {
@@ -64,13 +66,20 @@ ApplicationWindow {
         && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
     onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
-        if (Qt.inputMethod.visible) {
+        if (keyboardVisible) {
             Qt.inputMethod.hide()
-        } else if (activeBackPopup && activeBackPopup.visible) {
-            activeBackPopup.close()
-        } else if (!controller.busy && backAvailable()) {
-            goBack()
+            return true
         }
+        if (MobileBackNavigation.dismissTop())
+            return true
+        if (controller.busy)
+            return true
+        if (backAvailable()) {
+            goBack()
+            return true
+        }
+        // Back at the root is consumed on Android, not an exit command.
+        return false
     }
     function goBack() {
         if (showLogin)
@@ -85,14 +94,10 @@ ApplicationWindow {
         id: serverDialogPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = serverDialogPopup
-        onClosed: if (window.activeBackPopup === serverDialogPopup) window.activeBackPopup = null
     }
     Connections {
         target: window.controller
         function onServerDialogOpened(token, presentation) {
-            if (window.activeBackPopup && window.activeBackPopup !== serverDialogPopup)
-                window.activeBackPopup.close()
             serverDialogPopup.showDialog(token, presentation)
         }
     }
@@ -100,43 +105,31 @@ ApplicationWindow {
         id: newPollPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = newPollPopup
-        onClosed: if (window.activeBackPopup === newPollPopup) window.activeBackPopup = null
     }
     PollPopup {
         id: pollPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = pollPopup
-        onClosed: if (window.activeBackPopup === pollPopup) window.activeBackPopup = null
     }
     JoinTeamPopup {
         id: joinTeamPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = joinTeamPopup
-        onClosed: if (window.activeBackPopup === joinTeamPopup) window.activeBackPopup = null
     }
     SidebarCategoryPopup {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = categoryPopup
-        onClosed: if (window.activeBackPopup === categoryPopup) window.activeBackPopup = null
     }
     UserProfilePopup {
         id: profilePopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = profilePopup
-        onClosed: if (window.activeBackPopup === profilePopup) window.activeBackPopup = null
     }
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = directoryPopup
-        onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
         onProfileRequested: function(userId) {
             const owner = window.controller.accountId
             directoryPopup.close()
@@ -154,15 +147,11 @@ ApplicationWindow {
         id: userPickerPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = userPickerPopup
-        onClosed: if (window.activeBackPopup === userPickerPopup) window.activeBackPopup = null
     }
     ChannelDetailsPopup {
         id: channelDetailsPopup
         parent: Overlay.overlay
         controller: window.controller
-        onAboutToShow: window.activeBackPopup = channelDetailsPopup
-        onClosed: if (window.activeBackPopup === channelDetailsPopup) window.activeBackPopup = null
     }
     MediaGallery {
         id: gallery
@@ -172,8 +161,6 @@ ApplicationWindow {
             gallery.close()
             filePopup.showFile(owner, file)
         }
-        onOpened: window.activeBackPopup = gallery
-        onClosed: if (window.activeBackPopup === gallery) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (gallery.visible) gallery.close() }
@@ -186,8 +173,6 @@ ApplicationWindow {
     AttachmentFilePopup {
         id: filePopup
         parent: Overlay.overlay
-        onOpened: window.activeBackPopup = filePopup
-        onClosed: if (window.activeBackPopup === filePopup) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (filePopup.opened) filePopup.close() }
@@ -201,8 +186,6 @@ ApplicationWindow {
         id: postActions
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = postActions
-        onClosed: if (window.activeBackPopup === postActions) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() {
@@ -269,6 +252,7 @@ ApplicationWindow {
                 }
                 Menu {
                     id: channelActionsMenu
+                    BackLayer { surface: channelActionsMenu }
                     objectName: "channelActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -282,8 +266,6 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    onOpened: window.activeBackPopup = channelActionsMenu
-                    onClosed: if (window.activeBackPopup === channelActionsMenu) window.activeBackPopup = null
                     component ChannelActionItem: MenuItem {
                         height: 48
                         leftPadding: 12
@@ -321,6 +303,7 @@ ApplicationWindow {
                 }
                 Menu {
                     id: conversationMenu
+                    BackLayer { surface: conversationMenu }
                     objectName: "conversationActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -333,11 +316,6 @@ ApplicationWindow {
                         color: MobileTheme.surface
                         border.color: MobileTheme.divider
                         border.width: 1
-                    }
-                    onOpened: window.activeBackPopup = conversationMenu
-                    onClosed: {
-                        if (window.activeBackPopup === conversationMenu)
-                            window.activeBackPopup = null
                     }
                     MenuItem {
                         height: 48
@@ -469,28 +447,11 @@ ApplicationWindow {
             }
         }
     }
-    Shortcut {
-        objectName: "navigationBackShortcut"
-        // Qt 6.12 no longer sends a close event for Android system Back.
-        // Do not use StandardKey.Back: it also matches keyboard Backspace.
-        sequences: ["Back", "Escape"]
-        context: Qt.WindowShortcut
-        autoRepeat: false
-        enabled: window.backAvailable() || window.controller.busy
-                 || (window.activeBackPopup !== null && window.activeBackPopup.opened)
-                 || Qt.inputMethod.visible
-        onActivated: window.handleBack()
-    }
     onClosing: function(close) {
-        if (window.activeBackPopup && window.activeBackPopup.opened) {
+        // Compatibility with Qt/Android versions that deliver Back as
+        // a window close. Desktop root window close remains intentional.
+        if (window.handleBack() || Qt.platform.os === "android")
             close.accepted = false
-            window.activeBackPopup.close()
-        } else if (window.controller.busy) {
-            close.accepted = false
-        } else if (window.backAvailable()) {
-            close.accepted = false
-            window.goBack()
-        }
     }
     Connections {
         target: window.controller
@@ -733,6 +694,8 @@ ApplicationWindow {
             }
             Dialog {
                 id: serverSettings
+                objectName: "serverSettings"
+                BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 32, 400)
@@ -768,11 +731,6 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: MobileTheme.secondaryText
                     }
-                }
-                onOpened: window.activeBackPopup = serverSettings
-                onClosed: {
-                    if (window.activeBackPopup === serverSettings)
-                        window.activeBackPopup = null
                 }
                 onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
             }
@@ -1173,10 +1131,6 @@ ApplicationWindow {
             onMediaRequested: function(media, index) {
                 gallery.showMedia(window.controller.attachmentService, media, index)
             }
-            onPopupOpened: function(popup) { window.activeBackPopup = popup }
-            onPopupClosed: function(popup) {
-                if (window.activeBackPopup === popup) window.activeBackPopup = null
-            }
         }
     }
     Component {
@@ -1484,6 +1438,8 @@ ApplicationWindow {
             }
             Popup {
                 id: composerLinkPopup
+                objectName: "composerLinkPopup"
+                BackLayer { surface: composerLinkPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1504,8 +1460,6 @@ ApplicationWindow {
                     open()
                     linkUrl.forceActiveFocus()
                 }
-                onOpened: window.activeBackPopup = composerLinkPopup
-                onClosed: if (window.activeBackPopup === composerLinkPopup) window.activeBackPopup = null
                 contentItem: ColumnLayout {
                     Label { text: qsTr("Link"); font.bold: true }
                     TextField { id: linkLabel; Layout.fillWidth: true; placeholderText: qsTr("Text") }
@@ -1537,6 +1491,8 @@ ApplicationWindow {
             }
             Popup {
                 id: composerEmojiPopup
+                objectName: "composerEmojiPopup"
+                BackLayer { surface: composerEmojiPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1554,8 +1510,6 @@ ApplicationWindow {
                     end = editor.selectionEnd
                     open()
                 }
-                onOpened: window.activeBackPopup = composerEmojiPopup
-                onClosed: if (window.activeBackPopup === composerEmojiPopup) window.activeBackPopup = null
                 contentItem: MobileEmojiPicker {
                     controller: window.controller
                     active: composerEmojiPopup.opened
@@ -1652,6 +1606,7 @@ ApplicationWindow {
             }
             FileDialog {
                 id: attachmentPicker
+                BackLayer { surface: attachmentPicker; visibilityOnly: true }
                 title: qsTr("Attach files")
                 fileMode: FileDialog.OpenFiles
                 property string destination: ""

@@ -5,6 +5,15 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "joinTeamPopup"
+    BackLayer {
+        surface: popup
+        dismiss: function() {
+            // Leaving a read-only list fetch is safe; do not abandon a join.
+            if (!popup.busy || !popup.joining.length)
+                popup.close()
+        }
+    }
     required property var controller
     property var accounts: []
     property var teams: []
@@ -86,8 +95,9 @@ Popup {
             font.bold: true
             font.pixelSize: 20
         }
-        ComboBox {
+        BackComboBox {
             id: accountBox
+            objectName: "joinTeamAccountBox"
             Layout.fillWidth: true
             visible: popup.accounts.length > 1
             enabled: !popup.busy
