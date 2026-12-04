@@ -341,6 +341,7 @@ QVariantMap MobileController::channelDetails() const
         {"topic", _channel->header}, {"purpose", _channel->purpose},
         {"canEdit", canSend() && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
         {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
+        {"canConvert", canSend() && _rootId.isEmpty() && _channel->type == BackendChannel::groupChannel},
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
 }
 
@@ -373,6 +374,49 @@ void MobileController::setChannelFavorite(const QString& context, const QString&
             if (guard && session && guard->_account && guard->_account->backend() == session.data()
                 && guard->postActionContext() == context)
                 emit guard->channelActionFinished(context, request, success, success ? QString() : guard->tr("Could not update Favorites."));
+        });
+}
+
+void MobileController::requestConversionTeams(const QString& context, const QString& request)
+{
+    if (!canSend() || context != postActionContext() || !_rootId.isEmpty()
+        || _channel->type != BackendChannel::groupChannel) {
+        emit conversionTeamsReceived(context, request, {}, tr("Group conversation is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    session->retrieveGroupConversionTeams(channelId(),
+        [guard, session, context, request](const QJsonArray& teams, const QString& error) {
+            if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+                || guard->postActionContext() != context)
+                return;
+            QVariantList rows;
+            for (const auto& value : teams) {
+                const auto team = value.toObject();
+                const auto id = team.value("id").toString();
+                if (guard->_account->storage()->getTeamById(id))
+                    rows.append(QVariantMap{{"id", id}, {"label", team.value("display_name").toString()}});
+            }
+            emit guard->conversionTeamsReceived(context, request, rows, error);
+        });
+}
+
+void MobileController::convertCurrentGroup(const QString& context, const QString& request,
+    const QString& team, const QString& name, const QString& display)
+{
+    if (!canSend() || context != postActionContext() || !_rootId.isEmpty()
+        || _channel->type != BackendChannel::groupChannel) {
+        emit channelActionFinished(context, request, false, tr("Group conversation is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    session->convertGroupMessageToChannel(channelId(), team, name, display,
+        [guard, session, context, request](bool success, const QString& error) {
+            if (guard && session && guard->_account && guard->_account->backend() == session.data()
+                && guard->postActionContext() == context)
+                emit guard->channelActionFinished(context, request, success, error);
         });
 }
 
@@ -2826,7 +2870,8 @@ void MobileController::votePoll(const QString& key, const QString& context, cons
     const QString& action)
 {
     const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
-    if (!canSend() || !post || !post->poll || !isPollVoteAction(*post->poll, action)) {
+    if (!canSend() || !post || !post->poll
+        || (!isPollVoteAction(*post->poll, action) && !isPollManagementActionAllowed(*post->poll, action))) {
         emit pollDetailsReceived(key, context, request, {}, tr("Poll option is no longer available."));
         return;
     }

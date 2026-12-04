@@ -868,6 +868,7 @@ ApplicationWindow {
                     visible: text.length > 0
                     wrapMode: Text.WordWrap
                     text: window.controller.status
+                    textFormat: Text.PlainText
                 }
             }
         }
@@ -909,6 +910,7 @@ ApplicationWindow {
                 Layout.margins: 8
                 visible: text.length > 0
                 text: window.controller.status
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
             }
             TextField {
@@ -1347,6 +1349,7 @@ ApplicationWindow {
                 visible: window.controller.status.length > 0
                 wrapMode: Text.WordWrap
                 text: window.controller.status
+                textFormat: Text.PlainText
             }
             RowLayout {
                 Layout.fillWidth: true

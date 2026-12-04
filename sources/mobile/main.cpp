@@ -40,6 +40,8 @@
 #include "backend/DraftService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
+#include "backend/ServerDialogSubmission.h"
+#include "backend/types/BackendPoll.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -280,6 +282,22 @@ int main(int argc, char** argv)
             qWarning("Structured post smoke: invalid projection or action admission");
             return 1;
         }
+        Mattermost::BackendPoll samplePoll(QStringLiteral("poll-smoke"), QJsonObject{
+            {"title", "Question"}, {"actions", QJsonArray{
+                QJsonObject{{"id", "vote0"}, {"name", "A"}},
+                QJsonObject{{"id", "endPoll"}, {"name", "End"}},
+                QJsonObject{{"id", "addOption"}, {"name", "Add"}}}}});
+        if (!Mattermost::isPollVoteAction(samplePoll, QStringLiteral("vote0"))
+            || Mattermost::isPollVoteAction(samplePoll, QStringLiteral("endPoll"))
+            || Mattermost::isPollManagementActionAllowed(samplePoll, QStringLiteral("endPoll"))) return 1;
+        samplePoll.metadata.hasAdminPermissions = true;
+        if (!Mattermost::isPollManagementActionAllowed(samplePoll, QStringLiteral("endPoll"))
+            || Mattermost::pollCard(samplePoll, true).value("options").toList().size() != 3
+            || Mattermost::pollCard(samplePoll, false).value("options").toList().size() != 1) return 1;
+        if (Mattermost::serverDialogFieldError(QJsonValue(), QStringLiteral("Field"), false, 0, 0).isEmpty()
+            || !Mattermost::serverDialogFieldError(QJsonValue(false), QStringLiteral("Field"), false, 0, 0).isEmpty()
+            || Mattermost::serverDialogFieldError(QJsonValue(QStringLiteral("a")), QStringLiteral("Field"), false, 2, 0).isEmpty())
+            return 1;
         const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
         if (tiles.size() != media.size())
             return 1;

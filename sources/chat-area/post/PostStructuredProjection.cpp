@@ -208,10 +208,11 @@ QVariantMap pollCard(const BackendPoll& poll, bool includeMetadata)
     for (int index = 0; index < poll.options.size(); ++index) {
         const auto& option = poll.options.at(index);
         const bool vote = option.actionID.startsWith(QLatin1String("vote"));
-        if (!poll.hasEnded && !vote)
+        const bool management = includeMetadata && isPollManagementActionAllowed(poll, option.actionID);
+        if (!poll.hasEnded && !vote && !management)
             continue;
         options.append(QVariantMap{{"name", option.name}, {"detail", option.voters},
-            {"action", option.actionID}, {"selected", includeMetadata
+            {"action", option.actionID}, {"management", management}, {"selected", includeMetadata
                 && poll.metadata.ownVoteOptions.contains(static_cast<uint32_t>(index))}});
     }
     return {{"title", poll.title}, {"text", poll.text}, {"ended", poll.hasEnded}, {"options", options}};
@@ -223,6 +224,23 @@ bool isPollVoteAction(const BackendPoll& poll, const QString& action)
         return false;
     static const QRegularExpression safeId(QStringLiteral("^[A-Za-z0-9_-]{1,128}$"));
     if (!safeId.match(action).hasMatch())
+        return false;
+    for (const auto& option : poll.options) {
+        if (option.actionID == action)
+            return true;
+    }
+    return false;
+}
+
+bool isPollManagementActionAllowed(const BackendPoll& poll, const QString& action)
+{
+    if (poll.hasEnded)
+        return false;
+    const bool permitted = action == QLatin1String("addOption")
+        ? poll.metadata.hasAdminPermissions || poll.metadata.allowsPublicAddOption
+        : (action == QLatin1String("endPoll") || action == QLatin1String("deletePoll"))
+            && poll.metadata.hasAdminPermissions;
+    if (!permitted)
         return false;
     for (const auto& option : poll.options) {
         if (option.actionID == action)

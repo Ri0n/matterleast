@@ -125,6 +125,9 @@ public:
     Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
     Q_INVOKABLE void leaveCurrentChannel(const QString& context, const QString& request);
+    Q_INVOKABLE void requestConversionTeams(const QString& context, const QString& request);
+    Q_INVOKABLE void convertCurrentGroup(const QString& context, const QString& request,
+        const QString& team, const QString& name, const QString& display);
     bool threadFollowing() const { return _threadFollowing; }
     bool canToggleThreadFollowing() const;
     Q_INVOKABLE void toggleThreadFollowing();
@@ -260,6 +263,8 @@ signals:
     void queueChanged();
     void threadFollowChanged();
     void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void conversionTeamsReceived(const QString& context, const QString& request,
+                                const QVariantList& rows, const QString& error);
     void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);

@@ -17,5 +17,6 @@ QVariantList structuredPostCards(const QJsonObject& props);
 bool hasStructuredButtonAction(const QJsonObject& props, const QString& action);
 QVariantMap pollCard(const BackendPoll& poll, bool includeMetadata = false);
 bool isPollVoteAction(const BackendPoll& poll, const QString& action);
+bool isPollManagementActionAllowed(const BackendPoll& poll, const QString& action);
 
 } // namespace Mattermost

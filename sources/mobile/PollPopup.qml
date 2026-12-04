@@ -13,6 +13,8 @@ Popup {
     property bool busy: false
     property var details: ({})
     property string error: ""
+    property string confirmingAction: ""
+    property string confirmingLabel: ""
     function showPoll(post) {
         const action = controller.postActionDetails(post)
         if (!action.context || !action.online)
@@ -21,6 +23,8 @@ Popup {
         context = String(action.context)
         details = ({})
         error = ""
+        confirmingAction = ""
+        confirmingLabel = ""
         open()
         load()
     }
@@ -87,7 +91,37 @@ Popup {
                     Layout.fillWidth: true
                     enabled: !popup.busy && !popup.details.ended && !!modelData.action
                     text: (modelData.selected ? "✓ " : "") + String(modelData.name || "")
-                    onClicked: popup.vote(String(modelData.action))
+                    onClicked: {
+                        if (modelData.management && modelData.action !== "addOption") {
+                            popup.confirmingAction = String(modelData.action)
+                            popup.confirmingLabel = String(modelData.name)
+                        } else {
+                            popup.vote(String(modelData.action))
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: popup.confirmingAction.length > 0
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Confirm: %1?").arg(popup.confirmingLabel)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    text: qsTr("Cancel")
+                    onClicked: popup.confirmingAction = ""
+                }
+                Button {
+                    text: qsTr("Confirm")
+                    enabled: !popup.busy
+                    onClicked: {
+                        const action = popup.confirmingAction
+                        popup.confirmingAction = ""
+                        popup.vote(action)
+                    }
                 }
             }
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }

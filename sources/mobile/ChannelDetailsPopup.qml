@@ -24,6 +24,8 @@ Popup {
     property string feedback: ""
     property bool editing: false
     property bool confirmingLeave: false
+    property bool converting: false
+    property var conversionTeams: []
     function showDetails() {
         details = controller.channelDetails()
         if (!details.context) return
@@ -32,6 +34,8 @@ Popup {
         feedback = ""
         editing = false
         confirmingLeave = false
+        converting = false
+        conversionTeams = []
         topic.text = details.topic || ""
         open()
     }
@@ -49,6 +53,15 @@ Popup {
                 popup.feedback = qsTr("Connection lost.")
             }
         }
+        function onConversionTeamsReceived(context, request, rows, error) {
+            if (!popup.visible || context !== popup.details.context || request !== popup.request
+                || popup.operation !== "conversionTeams")
+                return
+            popup.operation = ""
+            popup.conversionTeams = rows
+            conversionTeam.currentIndex = rows.length ? 0 : -1
+            popup.feedback = error || (rows.length ? "" : qsTr("No common teams are available."))
+        }
         function onChannelActionFinished(context, request, success, error) {
             if (!popup.opened || context !== popup.details.context || request !== popup.request || !popup.operation.length) return
             const action = popup.operation
@@ -59,6 +72,10 @@ Popup {
             }
             popup.feedback = ""
             if (action === "leave") { popup.close(); return }
+            if (action === "convert") {
+                popup.converting = false
+                popup.conversionTeams = []
+            }
             popup.details = popup.controller.channelDetails()
             popup.editing = false
         }
@@ -139,6 +156,66 @@ Popup {
                 text: popup.details.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
                 onClicked: {
                     popup.controller.setChannelFavorite(popup.details.context, popup.beginOperation("favorite"), !popup.details.favorite)
+                }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.details.canConvert && !popup.converting
+                enabled: popup.controller.canSend && !popup.operation.length
+                text: qsTr("Convert to private channel")
+                onClicked: {
+                    popup.converting = true
+                    popup.conversionTeams = []
+                    conversionDisplay.text = ""
+                    conversionName.text = ""
+                    conversionName.edited = false
+                    popup.controller.requestConversionTeams(popup.details.context, popup.beginOperation("conversionTeams"))
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: popup.converting
+                enabled: !popup.operation.length && popup.controller.canSend
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Convert this group message into a private channel. The existing conversation and history are retained.")
+                    wrapMode: Text.Wrap
+                }
+                ComboBox {
+                    id: conversionTeam
+                    Layout.fillWidth: true
+                    model: popup.conversionTeams
+                    textRole: "label"
+                }
+                TextField {
+                    id: conversionDisplay
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Display name")
+                    onTextEdited: if (!conversionName.edited)
+                        conversionName.text = popup.controller.directory.generateName(text)
+                }
+                TextField {
+                    id: conversionName
+                    property bool edited: false
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("URL name")
+                    onTextEdited: edited = true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Button {
+                        text: qsTr("Cancel")
+                        onClicked: { popup.converting = false; popup.feedback = "" }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        text: qsTr("Convert")
+                        enabled: conversionTeam.currentIndex >= 0 && conversionDisplay.text.trim().length
+                            && popup.controller.directory.validName(conversionName.text)
+                        onClicked: popup.controller.convertCurrentGroup(popup.details.context,
+                            popup.beginOperation("convert"), String(popup.conversionTeams[conversionTeam.currentIndex].id),
+                            conversionName.text, conversionDisplay.text.trim())
+                    }
                 }
             }
             Button {
