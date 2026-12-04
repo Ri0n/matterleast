@@ -33,6 +33,16 @@ ApplicationWindow {
                                         && controller.channelId.length > 0
     readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
                                               && controller.collection.mode > 0
+    readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
+        && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
+    onChannelActionsVisibleChanged: {
+        if (!channelActionsVisible && channelActionsMenu && channelActionsMenu.visible)
+            channelActionsMenu.close()
+    }
+    onChatVisibleChanged: {
+        if (!chatVisible && conversationMenu && conversationMenu.visible)
+            conversationMenu.close()
+    }
     property var activeBackPopup: null
     readonly property bool notificationDestinationVisible: window.chatVisible && window.active
         && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
@@ -169,17 +179,65 @@ ApplicationWindow {
             }
             ToolButton {
                 id: conversationMenuButton
+                objectName: "headerActionsButton"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
-                visible: window.chatVisible
+                visible: window.chatVisible || window.channelActionsVisible
                 icon.source: "qrc:/sidebar-icons/burger_icon.svg"
                 icon.width: 24
                 icon.height: 24
                 icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Conversation actions")
-                onClicked: conversationMenu.open()
+                Accessible.name: window.chatVisible ? qsTr("Conversation actions") : qsTr("Channel actions")
+                onClicked: {
+                    if (window.chatVisible)
+                        conversationMenu.open()
+                    else if (window.channelActionsVisible)
+                        channelActionsMenu.open()
+                }
+                Menu {
+                    id: channelActionsMenu
+                    objectName: "channelActionsMenu"
+                    popupType: Popup.Item
+                    width: Math.min(280, window.width - 24)
+                    x: conversationMenuButton.width - width
+                    y: conversationMenuButton.height + 4
+                    padding: 6
+                    margins: 8
+                    background: Rectangle {
+                        radius: 12
+                        color: MobileTheme.surface
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onOpened: window.activeBackPopup = channelActionsMenu
+                    onClosed: if (window.activeBackPopup === channelActionsMenu) window.activeBackPopup = null
+                    component ChannelActionItem: MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    ChannelActionItem {
+                        objectName: "searchMessagesAction"
+                        text: qsTr("Search messages")
+                        onTriggered: if (window.channelActionsVisible) window.controller.openCollection(4)
+                    }
+                    ChannelActionItem {
+                        text: qsTr("New conversation")
+                        onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
+                    }
+                    ChannelActionItem {
+                        text: qsTr("Browse public channels")
+                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
+                    }
+                }
                 Menu {
                     id: conversationMenu
                     objectName: "conversationActionsMenu"
@@ -762,32 +820,9 @@ ApplicationWindow {
                 text: window.controller.status
                 wrapMode: Text.WordWrap
             }
-            Button {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                visible: window.controller.queueMode === 0
-                text: qsTr("Search messages")
-                onClicked: window.controller.openCollection(4)
-            }
-            Button {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                visible: window.controller.queueMode === 0
-                text: qsTr("New conversation")
-                onClicked: userPickerPopup.showConversations()
-            }
-            Button {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                visible: window.controller.queueMode === 0
-                text: qsTr("Browse public channels")
-                onClicked: directoryPopup.chooseTeam()
-            }
             TextField {
                 id: conversationSearch
+                objectName: "conversationSearch"
                 visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0

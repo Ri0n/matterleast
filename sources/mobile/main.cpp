@@ -409,6 +409,27 @@ int main(int argc, char** argv)
                     return;
                 }
                 controller.setQueueMode(0);
+                // Channel actions share the chat header's hamburger, while
+                // the conversation filter remains in the Channels page.
+                auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
+                auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
+                auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
+                auto* channelPage = loader->property("item").value<QObject*>();
+                auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
+                if (!headerActions || !headerActions->isVisible() || !channelMenu
+                    || channelMenu->property("count").toInt() != 3 || !searchAction || !filter || !filter->isVisible()
+                    || !QMetaObject::invokeMethod(searchAction, "triggered")
+                    || controller.collection()->property("mode").toInt() != 4
+                    || headerActions->isVisible()) {
+                    qWarning("Channel header menu smoke: missing actions, filter or search routing");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (!headerActions->isVisible()) {
+                    app.exit(1);
+                    return;
+                }
                 const auto editor = [&]() -> QQuickItem* {
                     // Loader disposes of the previous page via deferred deletion.
                     // Never inspect an editor from an inactive page.
