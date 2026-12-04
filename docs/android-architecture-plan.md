@@ -218,3 +218,9 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Channel information includes purpose, Markdown topic, edit topic, Favorites and confirmed leave; session/navigation/request generations prevent a delayed completion from completing a newer dialog action. Permission and membership remain server-owned.
 - Added Quick adapter integration cases to the existing loopback member-server tests for partial invitation failure/retry and denied join/create. Android APK and Quick smoke succeeded on 47df03db, Quick smoke on 9ed1cf23. Full desktop CI and new channel action revision still require verification; authenticated device acceptance is not claimed.
 - Remaining: richer channel/category administration (team join, custom categories, conversion/removal, user details), inline/embedded attachments, notification transport feasibility, Calls, complete LongList seek parity and final device/performance audit.
+
+### Inline attachments and foreground notification continuation
+
+- Shared Markdown file-path recognition, parsed inline image projection and local draft marker insertion/preview implemented. Authorized images render at their Markdown location, gallery keeps original media indices and no duplicate bottom tile. Local preview uses current draft ordinal/path/context and existing bounded raster decoder. Qt fragment formatting around complex tables/quotes and real-device memory/IME acceptance remain open.
+- Quick now composes the common AccountNotifications policy, with foreground banner delivery and exact session/view target validation. Background/push and native permission/delivery are not implemented; no persistent background service added.
+- Last verified full CI: ee630b35 (all jobs passed). Android APK and Quick smoke passed a681a988; Quick smoke passed f4b90f0e. New notification revision still requires CI and authenticated device acceptance.

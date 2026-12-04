@@ -28,6 +28,7 @@
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
+#include "notifications/AccountNotifications.h"
 #include "MobileMarkdown.h"
 #include "MobileImageLayout.h"
 #include <QTextDocument>
@@ -156,6 +157,22 @@ int main(int argc, char** argv)
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
+    Mattermost::AccountNotifications notifications(runtime.plugins(),
+        [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
+            return controller.notificationDestinationVisible(session, channel, root);
+        });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountConnected, &notifications,
+        [&notifications](Mattermost::Account* owner, Mattermost::Backend*) { if (owner) notifications.watch(*owner); });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::sessionRetirementRequested, &notifications,
+        [&notifications](Mattermost::Account*, Mattermost::Backend* session) { notifications.unwatch(session); });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountUnregistered, &notifications,
+        [&notifications](Mattermost::Backend* session) { notifications.unwatch(session); });
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
+        [&controller](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
+            controller.receiveNotification(title, body, target);
+        });
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::sessionCleared, &controller,
+        &Mattermost::MobileController::clearSessionNotification);
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &controller,
         [&controller](Qt::ApplicationState state) {
             controller.setApplicationActive(state == Qt::ApplicationActive);
@@ -253,6 +270,22 @@ int main(int argc, char** argv)
         auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
         if (!backShortcut)
             return 1;
+        // Notification presenter keeps only the latest foreground banner and
+        // rejects a delayed action from a replaced banner.
+        controller.setApplicationActive(true);
+        controller.receiveNotification(QStringLiteral("First"), QStringLiteral("<b>Plain</b>"), {});
+        const auto previousNotice = controller.notification().value("token").toString();
+        controller.receiveNotification(QStringLiteral("Second"), QStringLiteral("Message"), {});
+        const auto currentNotice = controller.notification().value("token").toString();
+        if (previousNotice.isEmpty() || previousNotice == currentNotice
+            || controller.notification().value("actionable").toBool()) return 1;
+        controller.dismissNotification(previousNotice);
+        if (controller.notification().value("token").toString() != currentNotice) return 1;
+        controller.setApplicationActive(false);
+        if (!controller.notification().isEmpty()) return 1;
+        controller.receiveNotification(QStringLiteral("Inactive"), QStringLiteral("Message"), {});
+        if (!controller.notification().isEmpty()) return 1;
+        controller.setApplicationActive(QGuiApplication::applicationState() == Qt::ApplicationActive);
         // A fresh profile must open the login form without manual navigation.
         if (controller.hasAccounts() || !window->property("loginVisible").toBool())
             return 1;

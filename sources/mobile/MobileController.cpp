@@ -110,6 +110,9 @@ MobileController::MobileController(AccountManager& manager)
             send(currentDraft().message, context);
     });
     _applicationActive = QGuiApplication::applicationState() == Qt::ApplicationActive;
+    _notificationTimer.setSingleShot(true);
+    _notificationTimer.setInterval(6000);
+    connect(&_notificationTimer, &QTimer::timeout, this, &MobileController::clearNotification);
     const auto openDiscovered = [this](const QString& account, const QString& channel) {
         // Copy signal arguments before clearing the picker, which owns their
         // originating account/source projection.
@@ -127,6 +130,7 @@ MobileController::MobileController(AccountManager& manager)
         qFatal("Cannot register mobile session retirement participant");
     connect(&_manager, &AccountManager::sessionRetirementRequested, this,
         [this](Account* account, Backend* backend) {
+            if (backend) clearSessionNotification(*backend);
             if (_account == account) {
                 cancelVoice();
                 resetReadCheckpoint();
@@ -532,6 +536,102 @@ bool MobileController::canSend() const
     return _channel && _account && _account->backend()
         && _account->state() == AccountConnectionState::Connected
         && !_manager.isRetiring(_account->backend());
+}
+
+bool MobileController::notificationDestinationVisible(const Backend& session, const QString& channel,
+                                                        const QString& root) const
+{
+    return _applicationActive && _notificationViewVisible && _account && _channel
+        && _account->backend() == &session && channelId() == channel && _rootId == root;
+}
+
+void MobileController::receiveNotification(const QString& title, const QString& body,
+                                           const NotificationTarget& target)
+{
+    // This is a foreground presentation adapter. Android background/push
+    // delivery is a separate capability, not an always-running socket.
+    if (!_applicationActive || !target.callId.isEmpty()) return;
+    QString accountLabel;
+    if (target.isValid()) {
+        const auto* session = qobject_cast<Backend*>(target.accountSession.data());
+        const auto* owner = _manager.accountForBackend(session);
+        if (!owner || owner->backend() != session || _manager.isRetiring(session)) return;
+        if (owner->record()) accountLabel = owner->record()->name;
+    } else if (target.accountSession || !target.postId.isEmpty() || !target.channelId.isEmpty()) {
+        return;
+    }
+    _notificationTarget = target;
+    _notification = {{"token", QString::number(++_notificationSerial)}, {"title", title.left(240)},
+        {"body", QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false)},
+        {"account", accountLabel}, {"actionable", target.isValid()}};
+    _notificationTimer.start();
+    emit notificationChanged();
+}
+
+void MobileController::clearNotification()
+{
+    _notificationTimer.stop();
+    _notificationTarget = {};
+    if (_notification.isEmpty()) return;
+    _notification.clear();
+    emit notificationChanged();
+}
+
+void MobileController::clearSessionNotification(const QObject& session)
+{
+    if (_notificationTarget.accountSession.data() == &session) clearNotification();
+}
+
+void MobileController::dismissNotification(const QString& token)
+{
+    if (_notification.value(QStringLiteral("token")).toString() == token)
+        clearNotification();
+}
+
+void MobileController::activateNotification(const QString& token)
+{
+    if (!_applicationActive || token.isEmpty()
+        || _notification.value(QStringLiteral("token")).toString() != token)
+        return;
+    const auto target = _notificationTarget;
+    clearNotification();
+    auto* session = qobject_cast<Backend*>(target.accountSession.data());
+    auto* owner = _manager.accountForBackend(session);
+    if (!target.isValid() || !owner || owner->backend() != session || _manager.isRetiring(session))
+        return;
+    const auto ownerId = owner->id();
+    // Hidden accounts of the active profile can notify. An explicit tap may
+    // enter a view containing that account, but never change to a different
+    // connection profile or route a post ID to a replacement Backend.
+    QString profileId, viewId;
+    for (const auto& view : _manager.layout().views) {
+        if (view.id == _manager.activeViewId()) {
+            profileId = view.profileId;
+            if (view.accountIds.contains(ownerId)) viewId = view.id;
+            break;
+        }
+    }
+    if (viewId.isEmpty() && !profileId.isEmpty()) {
+        for (const auto& view : _manager.layout().views) {
+            if (view.profileId == profileId && view.accountIds.contains(ownerId)) {
+                viewId = view.id;
+                break;
+            }
+        }
+    }
+    if (viewId.isEmpty()) return;
+    const QPointer<Backend> guard(session);
+    openWorkspace(viewId, ownerId);
+    if (!guard || _account != owner || owner->backend() != guard.data()
+        || !_account->posts().online() || _manager.isRetiring(guard.data()))
+        return;
+    cancelReferenceNavigation();
+    cancelQueueNavigation();
+    _collectionTarget.clear();
+    _collectionDraftRoot.clear();
+    _collectionRecoveredKey.clear();
+    _referenceTarget = target.postId;
+    _account->navigation().openPost(target.postId);
 }
 
 void MobileController::setStatus(const QString& status, bool busy)
@@ -1132,6 +1232,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
 void MobileController::checkpointForSuspend()
 {
     _applicationActive = false;
+    clearNotification();
     // Persist the last legitimate reading position and ordinary draft.
     // Recovered drafts are local-only; this never opens or reads a post.
     _readCheckpointTimer.stop();

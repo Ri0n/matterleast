@@ -13,6 +13,7 @@
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
 #include "backend/PostCreateService.h"
+#include "notifications/NotificationTarget.h"
 
 #include "MobileTimelineModel.h"
 #include "MobileCollectionModel.h"
@@ -58,6 +59,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
@@ -76,6 +78,13 @@ public:
     void saveViewportBookmark();
     void setApplicationActive(bool active);
     void checkpointForSuspend();
+    bool notificationDestinationVisible(const Backend& session, const QString& channel, const QString& root) const;
+    void receiveNotification(const QString& title, const QString& body, const NotificationTarget& target);
+    void clearSessionNotification(const QObject& session);
+    QVariantMap notification() const { return _notification; }
+    Q_INVOKABLE void setNotificationViewVisible(bool visible) { _notificationViewVisible = visible; }
+    Q_INVOKABLE void dismissNotification(const QString& token);
+    Q_INVOKABLE void activateNotification(const QString& token);
     Q_INVOKABLE void cancelViewportRestore();
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
@@ -189,6 +198,7 @@ signals:
     void channelChanged();
     void channelsChanged();
     void statusChanged();
+    void notificationChanged();
     void loginSucceeded();
     void draftChanged();
     void composerCompletionsChanged();
@@ -206,6 +216,7 @@ signals:
 
 private:
     void setStatus(const QString& status, bool busy = false);
+    void clearNotification();
     void bindAccount(Account* account);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
@@ -304,6 +315,11 @@ private:
     bool _busy = false;
     bool _channelsScheduled = false;
     bool _applicationActive = false;
+    bool _notificationViewVisible = false;
+    QVariantMap _notification;
+    NotificationTarget _notificationTarget;
+    QTimer _notificationTimer;
+    quint64 _notificationSerial = 0;
 };
 
 } // namespace Mattermost

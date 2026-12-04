@@ -34,6 +34,9 @@ ApplicationWindow {
     readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
                                               && controller.collection.mode > 0
     property var activeBackPopup: null
+    readonly property bool notificationDestinationVisible: window.chatVisible && window.active
+        && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
+    onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
         if (Qt.inputMethod.visible) {
             Qt.inputMethod.hide()
@@ -356,6 +359,67 @@ ApplicationWindow {
                        : window.collectionVisible ? collectionPage
                        : window.controller.accountId.length > 0 ? channelPage
                        : accountsPage
+    }
+
+    Rectangle {
+        id: notice
+        readonly property var data: window.controller.notification
+        anchors.top: mobileHeader.bottom
+        anchors.topMargin: 6
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 8
+        z: 20
+        radius: 10
+        color: MobileTheme.surface
+        border.color: MobileTheme.divider
+        height: noticeContent.implicitHeight + 16
+        visible: !!data.token && window.catalogReady && !window.loginVisible && window.active
+            && window.activeBackPopup === null
+        RowLayout {
+            id: noticeContent
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 3
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.data.account || "")
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    color: MobileTheme.secondaryText
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.data.title || "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.bold: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.data.body || "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                TapHandler {
+                    enabled: !!notice.data.actionable
+                    onTapped: window.controller.activateNotification(String(notice.data.token))
+                }
+            }
+            ToolButton {
+                text: "×"
+                Accessible.name: qsTr("Dismiss notification")
+                onClicked: window.controller.dismissNotification(String(notice.data.token))
+            }
+        }
     }
 
     Component {
