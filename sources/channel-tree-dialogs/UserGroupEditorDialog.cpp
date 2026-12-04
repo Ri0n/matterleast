@@ -27,7 +27,7 @@ UserGroupEditorDialog::UserGroupEditorDialog(UserGroupsModel& source, QWidget* p
     buildUi();
     if (!model.newGroup()) {
         const auto group = model.group();
-        displayNameEdit->setText(group.value("label").toString());
+        displayNameEdit->setText(group.value("displayName").toString());
         mentionEdit->setText(QStringLiteral("@") + group.value("name").toString());
         mentionEditedManually = true;
     }

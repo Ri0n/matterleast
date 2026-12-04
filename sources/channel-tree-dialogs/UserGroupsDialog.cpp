@@ -89,7 +89,7 @@ void UserGroupsDialog::refresh()
 {
     if (model.editing())
         return;
-    const auto* selected = table->item(table->currentRow(), 0);
+    const auto* selected = table->currentRow() < 0 ? nullptr : table->item(table->currentRow(), 0);
     const auto selectedId = selected ? selected->data(Qt::UserRole).toString() : QString();
     const auto rows = model.groups();
     const QSignalBlocker block(table);

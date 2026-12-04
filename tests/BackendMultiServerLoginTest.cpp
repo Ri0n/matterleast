@@ -24,6 +24,7 @@
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
 #include "backend/MentionGroupService.h"
+#include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
 #include "backend/ServerDialogSubmission.h"
 #include "backend/AccountManager.h"
@@ -346,6 +347,80 @@ private slots:
         QTRY_VERIFY(server.directPreferenceWrites.size() >= writes + 2);
         QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
         QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+    }
+
+    void sharedUserGroupModelOwnsStagedEditing()
+    {
+        FakeMattermostServer server("shared-group-user");
+        server.groupMemberFixture = true;
+        server.groupMutationFixture = true;
+        server.groupDirectoryRows = QJsonArray{
+            QJsonObject{{"id", "group"}, {"name", "group"}, {"display_name", "Custom"}, {"source", "custom"}},
+            QJsonObject{{"id", "ldap"}, {"name", "ldap"}, {"display_name", "Directory"}, {"source", "ldap"}}};
+        server.groupMemberRows = {QJsonArray{QJsonObject{{"id", "keep"}, {"username", "keep"}},
+                                           QJsonObject{{"id", "remove"}, {"username", "remove"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("shared-group-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("shared-group-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        UserGroupsModel model;
+        QSignalSpy saved(&model, &UserGroupsModel::saved);
+        model.open(fixture.account);
+        QVERIFY(model.active());
+        QTRY_VERIFY(!model.busy());
+        QCOMPARE(model.groups().size(), 2);
+
+        server.rejectedGroupMemberPage = 0;
+        QVERIFY(model.openGroup(QStringLiteral("group")));
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(!model.membersReady());
+        QVERIFY(!model.canEdit());
+        QVERIFY(!model.error().isEmpty());
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QVERIFY(server.groupMutationRequests.isEmpty());
+
+        server.rejectedGroupMemberPage = -1;
+        model.loadMembers();
+        QTRY_VERIFY(model.membersReady());
+        QVERIFY(model.canEdit());
+        QCOMPARE(model.members().size(), 2);
+        model.toggleMember(QStringLiteral("unknown"));
+        QCOMPARE(model.members().size(), 2);
+        model.toggleMember(QStringLiteral("remove"));
+        QCOMPARE(model.members().size(), 1);
+        // Local staging alone must never mutate server membership.
+        QVERIFY(server.groupMutationRequests.isEmpty());
+
+        server.rejectGroupRemoval = true;
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(model.editing());
+        QCOMPARE(saved.size(), 0);
+        QCOMPARE(model.members().size(), 1);
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+
+        server.rejectGroupRemoval = false;
+        server.groupMutationRequests.clear();
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QTRY_COMPARE(saved.size(), 1);
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(!model.editing());
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+
+        QVERIFY(model.openGroup(QStringLiteral("ldap")));
+        QTRY_VERIFY(model.membersReady());
+        QVERIFY(!model.canEdit());
+        const auto count = model.members().size();
+        model.toggleMember(QStringLiteral("keep"));
+        QCOMPARE(model.members().size(), count);
+        model.back();
+        model.clear();
+        QVERIFY(!model.active());
+        QVERIFY(!model.editing());
+        QVERIFY(model.groups().isEmpty());
+        QVERIFY(!model.createGroup());
     }
 
     void groupEditRetriesOnlyUnconfirmedMembershipChanges()

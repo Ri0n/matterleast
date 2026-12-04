@@ -257,6 +257,8 @@ public:
                         }}).toJson(QJsonDocument::Compact);
                         if (!secondPage)
                             ++pageZeroResponses;
+                    } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/groups?q=")) {
+                        body = QJsonDocument(groupDirectoryRows).toJson(QJsonDocument::Compact);
                     } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/users?in_group=")) {
                         const int page = requestLine.mid(requestLine.indexOf("&page=") + 6).split('&').first().toInt();
                         groupMemberPages.append(page);
@@ -448,6 +450,7 @@ public:
     int rejectedGroupMemberPage = -1;
     QList<int> groupMemberPages;
     QList<QJsonArray> groupMemberRows;
+    QJsonArray groupDirectoryRows;
     bool groupMutationFixture = false;
     bool rejectGroupRemoval = false;
     QList<QByteArray> groupMutationRequests;

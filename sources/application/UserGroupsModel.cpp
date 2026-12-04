@@ -13,7 +13,7 @@ namespace Mattermost {
 namespace {
 QVariantMap groupRow(const MentionGroup& group)
 {
-    return {{"id", group.id}, {"name", group.name},
+    return {{"id", group.id}, {"name", group.name}, {"displayName", group.displayName},
             {"label", group.displayName.isEmpty() ? group.name : group.displayName},
             {"count", group.memberCount}, {"editable", group.isCustom() && !group.isArchived()},
             {"archived", group.isArchived()}};
@@ -120,6 +120,7 @@ void UserGroupsModel::open(Account& owner)
     connect(&owner, &Account::retainedDataClearing, this, &UserGroupsModel::clear);
     connect(&owner, &QObject::destroyed, this, &UserGroupsModel::clear);
     connect(_session.data(), &QObject::destroyed, this, &UserGroupsModel::clear);
+    connect(_session.data(), &Backend::sessionEnding, this, &UserGroupsModel::clear);
     searchGroups({});
 }
 
