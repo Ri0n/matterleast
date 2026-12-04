@@ -2631,27 +2631,21 @@ bool MobileController::send(const QString& message, const QString& context)
 {
     if (!canSend() || _importThread || voiceBusy() || context != composerContext())
         return false;
-    const auto entry = currentDraft();
-    if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())
-        return false;
+    auto entry = currentDraft();
+    entry.message = message;
     QList<PendingAttachment> attachments;
-    for (const auto& path : entry.attachmentPaths) {
-        const QFileInfo info(path);
-        if (!info.isFile() || !info.isReadable()) {
-            setStatus(tr("Attachment is no longer readable. Draft retained."));
-            return false;
-        }
+    for (const auto& path : entry.attachmentPaths)
         attachments.append(PendingAttachment{{}, path, {}});
-    }
     auto& outbox = _account->outbox();
-    if (outbox.enqueueMessage(*_channel, message, attachments, _rootId,
-            entry.replyToPostId, outbox.newPendingPostId(),
-            _rootId.isEmpty() ? _composerPriority.metadata() : QJsonObject{}).isEmpty()) {
-        setStatus(tr("Message could not be queued. Draft retained."));
+    const auto submitted = _draftSession.submit(outbox, *_channel, entry, attachments,
+        outbox.newPendingPostId(), _composerPriority.metadata());
+    if (!submitted.accepted()) {
+        setStatus(submitted.error);
         return false;
     }
+    if (context != composerContext())
+        return true;
     resetComposerPriority();
-    _draftSession.discard();
     if (entry.isRecovered()) {
         finishRecoveredDraft(context);
     } else {

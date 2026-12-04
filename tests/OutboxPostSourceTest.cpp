@@ -203,6 +203,55 @@ private slots:
         QVERIFY(!session.update(entry));
     }
 
+    void sharedComposerSubmissionConsumesOnlyAcceptedDraft()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{{"id", "composer-submit-test-user"},
+            {"username", "draft-test"}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        ComposerDraftSession session;
+        session.bind(drafts, channel.id, {});
+        auto entry = session.snapshot();
+        entry.message = QStringLiteral("ordinary");
+        QVERIFY(session.update(entry));
+        drafts.updateDraft(channel.id, QStringLiteral("thread"), QStringLiteral("thread draft"), {});
+        // Offline or failed admission must preserve the draft.
+        QVERIFY(!session.submit(outbox, channel, entry, {}, QStringLiteral("offline")).accepted());
+        QCOMPARE(session.snapshot().message, entry.message);
+        outbox.setBackend(&backend);
+        const auto id = outbox.newPendingPostId();
+        QVERIFY(!id.isEmpty());
+        auto other = entry;
+        other.rootId = QStringLiteral("thread");
+        QVERIFY(!session.submit(outbox, channel, other, {}, id).accepted());
+        DraftService unrelated(backend.getStorage());
+        PendingPostService wrongOutbox(backend.getStorage(), unrelated);
+        QVERIFY(!session.submit(wrongOutbox, channel, entry, {}, id).accepted());
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(!session.submit(outbox, channel, entry,
+            {{QString(), directory.filePath(QStringLiteral("missing")), QString()}}, id).accepted());
+        QCOMPARE(session.snapshot().message, entry.message);
+        QVERIFY(!outbox.pendingPost(id));
+        const auto metadata = PostPriority{QStringLiteral("urgent"), true, false}.metadata();
+        const auto result = session.submit(outbox, channel, entry, {}, id, metadata);
+        QCOMPARE(result.pendingId, id);
+        QVERIFY(result.error.isEmpty());
+        QVERIFY(session.snapshot().message.isEmpty());
+        const auto* pending = outbox.pendingPost(id);
+        QVERIFY(pending);
+        QCOMPARE(pending->wireMessage, entry.message);
+        QCOMPARE(pending->metadata, metadata);
+        DraftEntry thread;
+        QVERIFY(drafts.findDraft(channel.id, QStringLiteral("thread"), thread));
+        QCOMPARE(thread.message, QStringLiteral("thread draft"));
+        QVERIFY(outbox.cancel(id));
+        drafts.removeDraft(channel.id, QStringLiteral("thread"));
+    }
+
     void priorityMetadataIsCanonical()
     {
         QVERIFY(PostPriority{}.metadata().isEmpty());

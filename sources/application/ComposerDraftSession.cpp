@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "ComposerDraftSession.h"
+#include <QFileInfo>
 #include <QScopedValueRollback>
+#include "backend/PendingPostService.h"
+#include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
 
@@ -109,6 +112,45 @@ void ComposerDraftSession::discard()
         _drafts->removeDraftByKey(entry.key());
     else
         _drafts->removeDraft(_channel, _root);
+}
+
+ComposerDraftSession::Submission ComposerDraftSession::submit(
+    PendingPostService& outbox, BackendChannel& channel, const DraftEntry& entry,
+    const QList<PendingAttachment>& attachments, const QString& pendingId,
+    const QJsonObject& metadata)
+{
+    if (!matches(entry) || !outbox.ownsDrafts(*_drafts) || channel.id != entry.channelId)
+        return {{}, QObject::tr("The composer destination has changed.")};
+    if (entry.message.trimmed().isEmpty() && attachments.isEmpty())
+        return {{}, QObject::tr("Enter a message or attach a file.")};
+    for (const auto& attachment : attachments) {
+        // Desktop can supply a pre-staged upload or an already uploaded ID.
+        // Do not require a local file again once that ownership exists.
+        if (attachment.uploadId.isEmpty() && attachment.fileId.isEmpty()) {
+            const QFileInfo info(attachment.path);
+            if (!info.isFile() || !info.isReadable())
+                return {{}, QObject::tr("Attachment is no longer readable. Draft retained.")};
+        }
+    }
+
+    const QPointer<DraftService> drafts(_drafts);
+    const auto previous = snapshot();
+    const QScopedValueRollback<bool> updating(_updating, true);
+    const auto id = outbox.enqueueMessage(channel, entry.message, attachments, entry.rootId,
+        entry.replyToPostId, pendingId, entry.rootId.isEmpty() ? metadata : QJsonObject{});
+    if (id.isEmpty())
+        return {{}, QObject::tr("Message could not be queued. Draft retained.")};
+
+    // postAdded is synchronous. Do not remove a different draft if a listener
+    // changed the active conversation or updated the selected draft.
+    if (drafts && _drafts == drafts && matches(entry)) {
+        const auto current = snapshot();
+        if (current.updateAt == previous.updateAt && current.message == previous.message
+            && current.replyToPostId == previous.replyToPostId
+            && current.attachmentPaths == previous.attachmentPaths)
+            discard();
+    }
+    return {id, {}};
 }
 
 } // namespace Mattermost

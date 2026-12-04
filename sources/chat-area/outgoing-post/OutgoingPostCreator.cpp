@@ -254,10 +254,8 @@ private:
 struct OutgoingPostData {
 	const BackendPost* postToEdit = nullptr;
 	std::unique_ptr<BackendNewPollData> pollData;
-	QString message;
-	QString replyToPostId;
+    DraftEntry draft;
 	QString pendingPostId;
-    QString rootId;
     QJsonObject metadata;
     QList<PendingAttachment> attachments;
     // Freeze the wire fallback when the edit is submitted, not on retry.
@@ -753,14 +751,14 @@ void OutgoingPostCreator::sendPostButtonAction()
     }
 
 	outgoingPostData = std::make_unique<OutgoingPostData>();
-	outgoingPostData->message = message;
+    outgoingPostData->draft = draftSession.snapshot();
+    outgoingPostData->draft.message = message;
 	outgoingPostData->postToEdit = postToEdit;
-    outgoingPostData->rootId = root_id;
     if (outgoingPostData->postToEdit) {
         outgoingPostData->editWireMessage =
             QuotedReplyFormat::fallbackPrefix(postToEdit->message) + message;
     } else {
-        outgoingPostData->replyToPostId = replyToPostId;
+        outgoingPostData->draft.replyToPostId = replyToPostId;
         if (root_id.isEmpty())
             outgoingPostData->metadata = currentPostMetadata();
         outgoingPostData->pendingPostId = outbox_ ? outbox_->newPendingPostId() : QString();
@@ -890,18 +888,20 @@ void OutgoingPostCreator::sendPost()
                     guard->failSend();
             });
     } else {
-        const QString pendingPostId = outbox_ ? outbox_->enqueueMessage(
-            *channel, outgoingPostData->message, outgoingPostData->attachments,
-            outgoingPostData->rootId, outgoingPostData->replyToPostId,
-            outgoingPostData->pendingPostId, outgoingPostData->metadata) : QString();
-        if (pendingPostId.isEmpty()) {
+        if (!outbox_) {
             failSend();
             return;
         }
+        const auto submitted = draftSession.submit(*outbox_, *channel, outgoingPostData->draft,
+            outgoingPostData->attachments, outgoingPostData->pendingPostId, outgoingPostData->metadata);
+        if (!submitted.accepted()) {
+            failSend(submitted.error);
+            return;
+        }
         // The durable outbox owns upload/retry/correlation after admission.
-        if (outgoingPostData->rootId.isEmpty())
+        if (outgoingPostData->draft.rootId.isEmpty())
             resetMessagePriority();
-        finishSend(pendingPostId);
+        finishSend(submitted.pendingId);
     }
 }
 
@@ -960,8 +960,13 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	editResidencyLease.reset();
 	sendFailed = false;
 
-    if (!wasEdit && draftSession.active() && channel) {
+    if (wasPoll && draftSession.active() && channel) {
         discardPersistentDraft();
+    } else if (!wasEdit) {
+        // Ordinary messages consumed their exact draft during outbox admission.
+        if (draftSaveTimer)
+            draftSaveTimer->stop();
+        draftSession.selectOrdinary();
     }
 
     suppressDraftPersistence = true;
