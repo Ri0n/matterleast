@@ -107,9 +107,9 @@ public:
     Q_INVOKABLE void toggleChannelMuted();
     Q_INVOKABLE void copyChannelReference();
     Q_INVOKABLE QVariantMap channelDetails() const;
-    Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& topic);
-    Q_INVOKABLE void setChannelFavorite(const QString& context, bool favorite);
-    Q_INVOKABLE void leaveCurrentChannel(const QString& context);
+    Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
+    Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
+    Q_INVOKABLE void leaveCurrentChannel(const QString& context, const QString& request);
     bool threadFollowing() const { return _threadFollowing; }
     bool canToggleThreadFollowing() const;
     Q_INVOKABLE void toggleThreadFollowing();
@@ -196,7 +196,7 @@ signals:
     void typingChanged();
     void queueChanged();
     void threadFollowChanged();
-    void channelActionFinished(const QString& context, bool success, const QString& error);
+    void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
     void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);

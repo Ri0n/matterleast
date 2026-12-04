@@ -308,45 +308,52 @@ QVariantMap MobileController::channelDetails() const
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
 }
 
-void MobileController::saveChannelTopic(const QString& context, const QString& topic)
+void MobileController::saveChannelTopic(const QString& context, const QString& request, const QString& topic)
 {
-    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) return;
+    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) {
+        emit channelActionFinished(context, request, false, tr("Conversation is no longer available."));
+        return;
+    }
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
-    session->editChannelHeader(*_channel, topic, [guard, session, context](bool success, const QString& error) {
+    session->editChannelHeader(*_channel, topic, [guard, session, context, request](bool success, const QString& error) {
         if (guard && session && guard->_account && guard->_account->backend() == session.data()
             && guard->postActionContext() == context)
-            emit guard->channelActionFinished(context, success, error);
+            emit guard->channelActionFinished(context, request, success, error);
     });
 }
 
-void MobileController::setChannelFavorite(const QString& context, bool favorite)
+void MobileController::setChannelFavorite(const QString& context, const QString& request, bool favorite)
 {
-    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) return;
     const auto team = favoriteTeamContext();
-    if (team.isEmpty()) return;
+    if (context != postActionContext() || !canSend() || !_rootId.isEmpty() || team.isEmpty()) {
+        emit channelActionFinished(context, request, false, tr("Favorites are unavailable in this team."));
+        return;
+    }
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     _account->conversations().setChannelFavorite(team, channelId(), favorite,
-        [guard, session, context](bool success) {
+        [guard, session, context, request](bool success) {
             if (guard && session && guard->_account && guard->_account->backend() == session.data()
                 && guard->postActionContext() == context)
-                emit guard->channelActionFinished(context, success, success ? QString() : guard->tr("Could not update Favorites."));
+                emit guard->channelActionFinished(context, request, success, success ? QString() : guard->tr("Could not update Favorites."));
         });
 }
 
-void MobileController::leaveCurrentChannel(const QString& context)
+void MobileController::leaveCurrentChannel(const QString& context, const QString& request)
 {
     if (context != postActionContext() || !canSend() || !_rootId.isEmpty()
         || !_channel->team || (_channel->type != BackendChannel::publicChannel
-                                && _channel->type != BackendChannel::privateChannel))
+                                && _channel->type != BackendChannel::privateChannel)) {
+        emit channelActionFinished(context, request, false, tr("Conversation is no longer available."));
         return;
+    }
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
-    session->leaveChannel(*_channel, [guard, session, context](bool success, const QString& error) {
+    session->leaveChannel(*_channel, [guard, session, context, request](bool success, const QString& error) {
         if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
             || guard->postActionContext() != context) return;
-        emit guard->channelActionFinished(context, success, error);
+        emit guard->channelActionFinished(context, request, success, error);
         if (success && guard->postActionContext() == context) {
             // Close the current presentation after the confirmed response;
             // the common WebSocket/catalog reconciliation owns membership.

@@ -14,6 +14,13 @@ Popup {
     padding: 12
     property var details: ({})
     property string operation: ""
+    property int requestSerial: 0
+    property string request: ""
+    function beginOperation(action) {
+        operation = action
+        request = String(++requestSerial)
+        return request
+    }
     property string feedback: ""
     property bool editing: false
     property bool confirmingLeave: false
@@ -21,6 +28,7 @@ Popup {
         details = controller.channelDetails()
         if (!details.context) return
         operation = ""
+        request = ""
         feedback = ""
         editing = false
         confirmingLeave = false
@@ -41,8 +49,8 @@ Popup {
                 popup.feedback = qsTr("Connection lost.")
             }
         }
-        function onChannelActionFinished(context, success, error) {
-            if (!popup.opened || context !== popup.details.context || !popup.operation.length) return
+        function onChannelActionFinished(context, request, success, error) {
+            if (!popup.opened || context !== popup.details.context || request !== popup.request || !popup.operation.length) return
             const action = popup.operation
             popup.operation = ""
             if (!success) {
@@ -119,8 +127,7 @@ Popup {
                     enabled: popup.controller.canSend && !popup.operation.length
                     text: qsTr("Save")
                     onClicked: {
-                        popup.operation = "topic"
-                        popup.controller.saveChannelTopic(popup.details.context, topic.text)
+                        popup.controller.saveChannelTopic(popup.details.context, popup.beginOperation("topic"), topic.text)
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -131,8 +138,7 @@ Popup {
                 enabled: popup.controller.canSend && !popup.operation.length
                 text: popup.details.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
                 onClicked: {
-                    popup.operation = "favorite"
-                    popup.controller.setChannelFavorite(popup.details.context, !popup.details.favorite)
+                    popup.controller.setChannelFavorite(popup.details.context, popup.beginOperation("favorite"), !popup.details.favorite)
                 }
             }
             Button {
@@ -159,8 +165,7 @@ Popup {
                     text: qsTr("Leave")
                     enabled: popup.controller.canSend && !popup.operation.length
                     onClicked: {
-                        popup.operation = "leave"
-                        popup.controller.leaveCurrentChannel(popup.details.context)
+                        popup.controller.leaveCurrentChannel(popup.details.context, popup.beginOperation("leave"))
                     }
                 }
             }
