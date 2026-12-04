@@ -58,12 +58,14 @@ QVariantMap UserGroupsModel::group() const { return groupRow(_group); }
 
 QVariantList UserGroupsModel::members() const
 {
-    QVariantList rows;
-    for (const auto& member : _members)
-        rows.append(memberRow(member));
-    std::sort(rows.begin(), rows.end(), [](const QVariant& a, const QVariant& b) {
-        return a.toMap().value("label").toString().compare(b.toMap().value("label").toString(), Qt::CaseInsensitive) < 0;
+    auto members = _members.values();
+    std::sort(members.begin(), members.end(), [](const auto& a, const auto& b) {
+        return (a.displayName.isEmpty() ? a.username : a.displayName)
+            .compare(b.displayName.isEmpty() ? b.username : b.displayName, Qt::CaseInsensitive) < 0;
     });
+    QVariantList rows;
+    for (const auto& member : members)
+        rows.append(memberRow(member));
     return rows;
 }
 
@@ -201,6 +203,8 @@ void UserGroupsModel::loadMembers()
     _error.clear();
     const QPointer<UserGroupsModel> guard(this);
     emit changed();
+    if (!guard || !guard->active() || guard->_generation != generation)
+        return;
     MentionGroupService::instance(*_session).retrieveMembers(_group.id,
         [guard, generation](QVector<MentionGroupMember> rows) {
             if (!guard || !guard->active() || guard->_generation != generation)
@@ -295,8 +299,10 @@ void UserGroupsModel::save(const QString& name, const QString& mention)
     ++_userGeneration;
     _userTimer.stop();
     _saving = true;
-    emit changed();
     const QPointer<UserGroupsModel> guard(this);
+    emit changed();
+    if (!guard || !guard->active() || guard->_generation != generation)
+        return;
     auto& service = MentionGroupService::instance(*_session);
     const auto display = name.trimmed(), canonical = canonicalGroupMention(mention);
     if (newGroup()) {
@@ -323,8 +329,10 @@ void UserGroupsModel::finishSave(MentionGroupMutationResult result)
 {
     _saving = false;
     if (result.ok) {
+        const QPointer<UserGroupsModel> guard(this);
         back();
-        emit saved();
+        if (guard)
+            emit saved();
         return;
     }
     _error = result.errorMessage.isEmpty() ? tr("Mattermost rejected the group update.") : result.errorMessage;
