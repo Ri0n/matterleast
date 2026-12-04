@@ -15,6 +15,9 @@
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
 #include "backend/PostPriority.h"
+#include "backend/PostCreateService.h"
+#include "backend/types/BackendFile.h"
+#include "chat-area/QuotedReplyFormat.h"
 #include "backend/DraftService.h"
 #include "application/ComposerDraftSession.h"
 #include "backend/PostProps.h"
@@ -250,6 +253,29 @@ private slots:
         QCOMPARE(thread.message, QStringLiteral("thread draft"));
         QVERIFY(outbox.cancel(id));
         drafts.removeDraft(channel.id, QStringLiteral("thread"));
+    }
+
+    void sharedEditSnapshotRetainsQuoteAndOriginalFiles()
+    {
+        Backend backend;
+        BackendChannel channel(backend.getStorage(), channelJson());
+        auto json = postJson(QStringLiteral("edit-target"), 1000);
+        const auto prefix = QuotedReplyFormat::buildFallback(QStringLiteral("quoted"),
+            QStringLiteral("Alice"), QStringLiteral("Original"), false);
+        json.insert("message", prefix + QStringLiteral("old text"));
+        auto* post = channel.addPost(json);
+        QVERIFY(post);
+        post->files.emplace_back(QJsonObject{{"id", "first-file"}});
+        post->files.emplace_back(QJsonObject{{"id", "second-file"}});
+        auto request = PostCreateService::captureEdit(*post, QStringLiteral("new text"));
+        QCOMPARE(request.postId, post->id);
+        QCOMPARE(request.wireMessage, prefix + QStringLiteral("new text"));
+        QCOMPARE(request.fileIds, (QList<QString>{QStringLiteral("first-file"), QStringLiteral("second-file")}));
+        // A later authoritative update must not alter an in-flight edit.
+        post->message = QStringLiteral("changed by server");
+        post->files.clear();
+        QCOMPARE(request.wireMessage, prefix + QStringLiteral("new text"));
+        QCOMPARE(request.fileIds.size(), 2);
     }
 
     void priorityMetadataIsCanonical()

@@ -76,6 +76,17 @@ public:
                   const QList<QString>& attachments,
                   PostCallback callback = {});
 
+    // Freeze the edit body and original attachment IDs before asynchronous
+    // uploads or retries. Frontends that edit files replace fileIds with the
+    // resolved editor selection; text-only edits keep the original IDs.
+    struct EditRequest {
+        QString postId;
+        QString wireMessage;
+        QList<QString> fileIds;
+    };
+    static EditRequest captureEdit(const BackendPost& post, const QString& editorText);
+    void editPost(const EditRequest& request, PostCallback callback = {});
+
     // Editor text excludes the interoperability fallback; preserve the
     // existing quoted prefix when saving an edit.
     void editPost(const BackendPost& post, const QString& message,

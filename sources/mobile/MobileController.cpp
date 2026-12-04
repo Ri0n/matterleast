@@ -3160,13 +3160,9 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     } else if (action == QLatin1String("delete") && post->isOwnPost()) {
         backend->deletePost(key);
     } else if (action == QLatin1String("edit") && post->isOwnPost() && !value.trimmed().isEmpty()) {
-        // Reuse the same service as the desktop composer. It preserves a
-        // quoted fallback; pass all existing attachment IDs, never drop files.
-        QList<QString> fileIds;
-        for (const auto& file : post->files)
-            if (!file.id.isEmpty()) fileIds.append(file.id);
+        const auto request = PostCreateService::captureEdit(*post, value);
         const QPointer<MobileController> guard(this);
-        backend->postCreator().editPost(*post, value, fileIds,
+        backend->postCreator().editPost(request,
             [guard, key, context](BackendPost* result) {
                 if (guard && guard->postActionContext() == context)
                     emit guard->postEditFinished(key, context, result != nullptr);

@@ -258,8 +258,7 @@ struct OutgoingPostData {
 	QString pendingPostId;
     QJsonObject metadata;
     QList<PendingAttachment> attachments;
-    // Freeze the wire fallback when the edit is submitted, not on retry.
-    QString editWireMessage;
+    PostCreateService::EditRequest edit;
 };
 
 OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
@@ -695,7 +694,7 @@ void OutgoingPostCreator::sendPostButtonAction()
 	}
 
 	const QString message = toPlainText();
-	if (message.isEmpty() && !attachmentList) {
+	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
 		return;
 	}
 
@@ -755,8 +754,7 @@ void OutgoingPostCreator::sendPostButtonAction()
     outgoingPostData->draft.message = message;
 	outgoingPostData->postToEdit = postToEdit;
     if (outgoingPostData->postToEdit) {
-        outgoingPostData->editWireMessage =
-            QuotedReplyFormat::fallbackPrefix(postToEdit->message) + message;
+        outgoingPostData->edit = PostCreateService::captureEdit(*postToEdit, message);
     } else {
         outgoingPostData->draft.replyToPostId = replyToPostId;
         if (root_id.isEmpty())
@@ -865,11 +863,11 @@ void OutgoingPostCreator::sendPost()
     QPointer<OutgoingPostCreator> guard(this);
     const auto generation = sessionGeneration_;
     if (outgoingPostData->postToEdit) {
-        QList<QString> fileIds;
+        auto& request = outgoingPostData->edit;
+        request.fileIds.clear();
         for (const auto& attachment : outgoingPostData->attachments)
-            fileIds.push_back(attachment.fileId);
-        backend->postCreator().editPost(outgoingPostData->postToEdit->id,
-            outgoingPostData->editWireMessage, fileIds, [guard, generation](BackendPost* post) {
+            request.fileIds.push_back(attachment.fileId);
+        backend->postCreator().editPost(request, [guard, generation](BackendPost* post) {
                 if (!guard || guard->sessionGeneration_ != generation)
                     return;
                 if (post)

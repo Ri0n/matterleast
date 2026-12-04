@@ -261,11 +261,27 @@ void PostCreateService::editPost(const QString& postId,
         }));
 }
 
+PostCreateService::EditRequest PostCreateService::captureEdit(
+    const BackendPost& post, const QString& editorText)
+{
+    EditRequest request{post.id, QuotedReplyFormat::fallbackPrefix(post.message) + editorText, {}};
+    for (const auto& file : post.files)
+        if (!file.id.isEmpty())
+            request.fileIds.append(file.id);
+    return request;
+}
+
+void PostCreateService::editPost(const EditRequest& request, PostCallback callback)
+{
+    editPost(request.postId, request.wireMessage, request.fileIds, std::move(callback));
+}
+
 void PostCreateService::editPost(const BackendPost& post, const QString& message,
                                  const QList<QString>& attachments, PostCallback callback)
 {
-    editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
-             attachments, std::move(callback));
+    auto request = captureEdit(post, message);
+    request.fileIds = attachments;
+    editPost(request, std::move(callback));
 }
 
 PostCreateService::ForwardSource PostCreateService::forwardSource(
