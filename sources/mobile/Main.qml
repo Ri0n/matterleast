@@ -207,7 +207,26 @@ ApplicationWindow {
                         }
                     }
                     MenuItem {
-                        height: 48
+                        visible: window.controller.rootId.length > 0
+                        height: visible ? 48 : 0
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/bell.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
+                        enabled: window.controller.canToggleThreadFollowing
+                        onTriggered: window.controller.toggleThreadFollowing()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    MenuItem {
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
                         leftPadding: 12
                         rightPadding: 12
                         font.pixelSize: 16

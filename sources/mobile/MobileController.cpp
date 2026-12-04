@@ -16,6 +16,7 @@
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
+#include "backend/ThreadFollowService.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include "chat-area/QuotedReplyFormat.h"
@@ -285,6 +286,99 @@ void MobileController::toggleChannelMuted()
         _account->conversations().setChannelMuted(*_channel, !channelMuted());
 }
 
+bool MobileController::canToggleThreadFollowing() const
+{
+    return canSend() && !_rootId.isEmpty() && _threadFollowKnown && !_threadFollowBusy
+        && _threadFollowSession && _threadFollowSession == _account->backend();
+}
+
+void MobileController::resetThreadFollow()
+{
+    ++_threadFollowGeneration;
+    disconnect(_threadFollowConnection);
+    _threadFollowConnection = {};
+    _threadFollowSession.clear();
+    _threadFollowTeam.clear();
+    _threadFollowKnown = false;
+    _threadFollowBusy = false;
+    _threadFollowing = false;
+    emit threadFollowChanged();
+}
+
+void MobileController::bindThreadFollow()
+{
+    if (!canSend() || _rootId.isEmpty() || !_channelContext) {
+        if (_threadFollowSession || _threadFollowKnown || _threadFollowBusy)
+            resetThreadFollow();
+        return;
+    }
+    auto* session = _account->backend();
+    QString team = _channel->team ? _channel->team->id : _composerTeamContext;
+    if (!_channel->team) {
+        const auto* entry = _account->following().findEntry(channelId(), _rootId);
+        if (entry && !entry->teamId.isEmpty())
+            team = entry->teamId;
+    }
+    if (team.isEmpty() || !_account->storage()->getTeamById(team)) {
+        resetThreadFollow();
+        return;
+    }
+    if (_threadFollowSession == session && _threadFollowTeam == team)
+        return;
+    resetThreadFollow();
+    _threadFollowSession = session;
+    _threadFollowTeam = team;
+    _threadFollowBusy = true;
+    const auto root = _rootId;
+    const auto generation = ++_threadFollowGeneration;
+    auto& service = ThreadFollowService::instance(*session);
+    _threadFollowConnection = connect(&service, &ThreadFollowService::followingChanged, _channelContext,
+        [this, team, root](const QString& changedTeam, const QString& changedRoot, bool following) {
+            if (changedTeam != team || changedRoot != root)
+                return;
+            if (!_threadFollowKnown) {
+                // An authoritative event supersedes the initial query.
+                ++_threadFollowGeneration;
+                _threadFollowBusy = false;
+            }
+            _threadFollowKnown = true;
+            _threadFollowing = following;
+            emit threadFollowChanged();
+        });
+    const QPointer<MobileController> guard(this);
+    service.queryFollowing(team, root, [guard, generation](bool following) {
+        if (!guard || guard->_threadFollowGeneration != generation)
+            return;
+        guard->_threadFollowKnown = true;
+        guard->_threadFollowing = following;
+        guard->_threadFollowBusy = false;
+        emit guard->threadFollowChanged();
+    });
+    emit threadFollowChanged();
+}
+
+void MobileController::toggleThreadFollowing()
+{
+    if (!canToggleThreadFollowing())
+        return;
+    _threadFollowBusy = true;
+    const auto generation = ++_threadFollowGeneration;
+    const bool desired = !_threadFollowing;
+    const QPointer<MobileController> guard(this);
+    emit threadFollowChanged();
+    ThreadFollowService::instance(*_threadFollowSession).setFollowing(_threadFollowTeam, _rootId, desired,
+        [guard, generation, desired](bool success) {
+            if (!guard || guard->_threadFollowGeneration != generation)
+                return;
+            guard->_threadFollowBusy = false;
+            if (success)
+                guard->_threadFollowing = desired;
+            else
+                guard->setStatus(guard->tr("Could not change thread subscription."));
+            emit guard->threadFollowChanged();
+        });
+}
+
 void MobileController::copyChannelReference()
 {
     if (canCopyChannelReference())
@@ -476,10 +570,12 @@ void MobileController::bindAccount(Account* account)
                     }
                 });
         connect(account, &Account::stateChanged, _accountContext, [this] {
+            bindThreadFollow();
             emit accountChanged();
             scheduleChannels();
         });
         connect(account, &Account::sessionChanged, _accountContext, [this](Backend* session) {
+            bindThreadFollow();
             resetReadCheckpoint();
             if (session) {
                 _timeline.retryDemand();
@@ -868,6 +964,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshUnreadEdge(); });
     refreshUnreadEdge();
     setStatus({});
+    bindThreadFollow();
     if (bookmark && restoreBookmark)
         restoreViewportBookmark(*bookmark);
     refreshComposerQuote();
@@ -1002,6 +1099,7 @@ void MobileController::closeChannel(bool flush)
 {
     cancelReferenceNavigation();
     cancelVoice();
+    resetThreadFollow();
     if (flush)
         saveViewportBookmark();
     cancelViewportRestore();

@@ -48,6 +48,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
+    Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
+    Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -90,6 +92,9 @@ public:
     bool canCopyChannelReference() const;
     Q_INVOKABLE void toggleChannelMuted();
     Q_INVOKABLE void copyChannelReference();
+    bool threadFollowing() const { return _threadFollowing; }
+    bool canToggleThreadFollowing() const;
+    Q_INVOKABLE void toggleThreadFollowing();
     QString server() const;
     QString loginName() const;
     QString status() const { return _status; }
@@ -172,6 +177,7 @@ signals:
     void emojisChanged();
     void typingChanged();
     void queueChanged();
+    void threadFollowChanged();
     void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
@@ -189,6 +195,8 @@ private:
     void scheduleChannels();
     void refreshChannels();
     void refreshUnreadEdge();
+    void bindThreadFollow();
+    void resetThreadFollow();
     void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
     void flushReadCheckpoint();
     void resetReadCheckpoint();
@@ -230,6 +238,13 @@ private:
     QObject* _channelContext = nullptr;
     QString _channelViewId;
     QString _rootId;
+    QString _threadFollowTeam;
+    QPointer<Backend> _threadFollowSession;
+    QMetaObject::Connection _threadFollowConnection;
+    quint64 _threadFollowGeneration = 0;
+    bool _threadFollowKnown = false;
+    bool _threadFollowing = false;
+    bool _threadFollowBusy = false;
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
     QString _recoveryId;

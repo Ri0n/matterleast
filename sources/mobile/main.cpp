@@ -20,6 +20,7 @@
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/SidebarItem.h"
 #include <functional>
+#include <QJsonArray>
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
 #include <QJsonObject>
