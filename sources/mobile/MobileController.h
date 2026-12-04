@@ -28,6 +28,7 @@
 #include "application/InteractiveDialogModel.h"
 #include "application/ComposerDraftSession.h"
 #include "application/ComposerQuoteModel.h"
+#include "application/ThreadFollowModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -170,7 +171,7 @@ public:
     Q_INVOKABLE void requestConversionTeams(const QString& context, const QString& request);
     Q_INVOKABLE void convertCurrentGroup(const QString& context, const QString& request,
         const QString& team, const QString& name, const QString& display);
-    bool threadFollowing() const { return _threadFollowing; }
+    bool threadFollowing() const { return _threadFollow.following(); }
     bool canToggleThreadFollowing() const;
     Q_INVOKABLE void toggleThreadFollowing();
     QString server() const;
@@ -341,7 +342,6 @@ private:
     void refreshUnreadEdge();
     QString favoriteTeamContext() const;
     void bindThreadFollow();
-    void resetThreadFollow();
     void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
     void flushReadCheckpoint();
     void resetReadCheckpoint();
@@ -396,13 +396,7 @@ private:
     QObject* _channelContext = nullptr;
     QString _channelViewId;
     QString _rootId;
-    QString _threadFollowTeam;
-    QPointer<Backend> _threadFollowSession;
-    QMetaObject::Connection _threadFollowConnection;
-    quint64 _threadFollowGeneration = 0;
-    bool _threadFollowKnown = false;
-    bool _threadFollowing = false;
-    bool _threadFollowBusy = false;
+    ThreadFollowModel _threadFollow;
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
     ComposerDraftSession _draftSession;

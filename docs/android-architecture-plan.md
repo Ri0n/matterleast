@@ -320,3 +320,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Architecture audit checkpoint: group reentrancy, stale draft submission, Windows moc and production/test separation addressed; see [B6 audit details](android/b6-feature-parity.md). Controller reduction and dead-code/test-overlap audit remain open; current revision requires full CI.
 
 - Next controller cleanup checkpoint: shared category sorting, unified Quick post-action dispatch and redundant draft forwarder removal; see [B6](android/b6-feature-parity.md). Previous smoke separation revision 2863c94b passed desktop, Android and Calls CI. New revision requires verification; controller audit remains open.
+
+- Thread follow header state unified across frontends, removing independent mobile generation/connection/busy flags and desktop button-owned state; [B6](android/b6-feature-parity.md). Full CI pending.

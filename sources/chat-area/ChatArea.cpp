@@ -49,7 +49,6 @@
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
 #include "backend/MentionGroupService.h"
-#include "backend/ThreadFollowService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -209,7 +208,6 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     const QString teamId = this->teamContextId();
 
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
-        const QString threadId = root_id;
         threadFollowButton = new ThemeIconButton(this);
         threadFollowButton->setObjectName(QStringLiteral("threadFollowButton"));
         threadFollowButton->setFixedSize(HeaderActionIconExtent + 8,
@@ -219,7 +217,6 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
         threadFollowButton->setProperty(ThemeIconResourceProperty,
                                         QStringLiteral(":/icons/bell"));
         threadFollowButton->setEnabled(false);
-        threadFollowButton->setProperty("following", false);
         threadFollowButton->setToolTip(tr("Follow thread"));
         threadFollowButton->setAccessibleName(tr("Follow thread"));
         const int actionsIndex = chatActionsButton
@@ -233,20 +230,8 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
         }
         refreshHeaderActionIcons();
 
-        connect(threadFollowButton, &QPushButton::clicked, this, [this, teamId, threadId] {
-            auto* transport = session();
-            if (!transport) return;
-            const bool previous = threadFollowButton->property("following").toBool();
-            threadFollowButton->setEnabled(false);
-            const QPointer<ChatArea> guard(this);
-            const QPointer<Backend> requestSession(transport);
-            ThreadFollowService::instance(*transport).setFollowing(
-                teamId, threadId, !previous,
-                [guard, requestSession, previous](bool success) {
-                    if (guard && requestSession && guard->session() == requestSession.data())
-                        guard->setThreadFollowing(success ? !previous : previous);
-                });
-        });
+        connect(threadFollowButton, &QPushButton::clicked, &_threadFollow, &ThreadFollowModel::toggle);
+        connect(&_threadFollow, &ThreadFollowModel::changed, this, &ChatArea::refreshThreadFollowButton);
     }
 
     connect(&account_, &Account::sessionChanged, this, &ChatArea::bindSession);
@@ -469,14 +454,13 @@ void ChatArea::rebuildHeaderActions()
     emit headerActionsChanged();
 }
 
-void ChatArea::setThreadFollowing(bool following)
+void ChatArea::refreshThreadFollowButton()
 {
     if (!threadFollowButton) return;
-    threadFollowButton->setProperty("following", following);
-    const QString label = following ? tr("Unfollow thread") : tr("Follow thread");
+    const QString label = _threadFollow.following() ? tr("Unfollow thread") : tr("Follow thread");
     threadFollowButton->setToolTip(label);
     threadFollowButton->setAccessibleName(label);
-    threadFollowButton->setEnabled(session());
+    threadFollowButton->setEnabled(_threadFollow.canToggle());
     refreshHeaderActionIcons();
 }
 
@@ -493,7 +477,7 @@ void ChatArea::bindSession(Backend* transport)
     if (channelMembersDialog)
         delete channelMembersDialog.data();
     rebuildHeaderActions();
-    if (threadFollowButton) threadFollowButton->setEnabled(false);
+    _threadFollow.clear();
     if (composerKTalkAction_) composerKTalkAction_->setVisible(false);
     ui->usersButton->setEnabled(transport);
     ui->pinnedPostsButton->setEnabled(true);
@@ -531,23 +515,8 @@ void ChatArea::bindSession(Backend* transport)
         }
         transport->retrieveChannelPinnedPosts(channel);
     }
-    if (threadFollowButton) {
-        const QString teamId = teamContextId();
-        const QString threadId = root_id;
-        auto& followService = ThreadFollowService::instance(*transport);
-        const QPointer<ChatArea> guard(this);
-        const QPointer<Backend> requestSession(transport);
-        const auto apply = [guard, requestSession](bool following) {
-            if (guard && requestSession && guard->session() == requestSession.data())
-                guard->setThreadFollowing(following);
-        };
-        connect(&followService, &ThreadFollowService::followingChanged, context,
-                [teamId, threadId, apply](const QString& changedTeam, const QString& changedThread,
-                                         bool following) {
-            if (changedTeam == teamId && changedThread == threadId) apply(following);
-        });
-        followService.queryFollowing(teamId, threadId, apply);
-    }
+    if (threadFollowButton)
+        _threadFollow.bind(transport, teamContextId(), root_id);
     refreshCallButton();
     updateTypingOverlay();
 }
@@ -658,10 +627,9 @@ void ChatArea::refreshHeaderActionIcons()
         IconUtils::refreshMenuActionIcons(*chatActionsMenu);
     }
     if (threadFollowButton) {
-        const bool following = threadFollowButton->property("following").toBool();
         threadFollowButton->setProperty(
             ThemeIconResourceProperty,
-            following ? QStringLiteral(":/icons/bell-filled")
+            _threadFollow.following() ? QStringLiteral(":/icons/bell-filled")
                       : QStringLiteral(":/icons/bell"));
         threadFollowButton->update();
     }
@@ -954,6 +922,8 @@ void ChatArea::setTeamContextId(const QString& teamId)
     if (channel.team || sidebarTeamId == teamId || !channel.storage.getTeamById(teamId))
         return;
     sidebarTeamId = teamId;
+    if (threadFollowButton)
+        _threadFollow.bind(session(), teamContextId(), root_id);
     ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamId));
     rebuildHeaderActions();
     if (auto* transport = session())
