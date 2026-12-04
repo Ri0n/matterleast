@@ -92,7 +92,7 @@ Item {
                     attachmentService: page.controller.attachmentService
                     onActivated: page.controller.activateCollectionEntry(result.rowData.key)
                     onActionsRequested: {
-                        if (page.collection.mode === 1) {
+                        if (page.collection.mode === 1 || page.collection.mode === 5) {
                             savedMenu.postKey = result.rowData.key
                             savedMenu.open()
                         }
@@ -126,13 +126,18 @@ Item {
         onClosed: page.popupClosed(savedMenu)
         MenuItem {
             height: 48
-            text: qsTr("Remove from saved")
-            icon.source: "qrc:/sidebar-icons/bookmark.svg"
+            text: page.collection.mode === 5 ? qsTr("Unpin message") : qsTr("Remove from saved")
+            icon.source: page.collection.mode === 5 ? "qrc:/sidebar-icons/pin.svg" : "qrc:/sidebar-icons/bookmark.svg"
             icon.color: MobileTheme.secondaryText
             icon.width: 22
             icon.height: 22
             enabled: page.collection.online
-            onTriggered: page.controller.removeSavedEntry(savedMenu.postKey)
+            onTriggered: {
+                if (page.collection.mode === 5)
+                    page.controller.removePinnedEntry(savedMenu.postKey)
+                else if (page.collection.mode === 1)
+                    page.controller.removeSavedEntry(savedMenu.postKey)
+            }
         }
     }
 }

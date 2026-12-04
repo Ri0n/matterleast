@@ -206,6 +206,23 @@ ApplicationWindow {
                                 ? MobileTheme.headerBackground : "transparent"
                         }
                     }
+                    MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/pin.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        text: qsTr("Pinned messages")
+                        enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
+                        onTriggered: window.controller.openPinnedPosts()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
                 }
             }
             ToolButton {

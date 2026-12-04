@@ -9,6 +9,8 @@
 namespace Mattermost {
 class Account;
 class Backend;
+class BackendChannel;
+class BackendPost;
 class PostCollectionPager;
 
 // Dense, virtualized collection rows. They never become a channel timeline
@@ -23,7 +25,7 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(bool canLoad READ canLoad NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
 public:
-    enum Mode { None, Saved, Drafts, RecentMentions, Search };
+    enum Mode { None, Saved, Drafts, RecentMentions, Search, Pinned };
     Q_ENUM(Mode)
     explicit MobileCollectionModel(QObject* parent = nullptr);
     ~MobileCollectionModel() override;
@@ -38,6 +40,9 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     QVariantMap entry(const QString& key) const;
     void open(Account& account, Mode mode);
+    void openPinned(Account& account, BackendChannel& channel);
+    QString pinnedChannelId() const { return _pinnedChannelId; }
+    bool removePinned(const QString& key);
     void clear();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void search(const QString& terms);
@@ -47,6 +52,8 @@ private:
     void bindSession(Backend* session);
     void appendPosts(const QVector<QJsonObject>& raw);
     void refreshDrafts();
+    void refreshPinnedRows();
+    QVariantMap postRow(const BackendPost& post) const;
     void replaceRows(const QVector<QVariantMap>& rows);
     QString origin(const QString& channel, const QString& root) const;
     enum { RowRole = Qt::UserRole + 1 };
@@ -59,6 +66,10 @@ private:
     QVector<QVariantMap> _rows;
     QString _terms;
     bool _failed = false;
+    QPointer<BackendChannel> _pinnedChannel;
+    QString _pinnedChannelId;
+    quint64 _pinnedGeneration = 0;
+    bool _pinnedLoading = false;
 signals:
     void changed();
 };

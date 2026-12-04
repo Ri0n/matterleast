@@ -1552,20 +1552,29 @@ void Backend::retrieveChannelPosts (BackendChannel& channel, int page, int perPa
     }));
 }
 
-void Backend::retrieveChannelPinnedPosts (BackendChannel& channel)
+void Backend::retrieveChannelPinnedPosts(BackendChannel& channel, std::function<void(bool)> completed)
 {
-    NetworkRequest request (_networkSession, "channels/" + channel.id + "/pinned");
-    //LOG_DEBUG ("retrieveChannelPinnedPosts request for " << channel.display_name << " (" << channel.id << ")");
-
-    httpConnector.get (request, HttpResponseCallback ([this, &channel](const QJsonDocument& doc) {
-
-		//LOG_DEBUG ("retrieveChannelPinnedPosts reply for " << channel.display_name << " (" << channel.id << ")");
-		//QString jsonString = doc.toJson(QJsonDocument::Indented);
-		//std::cout << jsonString.toStdString() << std::endl;
-
-		QJsonObject root = doc.object();
-		channel.addPinnedPosts (root.value("order").toArray(), root.value("posts").toObject());
-    }));
+    if (_sessionEndingNotified || _networkSession.retired()) {
+        if (completed) completed(false);
+        return;
+    }
+    const QPointer<BackendChannel> target(&channel);
+    const auto id = channel.id;
+    NetworkRequest request(_networkSession, QStringLiteral("channels/") + id + QStringLiteral("/pinned"));
+    httpConnector.get(request, HttpResponseCallback(
+        [this, target, id, completed = std::move(completed)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const auto root = doc.object();
+            const bool success = !_sessionEndingNotified && !_networkSession.retired() && target
+                && storage.getChannelById(id) == target.data()
+                && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+                && root.value(QStringLiteral("order")).isArray()
+                && root.value(QStringLiteral("posts")).isObject();
+            if (success)
+                target->addPinnedPosts(root.value(QStringLiteral("order")).toArray(),
+                                       root.value(QStringLiteral("posts")).toObject());
+            if (completed) completed(success);
+        }));
 }
 
 void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)

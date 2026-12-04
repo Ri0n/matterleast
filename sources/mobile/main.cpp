@@ -411,6 +411,28 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                // Pinned collection must use the existing channel snapshot
+                // even offline and return to the owning conversation.
+                auto* pinnedChannel = storage.getChannelById(QStringLiteral("smoke-one"));
+                if (!pinnedChannel) {
+                    app.exit(1);
+                    return;
+                }
+                pinnedChannel->addPinnedPosts(QJsonArray{QStringLiteral("pin-smoke")}, QJsonObject{
+                    {"pin-smoke", QJsonObject{{"id", "pin-smoke"}, {"channel_id", "smoke-one"},
+                                              {"user_id", "smoke-user"}, {"message", "pinned"}}}});
+                controller.openPinnedPosts();
+                if (controller.collection()->rowCount() != 1 || !controller.channelId().isEmpty()) {
+                    qWarning("Pinned collection smoke: missing cached pin");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
+                    qWarning("Pinned collection smoke: did not restore conversation draft");
+                    app.exit(1);
+                    return;
+                }
                 controller.back();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.

@@ -48,6 +48,7 @@ QString MobileCollectionModel::title() const
     case Drafts: return tr("Drafts");
     case RecentMentions: return tr("Recent mentions");
     case Search: return tr("Search messages");
+    case Pinned: return tr("Pinned messages");
     default: return {};
     }
 }
@@ -63,7 +64,7 @@ QString MobileCollectionModel::status() const
     return {};
 }
 
-bool MobileCollectionModel::loading() const { return _pager && _pager->loading(); }
+bool MobileCollectionModel::loading() const { return _pinnedLoading || (_pager && _pager->loading()); }
 bool MobileCollectionModel::online() const { return _session && _account; }
 bool MobileCollectionModel::canLoad() const
 {
@@ -73,6 +74,10 @@ bool MobileCollectionModel::canLoad() const
 
 void MobileCollectionModel::clear()
 {
+    ++_pinnedGeneration;
+    _pinnedLoading = false;
+    _pinnedChannel.clear();
+    _pinnedChannelId.clear();
     disconnect(_flagConnection);
     _connections.reset();
     _pager.reset();
@@ -114,10 +119,49 @@ void MobileCollectionModel::open(Account& account, Mode mode)
         refresh();
 }
 
+void MobileCollectionModel::openPinned(Account& account, BackendChannel& channel)
+{
+    clear();
+    _account = &account;
+    _mode = Pinned;
+    _pinnedChannel = &channel;
+    _pinnedChannelId = channel.id;
+    _connections = std::make_unique<QObject>();
+    connect(&channel, &BackendChannel::onPinnedPostsReceived, _connections.get(),
+            [this] { refreshPinnedRows(); });
+    connect(&channel, &BackendChannel::onLeave, _connections.get(), [this] { clear(); });
+    connect(&channel, &QObject::destroyed, _connections.get(), [this] { clear(); });
+    connect(&account, &Account::sessionChanged, _connections.get(),
+            [this](Backend* session) { bindSession(session); });
+    refreshPinnedRows();
+    bindSession(account.backend());
+}
+
+void MobileCollectionModel::refreshPinnedRows()
+{
+    if (_mode != Pinned || !_account || !_pinnedChannel)
+        return;
+    QVector<QVariantMap> rows;
+    for (const auto& post : _pinnedChannel->pinnedPosts) {
+        if (post && !post->id.isEmpty() && post->channel_id == _pinnedChannelId
+            && !post->isDeleted && !post->hidden)
+            rows.append(postRow(*post));
+    }
+    replaceRows(rows);
+    emit changed();
+}
+
 void MobileCollectionModel::bindSession(Backend* session)
 {
     disconnect(_flagConnection);
     _session = session;
+    if (_mode == Pinned) {
+        ++_pinnedGeneration;
+        _pinnedLoading = false;
+        if (session) refresh();
+        else emit changed();
+        return;
+    }
     if (session && _mode == Saved) {
         _flagConnection = connect(session, &Backend::onFlaggedPostChanged, this,
             [this](const QString& id, bool flagged) {
@@ -150,6 +194,24 @@ void MobileCollectionModel::refresh()
 {
     if (!_account || _mode == None)
         return;
+    if (_mode == Pinned) {
+        refreshPinnedRows();
+        if (!_session || !_pinnedChannel || _pinnedLoading)
+            return;
+        _failed = false;
+        _pinnedLoading = true;
+        const auto generation = ++_pinnedGeneration;
+        emit changed();
+        const QPointer<MobileCollectionModel> guard(this);
+        _session->retrieveChannelPinnedPosts(*_pinnedChannel, [guard, generation](bool success) {
+            if (!guard || guard->_pinnedGeneration != generation)
+                return;
+            guard->_pinnedLoading = false;
+            guard->_failed = !success;
+            emit guard->changed();
+        });
+        return;
+    }
     if (_mode == Drafts) {
         refreshDrafts();
         if (online()) _account->drafts().syncAllTeams();
@@ -196,6 +258,19 @@ QString MobileCollectionModel::origin(const QString& channel, const QString& roo
     return label;
 }
 
+QVariantMap MobileCollectionModel::postRow(const BackendPost& post) const
+{
+    auto row = MobileTimelineModel::postPayload(post, _account->storage()->loginUser
+        ? _account->storage()->loginUser->id : QString(), _account->storage());
+    row.insert(QStringLiteral("key"), post.id);
+    row.insert(QStringLiteral("origin"), origin(post.channel_id, post.root_id));
+    row.insert(QStringLiteral("channel"), post.channel_id);
+    row.insert(QStringLiteral("root"), post.root_id);
+    row.insert(QStringLiteral("draft"), false);
+
+    return row;
+}
+
 void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
 {
     if (!_account)
@@ -205,13 +280,7 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
     for (const auto& object : raw) {
         BackendPost post(object, *_account->storage());
         if (post.id.isEmpty()) continue;
-        auto row = MobileTimelineModel::postPayload(post, _account->storage()->loginUser
-            ? _account->storage()->loginUser->id : QString(), _account->storage());
-        row.insert(QStringLiteral("key"), post.id);
-        row.insert(QStringLiteral("origin"), origin(post.channel_id, post.root_id));
-        row.insert(QStringLiteral("channel"), post.channel_id);
-        row.insert(QStringLiteral("root"), post.root_id);
-        row.insert(QStringLiteral("draft"), false);
+        auto row = postRow(post);
         rows.append(row);
     }
     if (rows.isEmpty()) return;
@@ -276,6 +345,14 @@ void MobileCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
             }
         }
     }
+}
+
+bool MobileCollectionModel::removePinned(const QString& key)
+{
+    if (_mode != Pinned || !online() || !_pinnedChannel || entry(key).isEmpty())
+        return false;
+    _session->setPostPinned(key, _pinnedChannelId, false);
+    return true;
 }
 
 bool MobileCollectionModel::removeSaved(const QString& key)

@@ -125,6 +125,8 @@ public:
     Q_INVOKABLE void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void openCollection(int mode);
+    Q_INVOKABLE void openPinnedPosts();
+    Q_INVOKABLE bool removePinnedEntry(const QString& key);
     Q_INVOKABLE void activateCollectionEntry(const QString& key);
     Q_INVOKABLE bool removeSavedEntry(const QString& key);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);

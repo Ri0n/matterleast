@@ -1031,6 +1031,25 @@ void MobileController::closeChannel(bool flush)
     emit typingChanged();
 }
 
+void MobileController::openPinnedPosts()
+{
+    if (!_account || !_channel || !_rootId.isEmpty())
+        return;
+    const QPointer<BackendChannel> channel(_channel);
+    closeChannel();
+    cancelQueueNavigation();
+    closeCollection();
+    if (_account && channel)
+        _collection.openPinned(*_account, *channel);
+    setStatus({});
+}
+
+bool MobileController::removePinnedEntry(const QString& key)
+{
+    return _account && _account->backend() && !_manager.isRetiring(_account->backend())
+        && _collection.removePinned(key);
+}
+
 void MobileController::openCollection(int mode)
 {
     if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
@@ -1202,9 +1221,12 @@ void MobileController::back()
         openChannel(channelId());
     else if (_channelContext)
         closeChannel();
-    else if (_collection.mode() != MobileCollectionModel::None)
+    else if (_collection.mode() != MobileCollectionModel::None) {
+        const auto returnChannel = _collection.pinnedChannelId();
         closeCollection();
-    else
+        if (!returnChannel.isEmpty())
+            openChannel(returnChannel);
+    } else
         bindAccount(nullptr);
 }
 
