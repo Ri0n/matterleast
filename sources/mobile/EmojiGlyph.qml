@@ -7,8 +7,8 @@ Item {
     readonly property string glyph: String(presentation.glyph || "")
     property int glyphExtent: 24
     property bool rasterizeUnicode: false
-    readonly property string imageSource: String(presentation.image
-        || (rasterizeUnicode ? presentation.raster : "") || "")
+    readonly property string imageSource: String(presentation.image || "")
+        || (rasterizeUnicode ? String(presentation.raster || "") : "")
     readonly property bool hasImage: imageSource.length > 0
     implicitHeight: glyphExtent
     implicitWidth: hasImage ? glyphExtent : Math.max(glyphExtent, Math.min(88, label.implicitWidth))

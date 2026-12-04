@@ -344,10 +344,22 @@ Item {
                 readonly property real gap: 4
                 readonly property bool hasActions: root.threadAvailable || root.reactions.length > 0
                     || root.reactionInteractive
-                readonly property real actionWidth: (root.threadAvailable ? threadButton.implicitWidth
+                property int reactionMetricsRevision: 0
+                readonly property real reactionWidth: {
+                    // Delegate implicit widths are unconstrained by the flow.
+                    // Re-evaluate when a delegate is created or removed.
+                    const revision = reactionMetricsRevision
+                    let total = 0
+                    for (let i = 0; i < reactionRepeater.count; ++i) {
+                        const item = reactionRepeater.itemAt(i)
+                        total += item ? item.implicitWidth : 40
+                    }
+                    return total
+                }
+                readonly property real actionWidth: (root.threadAvailable ? threadButton.width
                     + (root.reactions.length ? gap : 0) : 0)
-                    + (root.reactionInteractive ? addReactionButton.implicitWidth : 0)
-                    + root.reactions.length * 52
+                    + (root.reactionInteractive ? addReactionButton.width : 0)
+                    + reactionWidth
                     + Math.max(0, root.reactions.length + (root.threadAvailable ? 1 : 0)
                         + (root.reactionInteractive ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
@@ -396,7 +408,10 @@ Item {
                         }
                     }
                     Repeater {
+                        id: reactionRepeater
                         model: root.reactions
+                        onItemAdded: footerRow.reactionMetricsRevision++
+                        onItemRemoved: footerRow.reactionMetricsRevision++
                         delegate: ToolButton {
                             id: chip
                             required property var modelData

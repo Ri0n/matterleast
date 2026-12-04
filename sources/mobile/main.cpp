@@ -475,7 +475,16 @@ int main(int argc, char** argv)
                 auto* thread = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageThreadButton"));
                 auto* addReaction = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageAddReactionButton"));
                 auto* stamp = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageTimestamp"));
-                auto* chip = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageReactionChip"));
+                // Repeater owns its delegates independently of their visual parent.
+                QQuickItem* chip = nullptr;
+                if (reactionFlow) {
+                    for (auto* item : reactionFlow->childItems()) {
+                        if (item->objectName() == QStringLiteral("messageReactionChip")) {
+                            chip = item;
+                            break;
+                        }
+                    }
+                }
                 const auto background = [](QObject* button) {
                     return QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>();
                 };
