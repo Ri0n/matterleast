@@ -135,6 +135,10 @@ ComposerDraftSession::Submission ComposerDraftSession::submit(
 
     const QPointer<DraftService> drafts(_drafts);
     const auto previous = snapshot();
+    if (previous.updateAt != entry.updateAt
+        && (previous.message != entry.message || previous.replyToPostId != entry.replyToPostId
+            || previous.attachmentPaths != entry.attachmentPaths))
+        return {{}, QObject::tr("The draft has changed. Draft retained.")};
     const QScopedValueRollback<bool> updating(_updating, true);
     const auto id = outbox.enqueueMessage(channel, entry.message, attachments, entry.rootId,
         entry.replyToPostId, pendingId, entry.rootId.isEmpty() ? metadata : QJsonObject{});
