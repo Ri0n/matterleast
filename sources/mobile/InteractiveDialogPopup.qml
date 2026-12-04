@@ -14,20 +14,15 @@ Popup {
                 popup.close()
         }
     }
-    required property var controller
+    required property var dialogModel
     property string token: ""
     property var definition: ({})
-    property bool busy: false
+    readonly property bool busy: dialogModel.busy
     property string error: ""
-    function supported(field) {
-        return ["text", "textarea", "bool", "radio", "date", "datetime"].includes(field.type)
-            || (field.type === "select" && !field.data_source)
-    }
-    readonly property bool allSupported: (definition.elements || []).every(field => supported(field))
+    readonly property bool allSupported: dialogModel.supported
     function showDialog(id, value) {
         token = id
         definition = value
-        busy = false
         error = ""
         open()
     }
@@ -39,29 +34,27 @@ Popup {
                 return
             values.push(field.editorItem.fieldValue)
         }
-        busy = true
         error = ""
-        controller.submitServerDialog(token, values)
+        dialogModel.submit(token, values)
     }
     onAboutToHide: {
         const id = token
         token = ""
         if (id.length)
-            controller.cancelServerDialog(id)
+            dialogModel.cancel(id)
     }
-    onClosed: { definition = ({}); busy = false; error = "" }
+    onClosed: { definition = ({}); error = "" }
     Connections {
-        target: popup.controller
-        function onServerDialogInvalidated(token) {
+        target: popup.dialogModel
+        function onClosed(token, accepted) {
             if (popup.token === token) {
                 popup.token = ""
                 popup.close()
             }
         }
-        function onServerDialogFinished(token, success, error) {
+        function onFailed(token, error) {
             if (popup.token !== token)
                 return
-            popup.busy = false
             popup.error = error
         }
     }
@@ -70,6 +63,7 @@ Popup {
     height: Math.min(parent.height - 24, content.implicitHeight + 24)
     padding: 12
     modal: true
+    closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnPressOutside
     focus: true
     background: Rectangle {
         radius: 14
@@ -118,7 +112,7 @@ Popup {
                     Loader {
                         id: editor
                         Layout.fillWidth: true
-                        sourceComponent: !popup.supported(field.modelData) ? unsupportedField
+                        sourceComponent: !field.modelData.supported ? unsupportedField
                             : field.modelData.type === "textarea" ? textareaField
                             : field.modelData.type === "bool" ? boolField
                             : field.modelData.type === "select" && field.modelData.multiselect ? multiField
@@ -223,7 +217,7 @@ Popup {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Button { text: qsTr("Cancel"); onClicked: popup.close() }
+                Button { text: qsTr("Cancel"); enabled: !popup.busy; onClicked: popup.close() }
                 Item { Layout.fillWidth: true }
                 Button {
                     text: String(popup.definition.submit || qsTr("Submit"))

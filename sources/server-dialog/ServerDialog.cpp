@@ -65,17 +65,15 @@ ServerDialog::ServerDialog(Backend& backend,
                            const QString& teamId,
                            QWidget* parent)
     : QDialog(parent)
-    , backend_(backend)
-    , dialog_(dialog)
-    , url_(url)
-    , channelId_(channelId)
-    , teamId_(teamId)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowModality(Qt::WindowModal);
     setWindowTitle(dialog.value(QStringLiteral("title")).toString());
 
     auto* layout = new QVBoxLayout(this);
+    model_.open(backend, dialog, url, channelId, teamId);
+    fieldsLayout_ = new QVBoxLayout;
+    layout->addLayout(fieldsLayout_);
 
     const QString introduction = dialog.value(QStringLiteral("introduction_text")).toString();
     if (!introduction.isEmpty()) {
@@ -86,11 +84,12 @@ ServerDialog::ServerDialog(Backend& backend,
     const QJsonArray elements = dialog.value(QStringLiteral("elements")).toArray();
     for (const QJsonValue& value : elements) {
         if (value.isObject()) {
-            addElement(value.toObject(), layout);
+            addElement(value.toObject(), fieldsLayout_);
         }
     }
 
     errorLabel_ = new QLabel(this);
+    errorLabel_->setTextFormat(Qt::PlainText);
     errorLabel_->setWordWrap(true);
     errorLabel_->setVisible(false);
     layout->addWidget(errorLabel_);
@@ -99,19 +98,22 @@ ServerDialog::ServerDialog(Backend& backend,
     QPushButton* submitButton = buttons->addButton(
         dialog.value(QStringLiteral("submit_label")).toString(QStringLiteral("Submit")),
         QDialogButtonBox::AcceptRole);
-    submitButton->setEnabled(!hasUnsupportedElements_);
+    submitButton->setEnabled(model_.active() && model_.supported());
     layout->addWidget(buttons);
 
-    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        submit(false);
+    connect(buttons, &QDialogButtonBox::accepted, this, &ServerDialog::submit);
+    connect(buttons, &QDialogButtonBox::rejected, this, &ServerDialog::reject);
+    connect(&model_, &InteractiveDialogModel::changed, this, [this, buttons, submitButton] {
+        submitButton->setEnabled(model_.active() && model_.supported() && !model_.busy());
+        buttons->button(QDialogButtonBox::Cancel)->setEnabled(!model_.busy());
+        for (int i = 0; i < fieldsLayout_->count(); ++i)
+            if (auto* widget = fieldsLayout_->itemAt(i)->widget())
+                widget->setEnabled(!model_.busy());
     });
-    connect(buttons, &QDialogButtonBox::rejected, this, [this] {
-        if (dialog_.value(QStringLiteral("notify_on_cancel")).toBool(false)) {
-            submit(true);
-        } else {
-            reject();
-        }
-    });
+    connect(&model_, &InteractiveDialogModel::failed, this,
+        [this](const QString&, const QString& error) { showValidationError(error); });
+    connect(&model_, &InteractiveDialogModel::closed, this,
+        [this](const QString&, bool accepted) { done(accepted ? QDialog::Accepted : QDialog::Rejected); });
 
     // Let confirmation dialogs stay compact, while dialogs containing actual
     // controls keep enough horizontal room to make text entry comfortable.
@@ -123,24 +125,17 @@ ServerDialog::ServerDialog(Backend& backend,
 
 void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
 {
-    const QString name = element.value(QStringLiteral("name")).toString();
     const QString type = element.value(QStringLiteral("type")).toString();
     const QString labelText = displayName(element);
     const QString helpText = element.value(QStringLiteral("help_text")).toString();
     const QString placeholder = element.value(QStringLiteral("placeholder")).toString();
     const bool optional = element.value(QStringLiteral("optional")).toBool(false);
-    const int minLength = element.value(QStringLiteral("min_length")).toInt(0);
     const int maxLength = element.value(QStringLiteral("max_length")).toInt(0);
 
     auto* group = new QGroupBox(labelText, this);
     auto* groupLayout = new QVBoxLayout(group);
 
     FieldBinding binding;
-    binding.name = name;
-    binding.displayName = labelText;
-    binding.optional = optional;
-    binding.minLength = minLength;
-    binding.maxLength = maxLength;
 
     if (type == QStringLiteral("text")) {
         auto* edit = new QLineEdit(group);
@@ -155,8 +150,8 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             edit->setEchoMode(QLineEdit::Password);
         }
         groupLayout->addWidget(edit);
-        binding.value = [edit, subtype] {
-            return serverDialogTextValue(edit->text(), subtype);
+        binding = [edit] {
+            return QJsonValue(edit->text());
         };
     } else if (type == QStringLiteral("textarea")) {
         auto* edit = new QPlainTextEdit(group);
@@ -164,14 +159,14 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
         edit->setPlainText(serverDialogDefaultText(element.value(QStringLiteral("default"))));
         edit->setPlaceholderText(placeholder);
         groupLayout->addWidget(edit);
-        binding.value = [edit] {
+        binding = [edit] {
             return QJsonValue(edit->toPlainText());
         };
     } else if (type == QStringLiteral("bool")) {
         auto* check = new QCheckBox(placeholder, group);
         check->setChecked(serverDialogDefaultBool(element.value(QStringLiteral("default"))));
         groupLayout->addWidget(check);
-        binding.value = [check] {
+        binding = [check] {
             return QJsonValue(check->isChecked());
         };
     } else if (type == QStringLiteral("radio")) {
@@ -189,7 +184,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             if (i == initial)
                 radio->setChecked(true);
         }
-        binding.value = [buttons] {
+        binding = [buttons] {
             if (QAbstractButton* checked = buttons->checkedButton()) {
                 return QJsonValue(checked->property("dialogValue").toString());
             }
@@ -212,7 +207,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
                 item->setSelected(defaults.contains(value));
             }
             groupLayout->addWidget(list);
-            binding.value = [list] {
+            binding = [list] {
                 QJsonArray values;
                 for (QListWidgetItem* item : list->selectedItems()) {
                     values.append(item->data(Qt::UserRole).toString());
@@ -233,7 +228,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             const int initial = serverDialogInitialChoice(element);
             combo->setCurrentIndex(initial < 0 ? (optional ? 0 : -1) : initial + (optional ? 1 : 0));
             groupLayout->addWidget(combo);
-            binding.value = [combo] {
+            binding = [combo] {
                 const QVariant value = combo->currentData();
                 return value.isValid() ? QJsonValue(value.toString()) : QJsonValue();
             };
@@ -249,7 +244,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             edit->setDate(value);
         }
         groupLayout->addWidget(edit);
-        binding.value = [edit] {
+        binding = [edit] {
             return QJsonValue(edit->date().toString(Qt::ISODate));
         };
     } else if (type == QStringLiteral("datetime")) {
@@ -263,11 +258,10 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             edit->setDateTime(value);
         }
         groupLayout->addWidget(edit);
-        binding.value = [edit] {
+        binding = [edit] {
             return QJsonValue(edit->dateTime().toString(Qt::ISODate));
         };
     } else {
-        hasUnsupportedElements_ = true;
         auto* unsupported = makeHelpLabel(
             tr("Unsupported interactive dialog field type: %1").arg(type), group);
         groupLayout->addWidget(unsupported);
@@ -278,39 +272,27 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
     }
 
     layout->addWidget(group);
-    if (binding.value) {
+    if (binding) {
         fields_.push_back(std::move(binding));
     }
 }
 
-bool ServerDialog::collectSubmission(QJsonObject& submission)
+void ServerDialog::submit()
 {
-    for (const FieldBinding& field : fields_) {
-        const QJsonValue value = field.value();
-        const bool isMissing = serverDialogValueMissing(value);
-        const auto error = serverDialogFieldError(value, field.displayName, field.optional, field.minLength, field.maxLength);
-        if (!error.isEmpty()) {
-            showValidationError(error);
-            return false;
-        }
-
-        if (!isMissing || !field.optional) {
-            submission.insert(field.name, value);
-        }
-    }
-    return true;
+    QVariantList values;
+    for (const auto& field : fields_)
+        values.append(field().toVariant());
+    model_.submit(model_.token(), values);
 }
 
-void ServerDialog::submit(bool cancelled)
+void ServerDialog::reject()
 {
-    QJsonObject submission;
-    if (!cancelled && !collectSubmission(submission)) {
+    if (model_.busy())
         return;
-    }
-
-    const auto request = serverDialogRequest(dialog_, url_, channelId_, teamId_, submission, cancelled);
-    backend_.sendSubmitDialog(QJsonDocument(request));
-    done(cancelled ? QDialog::Rejected : QDialog::Accepted);
+    if (model_.active())
+        model_.cancel(model_.token());
+    else
+        QDialog::reject();
 }
 
 void ServerDialog::showValidationError(const QString& message)

@@ -147,11 +147,11 @@ ApplicationWindow {
     InteractiveDialogPopup {
         id: serverDialogPopup
         parent: Overlay.overlay
-        controller: window.controller
+        dialogModel: window.controller.interactiveDialog
     }
     Connections {
-        target: window.controller
-        function onServerDialogOpened(token, presentation) {
+        target: window.controller.interactiveDialog
+        function onOpened(token, presentation) {
             serverDialogPopup.showDialog(token, presentation)
         }
     }

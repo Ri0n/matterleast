@@ -24,6 +24,7 @@
 #include "MobileUserPicker.h"
 #include "application/UserGroupsModel.h"
 #include "application/UserProfileModel.h"
+#include "application/InteractiveDialogModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -99,6 +100,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
     Q_PROPERTY(QObject* profileModel READ profileModel CONSTANT)
+    Q_PROPERTY(QObject* interactiveDialog READ interactiveDialog CONSTANT)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
@@ -263,8 +265,7 @@ public:
     Q_INVOKABLE void createPoll(const QString& context, const QString& request, const QString& question,
         const QStringList& options, bool anonymous, bool anonymousCreator, bool progress,
         bool allowAdd, int maxVotes);
-    Q_INVOKABLE void submitServerDialog(const QString& token, const QVariantList& values);
-    Q_INVOKABLE void cancelServerDialog(const QString& token);
+    InteractiveDialogModel* interactiveDialog() { return &_interactiveDialog; }
     Q_INVOKABLE void publishTyping();
     QString typingText() const;
 
@@ -289,9 +290,6 @@ signals:
     void importingFilesChanged();
     void voiceChanged();
     void avatarsChanged();
-    void serverDialogOpened(const QString& token, const QVariantMap& presentation);
-    void serverDialogInvalidated(const QString& token);
-    void serverDialogFinished(const QString& token, bool success, const QString& error);
     void pollCreationFinished(const QString& context, const QString& request, bool success, const QString& error);
     void pollDetailsReceived(const QString& key, const QString& context, const QString& request,
                              const QVariantMap& details, const QString& error);
@@ -314,7 +312,6 @@ private:
     void clearNotification();
     void bindAccount(Account* account);
     void bindServerUi();
-    void invalidateServerDialog();
     QString serverActionContext() const;
     void setConversationNotice(const QString& message);
     void clearConversationNotice();
@@ -388,11 +385,7 @@ private:
     QString _conversationNotice;
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
-    QString _serverDialogToken;
-    QString _serverDialogUrl;
-    QString _serverDialogTeam;
-    QJsonObject _serverDialogDefinition;
-    bool _serverDialogSubmitting = false;
+    InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;

@@ -52,7 +52,6 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/ServerUiService.h"
-#include "backend/ServerDialogSubmission.h"
 #include <QJsonDocument>
 #include "graphics/AvatarService.h"
 #include "graphics/AvatarImage.h"
@@ -1806,7 +1805,7 @@ void MobileController::checkpointForSuspend()
 {
     _applicationActive = false;
     ++_serverActionEpoch;
-    invalidateServerDialog();
+    _interactiveDialog.clear();
     clearConversationNotice();
     clearNotification();
     // Persist the last legitimate reading position and ordinary draft.
@@ -1971,7 +1970,7 @@ void MobileController::flushReadCheckpoint()
 void MobileController::closeChannel(bool flush)
 {
     ++_serverActionEpoch;
-    invalidateServerDialog();
+    _interactiveDialog.clear();
     clearConversationNotice();
     clearPostActions();
     _directory.clear();
@@ -3127,7 +3126,7 @@ void MobileController::bindServerUi()
     if (session && _serverUiSession == session)
         return;
     ++_serverActionEpoch;
-    invalidateServerDialog();
+    _interactiveDialog.clear();
     clearConversationNotice();
     clearPostActions();
     disconnect(_serverDialogConnection);
@@ -3143,32 +3142,9 @@ void MobileController::bindServerUi()
                       const QString& context) {
             if (!guard || !_account || _account->backend() != guard.data() || !canSend()
                 || !_applicationActive || channel != channelId() || context != serverActionContext()
-                || !_serverDialogToken.isEmpty())
+                || _interactiveDialog.active())
                 return;
-            _serverDialogDefinition = dialog;
-            _serverDialogUrl = url;
-            _serverDialogTeam = team;
-            _serverDialogToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            QVariantList fields;
-            for (const auto& element : dialog.value("elements").toArray()) {
-                const auto field = element.toObject();
-                auto row = field.toVariantMap();
-                row.insert("initialText", serverDialogDefaultText(field.value("default")));
-                row.insert("initialBool", serverDialogDefaultBool(field.value("default")));
-                row.insert("initialChoice", serverDialogInitialChoice(field));
-                row.insert("initialMultiple", serverDialogMultiDefaults(field));
-                const auto type = field.value("type").toString();
-                if (type == QLatin1String("datetime")) {
-                    const auto date = QDateTime::fromString(serverDialogDefaultText(field.value("default")), Qt::ISODate);
-                    row.insert("initialText", date.isValid() ? date.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString());
-                }
-                fields.append(row);
-            }
-            QVariantMap presentation{{"title", dialog.value("title").toString()},
-                {"introduction", dialog.value("introduction_text").toString()},
-                {"submit", dialog.value("submit_label").toString()},
-                {"elements", fields}};
-            emit serverDialogOpened(_serverDialogToken, presentation);
+            _interactiveDialog.open(*guard, dialog, url, channel, team);
         });
     // Ephemeral messages have an exact destination. Do not route the
     // service's account-wide text fallback into an unrelated open chat.
@@ -3183,127 +3159,6 @@ void MobileController::bindServerUi()
         setConversationNotice(message);
         return true;
     });
-}
-
-void MobileController::invalidateServerDialog()
-{
-    const auto token = _serverDialogToken;
-    _serverDialogToken.clear();
-    _serverDialogDefinition = {};
-    _serverDialogUrl.clear();
-    _serverDialogTeam.clear();
-    _serverDialogSubmitting = false;
-    if (!token.isEmpty())
-        emit serverDialogInvalidated(token);
-}
-
-void MobileController::cancelServerDialog(const QString& token)
-{
-    if (token.isEmpty() || token != _serverDialogToken)
-        return;
-    if (!_serverDialogSubmitting && canSend() && _serverUiSession == _account->backend()
-        && _serverDialogDefinition.value("notify_on_cancel").toBool()) {
-        _account->backend()->sendSubmitDialog(QJsonDocument(serverDialogRequest(
-            _serverDialogDefinition, _serverDialogUrl, channelId(), _serverDialogTeam, {}, true)));
-    }
-    invalidateServerDialog();
-}
-
-void MobileController::submitServerDialog(const QString& token, const QVariantList& values)
-{
-    if (token.isEmpty() || token != _serverDialogToken || _serverDialogSubmitting
-        || !canSend() || !_applicationActive || _serverUiSession != _account->backend())
-        return;
-    const auto elements = _serverDialogDefinition.value("elements").toArray();
-    if (values.size() != elements.size()) {
-        emit serverDialogFinished(token, false, tr("Invalid dialog fields."));
-        return;
-    }
-    QJsonObject submission;
-    for (int index = 0; index < elements.size(); ++index) {
-        const auto field = elements.at(index).toObject();
-        const auto name = field.value("name").toString();
-        const auto label = field.value("display_name").toString(name);
-        const auto type = field.value("type").toString();
-        const auto optional = field.value("optional").toBool();
-        auto value = QJsonValue::fromVariant(values.at(index));
-        if (name.isEmpty() || submission.contains(name)) {
-            emit serverDialogFinished(token, false, tr("Invalid dialog field name."));
-            return;
-        }
-        if (type == QLatin1String("text") || type == QLatin1String("textarea")) {
-            value = serverDialogTextValue(values.at(index).toString(),
-                type == QLatin1String("text") ? field.value("subtype").toString() : QString());
-        } else if (type == QLatin1String("bool")) {
-            value = values.at(index).toBool();
-        } else if (type == QLatin1String("radio") || (type == QLatin1String("select")
-                    && field.value("data_source").toString().isEmpty())) {
-            QSet<QString> options;
-            for (const auto& option : field.value("options").toArray())
-                options.insert(option.toObject().value("value").toVariant().toString());
-            const bool multi = type == QLatin1String("select") && field.value("multiselect").toBool();
-            bool valid = true;
-            if (multi) {
-                valid = value.isArray();
-                for (const auto& item : value.toArray())
-                    valid = valid && item.isString() && options.contains(item.toString());
-            } else if (!serverDialogValueMissing(value)) {
-                valid = value.isString() && options.contains(value.toString());
-            }
-            if (!valid) {
-                emit serverDialogFinished(token, false, tr("Invalid selection for %1.").arg(label));
-                return;
-            }
-        } else if (type == QLatin1String("date") || type == QLatin1String("datetime")) {
-            const auto text = values.at(index).toString().trimmed();
-            if (text.isEmpty()) {
-                value = QJsonValue();
-            } else if (type == QLatin1String("date")) {
-                const auto date = QDate::fromString(text, Qt::ISODate);
-                if (!date.isValid()) {
-                    emit serverDialogFinished(token, false, tr("Invalid date for %1.").arg(label));
-                    return;
-                }
-                value = date.toString(Qt::ISODate);
-            } else {
-                auto date = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-                if (!date.isValid())
-                    date = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm"));
-                if (!date.isValid()) {
-                    emit serverDialogFinished(token, false, tr("Invalid date/time for %1.").arg(label));
-                    return;
-                }
-                value = date.toString(Qt::ISODate);
-            }
-        } else {
-            emit serverDialogFinished(token, false, tr("Unsupported interactive dialog field type: %1").arg(type));
-            return;
-        }
-        const auto error = serverDialogFieldError(value, label, optional,
-            field.value("min_length").toInt(), field.value("max_length").toInt());
-        if (!error.isEmpty()) {
-            emit serverDialogFinished(token, false, error);
-            return;
-        }
-        if (!serverDialogValueMissing(value) || !optional)
-            submission.insert(name, value);
-    }
-    _serverDialogSubmitting = true;
-    const QPointer<MobileController> guard(this);
-    const QPointer<Backend> session(_account->backend());
-    session->sendSubmitDialog(QJsonDocument(serverDialogRequest(_serverDialogDefinition,
-        _serverDialogUrl, channelId(), _serverDialogTeam, submission, false)),
-        [guard, session, token](bool success, const QString& error) {
-            if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-                || guard->_serverDialogToken != token)
-                return;
-            guard->_serverDialogSubmitting = false;
-            if (success)
-                guard->invalidateServerDialog();
-            else
-                emit guard->serverDialogFinished(token, false, error.isEmpty()
-                    ? guard->tr("Dialog submission failed.") : error);
-        });
 }
 
 QString MobileController::postActionContext() const
