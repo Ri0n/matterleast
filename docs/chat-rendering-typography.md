@@ -80,3 +80,5 @@ for replacements (including custom images and aliases), and use the canonical
 built-in name for literal Unicode graphemes. The generated reverse lookup is
 shared with jumbo-emoji detection and sizing. Link tooltips take precedence.
 No runtime custom emoji are entered into the shared reverse lookup.
+
+Channel-header link hover tests deliver local `QMouseEvent` and `QHelpEvent` directly to the real QLabel instead of moving the system cursor with `QTest::mouseMove()`. This keeps anchor hit testing, `linkHovered` and tooltip behavior under test without relying on native-window activation or pointer delivery on the Windows/offscreen CI platforms.
