@@ -25,6 +25,7 @@
 #include "application/UserGroupsModel.h"
 #include "application/UserProfileModel.h"
 #include "application/InteractiveDialogModel.h"
+#include "application/ComposerDraftSession.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -401,8 +402,7 @@ private:
     bool _threadFollowBusy = false;
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
-    QString _recoveryId;
-    QString _emptyDraftQuote;
+    ComposerDraftSession _draftSession;
     QString _quoteLoadId;
     PostResidencyLease _quoteLease;
     quint64 _composerRevision = 0;
@@ -413,7 +413,6 @@ private:
     qint64 _voiceElapsed = 0;
     bool _voicePermissionPending = false;
     quint64 _voicePermissionGeneration = 0;
-    bool _updatingComposerDraft = false;
     QTimer _readCheckpointTimer;
     quint64 _readCheckpointGeneration = 0;
     quint64 _readCheckpointSentAt = 0;

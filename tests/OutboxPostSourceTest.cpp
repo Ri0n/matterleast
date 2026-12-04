@@ -16,6 +16,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/PostPriority.h"
 #include "backend/DraftService.h"
+#include "application/ComposerDraftSession.h"
 #include "backend/PostProps.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -153,6 +154,50 @@ private slots:
             PendingPostService::stateText(
                 PendingPostState::Uploading, 0, 0, QString()),
             QStringLiteral("Uploading attachment…"));
+    }
+
+    void sharedComposerDraftIdentityAndTransientQuote()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{{"id", "composer-draft-scope-test-user"},
+            {"username", "draft-test"}}, true);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        ComposerDraftSession session;
+        session.bind(drafts, QStringLiteral("composer-scope-channel"), {});
+        auto entry = session.snapshot();
+        QVERIFY(session.matches(entry));
+        entry.replyToPostId = QStringLiteral("quote");
+        QVERIFY(session.update(entry));
+        QCOMPARE(session.snapshot().replyToPostId, entry.replyToPostId);
+        DraftEntry stored;
+        QVERIFY(!drafts.findDraft(entry.channelId, entry.rootId, stored));
+        entry.message = QStringLiteral("ordinary");
+        QVERIFY(session.update(entry));
+        QVERIFY(drafts.findDraft(entry.channelId, entry.rootId, stored));
+        QCOMPARE(stored.replyToPostId, entry.replyToPostId);
+        QCOMPARE(stored.message, entry.message);
+        // A regular draft key is not a recovered-draft selection.
+        QVERIFY(!session.selectRecovered(stored.key()));
+        session.setConversation(entry.channelId, QStringLiteral("thread"));
+        QVERIFY(!session.matches(entry));
+        QVERIFY(!session.update(entry));
+        QVERIFY(session.snapshot().message.isEmpty());
+        QVERIFY(session.snapshot().replyToPostId.isEmpty());
+        auto thread = session.snapshot();
+        thread.attachmentPaths = QStringList{QStringLiteral("/tmp/attachment.png")};
+        QVERIFY(session.update(thread));
+        QCOMPARE(session.snapshot().attachmentPaths, thread.attachmentPaths);
+        session.discard();
+        QVERIFY(session.snapshot().attachmentPaths.isEmpty());
+        session.setConversation(entry.channelId, {});
+        QCOMPARE(session.snapshot().message, entry.message);
+        session.discard();
+        QVERIFY(session.snapshot().replyToPostId.isEmpty());
+        QVERIFY(!drafts.findDraft(entry.channelId, {}, stored));
+        session.clear();
+        QVERIFY(!session.active());
+        QVERIFY(!session.update(entry));
     }
 
     void priorityMetadataIsCanonical()

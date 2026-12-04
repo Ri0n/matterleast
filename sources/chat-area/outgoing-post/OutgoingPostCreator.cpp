@@ -367,7 +367,7 @@ void OutgoingPostCreator::init(Account& account,
                                QPushButton& addEmojiButtonInstance,
                                QPushButton& sendButtonInstance)
 {
-    draftService = &account.drafts();
+    draftSession.bind(account.drafts(), channelInstance.id, root_id);
     repository_ = &account.posts();
     outbox_ = &account.outbox();
     channel = &channelInstance;
@@ -959,7 +959,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	editResidencyLease.reset();
 	sendFailed = false;
 
-    if (!wasEdit && draftService && channel) {
+    if (!wasEdit && draftSession.active() && channel) {
         discardPersistentDraft();
     }
 
@@ -1966,7 +1966,7 @@ bool OutgoingPostCreator::event(QEvent* event)
 
 void OutgoingPostCreator::schedulePersistentDraftSave()
 {
-    if (suppressDraftPersistence || !draftSaveTimer || !draftService || !channel
+    if (suppressDraftPersistence || !draftSaveTimer || !draftSession.active() || !channel
         || isEditingPost()) {
         return;
     }
@@ -1975,30 +1975,23 @@ void OutgoingPostCreator::schedulePersistentDraftSave()
 
 void OutgoingPostCreator::savePersistentDraftNow()
 {
-    if (suppressDraftPersistence || !draftService || !channel || isEditingPost()) {
+    if (suppressDraftPersistence || !draftSession.active() || !channel || isEditingPost()) {
         return;
     }
 
-    auto& drafts = *draftService;
-    const QString message = toPlainText();
-    const QString replyToPostId =
-        property(PostProps::ReplyToPostId).toString();
-    QStringList attachmentPaths;
-    for (const auto& item : previewAttachments()) {
-        attachmentPaths.push_back(item.path);
-    }
-    if (!activeRecoveredDraftKey.isEmpty()) {
-        drafts.updateRecoveredDraft(
-            activeRecoveredDraftKey, message, replyToPostId, attachmentPaths);
-    } else {
-        drafts.updateDraft(
-            channel->id, root_id, message, replyToPostId, attachmentPaths);
-    }
+    auto entry = draftSession.snapshot();
+    entry.message = toPlainText();
+    entry.replyToPostId = property(PostProps::ReplyToPostId).toString();
+    entry.attachmentPaths.clear();
+    for (const auto& item : previewAttachments())
+        entry.attachmentPaths.push_back(item.path);
+    if (!draftSession.update(entry))
+        setStatusLabelText(tr("Recovered draft could not be stored."));
 }
 
 void OutgoingPostCreator::flushPersistentDraft()
 {
-    if (!draftService || !channel || isEditingPost()) {
+    if (!draftSession.active() || !channel || isEditingPost()) {
         return;
     }
 
@@ -2007,9 +2000,7 @@ void OutgoingPostCreator::flushPersistentDraft()
         savePersistentDraftNow();
     }
 
-    if (activeRecoveredDraftKey.isEmpty()) {
-        draftService->flushDraft(channel->id, root_id);
-    }
+    draftSession.flush();
 }
 
 void OutgoingPostCreator::discardPersistentDraft()
@@ -2017,35 +2008,29 @@ void OutgoingPostCreator::discardPersistentDraft()
     if (draftSaveTimer) {
         draftSaveTimer->stop();
     }
-    if (draftService && channel) {
-        auto& drafts = *draftService;
-        if (!activeRecoveredDraftKey.isEmpty()) {
-            drafts.removeDraftByKey(activeRecoveredDraftKey);
-            activeRecoveredDraftKey.clear();
-        } else {
-            drafts.removeDraft(channel->id, root_id);
-        }
-    }
+    draftSession.discard();
+    draftSession.selectOrdinary();
 }
 
 void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 {
-    if (!draftService || !channel || isEditingPost() || outgoingPostData) {
+    if (!draftSession.active() || !channel || isEditingPost() || outgoingPostData) {
         return;
     }
 
     // Switching between the ordinary conversation draft and a recovered
     // outbox draft must not discard edits still waiting in the debounce timer.
     // flushPersistentDraft() writes through the identity that is active before
-    // we replace activeRecoveredDraftKey below.
+    // we replace the active draft identity below.
     flushPersistentDraft();
 
-    DraftEntry draft;
-    auto& drafts = *draftService;
-    const bool requestedRecovered = !draftKey.isEmpty();
-    const bool found = requestedRecovered
-        ? drafts.findDraftByKey(draftKey, draft)
-        : drafts.findDraft(channel->id, root_id, draft);
+    if (draftKey.isEmpty())
+        draftSession.selectOrdinary();
+    else if (!draftSession.selectRecovered(draftKey))
+        return;
+    const auto draft = draftSession.snapshot();
+    const bool found = !draft.message.isEmpty() || !draft.attachmentPaths.isEmpty()
+        || !draft.replyToPostId.isEmpty();
 
     suppressDraftPersistence = true;
     releaseComposerAttachmentUploads();
@@ -2055,8 +2040,6 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
         attachmentList = nullptr;
     }
 
-    activeRecoveredDraftKey =
-        found && draft.isRecovered() ? draft.key() : QString();
     if (found) {
         QStringList attachmentIds;
         if (!draft.attachmentPaths.isEmpty()) {
@@ -2082,6 +2065,8 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 void OutgoingPostCreator::setRootId(QString id)
 {
 	root_id = std::move(id);
+    if (channel)
+        draftSession.setConversation(channel->id, root_id);
 }
 
 } /* namespace Mattermost */

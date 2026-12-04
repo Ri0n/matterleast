@@ -848,7 +848,7 @@ void MobileController::bindAccount(Account* account)
         // only draftsChanged(), without a per-conversation signal.
         connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
                 [this] {
-                    if (_channel && !_updatingComposerDraft) {
+                    if (_channel && !_draftSession.updating()) {
                         refreshComposerQuote();
                         emit draftChanged();
                     }
@@ -1692,6 +1692,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     closeChannel();
     _channel = channel;
     _rootId = rootId;
+    _draftSession.bind(_account->drafts(), channel->id, rootId);
     _channelViewId = _manager.activeViewId();
     auto* view = _manager.viewSession(_channelViewId);
     std::optional<NavigationTabsModel::ViewportAnchor> bookmark;
@@ -1817,8 +1818,7 @@ void MobileController::checkpointForSuspend()
     if (_voice && _voice->active())
         cancelVoice();
     saveViewportBookmark();
-    if (_account && _channel)
-        _account->drafts().flushDraft(channelId(), _rootId);
+    _draftSession.flush();
     _manager.persistViewSessions();
     emit typingChanged();
 }
@@ -1988,14 +1988,13 @@ void MobileController::closeChannel(bool flush)
     ++_navigationGeneration;
     _profileModel.cancelConversation();
     _creatingPersonal = false;
-    if (flush && _account && _channel)
-        _account->drafts().flushDraft(_channel->id, _rootId);
+    if (flush)
+        _draftSession.flush();
     if (_importThread)
         _importThread->requestInterruption();
     _quoteLease.reset();
     _quoteLoadId.clear();
-    _emptyDraftQuote.clear();
-    _recoveryId.clear();
+    _draftSession.clear();
     ++_composerRevision;
     resetComposerPriority();
     _timeline.setSource(nullptr);
@@ -2204,20 +2203,7 @@ QString MobileController::composerContext() const
 
 DraftEntry MobileController::currentDraft() const
 {
-    DraftEntry entry;
-    if (!_account || !_channel)
-        return entry;
-    entry.channelId = channelId();
-    entry.rootId = _rootId;
-    entry.recoveryId = _recoveryId;
-    if (_recoveryId.isEmpty())
-        _account->drafts().findDraft(entry.channelId, entry.rootId, entry);
-    else
-        _account->drafts().findDraftByKey(entry.key(), entry);
-    if (entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
-        && entry.replyToPostId.isEmpty())
-        entry.replyToPostId = _emptyDraftQuote;
-    return entry;
+    return _draftSession.snapshot();
 }
 
 QVariantMap MobileController::composerPriority() const
@@ -2303,17 +2289,13 @@ void MobileController::refreshComposerQuote()
 
 void MobileController::activateRecoveredDraft(const QString& key)
 {
-    DraftEntry entry;
-    if (!_account || !_channel || !_account->drafts().findDraftByKey(key, entry)
-        || !entry.isRecovered() || entry.channelId != channelId() || entry.rootId != _rootId)
+    if (!_draftSession.selectRecovered(key))
         return;
     cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
     if (_autocomplete)
         _autocomplete->clear();
-    _recoveryId = entry.recoveryId;
-    _emptyDraftQuote.clear();
     ++_composerRevision;
     resetComposerPriority();
     _quoteLoadId.clear();
@@ -2323,15 +2305,14 @@ void MobileController::activateRecoveredDraft(const QString& key)
 
 void MobileController::finishRecoveredDraft(const QString& context)
 {
-    if (context != composerContext() || _recoveryId.isEmpty())
+    if (context != composerContext() || !_draftSession.recovered())
         return;
     cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
     if (_autocomplete)
         _autocomplete->clear();
-    _recoveryId.clear();
-    _emptyDraftQuote.clear();
+    _draftSession.selectOrdinary();
     ++_composerRevision;
     resetComposerPriority();
     _quoteLoadId.clear();
@@ -2341,30 +2322,11 @@ void MobileController::finishRecoveredDraft(const QString& context)
 
 void MobileController::updateComposerDraft(const DraftEntry& entry)
 {
-    if (!_account || !_channel || entry.channelId != channelId()
-        || entry.rootId != _rootId || entry.recoveryId != _recoveryId)
+    if (!_draftSession.matches(entry))
         return;
-    // An empty quote is transient, just as in the desktop composer. Once
-    // text or files are added, DraftService persists the actual reference.
-    _emptyDraftQuote = entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
-        ? entry.replyToPostId : QString();
-    auto& drafts = _account->drafts();
-    const QScopedValueRollback<bool> updating(_updatingComposerDraft, true);
-    if (!entry.isRecovered()) {
-        drafts.updateDraft(entry.channelId, entry.rootId, entry.message,
-                           entry.replyToPostId, entry.attachmentPaths);
-    } else {
-        DraftEntry existing;
-        if (drafts.findDraftByKey(entry.key(), existing)) {
-            drafts.updateRecoveredDraft(entry.key(), entry.message,
-                                       entry.replyToPostId, entry.attachmentPaths);
-        } else if (!entry.message.isEmpty() || !entry.attachmentPaths.isEmpty()) {
-            if (drafts.addRecoveredDraft(entry.channelId, entry.rootId, entry.message,
-                    entry.replyToPostId, entry.attachmentPaths, entry.recoveryId).isEmpty()) {
-                setStatus(tr("Recovered draft could not be stored."));
-                return;
-            }
-        }
+    if (!_draftSession.update(entry)) {
+        setStatus(tr("Recovered draft could not be stored."));
+        return;
     }
     refreshComposerQuote();
     emit draftChanged();
@@ -2716,12 +2678,10 @@ bool MobileController::send(const QString& message, const QString& context)
         return false;
     }
     resetComposerPriority();
-    _emptyDraftQuote.clear();
+    _draftSession.discard();
     if (entry.isRecovered()) {
-        _account->drafts().removeDraftByKey(entry.key());
         finishRecoveredDraft(context);
     } else {
-        _account->drafts().removeDraft(entry.channelId, entry.rootId);
         refreshComposerQuote();
         emit draftChanged();
     }
