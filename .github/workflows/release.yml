@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  create:
   push:
     tags:
       - 'v*'
@@ -17,11 +18,14 @@ permissions:
   contents: write
 
 concurrency:
-  group: matterleast-release-${{ github.ref }}
+  group: ${{ (github.event_name != 'create' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))) && 'matterleast-release' || format('matterleast-release-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   version:
+    if: >-
+      github.event_name != 'create' ||
+      (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))
     name: Resolve release version
     runs-on: ubuntu-latest
     outputs:
@@ -34,6 +38,9 @@ jobs:
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+            tag="${tag#release/}"
+          fi
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
             echo "::error::Unsupported release tag '$tag'. Expected vMAJOR.MINOR or vMAJOR.MINOR.PATCH."
             exit 1
@@ -42,6 +49,27 @@ jobs:
 
       - name: Checkout release source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate immutable branch release request
+        if: github.event_name == 'create'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-list -n1 "$TAG")" = "$GITHUB_SHA"
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing overwrite"
+            exit 1
+          fi
 
       - name: Prepare version
         id: version
@@ -141,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if [[ "$REPLACE_EXISTING" != "true" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == create || "$REPLACE_EXISTING" != "true" ]]; then
               echo "::error::$TAG is already published. Explicit replace_existing=true is required to overwrite it."
               exit 1
             fi
@@ -163,6 +191,17 @@ jobs:
               --title "MatterLeast $VERSION" \
               --notes-file "$RUNNER_TEMP/release-notes.md"
           else
+            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+              # The explicit version override is used for every package.
+              # Publish the immutable source tag only after asset verification.
+              git fetch --tags origin
+              if git show-ref --verify --quiet "refs/tags/$TAG"; then
+                test "$(git rev-list -n1 "$TAG")" = "$GITHUB_SHA"
+              else
+                git tag "$TAG" "$GITHUB_SHA"
+                git push origin "refs/tags/$TAG"
+              fi
+            fi
             gh release create "$TAG" release-assets/* \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
