@@ -1089,12 +1089,15 @@ int main(int argc, char** argv)
                 const auto* sidebar = controller.sidebar();
                 using namespace Mattermost::SidebarItem;
                 QModelIndex draftA;
+                QModelIndex sharedDms;
                 int teams = 0;
                 QString visibleOwner;
                 std::function<void(const QModelIndex&)> inspect = [&](const QModelIndex& parent) {
                     for (int i = 0; i < sidebar->rowCount(parent); ++i) {
                         const auto index = sidebar->index(i, 0, parent);
                         const auto kind = index.data(KindRole).toInt();
+                        if (kind == SharedConversations)
+                            sharedDms = index;
                         if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team")) {
                             ++teams;
                             visibleOwner = index.data(AccountIdRole).toString();
@@ -1120,6 +1123,27 @@ int main(int argc, char** argv)
                     || !controller.sidebarTeamTitle().contains(QStringLiteral("Team A"))
                     || controller.accountId() != QStringLiteral("a")) {
                     qWarning("Merged sidebar smoke: team swipe did not select account-qualified branch");
+                    app.exit(1);
+                    return;
+                }
+                const auto sortTarget = controller.sidebarCategoryTarget(sharedDms);
+                if (!sortTarget.value("mergedSorting").toBool()
+                    || sortTarget.value("view").toString() != QStringLiteral("vab")
+                    || controller.setMergedDirectSorting(QStringLiteral("va"), QStringLiteral("alpha"))
+                    || controller.setMergedDirectSorting(QStringLiteral("vab"), QStringLiteral("manual"))
+                    || !controller.setMergedDirectSorting(QStringLiteral("vab"), QStringLiteral("alpha"))) {
+                    qWarning("Merged sidebar smoke: view-scoped sorting admission");
+                    app.exit(1);
+                    return;
+                }
+                // A layout update can invalidate proxy indexes.
+                draftA = {};
+                sharedDms = {};
+                teams = 0;
+                inspect({});
+                if (!draftA.isValid() || controller.sidebarCategoryTarget(sharedDms).value("sorting").toString()
+                        != QStringLiteral("alpha")) {
+                    qWarning("Merged sidebar smoke: saved sorting or retained team missing");
                     app.exit(1);
                     return;
                 }

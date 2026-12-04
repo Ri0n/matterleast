@@ -50,7 +50,16 @@ Popup {
             ? controller.sidebarCategoryOptions(target.account, team, target.channel) : []
     }
     function submit(action, value) {
-        if (busy || (!team.length && action !== "hide"))
+        if (busy)
+            return
+        if (target.mergedSorting && action === "sort") {
+            if (controller.setMergedDirectSorting(String(target.view), value))
+                popup.close()
+            else
+                error = qsTr("Could not save conversation sorting.")
+            return
+        }
+        if (!team.length && action !== "hide")
             return
         busy = true
         error = ""
@@ -199,9 +208,9 @@ Popup {
             }
             Button {
                 Layout.fillWidth: true
-                visible: !!popup.target.category && popup.mode === ""
+                visible: (!!popup.target.category || !!popup.target.mergedSorting) && popup.mode === ""
                 enabled: !popup.busy
-                text: qsTr("Sort category")
+                text: popup.target.mergedSorting ? qsTr("Sort direct messages") : qsTr("Sort category")
                 onClicked: popup.mode = "sort"
             }
             RowLayout {

@@ -1425,12 +1425,43 @@ void MobileController::setConversationSearch(const QString& term)
     scheduleChannels();
 }
 
+bool MobileController::setMergedDirectSorting(const QString& view, const QString& sorting)
+{
+    if (!_account || view != _manager.activeViewId() || !_sharedConversations
+        || _channel || _queueMode != 0 || _collection.mode() != MobileCollectionModel::None
+        || (sorting != QLatin1String("alpha") && sorting != QLatin1String("recent")))
+        return false;
+    auto layout = _manager.layout();
+    for (auto& entry : layout.views) {
+        if (entry.id != view || entry.accountIds.size() < 2)
+            continue;
+        if (entry.directMessagesSorting == sorting)
+            return true;
+        entry.directMessagesSorting = sorting;
+        QString error;
+        if (!_manager.applyLayoutEdits(layout, &error)) {
+            setStatus(error.isEmpty() ? tr("Could not save conversation sorting.") : error);
+            return false;
+        }
+        refreshChannels();
+        return true;
+    }
+    return false;
+}
+
 QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) const
 {
     const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
     if (!row)
         return {};
     const auto kind = row->data(SidebarItem::KindRole).toInt();
+    if (kind == SidebarItem::SharedConversations && row == _sharedConversations && _account) {
+        for (const auto& view : _manager.layout().views)
+            if (view.id == _manager.activeViewId() && view.accountIds.size() > 1)
+                return {{"account", accountId()}, {"view", view.id}, {"mergedSorting", true},
+                        {"label", row->text()}, {"sorting", view.directMessagesSorting}};
+        return {};
+    }
     if (kind != SidebarItem::Team && kind != SidebarItem::Category && kind != SidebarItem::Channel)
         return {};
     const auto account = row->data(SidebarItem::AccountIdRole).toString();
