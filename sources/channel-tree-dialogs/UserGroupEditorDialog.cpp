@@ -392,25 +392,8 @@ void UserGroupEditorDialog::removeSelectedMember()
 
 QString UserGroupEditorDialog::validationMessage() const
 {
-    switch (validateUserGroupEditor(
-        displayNameEdit->text(),
-        mentionEdit->text(),
-        members.size(),
-        !group.has_value())) {
-    case UserGroupValidationError::None:
-        return {};
-    case UserGroupValidationError::EmptyDisplayName:
-        return tr("Name is required.");
-    case UserGroupValidationError::EmptyMention:
-        return tr("Mention is required.");
-    case UserGroupValidationError::InvalidMention:
-        return tr("Mention may contain only lowercase letters, numbers, '.', '-' and '_', and must be at most 64 characters.");
-    case UserGroupValidationError::ReservedMention:
-        return tr("This mention is reserved by Mattermost.");
-    case UserGroupValidationError::MissingMembers:
-        return tr("Add at least one person to the group.");
-    }
-    return tr("Invalid group.");
+    return userGroupValidationMessage(validateUserGroupEditor(displayNameEdit->text(),
+        mentionEdit->text(), members.size(), !group.has_value()));
 }
 
 void UserGroupEditorDialog::save()
@@ -450,100 +433,19 @@ void UserGroupEditorDialog::save()
 void UserGroupEditorDialog::saveExisting(const QString& displayName,
                                          const QString& mention)
 {
-    if (!group) {
+    if (!group || !membersLoaded)
         return;
-    }
-
-    QStringList additions;
-    QStringList removals;
-    QSet<QString> currentIds;
-    for (auto it = members.cbegin(); it != members.cend(); ++it) {
-        currentIds.insert(it.key());
-    }
-
-    for (const QString& userId : currentIds) {
-        if (!initialMemberIds.contains(userId)) {
-            additions.push_back(userId);
-        }
-    }
-    for (const QString& userId : initialMemberIds) {
-        if (!currentIds.contains(userId)) {
-            removals.push_back(userId);
-        }
-    }
-
-    QPointer<UserGroupEditorDialog> guard(this);
-    groupService.updateCustomGroup(
-        group->id, displayName, mention,
-        [guard, additions, removals](MentionGroupMutationResult result) mutable {
-            if (!guard) {
+    QSet<QString> desired;
+    for (auto it = members.cbegin(); it != members.cend(); ++it)
+        desired.insert(it.key());
+    const QPointer<UserGroupEditorDialog> guard(this);
+    groupService.updateCustomGroupAndMembers(group->id, displayName, mention, initialMemberIds, desired,
+        [guard](MentionGroupMutationResult result, QSet<QString> confirmed) {
+            if (!guard)
                 return;
-            }
-            if (!result.ok) {
-                guard->finishMutation(result);
-                return;
-            }
-            guard->commitMembershipChanges(additions, removals);
+            guard->initialMemberIds = std::move(confirmed);
+            guard->finishMutation(result);
         });
-}
-
-void UserGroupEditorDialog::commitMembershipChanges(
-    const QStringList& additions,
-    const QStringList& removals)
-{
-    if (!group) {
-        MentionGroupMutationResult result;
-        result.ok = false;
-        result.errorMessage = tr("The group is no longer available.");
-        finishMutation(result);
-        return;
-    }
-
-    QPointer<UserGroupEditorDialog> guard(this);
-    const auto removeNext =
-        [guard, additions, removals](MentionGroupMutationResult result) {
-        if (!guard) {
-            return;
-        }
-        if (!result.ok) {
-            guard->finishMutation(result);
-            return;
-        }
-
-        // Record successful additions before the next request so retrying after
-        // a later partial failure does not submit them again.
-        for (const QString& userId : additions) {
-            guard->initialMemberIds.insert(userId);
-        }
-
-        if (removals.isEmpty()) {
-            guard->finishMutation(result);
-            return;
-        }
-
-        guard->groupService.removeMembers(
-            guard->group->id, removals,
-            [guard, removals](MentionGroupMutationResult removeResult) {
-                if (!guard) {
-                    return;
-                }
-                if (removeResult.ok) {
-                    for (const QString& userId : removals) {
-                        guard->initialMemberIds.remove(userId);
-                    }
-                }
-                guard->finishMutation(removeResult);
-            });
-    };
-
-    if (additions.isEmpty()) {
-        MentionGroupMutationResult result;
-        result.ok = true;
-        removeNext(result);
-        return;
-    }
-
-    groupService.addMembers(group->id, additions, removeNext);
 }
 
 void UserGroupEditorDialog::finishMutation(

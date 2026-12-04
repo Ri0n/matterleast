@@ -699,7 +699,7 @@ int main(int argc, char** argv)
                     return;
                 }
                 if (!headerActions || !headerActions->isVisible() || !channelMenu
-                    || channelMenu->property("count").toInt() != 5 || !searchAction
+                    || channelMenu->property("count").toInt() != 6 || !searchAction
                     || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                     || !backButton || !navigationTitle || !navigationTitle->isVisible()
                     || !QMetaObject::invokeMethod(filterButton, "clicked")
@@ -750,6 +750,17 @@ int main(int argc, char** argv)
                     return;
                 }
                 controller.back();
+                auto* groupsAction = window->findChild<QObject*>(QStringLiteral("userGroupsAction"));
+                auto* groupsPopup = window->findChild<QObject*>(QStringLiteral("userGroupsPopup"));
+                controller.openUserGroups(QStringLiteral("b"));
+                bool groupCreated = true;
+                if (!groupsAction || !groupsPopup || controller.userGroups()->property("active").toBool()
+                    || !QMetaObject::invokeMethod(controller.userGroups(), "createGroup", Q_RETURN_ARG(bool, groupCreated))
+                    || groupCreated) {
+                    qWarning("User groups smoke: offline group mutation must be rejected");
+                    app.exit(1);
+                    return;
+                }
                 if (!headerActions->isVisible()) {
                     app.exit(1);
                     return;

@@ -62,6 +62,7 @@ public:
     using MembersCallback = std::function<void(QVector<MentionGroupMember>)>;
     using MutationCallback = std::function<void(MentionGroupMutationResult)>;
     using ReadError = std::function<void(const QString&)>;
+    using MembershipUpdateCallback = std::function<void(MentionGroupMutationResult, QSet<QString>)>;
 
     static MentionGroupService& instance(Backend& backend);
 
@@ -87,6 +88,11 @@ public:
                            const QString& displayName,
                            const QString& mention,
                            MutationCallback callback);
+    // Returns the confirmed membership even after a partial failure, so an
+    // editor can retry without repeating already accepted changes.
+    void updateCustomGroupAndMembers(const QString& groupId, const QString& displayName,
+        const QString& mention, QSet<QString> confirmed, const QSet<QString>& desired,
+        MembershipUpdateCallback callback);
     void addMembers(const QString& groupId,
                     const QStringList& userIds,
                     MutationCallback callback);

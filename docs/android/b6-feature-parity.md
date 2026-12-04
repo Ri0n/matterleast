@@ -22,7 +22,8 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | Transient server notices | Only current exact account/channel/root; no persistent cache |
 | DM/GM hide, team leave | Implemented; preserves existing category placement and membership reconciliation, device acceptance pending |
 | Message priority (new root composer) | Implemented, shared wire metadata/outbox; authenticated device acceptance pending |
-| Advanced settings, user groups | Outstanding |
+| User groups | Group directory, member details, custom create/edit with shared confirmed membership transaction; device acceptance pending |
+| Advanced settings | Outstanding |
 | Native Android notifications/push | Separate B5 gate, not implemented here |
 | Calls / bundled native provider | Feasibility and separate integration still outstanding |
 | ACP/MCP/spellcheck and other optional capabilities | Deferred until explicit feasibility/priority |
@@ -59,4 +60,6 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 
 - Message priority: reuse desktop wire metadata via shared QtCore PostPriority helper and PendingPostService. Quick chat hamburger opens a modal Standard/Important/Urgent selector with acknowledgement and urgent persistent notifications; nonstandard priority highlights the send control. Root-only, explicit composer generation scope, reset on accepted enqueue or context change, not persisted in ordinary drafts (same transient policy as desktop). Tests cover canonical metadata, outbox snapshot and offline admission. Incoming acknowledgement/display remains outside this composer scope. CI/device acceptance pending.
 
-- User-group prerequisites: MentionGroupService now reports failed group directory/member requests separately, deduplicates paginated member IDs, rejects repeated or malformed pages and no longer retains a self-referencing shared callback. Desktop group editor disables Save/member edits until a complete member load succeeds. Loopback test covers success, duplicate boundary, rejected second page and repeated page. Mobile group management remains to be connected.
+- User-group prerequisites: MentionGroupService now reports failed group directory/member requests separately, deduplicates paginated member IDs, rejects repeated or malformed pages and no longer retains a self-referencing shared callback. Desktop group editor disables Save/member edits until a complete member load succeeds. Loopback test covers success, duplicate boundary, rejected second page and repeated page. Mobile group management is connected in the following checkpoint.
+
+- User groups: hamburger opens account-scoped group directory, bounded search (100, same as desktop), paginated member list, read-only directory/archived groups, and staged custom creation/name/mention/member edits. Shared UserGroupEditorPolicy and MentionGroupService update transaction preserve confirmed additions/removals across partial failures in both frontends. Quick keeps only semantic IDs/temporary selections; account session or navigation invalidates the popup model. No local SDK; authenticated group edit acceptance pending.

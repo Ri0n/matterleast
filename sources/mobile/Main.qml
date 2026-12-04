@@ -168,6 +168,11 @@ ApplicationWindow {
         parent: Overlay.overlay
         controller: window.controller
     }
+    UserGroupsPopup {
+        id: userGroupsPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
     JoinTeamPopup {
         id: joinTeamPopup
         parent: Overlay.overlay
@@ -366,6 +371,11 @@ ApplicationWindow {
                     ChannelActionItem {
                         text: qsTr("Add another team")
                         onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
+                    }
+                    ChannelActionItem {
+                        objectName: "userGroupsAction"
+                        text: qsTr("User groups")
+                        onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
                     }
                     ChannelActionItem {
                         text: qsTr("My profile")
@@ -1967,8 +1977,7 @@ ApplicationWindow {
                     // No extra composer row: highlight the send/record affordance
                     // while a nonstandard priority is staged.
                     icon.color: !enabled ? MobileTheme.placeholderText
-                        : priority === "urgent" ? MobileTheme.accent
-                        : priority === "important" ? MobileTheme.accent : MobileTheme.primaryText
+                        : priority.length ? MobileTheme.accent : MobileTheme.primaryText
                     Accessible.name: (window.controller.voiceRecording ? qsTr("Send recording")
                                     : hasContent ? qsTr("Send") : qsTr("Record voice message"))
                         + (priority === "urgent" ? " · " + qsTr("Urgent")

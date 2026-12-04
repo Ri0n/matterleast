@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+#include "MobileUserGroups.h"
+
+#include <algorithm>
+#include <utility>
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/UserProfileService.h"
+#include "backend/types/BackendUser.h"
+#include "channel-tree-dialogs/UserGroupEditorPolicy.h"
+
+namespace Mattermost {
+namespace {
+QVariantMap groupRow(const MentionGroup& group)
+{
+    return {{"id", group.id}, {"name", group.name},
+            {"label", group.displayName.isEmpty() ? group.name : group.displayName},
+            {"count", group.memberCount}, {"editable", group.isCustom() && !group.isArchived()},
+            {"archived", group.isArchived()}};
+}
+QVariantMap memberRow(const MentionGroupMember& member)
+{
+    return {{"id", member.id}, {"label", member.displayName.isEmpty() ? member.username : member.displayName},
+            {"username", member.username}};
+}
+}
+
+MobileUserGroups::MobileUserGroups(QObject* parent) : QObject(parent)
+{
+    for (auto* timer : {&_groupTimer, &_userTimer}) {
+        timer->setSingleShot(true);
+        timer->setInterval(250);
+    }
+    connect(&_groupTimer, &QTimer::timeout, this, &MobileUserGroups::fetchGroups);
+    connect(&_userTimer, &QTimer::timeout, this, &MobileUserGroups::fetchUsers);
+}
+
+bool MobileUserGroups::active() const
+{
+    return _owner && _session && _owner->backend() == _session.data()
+        && _owner->state() == AccountConnectionState::Connected && !_session->networkSession().retired();
+}
+
+bool MobileUserGroups::canEdit() const
+{
+    return active() && _editing && _membersReady && (newGroup() || (_group.isCustom() && !_group.isArchived()));
+}
+
+QVariantList MobileUserGroups::groups() const
+{
+    QVariantList rows;
+    for (const auto& group : _groups)
+        rows.append(groupRow(group));
+    return rows;
+}
+
+QVariantMap MobileUserGroups::group() const { return groupRow(_group); }
+
+QVariantList MobileUserGroups::members() const
+{
+    QVariantList rows;
+    for (const auto& member : _members)
+        rows.append(memberRow(member));
+    std::sort(rows.begin(), rows.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value("label").toString().compare(b.toMap().value("label").toString(), Qt::CaseInsensitive) < 0;
+    });
+    return rows;
+}
+
+QVariantList MobileUserGroups::candidates() const
+{
+    QVariantList rows;
+    for (const auto& candidate : _candidates)
+        if (!_members.contains(candidate.id))
+            rows.append(memberRow(candidate));
+    return rows;
+}
+
+void MobileUserGroups::clearEditor()
+{
+    ++_userGeneration;
+    _userTimer.stop();
+    _userQuery.clear();
+    _editing = _membersReady = false;
+    _group = {};
+    _members.clear();
+    _confirmed.clear();
+    _candidates.clear();
+}
+
+void MobileUserGroups::clear()
+{
+    ++_generation;
+    _groupTimer.stop();
+    clearEditor();
+    if (_owner)
+        disconnect(_owner.data(), nullptr, this, nullptr);
+    if (_session)
+        disconnect(_session.data(), nullptr, this, nullptr);
+    _owner.clear();
+    _session.clear();
+    _groups.clear();
+    _query.clear();
+    _error.clear();
+    _loading = _saving = false;
+    emit changed();
+}
+
+void MobileUserGroups::open(Account& owner)
+{
+    clear();
+    _owner = &owner;
+    _session = owner.backend();
+    if (!active()) {
+        clear();
+        return;
+    }
+    connect(&owner, &Account::stateChanged, this, [this] { if (!active()) clear(); });
+    connect(&owner, &Account::sessionChanged, this, [this](Backend*) { if (!active()) clear(); });
+    connect(&owner, &Account::retainedDataClearing, this, &MobileUserGroups::clear);
+    connect(&owner, &QObject::destroyed, this, &MobileUserGroups::clear);
+    connect(_session.data(), &QObject::destroyed, this, &MobileUserGroups::clear);
+    searchGroups({});
+}
+
+void MobileUserGroups::searchGroups(const QString& query)
+{
+    if (!active() || _editing || _saving)
+        return;
+    ++_generation;
+    _query = query.trimmed();
+    _groups.clear();
+    _error.clear();
+    _loading = true;
+    _groupTimer.start();
+    emit changed();
+}
+
+void MobileUserGroups::fetchGroups()
+{
+    if (!active() || _editing)
+        return;
+    const auto generation = _generation;
+    const QPointer<MobileUserGroups> guard(this);
+    MentionGroupService::instance(*_session).searchGroups(_query, 100,
+        [guard, generation](QVector<MentionGroup> rows) {
+            if (!guard || !guard->active() || guard->_generation != generation)
+                return;
+            std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+                return (a.displayName.isEmpty() ? a.name : a.displayName)
+                    .compare(b.displayName.isEmpty() ? b.name : b.displayName, Qt::CaseInsensitive) < 0;
+            });
+            guard->_groups = std::move(rows);
+            guard->_loading = false;
+            emit guard->changed();
+        }, [guard, generation](const QString& error) {
+            if (!guard || !guard->active() || guard->_generation != generation)
+                return;
+            guard->_loading = false;
+            guard->_error = error;
+            emit guard->changed();
+        });
+}
+
+bool MobileUserGroups::openGroup(const QString& id)
+{
+    if (!active() || busy() || _editing)
+        return false;
+    const auto found = std::find_if(_groups.cbegin(), _groups.cend(),
+        [&id](const auto& group) { return group.id == id; });
+    if (found == _groups.cend())
+        return false;
+    _group = *found;
+    _editing = true;
+    loadMembers();
+    return true;
+}
+
+bool MobileUserGroups::createGroup()
+{
+    if (!active() || _saving || _editing)
+        return false;
+    ++_generation;
+    _groupTimer.stop();
+    _loading = false;
+    clearEditor();
+    _editing = _membersReady = true;
+    _error.clear();
+    emit changed();
+    return true;
+}
+
+void MobileUserGroups::loadMembers()
+{
+    if (!active() || !_editing || newGroup() || busy())
+        return;
+    const auto generation = ++_generation;
+    _membersReady = false;
+    _loading = true;
+    _error.clear();
+    const QPointer<MobileUserGroups> guard(this);
+    emit changed();
+    MentionGroupService::instance(*_session).retrieveMembers(_group.id,
+        [guard, generation](QVector<MentionGroupMember> rows) {
+            if (!guard || !guard->active() || guard->_generation != generation)
+                return;
+            guard->_members.clear();
+            guard->_confirmed.clear();
+            for (auto& row : rows) {
+                const auto id = row.id;
+                guard->_confirmed.insert(id);
+                guard->_members.insert(id, std::move(row));
+            }
+            guard->_membersReady = true;
+            guard->_loading = false;
+            emit guard->changed();
+        }, [guard, generation](const QString& error) {
+            if (!guard || !guard->active() || guard->_generation != generation)
+                return;
+            guard->_loading = false;
+            guard->_error = error;
+            emit guard->changed();
+        });
+}
+
+void MobileUserGroups::back()
+{
+    if (!_editing || _saving)
+        return;
+    _loading = false;
+    clearEditor();
+    searchGroups(_query);
+}
+
+void MobileUserGroups::searchUsers(const QString& query)
+{
+    if (!canEdit() || _saving)
+        return;
+    ++_userGeneration;
+    _userTimer.stop();
+    _userQuery = query.trimmed();
+    _candidates.clear();
+    if (_userQuery.size() >= 2)
+        _userTimer.start();
+    emit changed();
+}
+
+void MobileUserGroups::fetchUsers()
+{
+    if (!canEdit() || _saving || _userQuery.size() < 2)
+        return;
+    UserSearchOptions options;
+    options.term = _userQuery;
+    options.limit = 50;
+    const auto generation = _userGeneration;
+    const QPointer<MobileUserGroups> guard(this);
+    UserProfileService::instance(*_session).searchUsers(options,
+        [guard, generation](QVector<const BackendUser*> users) {
+            if (!guard || !guard->canEdit() || guard->_saving || guard->_userGeneration != generation)
+                return;
+            guard->_candidates.clear();
+            for (const auto* user : users)
+                if (user && !user->id.isEmpty() && !user->delete_at)
+                    guard->_candidates.insert(user->id, {user->id, user->username, user->getDisplayName()});
+            emit guard->changed();
+        });
+}
+
+void MobileUserGroups::toggleMember(const QString& id)
+{
+    if (!canEdit() || busy())
+        return;
+    if (!_members.remove(id)) {
+        const auto candidate = _candidates.constFind(id);
+        if (candidate == _candidates.cend())
+            return;
+        _members.insert(id, candidate.value());
+    }
+    emit changed();
+}
+
+QString MobileUserGroups::suggestMention(const QString& name) const { return suggestedGroupMention(name); }
+
+void MobileUserGroups::save(const QString& name, const QString& mention)
+{
+    if (!canEdit() || busy())
+        return;
+    _error = userGroupValidationMessage(validateUserGroupEditor(name, mention, _members.size(), newGroup()));
+    if (!_error.isEmpty()) {
+        emit changed();
+        return;
+    }
+    const auto generation = ++_generation;
+    ++_userGeneration;
+    _userTimer.stop();
+    _saving = true;
+    emit changed();
+    const QPointer<MobileUserGroups> guard(this);
+    auto& service = MentionGroupService::instance(*_session);
+    const auto display = name.trimmed(), canonical = canonicalGroupMention(mention);
+    if (newGroup()) {
+        service.createCustomGroup(display, canonical, _members.keys(),
+            [guard, generation](MentionGroupMutationResult result) {
+                if (guard && guard->active() && guard->_generation == generation)
+                    guard->finishSave(std::move(result));
+            });
+    } else {
+        QSet<QString> desired;
+        for (auto it = _members.cbegin(); it != _members.cend(); ++it)
+            desired.insert(it.key());
+        service.updateCustomGroupAndMembers(_group.id, display, canonical, _confirmed, desired,
+            [guard, generation](MentionGroupMutationResult result, QSet<QString> confirmed) {
+                if (!guard || !guard->active() || guard->_generation != generation)
+                    return;
+                guard->_confirmed = std::move(confirmed);
+                guard->finishSave(std::move(result));
+            });
+    }
+}
+
+void MobileUserGroups::finishSave(MentionGroupMutationResult result)
+{
+    _saving = false;
+    if (result.ok) {
+        back();
+        return;
+    }
+    _error = result.errorMessage.isEmpty() ? tr("Mattermost rejected the group update.") : result.errorMessage;
+    emit changed();
+}
+}

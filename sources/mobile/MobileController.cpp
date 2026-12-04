@@ -1859,6 +1859,16 @@ QVariantList MobileController::pickerAccounts() const
     return rows;
 }
 
+void MobileController::openUserGroups(const QString& account)
+{
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (owner && owner->backend() && owner->state() == AccountConnectionState::Connected
+        && !_manager.isRetiring(owner->backend()) && !_channel)
+        _userGroups.open(*owner);
+    else
+        _userGroups.clear();
+}
+
 void MobileController::openConversationPicker(const QString& account)
 {
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
@@ -2203,6 +2213,7 @@ void MobileController::closeChannel(bool flush)
     clearPostActions();
     _directory.clear();
     _userPicker.clear();
+    _userGroups.clear();
     cancelReferenceNavigation();
     cancelVoice();
     resetThreadFollow();

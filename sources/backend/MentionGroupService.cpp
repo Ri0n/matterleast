@@ -318,6 +318,45 @@ void MentionGroupService::updateCustomGroup(const QString& groupId,
             }));
 }
 
+void MentionGroupService::updateCustomGroupAndMembers(const QString& groupId,
+    const QString& displayName, const QString& mention, QSet<QString> confirmed,
+    const QSet<QString>& desired, MembershipUpdateCallback callback)
+{
+    const auto additions = (desired - confirmed).values();
+    const auto removals = (confirmed - desired).values();
+    const QPointer<MentionGroupService> guard(this);
+    updateCustomGroup(groupId, displayName, mention,
+        [guard, groupId, confirmed = std::move(confirmed), additions, removals,
+            callback = std::move(callback)](MentionGroupMutationResult result) mutable {
+            if (!guard)
+                return;
+            if (!result.ok) {
+                if (callback) callback(std::move(result), std::move(confirmed));
+                return;
+            }
+            guard->addMembers(groupId, additions,
+                [guard, groupId, confirmed = std::move(confirmed), additions, removals,
+                    callback = std::move(callback)](MentionGroupMutationResult added) mutable {
+                    if (!guard)
+                        return;
+                    if (!added.ok) {
+                        if (callback) callback(std::move(added), std::move(confirmed));
+                        return;
+                    }
+                    for (const auto& id : additions)
+                        confirmed.insert(id);
+                    guard->removeMembers(groupId, removals,
+                        [confirmed = std::move(confirmed), removals,
+                            callback = std::move(callback)](MentionGroupMutationResult removed) mutable {
+                            if (removed.ok)
+                                for (const auto& id : removals)
+                                    confirmed.remove(id);
+                            if (callback) callback(std::move(removed), std::move(confirmed));
+                        });
+                });
+        });
+}
+
 void MentionGroupService::addMembers(const QString& groupId,
                                      const QStringList& userIds,
                                      MutationCallback callback)
