@@ -47,6 +47,7 @@
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
+#include "backend/types/BackendPost.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadSession.h"
 #include "ai/AiThreadMcpServer.h"
@@ -160,6 +161,110 @@ private slots:
         dialogs.clear();
         dialogs.addEvent(stale);
         QCOMPARE(scoped.size(), 2);
+    }
+
+    void lateRejectedCategoryMoveDoesNotRollBackNewerAcceptedOrder()
+    {
+        FakeMattermostServer server("category-user");
+        server.categoryFixture = true;
+        server.holdFirstCategoryOrder = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("category-team");
+        const QStringList initial{"a", "b", "c"};
+        SidebarTeamState state;
+        QJsonArray categories;
+        for (const auto& id : initial) {
+            SidebarCategory category;
+            category.id = id;
+            category.teamId = teamId;
+            category.userId = QStringLiteral("category-user");
+            category.type = QStringLiteral("custom");
+            category.displayName = id;
+            categories.append(category.toJson());
+            state.categories.insert(id, category);
+        }
+        state.order = initial;
+        server.categoryState = QJsonObject{{"categories", categories}, {"order", QJsonArray::fromStringList(initial)}};
+
+        SingleAccountTestSession fixture(QStringLiteral("category-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("category-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        if (!fixture.account.storage()->getTeamById(teamId))
+            QVERIFY(fixture.account.storage()->addTeam(QJsonObject{{"id", teamId}, {"display_name", "Team"}}));
+        auto& conversations = fixture.account.conversations();
+        conversations.applyLocalTeamState(teamId, state);
+        int firstCompletions = 0, secondCompletions = 0;
+        bool firstSuccess = true, secondSuccess = false;
+        QVERIFY(conversations.moveCategoryRelative(teamId, "a", "b", true,
+            [&](bool success) { firstSuccess = success; ++firstCompletions; }));
+        QTRY_COMPARE(server.categoryOrderRequests, 1);
+        QVERIFY(server.heldCategoryOrder);
+        QCOMPARE(conversations.teamState(teamId)->order, (QStringList{"b", "a", "c"}));
+
+        QVERIFY(conversations.moveCategoryRelative(teamId, "c", "b", false,
+            [&](bool success) { secondSuccess = success; ++secondCompletions; }));
+        QTRY_COMPARE(secondCompletions, 1);
+        QVERIFY(secondSuccess);
+        const QStringList accepted{"c", "b", "a"};
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+        server.releaseRejectedCategoryOrder();
+        QTRY_COMPARE(firstCompletions, 1);
+        QVERIFY(!firstSuccess);
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+        QTRY_VERIFY(server.categoryReads > 0);
+
+        // A current (not superseded) rejection must roll back instead.
+        server.rejectCategoryOrder = true;
+        int rejected = 0;
+        bool rejectedSuccess = true;
+        QVERIFY(conversations.moveCategoryRelative(teamId, "a", "c", false,
+            [&](bool success) { rejectedSuccess = success; ++rejected; }));
+        QTRY_COMPARE(rejected, 1);
+        QVERIFY(!rejectedSuccess);
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+    }
+
+    void postActionFailureDoesNotAdmitServerDialog()
+    {
+        FakeMattermostServer server("action-user");
+        server.postActionFixture = true;
+        server.postActionResponse = QJsonObject{{"status", "OK"}, {"trigger_id", "action-trigger"}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("action-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        BackendPost post(QJsonObject{{"id", "action-post"}, {"channel_id", "action-channel"},
+            {"user_id", "action-user"}, {"message", "Action"}}, backend.getStorage());
+        QSignalSpy scoped(&ServerUiService::instance(backend), &ServerUiService::scopedInteractiveDialogRequested);
+        OpenDialogEvent event("action-trigger");
+        event.dialog = QJsonObject{{"title", "Confirm"}};
+        event.url = QStringLiteral("https://example.test/dialog");
+        backend.getServerDialogsMap().addEvent(event);
+        server.postActionStatus = QByteArrayLiteral("400 Bad Request");
+        int completions = 0;
+        bool accepted = true;
+        backend.sendPostAction(post, "button", "action-team",
+            [&](bool success, const QString&) { accepted = success; ++completions; }, "old-context");
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(scoped.size(), 0);
+        server.postActionStatus = QByteArrayLiteral("200 OK");
+        server.postActionResponse = QJsonObject{{"status", "OK"}, {"trigger_id", "second-trigger"}};
+        OpenDialogEvent second("second-trigger");
+        second.dialog = event.dialog;
+        second.url = event.url;
+        backend.getServerDialogsMap().addEvent(second);
+        backend.sendPostAction(post, "button", "action-team",
+            [&](bool success, const QString&) { accepted = success; ++completions; }, "new-context");
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(accepted);
+        QCOMPARE(scoped.size(), 1);
+        QCOMPARE(scoped.first().at(4).toString(), QStringLiteral("new-context"));
+        QCOMPARE(server.postActionRequests, 2);
     }
 
     void dialogDefaultsRetainZeroAndUnsetRadio()

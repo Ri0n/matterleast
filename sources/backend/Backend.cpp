@@ -1860,16 +1860,26 @@ void Backend::sendPostAction(const BackendPost& post, const QString& action,
     httpConnector.post(request, QByteArray(), HttpResponseCallback([session, channelId, teamId, callback, requestContext](
         const QJsonDocument& doc, const QNetworkReply& reply) {
         const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto result = doc.object();
+        const auto outcome = result.value("status").toString();
+        const auto integrationError = result.value("error").toString();
         const bool success = session && !session->_networkSession.retired()
-            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
-        if (success && doc.object().value("status").toString() == QLatin1String("OK")) {
+            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+            && integrationError.isEmpty() && (outcome.isEmpty() || outcome == QLatin1String("OK"));
+        if (success && outcome == QLatin1String("OK")) {
             const auto trigger = doc.object().value("trigger_id").toString();
             if (!trigger.isEmpty())
                 session->serverDialogsMap.addEvent(trigger, channelId, teamId, requestContext);
         }
-        if (callback)
-            callback(success, success || reply.error() == QNetworkReply::OperationCanceledError
-                ? QString() : reply.errorString());
+        if (callback) {
+            QString error;
+            if (!success && reply.error() != QNetworkReply::OperationCanceledError) {
+                error = !integrationError.isEmpty() ? integrationError : result.value("message").toString();
+                if (error.isEmpty())
+                    error = reply.error() == QNetworkReply::NoError ? QObject::tr("Post action was rejected.") : reply.errorString();
+            }
+            callback(success, error);
+        }
     }));
 }
 

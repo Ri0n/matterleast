@@ -38,7 +38,10 @@ public:
                         || socket->property("replied").toBool())
                         return;
                     const QByteArray requestLine = incoming.left(incoming.indexOf("\r\n"));
-                    if (requestLine.startsWith("POST /api/v4/posts ")) {
+                    const bool categoryOrderWrite = categoryFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/channels/categories/order ");
+                    if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -62,7 +65,28 @@ public:
                     const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
                         && requestLine.startsWith("GET /api/v4/users/"
                             + avatarCacheUserId + "/image?_=1 ");
-                    if (requestLine.startsWith("POST /api/v4/users/logout ")) {
+                    const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
+                        && categoryOrderRequests == 0;
+                    if (categoryOrderWrite) {
+                        ++categoryOrderRequests;
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        if (holdRejectedOrder || rejectCategoryOrder || !payload.isArray()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"category order rejected"})");
+                        } else {
+                            categoryState.insert("order", payload.array());
+                            body = payload.toJson(QJsonDocument::Compact);
+                        }
+                    } else if (categoryFixture && requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/channels/categories ")) {
+                        ++categoryReads;
+                        body = QJsonDocument(categoryState).toJson(QJsonDocument::Compact);
+                    } else if (postActionFixture && requestLine.startsWith("POST /api/v4/posts/")
+                               && requestLine.contains("/actions/")) {
+                        ++postActionRequests;
+                        status = postActionStatus;
+                        body = QJsonDocument(postActionResponse).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/users/logout ")) {
                         ++logoutRequests;
                         body = QByteArrayLiteral("{}");
                     } else if (requestLine.startsWith("GET /api/v4/users/me ")) {
@@ -267,6 +291,11 @@ public:
                                             "\r\nContent-Length: ")
                         + QByteArray::number(body.size())
                         + QByteArrayLiteral("\r\n\r\n") + body;
+                    if (holdRejectedOrder) {
+                        heldCategoryOrder = socket;
+                        heldCategoryOrderResponse = response;
+                        return;
+                    }
                     if (holdSecondUserPage
                         && requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=1 ")) {
                         heldSecondPages.append(qMakePair(QPointer<QTcpSocket>(socket), response));
@@ -297,6 +326,28 @@ public:
         }
     }
 
+    void releaseRejectedCategoryOrder()
+    {
+        if (heldCategoryOrder) {
+            heldCategoryOrder->write(heldCategoryOrderResponse);
+            heldCategoryOrder->disconnectFromHost();
+        }
+        heldCategoryOrder.clear();
+        heldCategoryOrderResponse.clear();
+    }
+
+    bool categoryFixture = false;
+    bool holdFirstCategoryOrder = false;
+    bool rejectCategoryOrder = false;
+    int categoryOrderRequests = 0;
+    int categoryReads = 0;
+    QJsonObject categoryState;
+    QPointer<QTcpSocket> heldCategoryOrder;
+    QByteArray heldCategoryOrderResponse;
+    bool postActionFixture = false;
+    int postActionRequests = 0;
+    QByteArray postActionStatus = QByteArrayLiteral("200 OK");
+    QJsonObject postActionResponse;
     QByteArray id;
     QJsonArray ownTeams;
     QJsonArray ownChannels;
