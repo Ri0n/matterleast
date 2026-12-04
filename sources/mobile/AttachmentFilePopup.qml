@@ -6,8 +6,9 @@ import QtQuick.Dialogs
 
 Popup {
     id: popup
+    popupType: Popup.Item
     objectName: "attachmentFilePopup"
-    BackLayer {
+    property BackLayer backLayer: BackLayer {
         surface: popup
     }
     anchors.centerIn: parent
@@ -86,7 +87,7 @@ Popup {
         }
         FileDialog {
             id: saveDialog
-            BackLayer { surface: saveDialog; visibilityOnly: true }
+            property BackLayer backLayer: BackLayer { surface: saveDialog; visibilityOnly: true }
             title: qsTr("Save attachment")
             fileMode: FileDialog.SaveFile
             property string originalId: ""

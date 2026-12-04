@@ -6,8 +6,9 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    popupType: Popup.Item
     objectName: "directoryPopup"
-    BackLayer {
+    property BackLayer backLayer: BackLayer {
         surface: popup
         dismiss: function() {
             if (popup.directory.mutating)

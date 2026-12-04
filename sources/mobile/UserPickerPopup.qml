@@ -5,8 +5,9 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    popupType: Popup.Item
     objectName: "userPickerPopup"
-    BackLayer {
+    property BackLayer backLayer: BackLayer {
         surface: popup
     }
     required property var controller

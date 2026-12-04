@@ -14,6 +14,9 @@
 #include <QQuickWindow>
 #include <QKeyEvent>
 #include <QInputMethod>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QCloseEvent>
 #include <QPointer>
 #include <memory>
 #include <QQuickImageProvider>
@@ -76,21 +79,48 @@ protected:
         if (key->key() != Qt::Key_Back && key->key() != Qt::Key_Escape)
             return false;
         key->accept();
-        if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
-            _keyboardAtPress = QGuiApplication::inputMethod()->isVisible();
-        } else if (event->type() == QEvent::KeyRelease && !key->isAutoRepeat()) {
-            const bool keyboard = _keyboardAtPress;
-            _keyboardAtPress = false;
-            if (keyboard)
-                QGuiApplication::inputMethod()->hide();
-            else
-                QMetaObject::invokeMethod(_window.data(), "handleBack", Qt::DirectConnection);
+        if (event->type() == QEvent::ShortcutOverride || key->isAutoRepeat())
+            return true;
+        if (event->type() == QEvent::KeyPress) {
+            if (_pressedKey != key->key() || _pressDepth == 0) {
+                _pressedKey = key->key();
+                _pressDepth = 0;
+                _keyboardAtPress = false;
+            }
+            ++_pressDepth;
+            _keyboardAtPress |= QGuiApplication::inputMethod()->isVisible();
+            return true;
         }
+        // Android predictive Back and a legacy hardware event can arrive
+        // as press, press, release, release. Navigate once on the final
+        // release, never twice, and consume unmatched release events.
+        if (_pressedKey != key->key() || _pressDepth == 0 || --_pressDepth != 0)
+            return true;
+        if (_keyboardAtPress) {
+            _keyboardAtPress = false;
+            QGuiApplication::inputMethod()->hide();
+            return true;
+        }
+        QVariant handled;
+        const bool invoked = QMetaObject::invokeMethod(_window.data(), "handleBack",
+            Qt::DirectConnection, Q_RETURN_ARG(QVariant, handled));
+        if (!invoked)
+            qWarning("Could not dispatch mobile Back navigation");
+#if defined(Q_OS_ANDROID) && QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        if (invoked && !handled.toBool() && key->key() == Qt::Key_Back) {
+            // Only a genuinely empty navigation stack permits the platform's
+            // moveTaskToBack. Older Qt may quit, so keep its root Back consumed.
+            key->ignore();
+            return false;
+        }
+#endif
         return true;
     }
 
 private:
     QPointer<QQuickWindow> _window;
+    int _pressedKey = 0;
+    int _pressDepth = 0;
     bool _keyboardAtPress = false;
 };
 
@@ -413,14 +443,27 @@ int main(int argc, char** argv)
         }
         // Send actual key events through the application filter rather than
         // invoking a Shortcut signal (which bypassed platform routing).
-        const auto pressBack = [mainWindow](int key = Qt::Key_Back) {
-            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
-            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
-            press.setAccepted(false);
-            release.setAccepted(false);
-            QCoreApplication::sendEvent(mainWindow, &press);
-            QCoreApplication::sendEvent(mainWindow, &release);
-            return press.isAccepted() && release.isAccepted();
+        const auto sendKey = [](QObject* receiver, QEvent::Type type, int key) {
+            QKeyEvent event(type, key, Qt::NoModifier);
+            event.setAccepted(false);
+            QCoreApplication::sendEvent(receiver, &event);
+            return event.isAccepted();
+        };
+        const auto pressBack = [mainWindow, sendKey](int key = Qt::Key_Back) {
+            return sendKey(mainWindow, QEvent::KeyPress, key)
+                && sendKey(mainWindow, QEvent::KeyRelease, key);
+        };
+        const auto waitFor = [](const std::function<bool()>& predicate) {
+            QElapsedTimer timer;
+            timer.start();
+            while (!predicate() && timer.elapsed() < 1500) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(1);
+            }
+            return predicate();
+        };
+        const auto topBackLayer = [window] {
+            return window->property("activeBackPopup").value<QObject*>();
         };
         // Notification presenter keeps only the latest foreground banner and
         // rejects a delayed action from a replaced banner.
@@ -653,6 +696,85 @@ int main(int argc, char** argv)
                 }
                 controller.back();
                 if (!headerActions->isVisible()) {
+                    app.exit(1);
+                    return;
+                }
+                // Real popup stack and actual Back events. Check a dropdown,
+                // a modal nested above it, busy guards and a closing layer.
+                auto* join = window->findChild<QObject*>(QStringLiteral("joinTeamPopup"));
+                auto* category = window->findChild<QObject*>(QStringLiteral("sidebarCategoryPopup"));
+                auto* newPoll = window->findChild<QObject*>(QStringLiteral("newPollPopup"));
+                if (!join || !category || !newPoll
+                    || !join->setProperty("accounts", QVariantList{
+                        QVariantMap{{"id", "a"}, {"label", "A"}},
+                        QVariantMap{{"id", "b"}, {"label", "B"}}})
+                    || !QMetaObject::invokeMethod(join, "open")
+                    || !waitFor([&] { return topBackLayer() == join; })) {
+                    qWarning("Back smoke: parent popup was not registered");
+                    app.exit(1);
+                    return;
+                }
+                auto* accountBox = join->findChild<QObject*>(QStringLiteral("joinTeamAccountBox"));
+                auto* dropdown = accountBox ? accountBox->property("popup").value<QObject*>() : nullptr;
+                if (!dropdown || !QMetaObject::invokeMethod(dropdown, "open")
+                    || !waitFor([&] { return topBackLayer() == dropdown; })) {
+                    qWarning("Back smoke: nested ComboBox popup was not registered");
+                    app.exit(1);
+                    return;
+                }
+                window->setProperty("keyboardVisible", true);
+                if (!pressBack() || topBackLayer() != dropdown) {
+                    qWarning("Back smoke: keyboard must take precedence over dropdown");
+                    app.exit(1);
+                    return;
+                }
+                window->setProperty("keyboardVisible", false);
+                if (!sendKey(mainWindow, QEvent::KeyPress, Qt::Key_Back)
+                    || !sendKey(mainWindow, QEvent::KeyPress, Qt::Key_Back)
+                    || !sendKey(mainWindow, QEvent::KeyRelease, Qt::Key_Back)
+                    || topBackLayer() != dropdown
+                    || !sendKey(mainWindow, QEvent::KeyRelease, Qt::Key_Back)
+                    || !waitFor([&] { return topBackLayer() == join; })
+                    || !join->property("visible").toBool()) {
+                    qWarning("Back smoke: duplicated Back must dismiss exactly one nested layer");
+                    app.exit(1);
+                    return;
+                }
+                if (!QMetaObject::invokeMethod(category, "open")
+                    || !waitFor([&] { return topBackLayer() == category; })
+                    || !category->setProperty("mode", QStringLiteral("rename"))
+                    || !pressBack() || topBackLayer() != category
+                    || !category->property("mode").toString().isEmpty()
+                    || !pressBack() || !waitFor([&] { return topBackLayer() == join; })) {
+                    qWarning("Back smoke: popup substep and underlying popup restoration failed");
+                    app.exit(1);
+                    return;
+                }
+                if (!QMetaObject::invokeMethod(newPoll, "open")
+                    || !waitFor([&] { return topBackLayer() == newPoll; })
+                    || !newPoll->setProperty("busy", true)
+                    || !pressBack() || topBackLayer() != newPoll
+                    || !newPoll->setProperty("busy", false)
+                    || !pressBack() || !waitFor([&] { return topBackLayer() == join; })) {
+                    qWarning("Back smoke: pending mutation guard failed");
+                    app.exit(1);
+                    return;
+                }
+                QCloseEvent legacyBack;
+                QCoreApplication::sendEvent(mainWindow, &legacyBack);
+                if (legacyBack.isAccepted()
+                    || !waitFor([&] { return topBackLayer() == nullptr; })
+                    || controller.accountId() != QStringLiteral("b") || !mainWindow->isVisible()) {
+                    qWarning("Back smoke: legacy close fallback must dismiss only the popup");
+                    app.exit(1);
+                    return;
+                }
+                if (!QMetaObject::invokeMethod(channelMenu, "open")
+                    || !waitFor([&] { return topBackLayer() == channelMenu; })
+                    || !pressBack(Qt::Key_Escape)
+                    || !waitFor([&] { return topBackLayer() == nullptr; })
+                    || controller.accountId() != QStringLiteral("b")) {
+                    qWarning("Back smoke: hamburger menu must not navigate away");
                     app.exit(1);
                     return;
                 }

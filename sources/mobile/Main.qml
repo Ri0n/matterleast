@@ -72,13 +72,17 @@ ApplicationWindow {
         }
         if (MobileBackNavigation.dismissTop())
             return true
-        if (controller.busy)
+        if (controller.busy || controller.voiceBusy || controller.importingFiles)
+            return true
+        const currentPage = pageLoader.item
+        if (currentPage && typeof currentPage.handlePageBack === "function"
+            && currentPage.handlePageBack())
             return true
         if (backAvailable()) {
             goBack()
             return true
         }
-        // Back at the root is consumed on Android, not an exit command.
+        // Qt 6.12+ may background the task at the root, without quitting.
         return false
     }
     function goBack() {
@@ -252,7 +256,7 @@ ApplicationWindow {
                 }
                 Menu {
                     id: channelActionsMenu
-                    BackLayer { surface: channelActionsMenu }
+                    property BackLayer backLayer: BackLayer { surface: channelActionsMenu }
                     objectName: "channelActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -303,7 +307,7 @@ ApplicationWindow {
                 }
                 Menu {
                     id: conversationMenu
-                    BackLayer { surface: conversationMenu }
+                    property BackLayer backLayer: BackLayer { surface: conversationMenu }
                     objectName: "conversationActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -458,6 +462,7 @@ ApplicationWindow {
         function onLoginSucceeded() { window.showLogin = false }
     }
     Loader {
+        id: pageLoader
         objectName: "mobilePageLoader"
         anchors.top: mobileHeader.bottom
         anchors.bottom: parent.bottom
@@ -694,8 +699,9 @@ ApplicationWindow {
             }
             Dialog {
                 id: serverSettings
+                popupType: Popup.Item
                 objectName: "serverSettings"
-                BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
+                property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 32, 400)
@@ -1139,6 +1145,19 @@ ApplicationWindow {
             id: conversation
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
+            function handlePageBack() {
+                if (previewVisible) {
+                    previewVisible = false
+                    return true
+                }
+                // Do not discard a draft or leave the chat to dismiss
+                // autocomplete; the IME has already been handled.
+                if (completionList.visible) {
+                    editor.dismissCompletion()
+                    return true
+                }
+                return false
+            }
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -1438,8 +1457,9 @@ ApplicationWindow {
             }
             Popup {
                 id: composerLinkPopup
+                popupType: Popup.Item
                 objectName: "composerLinkPopup"
-                BackLayer { surface: composerLinkPopup }
+                property BackLayer backLayer: BackLayer { surface: composerLinkPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1491,8 +1511,9 @@ ApplicationWindow {
             }
             Popup {
                 id: composerEmojiPopup
+                popupType: Popup.Item
                 objectName: "composerEmojiPopup"
-                BackLayer { surface: composerEmojiPopup }
+                property BackLayer backLayer: BackLayer { surface: composerEmojiPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1606,7 +1627,7 @@ ApplicationWindow {
             }
             FileDialog {
                 id: attachmentPicker
-                BackLayer { surface: attachmentPicker; visibilityOnly: true }
+                property BackLayer backLayer: BackLayer { surface: attachmentPicker; visibilityOnly: true }
                 title: qsTr("Attach files")
                 fileMode: FileDialog.OpenFiles
                 property string destination: ""
@@ -1641,7 +1662,16 @@ ApplicationWindow {
                         property bool savingDraft: false
                         property string loadedDestination: ""
                         property var completionState: ({})
+                        property bool completionDismissed: false
+                        function dismissCompletion() {
+                            completionTimer.stop()
+                            completionDismissed = true
+                            completionState = ({})
+                            window.controller.cancelComposerCompletion(loadedDestination)
+                        }
                         function refreshCompletion() {
+                            if (completionDismissed)
+                                return
                             if (!initialized || !activeFocus || inputMethodComposing || selectionStart !== selectionEnd) {
                                 completionState = ({})
                                 window.controller.cancelComposerCompletion(loadedDestination)
@@ -1673,10 +1703,10 @@ ApplicationWindow {
                             interval: 100
                             onTriggered: editor.refreshCompletion()
                         }
-                        onCursorPositionChanged: scheduleCompletion()
+                        onCursorPositionChanged: { completionDismissed = false; scheduleCompletion() }
                         onSelectionStartChanged: scheduleCompletion()
                         onSelectionEndChanged: scheduleCompletion()
-                        onActiveFocusChanged: scheduleCompletion()
+                        onActiveFocusChanged: { completionDismissed = false; scheduleCompletion() }
                         onInputMethodComposingChanged: scheduleCompletion()
                         function formatMarkdown(command) {
                             if (!initialized || inputMethodComposing)
@@ -1705,6 +1735,7 @@ ApplicationWindow {
                                 && text === state.message)
                                 return
                             initialized = false
+                            completionDismissed = false
                             completionState = ({})
                             loadedDestination = state.context
                             text = state.message || ""
@@ -1733,6 +1764,7 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
+                            completionDismissed = false
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {

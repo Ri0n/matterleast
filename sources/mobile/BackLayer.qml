@@ -16,6 +16,8 @@ QtObject {
         MobileBackNavigation.push(layer)
     }
     function leave() {
+        if (!registered)
+            return
         registered = false
         closing = false
         MobileBackNavigation.remove(layer)
@@ -25,10 +27,7 @@ QtObject {
         ignoreUnknownSignals: true
         function onAboutToShow() { layer.enter() }
         function onAboutToHide() { layer.closing = true }
-        function onClosed() {
-            if (!layer.surface || !layer.surface.visible)
-                layer.leave()
-        }
+        function onClosed() { layer.leave() }
         function onVisibleChanged() {
             if (layer.surface && layer.surface.visible) {
                 if (!layer.registered)

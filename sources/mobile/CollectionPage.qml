@@ -117,6 +117,7 @@ Item {
     }
     Menu {
         id: savedMenu
+        popupType: Popup.Item
         property string postKey: ""
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -124,7 +125,7 @@ Item {
         padding: 6
         background: Rectangle { color: MobileTheme.surface; radius: 12 }
         objectName: "savedMenu"
-        BackLayer { surface: savedMenu }
+        property BackLayer backLayer: BackLayer { surface: savedMenu }
         MenuItem {
             height: 48
             text: page.collection.mode === 5 ? qsTr("Unpin message") : qsTr("Remove from saved")

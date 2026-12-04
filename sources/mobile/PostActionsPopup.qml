@@ -5,8 +5,9 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    popupType: Popup.Item
     objectName: "postActionsPopup"
-    BackLayer {
+    property BackLayer backLayer: BackLayer {
         surface: popup
         dismiss: function() {
             if (popup.submitting)

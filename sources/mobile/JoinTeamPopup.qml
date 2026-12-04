@@ -5,8 +5,9 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    popupType: Popup.Item
     objectName: "joinTeamPopup"
-    BackLayer {
+    property BackLayer backLayer: BackLayer {
         surface: popup
         dismiss: function() {
             // Leaving a read-only list fetch is safe; do not abandon a join.

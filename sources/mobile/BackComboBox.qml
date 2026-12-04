@@ -4,5 +4,11 @@ import QtQuick.Controls.Basic
 
 ComboBox {
     id: control
-    BackLayer { surface: control.popup }
+    property BackLayer backLayer: BackLayer { surface: control.popup }
+    Binding {
+        target: control.popup
+        property: "popupType"
+        value: Popup.Item
+        when: !!control.popup
+    }
 }
