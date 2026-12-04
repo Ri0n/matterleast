@@ -45,7 +45,7 @@ protected:
         QString key;
         qint64 top = 0;
         QVariantMap payload;
-        QString revision;
+        QString revision = {};
     };
     static constexpr int EstimatedHeight = 82;
     static constexpr int DelegateBudget = 96;
