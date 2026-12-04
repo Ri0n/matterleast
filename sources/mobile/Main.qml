@@ -1250,33 +1250,15 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
-            ScrollView {
+            MobileDraftPreview {
                 id: markdownPreview
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(160, previewText.implicitHeight + 16)
+                Layout.preferredHeight: Math.min(160, implicitHeight)
                 visible: conversation.formattingVisible && conversation.previewVisible
-                clip: true
-                contentWidth: availableWidth
-                Text {
-                    id: previewText
-                    width: markdownPreview.availableWidth
-                    padding: 8
-                    wrapMode: Text.Wrap
-                    textFormat: Text.RichText
-                    color: MobileTheme.primaryText
-                    font.pixelSize: 16
-                    text: ""
-                }
-                Timer {
-                    id: previewTimer
-                    interval: 120
-                    onTriggered: previewText.text = markdownPreview.visible
-                        ? MobileMarkdown.render(editor.text, previewText.font, MobileTheme.primaryText, MobileTheme.senderText) : ""
-                }
-                onVisibleChanged: {
-                    if (visible) previewTimer.restart()
-                    else { previewTimer.stop(); previewText.text = "" }
-                }
+                controller: window.controller
+                sourceText: editor.text
+                context: editor.loadedDestination
+                draft: conversation.draftState
             }
             Popup {
                 id: composerLinkPopup
@@ -1571,7 +1553,6 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
-                            if (markdownPreview.visible) previewTimer.restart()
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {

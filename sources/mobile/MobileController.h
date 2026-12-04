@@ -122,6 +122,7 @@ public:
     bool importingFiles() const { return _importThread != nullptr; }
     Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
     Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
+    Q_INVOKABLE QUrl draftImageSource(int index, const QString& path, const QString& context) const;
     Q_INVOKABLE QVariantMap makeInlineAttachment(const QString& text, int start, int end,
         int index, const QString& path, const QString& context) const;
     Q_INVOKABLE void clearDraftQuote(const QString& context);

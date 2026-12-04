@@ -75,6 +75,18 @@ inline QList<ImageReference> imageReferences(const QString& markdown)
     return references;
 }
 
+// Validate one parsed image destination using the same marker grammar as
+// delivery. The caller still checks the current draft's ordered file list.
+inline int attachmentIndexForUri(const QString& source)
+{
+    const auto markup = QStringLiteral("![](") + source + QLatin1Char(')');
+    const auto refs = imageReferences(markup);
+    if (refs.size() != 1 || refs.first().markdownStart != 0
+        || refs.first().markdownLength != markup.size() || refs.first().uriLength != source.size())
+        return -1;
+    return refs.first().attachmentIndex;
+}
+
 // Rebind persisted ordinal references to the newly created editor upload IDs.
 // Invalid ordinals remain unresolved and fail delivery rather than silently
 // referring to a different attachment.

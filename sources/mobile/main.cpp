@@ -4,6 +4,7 @@
 #include <QQuickItem>
 #include <QTimer>
 #include <QQmlError>
+#include <QJSValue>
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
@@ -344,7 +345,9 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
-                const auto inlineMedia = smokeBubble->property("galleryMedia").toList();
+                const auto galleryProperty = smokeBubble->property("galleryMedia");
+                const auto inlineMedia = galleryProperty.canConvert<QJSValue>()
+                    ? galleryProperty.value<QJSValue>().toVariant().toList() : galleryProperty.toList();
                 if (inlineMedia.size() != 3 || inlineMedia.first().toMap().value("id").toString() != QStringLiteral("b")) {
                     qWarning("Inline media smoke: wrong bottom gallery");
                     app.exit(1);
@@ -454,6 +457,17 @@ int main(int argc, char** argv)
                 const auto edit = controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path, context);
                 const auto replacement = edit.value("replacement").toString();
                 const auto refs = Mattermost::LocalAttachmentMarkdown::imageReferences(replacement);
+                const auto localProjection = Mattermost::MobileMarkdown().projectDraft(
+                    replacement + QStringLiteral("\n![Forbidden](file:///private.png)"),
+                    QVariantList{true}, app.font(), QColor(Qt::white), QColor(Qt::cyan));
+                const auto localParts = localProjection.value("parts").toList();
+                if (localParts.isEmpty() || localParts.first().toMap().value("mediaIndex").toInt() != 0
+                    || controller.draftImageSource(0, path, context).toLocalFile() != path
+                    || !controller.draftImageSource(0, path + QStringLiteral(".png"), context).isEmpty()) {
+                    qWarning("Inline draft preview: unsafe or missing projection");
+                    app.exit(1);
+                    return;
+                }
                 if (refs.size() != 1 || refs.first().attachmentIndex != 0 || replacement.contains(path)
                     || !controller.makeInlineAttachment(QStringLiteral("stale"), 0, 0, 0, path, context).isEmpty()
                     || !controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path + QStringLiteral(".png"), context).isEmpty()

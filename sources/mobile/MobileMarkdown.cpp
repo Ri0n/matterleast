@@ -14,6 +14,8 @@
 #include <QVector>
 
 #include "chat-area/post/MessageFormatter.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include <functional>
 
 namespace Mattermost {
 
@@ -23,21 +25,16 @@ QString MobileMarkdown::render(const QString& message, const QFont& font,
     return project(message, {}, font, textColor, linkColor).value(QStringLiteral("html")).toString();
 }
 
-QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
-                                    const QFont& font, const QColor& textColor,
-                                    const QColor& linkColor) const
+namespace {
+
+QVariantMap projectImages(const QString& message, int mediaCount,
+    const std::function<int(const QString&)>& resolve, const QFont& font,
+    const QColor& textColor, const QColor& linkColor)
 {
     QTextDocument document;
     document.setDefaultFont(font);
     MessageFormatter::buildMarkdownDocument(document, message, nullptr, textColor);
 
-    QHash<QString, int> allowed;
-    for (int index = 0; index < media.size(); ++index) {
-        const auto file = media.at(index).toMap();
-        const auto id = file.value(QStringLiteral("id")).toString();
-        if (!id.isEmpty() && !file.value(QStringLiteral("video")).toBool())
-            allowed.insert(id, index);
-    }
     // Inspect the parsed document, never regex-match Markdown code examples.
     // All other image sources become alt text; no RichText item sees an img
     // URL, including URLs which happen to look like local Mattermost files.
@@ -49,10 +46,9 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
             if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
                 continue;
             const auto format = fragment.charFormat().toImageFormat();
-            const auto id = MessageFormatter::attachmentFileIdForImageSource(format.name());
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
             images.append({fragment.position(), fragment.length(),
-                           alt.isEmpty() ? tr("[Image]") : alt, allowed.value(id, -1)});
+                           alt.isEmpty() ? QObject::tr("[Image]") : alt, resolve(format.name())});
         }
     }
     for (auto it = images.crbegin(); it != images.crend(); ++it) {
@@ -76,8 +72,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
             if (format.isAnchor())
                 links.append({fragment.position(), fragment.length()});
             if (format.isImageFormat()) {
-                const int index = allowed.value(MessageFormatter::attachmentFileIdForImageSource(
-                    format.toImageFormat().name()), -1);
+                const int index = resolve(format.toImageFormat().name());
                 if (index >= 0) {
                     for (int offset = 0; offset < fragment.length(); ++offset)
                         inlineImages.append({fragment.position() + offset, index});
@@ -95,7 +90,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
         cursor.mergeCharFormat(linkStyle);
     }
     QVariantList remaining;
-    for (int index = 0; index < media.size(); ++index)
+    for (int index = 0; index < mediaCount; ++index)
         if (!inlineIndices.contains(index))
             remaining.append(index);
     if (inlineImages.isEmpty())
@@ -129,6 +124,34 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     }
     addText(start, document.characterCount() - 1);
     return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}};
+}
+
+} // namespace
+
+QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
+                                    const QFont& font, const QColor& textColor,
+                                    const QColor& linkColor) const
+{
+    QHash<QString, int> allowed;
+    for (int index = 0; index < media.size(); ++index) {
+        const auto file = media.at(index).toMap();
+        const auto id = file.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty() && !file.value(QStringLiteral("video")).toBool())
+            allowed.insert(id, index);
+    }
+    return projectImages(message, int(media.size()), [&allowed](const QString& source) {
+        return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
+    }, font, textColor, linkColor);
+}
+
+QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,
+                                         const QFont& font, const QColor& textColor,
+                                         const QColor& linkColor) const
+{
+    return projectImages(message, int(imageFlags.size()), [&imageFlags](const QString& source) {
+        const int index = LocalAttachmentMarkdown::attachmentIndexForUri(source);
+        return index >= 0 && index < imageFlags.size() && imageFlags.at(index).toBool() ? index : -1;
+    }, font, textColor, linkColor);
 }
 
 bool MobileMarkdown::openLink(const QString& link) const

@@ -1935,6 +1935,17 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
     return true;
 }
 
+QUrl MobileController::draftImageSource(int index, const QString& path, const QString& context) const
+{
+    if (!_channel || context != composerContext()) return {};
+    const auto entry = currentDraft();
+    if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path
+        || !isInlineImagePath(path))
+        return {};
+    const QFileInfo file(path);
+    return file.isFile() && file.isReadable() ? QUrl::fromLocalFile(file.absoluteFilePath()) : QUrl();
+}
+
 QVariantMap MobileController::makeInlineAttachment(const QString& text, int start, int end,
     int index, const QString& path, const QString& context) const
 {

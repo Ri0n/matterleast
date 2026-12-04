@@ -2,6 +2,7 @@
 #include "MobileAttachmentImage.h"
 #include <QBuffer>
 #include <QCoreApplication>
+#include <QFile>
 #include <QImageReader>
 #include <QPainter>
 #include <QThreadPool>
@@ -10,11 +11,9 @@
 
 namespace Mattermost {
 namespace {
-QImage decodeRaster(QByteArray data, int maxEdge)
+QImage decodeRaster(QIODevice& device, int maxEdge)
 {
-    QBuffer buffer(&data);
-    if (!buffer.open(QIODevice::ReadOnly)) return {};
-    QImageReader reader(&buffer);
+    QImageReader reader(&device);
     reader.setDecideFormatFromContent(true);
     const auto format = reader.format().toLower();
     if (format.isEmpty() || format.startsWith("svg")) return {};
@@ -26,6 +25,12 @@ QImage decodeRaster(QByteArray data, int maxEdge)
     if (image.width() > maxEdge || image.height() > maxEdge)
         image = image.scaled(maxEdge, maxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     return image;
+}
+
+QImage decodeRaster(QByteArray data, int maxEdge)
+{
+    QBuffer buffer(&data);
+    return buffer.open(QIODevice::ReadOnly) ? decodeRaster(buffer, maxEdge) : QImage();
 }
 }
 MobileAttachmentImage::MobileAttachmentImage(QQuickItem* parent) : QQuickPaintedItem(parent) {}
@@ -56,6 +61,15 @@ void MobileAttachmentImage::setFileId(const QString& id)
     reset();
     emit fileIdChanged();
 }
+void MobileAttachmentImage::setLocalFile(const QUrl& value)
+{
+    const auto next = value.isLocalFile() ? value : QUrl();
+    if (_localFile == next) return;
+    _localFile = next;
+    reset();
+    emit localFileChanged();
+}
+
 void MobileAttachmentImage::setFullSize(bool value)
 {
     if (_fullSize == value) return;
@@ -85,7 +99,24 @@ void MobileAttachmentImage::scheduleLoad()
     _scheduled = true;
     QTimer::singleShot(0, this, [this] {
         _scheduled = false;
-        if (!_service || !_service->online() || _fileId.isEmpty() || ready() || _loading) return;
+        if (ready() || _loading) return;
+        if (!_localFile.isEmpty()) {
+            _loading = true;
+            emit statusChanged();
+            const auto generation = ++_generation;
+            const auto path = _localFile.toLocalFile();
+            const QPointer<MobileAttachmentImage> guard(this);
+            QThreadPool::globalInstance()->start([guard, path, generation] {
+                QFile file(path);
+                auto image = file.open(QIODevice::ReadOnly) ? decodeRaster(file, 640) : QImage();
+                if (auto* app = QCoreApplication::instance())
+                    QMetaObject::invokeMethod(app, [guard, generation, image = std::move(image)]() mutable {
+                        if (guard) guard->decoded(Local, generation, std::move(image));
+                    }, Qt::QueuedConnection);
+            });
+            return;
+        }
+        if (!_service || !_service->online() || _fileId.isEmpty()) return;
         _loading = true;
         emit statusChanged();
         request(_fullSize && _allowOriginal ? Original : Preview, ++_generation);
@@ -111,12 +142,13 @@ void MobileAttachmentImage::request(Stage stage, quint64 generation)
     case Original: _service->retrieveFile(_fileId, std::move(received)); break;
     case Preview: _service->retrievePreview(_fileId, std::move(received)); break;
     case Thumbnail: _service->retrieveThumbnail(_fileId, std::move(received)); break;
+    case Local: break;
     }
 }
 void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage image)
 {
-    if (generation != _generation || !_service) return;
-    if (image.isNull() && stage != Thumbnail && _service->online()) {
+    if (generation != _generation || (stage == Local ? _localFile.isEmpty() : !_service)) return;
+    if (image.isNull() && stage != Local && stage != Thumbnail && _service->online()) {
         request(stage == Original ? Preview : Thumbnail, generation);
         return;
     }
