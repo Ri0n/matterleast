@@ -13,7 +13,7 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | Capability | Status |
 | --- | --- |
 | Profiles, presence, custom status / server recent statuses | Implemented, device acceptance pending |
-| Sidebar category create/rename/delete/mute/read/sort/reorder/move | Implemented; per-channel manual position drag/reorder and combined-view sorting parity still open |
+| Sidebar category create/rename/delete/mute/read/sort/reorder/move | Implemented, including manual per-channel up/down and return to default; touch drag and combined-view sorting UI still open |
 | Public team discovery/join | Implemented, inherited first-page limit (200) |
 | Group DM conversion | Implemented using canonical live channel reconciliation |
 | Structured attachment and blocks rendering | Shared desktop/core projection; plain button actions, not select/dynamic actions |
@@ -43,3 +43,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Conversation list scroll feedback: set a common vertical flick policy (6000 px/s maximum, 1500 px/s² deceleration) for Channels/Unread/Attention; only expandable rows schedule branch synchronization, and hidden queue icons/avatars do not request new images. Keep account-bound avatar provider synchronous for Storage thread safety. Smoke checks policy on both views; physical scroll feel, frame timings and cold avatar cost remain unmeasured.
 
 - Added confirmed account-wide DM/GM hide (not removal from membership/history), using the existing shared preference and visibility projection. New activity supersedes an in-flight hide; corrected normalized DM peer identity on resurface. Unread/Favorites/custom placement keep existing visibility policy. Team leave uses the existing Backend member DELETE with explicit HTTP result; canonical membership remains owned by WebSocket/catalog reconciliation. Quick sidebar confirmation supports merged DMs without choosing a team. Added loopback rejection/acceptance/resurface and team DELETE tests; latest CI and device acceptance pending.
+
+- Quick per-channel position controls use the existing shared semantic move transaction and its new completion callback. Move up/down appears only for manual categories and real adjacent displayed rows; merged DM/GM ordering remains view-owned. Hidden membership is preserved, and removing a channel from Favorites/custom category uses the existing return-to-default operation. Added loopback tests for positional PUT acceptance/rollback. Actual drag-and-drop gesture and merged sorting UI are still pending.

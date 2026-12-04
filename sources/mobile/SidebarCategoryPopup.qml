@@ -24,6 +24,7 @@ Popup {
     property var target: ({})
     property var teams: []
     property var categories: []
+    readonly property var currentCategory: categories.find(item => item.current) || ({})
     property string team: ""
     property string mode: ""
     property string request: ""
@@ -143,6 +144,29 @@ Popup {
                     }
                     enabled: !popup.busy && !modelData.current
                     onClicked: popup.submit("move", String(modelData.id))
+                }
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.currentCategory.removable && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Return to default category")
+                onClicked: popup.submit("removeCategory", "")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: popup.mode === "" && (!!popup.currentCategory.previous || !!popup.currentCategory.next)
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Move up")
+                    enabled: !popup.busy && !!popup.currentCategory.previous
+                    onClicked: popup.submit("channelUp", "")
+                }
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Move down")
+                    enabled: !popup.busy && !!popup.currentCategory.next
+                    onClicked: popup.submit("channelDown", "")
                 }
             }
             Button {

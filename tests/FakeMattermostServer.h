@@ -41,11 +41,14 @@ public:
                     const bool categoryOrderWrite = categoryFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/channels/categories/order ");
+                    const bool categoryWrite = categoryFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/channels/categories/") && !categoryOrderWrite;
                     const bool directPreferenceWrite = directVisibilityFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/preferences ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite) {
+                        || directPreferenceWrite || categoryWrite) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -79,6 +82,21 @@ public:
                             body = QByteArrayLiteral(R"({"message":"category order rejected"})");
                         } else {
                             categoryState.insert("order", payload.array());
+                            body = payload.toJson(QJsonDocument::Compact);
+                        }
+                    } else if (categoryWrite) {
+                        ++categoryWriteRequests;
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        if (rejectCategoryWrite || !payload.isObject()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"category rejected"})");
+                        } else {
+                            auto categories = categoryState.value("categories").toArray();
+                            for (int i = 0; i < categories.size(); ++i) {
+                                if (categories.at(i).toObject().value("id") == payload.object().value("id"))
+                                    categories.replace(i, payload.object());
+                            }
+                            categoryState.insert("categories", categories);
                             body = payload.toJson(QJsonDocument::Compact);
                         }
                     } else if (categoryFixture && requestLine.startsWith("GET /api/v4/users/")
@@ -373,6 +391,8 @@ public:
     bool rejectCategoryOrder = false;
     int categoryOrderRequests = 0;
     int categoryReads = 0;
+    int categoryWriteRequests = 0;
+    bool rejectCategoryWrite = false;
     QJsonObject categoryState;
     QPointer<QTcpSocket> heldCategoryOrder;
     QByteArray heldCategoryOrderResponse;

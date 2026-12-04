@@ -56,7 +56,8 @@ public:
     bool moveChannelRelative(const QString& teamId, const QString& sourceCategoryId,
                              const QString& targetCategoryId, const QString& channelId,
                              const QString& targetChannelId, bool afterTarget,
-                             bool explicitPosition, const QString& currentChannelId = {});
+                             bool explicitPosition, const QString& currentChannelId = {},
+                             std::function<void(bool)> callback = {});
     bool moveCategoryRelative(const QString& teamId, const QString& categoryId,
                               const QString& targetCategoryId, bool afterTarget,
                               std::function<void(bool)> callback = {});

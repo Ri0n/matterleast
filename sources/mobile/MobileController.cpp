@@ -1372,8 +1372,37 @@ QVariantList MobileController::sidebarCategoryOptions(const QString& account, co
             : category->type == QLatin1String("channels") ? tr("Channels")
             : category->type == QLatin1String("direct_messages") ? tr("Direct Messages")
             : category->displayName;
-        result.append(QVariantMap{{"id", id}, {"label", label},
-                                  {"current", category->channelIds.contains(channel)}});
+        const bool current = category->channelIds.contains(channel);
+        QString previous, next;
+        // A combined DM/GM branch has view-owned sorting, not a team's
+        // category order. Never offer an invisible positional move there.
+        const bool merged = _visibleAccountIds.size() > 1;
+        if (current && category->supportsManualSort()
+            && category->effectiveSorting() == QLatin1String("manual")
+            && _conversationSearch.isEmpty() && !(merged && direct)) {
+            auto visible = owner->conversations().visibleChannelIds(*category, false,
+                owner == _account ? _channel.data() : nullptr);
+            if (merged) {
+                for (auto it = visible.begin(); it != visible.end();) {
+                    const auto* entry = owner->storage()->getChannelById(*it);
+                    if (entry && (entry->type == BackendChannel::directChannel
+                                  || entry->type == BackendChannel::groupChannel))
+                        it = visible.erase(it);
+                    else
+                        ++it;
+                }
+            } else if (owner->storage()->loginUser) {
+                const auto* personal = owner->storage()->getDirectChannelByUserId(
+                    owner->storage()->loginUser->id);
+                if (personal) visible.removeAll(personal->id);
+            }
+            const auto position = visible.indexOf(channel);
+            if (position > 0) previous = visible.at(position - 1);
+            if (position >= 0 && position + 1 < visible.size()) next = visible.at(position + 1);
+        }
+        result.append(QVariantMap{{"id", id}, {"label", label}, {"current", current},
+            {"removable", current && (category->isCustom() || category->type == QLatin1String("favorites"))},
+            {"previous", previous}, {"next", next}});
     }
     return result;
 }
@@ -1420,6 +1449,32 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
             session->removeUserFromTeam(*teamObject, owner->storage()->loginUser->id, finish);
         else
             done(false);
+        return;
+    }
+    if (action == QLatin1String("removeCategory") || action == QLatin1String("channelUp")
+        || action == QLatin1String("channelDown")) {
+        const auto options = sidebarCategoryOptions(account, team, channel);
+        const auto source = std::find_if(options.cbegin(), options.cend(), [](const QVariant& entry) {
+            return entry.toMap().value("current").toBool();
+        });
+        if (source == options.cend()) {
+            done(false);
+            return;
+        }
+        const auto row = source->toMap();
+        if (action == QLatin1String("removeCategory")) {
+            if (row.value("removable").toBool())
+                conversations.removeChannelFromCustomCategory(team, channel, done);
+            else
+                done(false);
+        } else {
+            const bool down = action == QLatin1String("channelDown");
+            const auto neighbor = row.value(down ? "next" : "previous").toString();
+            const auto sourceId = row.value("id").toString();
+            if (neighbor.isEmpty() || !conversations.moveChannelRelative(team, sourceId, sourceId,
+                channel, neighbor, down, true, owner == _account ? channelId() : QString(), done))
+                done(false);
+        }
         return;
     }
     const auto* selected = state->category(category);

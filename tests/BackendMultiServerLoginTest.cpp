@@ -235,6 +235,59 @@ private slots:
         QCOMPARE(conversations.teamState(teamId)->order, accepted);
     }
 
+    void channelRelativeMoveConfirmsAndRollsBack()
+    {
+        FakeMattermostServer server("channel-order-user");
+        server.categoryFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("channel-order-team");
+        const QString categoryId = QStringLiteral("manual-category");
+        SidebarCategory category;
+        category.id = categoryId;
+        category.teamId = teamId;
+        category.userId = QStringLiteral("channel-order-user");
+        category.type = QStringLiteral("custom");
+        category.sorting = QStringLiteral("manual");
+        category.channelIds = QStringList{"first", "unresolved", "second"};
+        SidebarTeamState state;
+        state.categories.insert(categoryId, category);
+        state.order = QStringList{categoryId};
+        server.categoryState = QJsonObject{{"categories", QJsonArray{category.toJson()}},
+            {"order", QJsonArray::fromStringList(state.order)}};
+
+        SingleAccountTestSession fixture(QStringLiteral("channel-order-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("channel-order-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        auto* storage = fixture.account.storage();
+        auto* team = storage->getTeamById(teamId);
+        if (!team) team = storage->addTeam(QJsonObject{{"id", teamId}, {"display_name", "Team"}});
+        QVERIFY(team);
+        for (const auto& id : {QStringLiteral("first"), QStringLiteral("second")})
+            QVERIFY(storage->addTeamChannel(*team, QJsonObject{{"id", id}, {"team_id", teamId},
+                {"type", "O"}, {"name", id}, {"display_name", id}}));
+        auto& conversations = fixture.account.conversations();
+        conversations.applyLocalTeamState(teamId, state);
+        int completions = 0;
+        bool accepted = false;
+        auto done = [&](bool ok) { accepted = ok; ++completions; };
+        const QStringList moved{"second", "first", "unresolved"};
+        QVERIFY(conversations.moveChannelRelative(teamId, categoryId, categoryId,
+            "second", "first", false, true, {}, done));
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds, moved);
+        QTRY_VERIFY(server.categoryReads > 0);
+        server.rejectCategoryWrite = true;
+        QVERIFY(conversations.moveChannelRelative(teamId, categoryId, categoryId,
+            "second", "first", true, true, {}, done));
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(!accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds, moved);
+        QCOMPARE(server.categoryWriteRequests, 2);
+    }
+
     void directVisibilityUsesNormalizedPeerAndConfirmedPreference()
     {
         FakeMattermostServer server("visibility-user");

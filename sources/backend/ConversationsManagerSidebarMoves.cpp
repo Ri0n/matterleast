@@ -10,7 +10,7 @@ bool ConversationsManager::moveChannelRelative(
     const QString& teamId, const QString& sourceCategoryId,
     const QString& targetCategoryId, const QString& channelId,
     const QString& targetChannelId, bool afterTarget, bool explicitPosition,
-    const QString& currentChannelId)
+    const QString& currentChannelId, std::function<void(bool)> callback)
 {
     const auto* state = teamState(teamId);
     if (!backend || !sessionConnections || !httpConnector || !state
@@ -32,7 +32,7 @@ bool ConversationsManager::moveChannelRelative(
     QStringList changed {sourceCategoryId};
     if (sourceCategoryId != targetCategoryId)
         changed.append(targetCategoryId);
-    commitSidebarMove(teamId, before, *next, changed);
+    commitSidebarMove(teamId, before, *next, changed, std::move(callback));
     return true;
 }
 
