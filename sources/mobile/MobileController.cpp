@@ -2651,7 +2651,8 @@ QVariantMap MobileController::beginForward(const QString& key, const QString& co
         return {};
     abandonForward(_forwardContext);
     auto* backend = _account->backend();
-    auto source = backend->postCreator().forwardSource(*post, _channel->team ? _channel->team->id : QString());
+    auto source = backend->postCreator().forwardSource(*post,
+        _channel->team ? _channel->team->id : _composerTeamContext);
     QVariantList destinations;
     for (const auto& destination : forwardDestinations(*_account->storage(), source.channelType, source.channelId))
         destinations.append(QVariantMap{{QStringLiteral("id"), destination.id},
@@ -2714,31 +2715,27 @@ bool MobileController::submitForward(const QString& context, const QString& targ
         return false;
     const bool newDirect = target.startsWith(QLatin1String("user:"));
     const auto userId = newDirect ? target.mid(5) : QString();
-    if (newDirect) {
-        const auto* user = _account->storage()->getUserById(userId);
-        if (source.channelType != BackendChannel::publicChannel || !_forwardUserIds.contains(userId)
-            || !user || user->delete_at)
-            return false;
-    } else {
-        const auto* channel = _account->storage()->getChannelById(target);
-        if (!channel || channel->delete_at || _account->storage()->channelMembershipUnconfirmed(target)
-            || !canForwardPostTo(source.channelType, source.channelId, target))
-            return false;
-    }
+    // Only the current picker can admit a remote user. The shared post
+    // service validates both existing and new destinations before transport.
+    if (newDirect && !_forwardUserIds.contains(userId))
+        return false;
     _forwardSubmitting = true;
     const auto generation = ++_forwardGeneration;
     const QPointer<MobileController> guard(this);
-    _forwardSession->postCreator().forwardPost(source, newDirect ? QString() : target, userId, comment, permalink,
-        [guard, generation, context, source](const QString& destination, const QString& error) {
-            if (!guard || guard->_forwardGeneration != generation
-                || guard->postActionContext() != context)
+    const QPointer<Backend> session(_forwardSession);
+    const auto current = [guard, session, context] {
+        return guard && session && guard->canSend() && guard->_account->backend() == session.data()
+            && guard->postActionContext() == context;
+    };
+    session->postCreator().forwardPost(source, newDirect ? QString() : target, userId, comment, permalink,
+        [guard, generation, context, publicSource = source.channelType == BackendChannel::publicChannel,
+         current](const QString& destination, const QString& error) {
+            if (!current() || guard->_forwardGeneration != generation)
                 return;
             guard->_forwardSubmitting = false;
             const bool success = !destination.isEmpty();
             emit guard->forwardFinished(context, success, error);
-            if (success && guard->postActionContext() == context
-                && source.channelType == BackendChannel::publicChannel
-                && destination != guard->channelId())
+            if (success && publicSource && current() && destination != guard->channelId())
                 guard->openConversation(destination, {});
         });
     return true;

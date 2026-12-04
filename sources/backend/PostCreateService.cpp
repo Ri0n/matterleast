@@ -32,6 +32,18 @@
 namespace Mattermost {
 namespace {
 
+bool forwardChannelAvailable(const Storage& storage, const BackendChannel* channel)
+{
+    return channel && !channel->delete_at && !storage.channelMembershipUnconfirmed(channel->id);
+}
+
+bool forwardSourceAvailable(const Storage& storage, const PostCreateService::ForwardSource& source)
+{
+    const auto* origin = storage.getChannelById(source.channelId);
+    return forwardChannelAvailable(storage, origin) && origin->type == source.channelType
+        && !source.postId.isEmpty();
+}
+
 QString quoteMatterpollArgument(QString value)
 {
     value.replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -310,12 +322,13 @@ void PostCreateService::forwardPost(const ForwardSource& source, const QString& 
     if (!callback) {
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    if (backend.networkSession().retired() || !origin || origin->delete_at
-        || backend.getStorage().channelMembershipUnconfirmed(source.channelId)
-        || source.postId.isEmpty() || origin->type != source.channelType
-        || (!newDirectUserId.isEmpty() && origin->type != BackendChannel::publicChannel)
-        || (newDirectUserId.isEmpty() && !canForwardPostTo(origin->type, origin->id, targetChannelId))) {
+    const auto& storage = backend.getStorage();
+    const auto* user = newDirectUserId.isEmpty() ? nullptr : storage.getUserById(newDirectUserId);
+    const bool targetAvailable = newDirectUserId.isEmpty()
+        ? forwardChannelAvailable(storage, storage.getChannelById(targetChannelId))
+            && canForwardPostTo(source.channelType, source.channelId, targetChannelId)
+        : source.channelType == BackendChannel::publicChannel && user && !user->delete_at;
+    if (backend.networkSession().retired() || !forwardSourceAvailable(storage, source) || !targetAvailable) {
         callback({}, tr("The source or destination conversation is no longer available."));
         return;
     }
@@ -359,18 +372,18 @@ void PostCreateService::deliverForward(const ForwardSource& source, const QStrin
         sendForward(source, targetChannelId, comment, usePermalink, permalink, std::move(callback));
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    if (!origin || origin->delete_at || origin->type != BackendChannel::publicChannel) {
+    if (!forwardSourceAvailable(backend.getStorage(), source)
+        || source.channelType != BackendChannel::publicChannel) {
         callback({}, tr("The source conversation is no longer available."));
+        return;
+    }
+    const auto* user = backend.getStorage().getUserById(newDirectUserId);
+    if (!user || user->delete_at) {
+        callback({}, tr("The selected user is no longer available."));
         return;
     }
     if (auto* existing = backend.getStorage().getDirectChannelByUserId(newDirectUserId)) {
         sendForward(source, existing->id, comment, usePermalink, permalink, std::move(callback));
-        return;
-    }
-    const auto* user = backend.getStorage().getUserById(newDirectUserId);
-    if (!user) {
-        callback({}, tr("The selected user is no longer available."));
         return;
     }
     const QPointer<PostCreateService> guard(this);
@@ -394,13 +407,10 @@ void PostCreateService::sendForward(const ForwardSource& source, const QString& 
     if (backend.networkSession().retired()) {
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    auto* target = backend.getStorage().getChannelById(targetChannelId);
-    if (!origin || origin->delete_at || origin->type != source.channelType
-        || !target || target->delete_at
-        || backend.getStorage().channelMembershipUnconfirmed(source.channelId)
-        || backend.getStorage().channelMembershipUnconfirmed(targetChannelId)
-        || !canForwardPostTo(origin->type, origin->id, targetChannelId)) {
+    auto& storage = backend.getStorage();
+    auto* target = storage.getChannelById(targetChannelId);
+    if (!forwardSourceAvailable(storage, source) || !forwardChannelAvailable(storage, target)
+        || !canForwardPostTo(source.channelType, source.channelId, targetChannelId)) {
         callback({}, tr("The destination conversation is no longer available."));
         return;
     }

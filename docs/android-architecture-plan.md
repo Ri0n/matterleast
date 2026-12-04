@@ -324,3 +324,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Thread follow header state unified across frontends, removing independent mobile generation/connection/busy flags and desktop button-owned state; [B6](android/b6-feature-parity.md). Full CI pending.
 
 - Pending navigation consolidation in Quick removes redundant route state and reuses the account navigation request gate; [B6](android/b6-feature-parity.md). Remaining audit: forwarding and composer lifecycle, dead code and test overlap. Previous revision 30708e7a passed all CI.
+
+- Forwarding preflight consolidated in existing PostCreateService rather than introducing a new controller/model. Frontend-specific destination presentation remains local; existing rejection test extended. See [B6](android/b6-feature-parity.md); current CI pending.
