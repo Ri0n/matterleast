@@ -85,6 +85,7 @@ Item {
                     quote: result.rowData.quote || ({})
                     previews: result.rowData.previews || []
                     structured: result.rowData.structured || []
+                    poll: result.rowData.poll || ({})
                     forwarded: result.rowData.forwarded || ""
                     onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
                     onFileActivated: function(file) { page.fileRequested(file) }

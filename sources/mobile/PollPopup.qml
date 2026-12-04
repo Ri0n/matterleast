@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Popup {
+    id: popup
+    required property var controller
+    property string key: ""
+    property string context: ""
+    property string request: ""
+    property int serial: 0
+    property bool busy: false
+    property var details: ({})
+    property string error: ""
+    function showPoll(post) {
+        const action = controller.postActionDetails(post)
+        if (!action.context || !action.online)
+            return
+        key = post
+        context = String(action.context)
+        details = ({})
+        error = ""
+        open()
+        load()
+    }
+    function load() {
+        request = String(++serial)
+        error = ""
+        busy = true
+        controller.requestPoll(key, context, request)
+    }
+    function vote(action) {
+        if (busy)
+            return
+        request = String(++serial)
+        error = ""
+        busy = true
+        controller.votePoll(key, context, request, action)
+    }
+    onClosed: { request = ""; busy = false; details = ({}) }
+    Connections {
+        target: popup.controller
+        function onChannelChanged() {
+            if (popup.opened && String(popup.controller.postActionDetails(popup.key).context || "") !== popup.context)
+                popup.close()
+        }
+        function onAccountChanged() { if (popup.opened) popup.close() }
+        function onPollDetailsReceived(key, context, request, details, error) {
+            if (!popup.opened || popup.key !== key || popup.context !== context || popup.request !== request)
+                return
+            popup.busy = false
+            if (details.options)
+                popup.details = details
+            popup.error = error
+        }
+    }
+    anchors.centerIn: parent
+    width: Math.min(360, parent.width - 24)
+    height: Math.min(parent.height - 24, content.implicitHeight + 24)
+    padding: 12
+    modal: true
+    focus: true
+    background: Rectangle {
+        radius: 14
+        color: MobileTheme.surface
+        border.color: MobileTheme.divider
+        border.width: 1
+    }
+    contentItem: ScrollView {
+        contentWidth: availableWidth
+        ColumnLayout {
+            id: content
+            width: popup.availableWidth
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: String(popup.details.title || qsTr("Poll"))
+                font.bold: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: popup.details.options || []
+                ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    enabled: !popup.busy && !popup.details.ended && !!modelData.action
+                    text: (modelData.selected ? "✓ " : "") + String(modelData.name || "")
+                    onClicked: popup.vote(String(modelData.action))
+                }
+            }
+            BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }
+            Label {
+                Layout.fillWidth: true
+                visible: popup.error.length > 0
+                text: popup.error
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button { text: qsTr("Close"); onClicked: popup.close() }
+                Item { Layout.fillWidth: true }
+                Button { text: qsTr("Refresh"); enabled: !popup.busy; onClicked: popup.load() }
+            }
+        }
+    }
+}

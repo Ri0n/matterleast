@@ -1674,21 +1674,22 @@ void Backend::retrieveChannelMember (BackendChannel& channel, const BackendUser&
 	}));
 }
 
-void Backend::retrievePollMetadata (BackendPoll& poll)
+void Backend::retrievePollMetadata(BackendPoll& poll, StatusUpdateResult callback)
 {
-	NetworkRequest request (_networkSession, NetworkRequest::matterpoll, "polls/" + poll.id + "/metadata");
-
-	LOG_DEBUG ("retrievePollMetadata request");
-
-	QPointer<BackendPoll> pollGuard(&poll);
-	httpConnector.get (request, HttpResponseCallback ([pollGuard](const QJsonDocument& doc) {
-		if (!pollGuard) {
-			return;
-		}
-
-		LOG_DEBUG ("retrievePollMetadata reply");
-		pollGuard->fillMetadata (doc.object());
-	}));
+    NetworkRequest request(_networkSession, NetworkRequest::matterpoll, "polls/" + poll.id + "/metadata");
+    const QPointer<BackendPoll> pollGuard(&poll);
+    const QPointer<Backend> session(this);
+    httpConnector.get(request, HttpResponseCallback([pollGuard, session, callback](
+        const QJsonDocument& doc, const QNetworkReply& reply) {
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool success = session && pollGuard && !session->_networkSession.retired()
+            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300 && doc.isObject();
+        if (success)
+            pollGuard->fillMetadata(doc.object());
+        if (callback)
+            callback(success, success || reply.error() == QNetworkReply::OperationCanceledError
+                ? QString() : reply.errorString());
+    }));
 }
 
 void Backend::markChannelAsViewed (BackendChannel& channel)
@@ -1848,29 +1849,28 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
     httpConnector.del(request);
 }
 
-void Backend::sendPostAction (const BackendPost& post, const QString& action,
-                              const QString& teamContextId)
+void Backend::sendPostAction(const BackendPost& post, const QString& action,
+                             const QString& teamContextId, StatusUpdateResult callback)
 {
-    // Capture the action's semantic destination before HTTP/WS completion.
     const QString channelId = post.channel_id;
     const auto* channel = storage.getChannelById(channelId);
-    const QString teamId = channel && channel->team
-        ? channel->team->id : teamContextId;
-    NetworkRequest request (_networkSession, "posts/" + post.id + "/actions/" + action);
-
-    httpConnector.post (request, QByteArray(), HttpResponseCallback ([this, channelId, teamId](const QJsonDocument& doc) {
-
-#if 1
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "sendPostAction reply: " << jsonString.toStdString() << std::endl;
-
-		const QJsonObject& obj = doc.object();
-		if (obj.value("status").toString() == "OK") {
-			serverDialogsMap.addEvent(obj.value("trigger_id").toString(), channelId, teamId);
-		}
-#endif
-
-	}));
+    const QString teamId = channel && channel->team ? channel->team->id : teamContextId;
+    NetworkRequest request(_networkSession, "posts/" + post.id + "/actions/" + action);
+    const QPointer<Backend> session(this);
+    httpConnector.post(request, QByteArray(), HttpResponseCallback([session, channelId, teamId, callback](
+        const QJsonDocument& doc, const QNetworkReply& reply) {
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool success = session && !session->_networkSession.retired()
+            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+        if (success && doc.object().value("status").toString() == QLatin1String("OK")) {
+            const auto trigger = doc.object().value("trigger_id").toString();
+            if (!trigger.isEmpty())
+                session->serverDialogsMap.addEvent(trigger, channelId, teamId);
+        }
+        if (callback)
+            callback(success, success || reply.error() == QNetworkReply::OperationCanceledError
+                ? QString() : reply.errorString());
+    }));
 }
 
 void Backend::uploadFile(

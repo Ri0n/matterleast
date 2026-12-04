@@ -17,6 +17,8 @@ Item {
     property var quote: ({})
     property var previews: []
     property var structured: []
+    property var poll: ({})
+    signal pollRequested()
     property bool structuredInteractive: false
     signal structuredActionRequested(string action)
     property string forwarded: ""
@@ -89,7 +91,7 @@ Item {
                                  footerRow.implicitWidth + 2 * inset,
                                  root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
-                                 root.attachments.length > 0 || root.structured.length > 0 ? 260 + 2 * inset : 0,
+                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -186,6 +188,49 @@ Item {
                     width: content.width
                     reference: modelData
                     onActivated: root.referenceActivated(String(modelData.id))
+                }
+            }
+            Column {
+                width: parent.width
+                visible: !!root.poll.options
+                spacing: 4
+                Label {
+                    width: parent.width
+                    text: String(root.poll.title || "")
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                }
+                Text {
+                    width: parent.width
+                    visible: !!root.poll.text
+                    text: MobileMarkdown.render(String(root.poll.text || ""), font,
+                        MobileTheme.primaryText, MobileTheme.senderText)
+                    textFormat: Text.RichText
+                    color: MobileTheme.primaryText
+                    wrapMode: Text.Wrap
+                    onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                }
+                Repeater {
+                    model: root.poll.options || []
+                    Label {
+                        required property var modelData
+                        width: parent.width
+                        text: String(modelData.name || "") + (modelData.detail ? " · " + modelData.detail : "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                }
+                Button {
+                    width: parent.width
+                    visible: root.structuredInteractive && !root.poll.ended
+                    text: qsTr("Vote")
+                    onClicked: root.pollRequested()
+                }
+                Label {
+                    visible: !!root.poll.ended
+                    text: qsTr("Poll closed")
+                    color: MobileTheme.secondaryText
                 }
             }
             Repeater {

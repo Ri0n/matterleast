@@ -38,6 +38,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/BackendPoll.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/AppNavigationService.h"
@@ -2784,6 +2785,57 @@ void MobileController::invokeStructuredAction(const QString& key, const QString&
         return;
     const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
     _account->backend()->sendPostAction(*post, action, team);
+}
+
+void MobileController::requestPoll(const QString& key, const QString& context, const QString& request)
+{
+    const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
+    if (!post || !post->poll || !canSend()) {
+        emit pollDetailsReceived(key, context, request, {}, tr("Poll is no longer available."));
+        return;
+    }
+    if (post->poll->hasEnded) {
+        emit pollDetailsReceived(key, context, request, pollCard(*post->poll), {});
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    session->retrievePollMetadata(*post->poll, [guard, session, key, context, request](bool success, const QString& error) {
+        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+            || guard->postActionContext() != context)
+            return;
+        const auto* current = guard->actionablePost(key);
+        if (!current || !current->poll || !success) {
+            emit guard->pollDetailsReceived(key, context, request, {}, error.isEmpty()
+                ? guard->tr("Could not retrieve poll details.") : error);
+            return;
+        }
+        emit guard->pollDetailsReceived(key, context, request, pollCard(*current->poll, true), {});
+    });
+}
+
+void MobileController::votePoll(const QString& key, const QString& context, const QString& request,
+    const QString& action)
+{
+    const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
+    if (!canSend() || !post || !post->poll || !isPollVoteAction(*post->poll, action)) {
+        emit pollDetailsReceived(key, context, request, {}, tr("Poll option is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> session(_account->backend());
+    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+    session->sendPostAction(*post, action, team, [guard, session, key, context, request](bool success, const QString& error) {
+        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
+            || guard->postActionContext() != context)
+            return;
+        if (success) {
+            guard->requestPoll(key, context, request);
+        } else {
+            emit guard->pollDetailsReceived(key, context, request, {}, error.isEmpty()
+                ? guard->tr("Could not send vote.") : error);
+        }
+    });
 }
 
 QString MobileController::postActionContext() const

@@ -202,7 +202,7 @@ public:
 	void retrieveChannelMember (BackendChannel& channel, const BackendUser& user);
 
 	//get poll metadata (/plugins/com.github.matterpoll.matterpoll/api/v1/polls/{poll_id}/metadata)
-	void retrievePollMetadata (BackendPoll& poll);
+	void retrievePollMetadata (BackendPoll& poll, StatusUpdateResult callback = {});
 
 	//mark the channel as viewed (/channels/members/me/view), so that the server knows that the channel is viewed
 	void markChannelAsViewed (BackendChannel& channel);
@@ -243,7 +243,8 @@ public:
     void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
 
 	//send a post action (/posts/{post_id}/actions/{action})
-	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});
+	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
+                         StatusUpdateResult callback = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(

@@ -16,6 +16,7 @@
 
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/BackendPoll.h"
 #include "chat-area/OutboxPostSource.h"
 
 namespace Mattermost {
@@ -492,8 +493,10 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
             {QStringLiteral("forwarded"), forwarded},
             {QStringLiteral("reactions"), reactions},
-            {QStringLiteral("structured"), post->isDeleted || post->hidden ? QVariantList{}
+            {QStringLiteral("structured"), post->isDeleted || post->hidden || post->poll ? QVariantList{}
                 : structuredPostCards(post->props.toObject())},
+            {QStringLiteral("poll"), !post->isDeleted && !post->hidden && post->poll
+                ? pollCard(*post->poll) : QVariantMap{}},
             {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},

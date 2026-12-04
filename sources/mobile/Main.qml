@@ -81,6 +81,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    PollPopup {
+        id: pollPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = pollPopup
+        onClosed: if (window.activeBackPopup === pollPopup) window.activeBackPopup = null
+    }
     JoinTeamPopup {
         id: joinTeamPopup
         parent: Overlay.overlay
@@ -1189,6 +1196,8 @@ ApplicationWindow {
                         quote: rowData.quote || ({})
                         previews: rowData.previews || []
                         structured: rowData.structured || []
+                        poll: rowData.poll || ({})
+                        onPollRequested: pollPopup.showPoll(rowKey)
                         structuredInteractive: window.controller.canSend && !rowData.delivery
                         onStructuredActionRequested: function(action) {
                             window.controller.invokeStructuredAction(rowKey, action)

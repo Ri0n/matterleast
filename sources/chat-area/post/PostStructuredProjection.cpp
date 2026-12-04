@@ -1,4 +1,5 @@
 #include "PostStructuredProjection.h"
+#include "backend/types/BackendPoll.h"
 
 #include <QJsonArray>
 #include <QObject>
@@ -197,6 +198,35 @@ bool hasStructuredButtonAction(const QJsonObject& props, const QString& action)
             if (button.toMap().value("id").toString() == action)
                 return true;
         }
+    }
+    return false;
+}
+
+QVariantMap pollCard(const BackendPoll& poll, bool includeMetadata)
+{
+    QVariantList options;
+    for (int index = 0; index < poll.options.size(); ++index) {
+        const auto& option = poll.options.at(index);
+        const bool vote = option.actionID.startsWith(QLatin1String("vote"));
+        if (!poll.hasEnded && !vote)
+            continue;
+        options.append(QVariantMap{{"name", option.name}, {"detail", option.voters},
+            {"action", option.actionID}, {"selected", includeMetadata
+                && poll.metadata.ownVoteOptions.contains(static_cast<uint32_t>(index))}});
+    }
+    return {{"title", poll.title}, {"text", poll.text}, {"ended", poll.hasEnded}, {"options", options}};
+}
+
+bool isPollVoteAction(const BackendPoll& poll, const QString& action)
+{
+    if (poll.hasEnded || !action.startsWith(QLatin1String("vote")))
+        return false;
+    static const QRegularExpression safeId(QStringLiteral("^[A-Za-z0-9_-]{1,128}$"));
+    if (!safeId.match(action).hasMatch())
+        return false;
+    for (const auto& option : poll.options) {
+        if (option.actionID == action)
+            return true;
     }
     return false;
 }
