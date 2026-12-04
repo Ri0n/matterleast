@@ -44,6 +44,22 @@ ApplicationWindow {
             conversationMenu.close()
     }
     property var activeBackPopup: null
+
+    // Keep the desktop's flat composer appearance without reducing touch targets.
+    component ComposerActionButton: ToolButton {
+        id: actionButton
+        focusPolicy: Qt.NoFocus
+        font.pixelSize: 16
+        icon.width: 24
+        icon.height: 24
+        icon.color: !enabled ? MobileTheme.placeholderText
+            : checked ? MobileTheme.accent : MobileTheme.primaryText
+        palette.buttonText: checked ? MobileTheme.accent : MobileTheme.primaryText
+        background: Rectangle {
+            radius: Math.min(width, height) / 2
+            color: actionButton.down ? MobileTheme.headerBackground : "transparent"
+        }
+    }
     readonly property bool notificationDestinationVisible: window.chatVisible && window.active
         && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
     onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
@@ -1469,22 +1485,45 @@ ApplicationWindow {
                             {label: "S", command: "strike", name: qsTr("Strikethrough")},
                             {label: "</>", command: "code", name: qsTr("Inline code")},
                             {label: "```", command: "block", name: qsTr("Code block")},
-                            {label: "❯", command: "quote", name: qsTr("Quote")},
-                            {label: "•", command: "bullet", name: qsTr("Bulleted list")},
-                            {label: "1.", command: "number", name: qsTr("Numbered list")}
+                            {label: "❝", command: "quote", name: qsTr("Quote")},
+                            {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
+                            {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")}
                         ]
-                        delegate: ToolButton {
+                        delegate: ComposerActionButton {
                             required property var modelData
                             width: 44
                             height: 40
-                            text: modelData.label
+                            text: modelData.label || ""
+                            icon.source: modelData.glyph ? "qrc:/sidebar-icons/" + modelData.glyph : ""
+                            icon.width: 22
+                            icon.height: 22
+                            font.bold: modelData.command === "bold"
+                            font.italic: modelData.command === "italic"
+                            font.strikeout: modelData.command === "strike"
                             Accessible.name: modelData.name
-                            focusPolicy: Qt.NoFocus
                             onClicked: editor.formatMarkdown(modelData.command)
                         }
                     }
-                    ToolButton { width: 44; height: 40; text: qsTr("Link"); focusPolicy: Qt.NoFocus; onClicked: composerLinkPopup.showForEditor() }
-                    ToolButton { width: 56; height: 40; text: qsTr("View"); focusPolicy: Qt.NoFocus; checkable: true; checked: conversation.previewVisible; onClicked: conversation.previewVisible = checked }
+                    ComposerActionButton {
+                        width: 44
+                        height: 40
+                        icon.source: "qrc:/sidebar-icons/link.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        Accessible.name: qsTr("Link")
+                        onClicked: composerLinkPopup.showForEditor()
+                    }
+                    ComposerActionButton {
+                        width: 44
+                        height: 40
+                        icon.source: "qrc:/sidebar-icons/eye.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        Accessible.name: qsTr("Preview")
+                        checkable: true
+                        checked: conversation.previewVisible
+                        onClicked: conversation.previewVisible = checked
+                    }
                 }
             }
             RowLayout {
@@ -1511,12 +1550,13 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.margins: 6
-                spacing: 6
-                ToolButton {
+                spacing: 2
+                ComposerActionButton {
+                    objectName: "composerAttachButton"
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    text: "+"
+                    icon.source: "qrc:/sidebar-icons/paperclip.svg"
                     Accessible.name: qsTr("Attach files")
                     enabled: !window.controller.importingFiles && !window.controller.voiceBusy
                     onClicked: {
@@ -1524,9 +1564,10 @@ ApplicationWindow {
                         attachmentPicker.open()
                     }
                 }
-                ToolButton {
+                ComposerActionButton {
+                    objectName: "composerFormattingButton"
                     Layout.alignment: Qt.AlignBottom
-                    Layout.preferredWidth: 36
+                    Layout.preferredWidth: 44
                     Layout.preferredHeight: 48
                     text: "Aa"
                     Accessible.name: qsTr("Markdown formatting")
@@ -1536,11 +1577,12 @@ ApplicationWindow {
                     enabled: !window.controller.voiceBusy
                     onClicked: conversation.formattingVisible = checked
                 }
-                ToolButton {
+                ComposerActionButton {
+                    objectName: "composerEmojiButton"
                     Layout.alignment: Qt.AlignBottom
-                    Layout.preferredWidth: 36
+                    Layout.preferredWidth: 44
                     Layout.preferredHeight: 48
-                    text: "☺"
+                    icon.source: "qrc:/sidebar-icons/emoji.svg"
                     Accessible.name: qsTr("Insert emoji")
                     focusPolicy: Qt.NoFocus
                     enabled: !window.controller.voiceBusy
@@ -1665,24 +1707,18 @@ ApplicationWindow {
                         }
                     }
                 }
-                ToolButton {
+                ComposerActionButton {
                     id: sendButton
+                    objectName: "composerSendButton"
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
                     readonly property bool hasContent: editor.text.trim().length > 0
                         || (conversation.draftState.attachments || []).length > 0
-                    icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg") : ""
-                    text: hasContent || window.controller.voiceRecording ? "" : "🎙"
-                    icon.width: 24
-                    icon.height: 24
-                    icon.color: enabled ? MobileTheme.primaryText : MobileTheme.placeholderText
+                    icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg")
+                        : "qrc:/sidebar-icons/voice-microphone.svg"
                     Accessible.name: window.controller.voiceRecording ? qsTr("Send recording")
                                     : hasContent ? qsTr("Send") : qsTr("Record voice message")
-                    background: Rectangle {
-                        radius: width / 2
-                        color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
-                    }
                     enabled: window.controller.voiceRecording || (window.controller.canSend
                              && !window.controller.importingFiles && !window.controller.voiceBusy)
                     onClicked: {

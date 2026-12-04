@@ -25,7 +25,10 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
           "${_sidebar_icon_dir}/bell.svg" "${_sidebar_icon_dir}/link.svg"
           "${_sidebar_icon_dir}/pin.svg" "${_sidebar_icon_dir}/unread.svg"
-          "${_sidebar_icon_dir}/trash.svg")
+          "${_sidebar_icon_dir}/trash.svg"
+          "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
+          "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
+          "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics matterleast-voice Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)

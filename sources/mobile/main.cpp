@@ -9,6 +9,8 @@
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQmlProperty>
+#include <QFile>
 #include <QQuickWindow>
 #include <memory>
 #include <QQuickImageProvider>
@@ -211,6 +213,11 @@ int main(int argc, char** argv)
                                  "mentions", "saved", "drafts", "favorite"}) {
             if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
                                              nullptr, QSize(72, 72)).isNull())
+                return 1;
+        }
+        for (const auto* icon : {"paperclip.svg", "emoji.svg", "voice-microphone.svg",
+                                 "link.svg", "eye.svg", "format-bullet-list.svg", "format-numbered-list.svg"}) {
+            if (!QFile::exists(QStringLiteral(":/sidebar-icons/") + QString::fromLatin1(icon)))
                 return 1;
         }
         // Exercise the same adapter that renders live bubbles, including
@@ -451,6 +458,24 @@ int main(int argc, char** argv)
                     return false;
                 };
                 controller.openChannel(QStringLiteral("smoke-one"));
+                auto* chatPage = loader->property("item").value<QObject*>();
+                const auto flatComposerAction = [chatPage](const char* name, const char* glyph) {
+                    auto* button = chatPage ? chatPage->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
+                    if (!button)
+                        return false;
+                    const auto color = QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>();
+                    const auto source = QQmlProperty::read(button, QStringLiteral("icon.source")).toUrl();
+                    return color.isValid() && color.alpha() == 0
+                        && (!glyph || source == QUrl(QStringLiteral("qrc:/sidebar-icons/") + QString::fromLatin1(glyph)));
+                };
+                if (!flatComposerAction("composerAttachButton", "paperclip.svg")
+                    || !flatComposerAction("composerFormattingButton", nullptr)
+                    || !flatComposerAction("composerEmojiButton", "emoji.svg")
+                    || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
+                    qWarning("Composer smoke: shared icons or flat idle background missing");
+                    app.exit(1);
+                    return;
+                }
                 const auto firstContext = controller.composerDraft().value("context").toString();
                 if (!verifyEditor(QStringLiteral("smoke-one"), {})
                     || !editor()->setProperty("text", QStringLiteral("first draft"))

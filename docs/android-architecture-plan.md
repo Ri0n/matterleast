@@ -230,3 +230,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Quick retains explicit bookmark/permalink placement through subsequent reflow, resize and structural geometry changes after initial read-gate release. User scrolling, explicit unread/latest navigation and source teardown release the lock. Regression test added; full random-thumb seek generation parity and device timing acceptance remain open. CI pending.
 
 - Channels page polish: global search, new conversation and public channel directory now use the shared header hamburger instead of three full-width buttons. No backend or navigation ownership changes; Quick smoke extended. CI/device review pending.
+
+- Composer visual parity: reuse the original desktop SVGs for attach, emoji, microphone and Markdown controls; use a shared flat Quick action style without idle square backgrounds. No desktop changes, no new graphics assets. CI/device visual check pending.
