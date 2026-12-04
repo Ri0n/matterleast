@@ -27,6 +27,7 @@
 #include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
 #include "backend/ServerDialogSubmission.h"
+#include "application/InteractiveDialogModel.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "AccountTestSession.h"
@@ -625,6 +626,97 @@ private slots:
         QCOMPARE(scoped.size(), 1);
         QCOMPARE(scoped.first().at(4).toString(), QStringLiteral("new-context"));
         QCOMPARE(server.postActionRequests, 2);
+    }
+
+    void sharedDialogValidationRejectsInvalidAndDuplicateFields()
+    {
+        const QJsonObject count{{"name", "count"}, {"type", "text"}, {"subtype", "number"}};
+        const QJsonObject flag{{"name", "flag"}, {"type", "bool"}};
+        const QJsonObject choice{{"name", "choice"}, {"type", "select"}, {"multiselect", true},
+            {"options", QJsonArray{QJsonObject{{"value", "one"}}, QJsonObject{{"value", "two"}}}}};
+        const QJsonObject date{{"name", "date"}, {"type", "date"}};
+        const QJsonObject optional{{"name", "optional"}, {"type", "text"}, {"optional", true}};
+        QJsonObject definition{{"elements", QJsonArray{count, flag, choice, date, optional}}};
+        QJsonObject submission;
+        const QVariantList values{QStringLiteral("0"), false, QVariantList{QStringLiteral("two")},
+            QStringLiteral("2030-01-02"), QString()};
+        QVERIFY(InteractiveDialogModel::collectSubmission(definition, values, submission).isEmpty());
+        QCOMPARE(submission.value("count").toInt(-1), 0);
+        QVERIFY(submission.contains("flag"));
+        QVERIFY(!submission.value("flag").toBool());
+        QCOMPARE(submission.value("choice").toArray(), (QJsonArray{"two"}));
+        QVERIFY(!submission.contains("optional"));
+
+        auto bad = values;
+        bad[2] = QVariantList{QStringLiteral("unknown")};
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        bad = values;
+        bad[3] = QStringLiteral("2030-02-31");
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        definition.insert("elements", QJsonArray{optional, optional});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QString(), QString()}, submission).isEmpty());
+        auto dynamic = choice;
+        dynamic.insert("data_source", "users");
+        definition.insert("elements", QJsonArray{dynamic});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QVariantList{}}, submission).isEmpty());
+    }
+
+    void sharedDialogRetainsFormUntilConfirmedAndFencesStaleTokens()
+    {
+        FakeMattermostServer server("dialog-user");
+        server.dialogSubmitFixture = true;
+        server.rejectDialogSubmit = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("dialog-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        InteractiveDialogModel model;
+        QSignalSpy failed(&model, &InteractiveDialogModel::failed);
+        QSignalSpy closed(&model, &InteractiveDialogModel::closed);
+        const QJsonObject definition{{"callback_id", "callback"}, {"notify_on_cancel", true},
+            {"elements", QJsonArray{QJsonObject{{"name", "message"}, {"type", "text"}}}}};
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "channel", "team"));
+        const auto token = model.token();
+        QVERIFY(model.supported());
+        model.submit(token, {QString()});
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(server.dialogSubmissions.isEmpty());
+        model.submit(token, {QStringLiteral("first")});
+        QVERIFY(model.busy());
+        model.submit(token, {QStringLiteral("duplicate")});
+        QTRY_COMPARE(failed.size(), 2);
+        QVERIFY(model.active());
+        QVERIFY(!model.busy());
+        QCOMPARE(closed.size(), 0);
+        QCOMPARE(server.dialogSubmissions.size(), 1);
+        QCOMPARE(server.dialogSubmissions.first().value("channel_id").toString(), QStringLiteral("channel"));
+        QCOMPARE(server.dialogSubmissions.first().value("submission").toObject().value("message").toString(),
+            QStringLiteral("first"));
+
+        server.rejectDialogSubmit = false;
+        model.submit(token, {QStringLiteral("corrected")});
+        QTRY_COMPARE(closed.size(), 1);
+        QVERIFY(closed.last().at(1).toBool());
+        QVERIFY(!model.active());
+        QCOMPARE(server.dialogSubmissions.size(), 2);
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "other", "team"));
+        const auto next = model.token();
+        QVERIFY(next != token);
+        model.submit(token, {QStringLiteral("stale")});
+        model.cancel(token);
+        QVERIFY(model.active());
+        QCOMPARE(server.dialogSubmissions.size(), 2);
+        model.cancel(next);
+        QTRY_COMPARE(server.dialogSubmissions.size(), 3);
+        QVERIFY(server.dialogSubmissions.last().value("cancelled").toBool());
+        QCOMPARE(closed.size(), 2);
+        QVERIFY(!closed.last().at(1).toBool());
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "channel", "team"));
+        model.clear();
+        QCOMPARE(closed.size(), 3);
+        QCOMPARE(server.dialogSubmissions.size(), 3);
     }
 
     void dialogDefaultsRetainZeroAndUnsetRadio()

@@ -44,6 +44,7 @@ constexpr int ListMinimumHeight = 120;
 QLabel* makeHelpLabel(const QString& text, QWidget* parent)
 {
     auto* label = new QLabel(text, parent);
+    label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
@@ -72,15 +73,14 @@ ServerDialog::ServerDialog(Backend& backend,
 
     auto* layout = new QVBoxLayout(this);
     model_.open(backend, dialog, url, channelId, teamId);
-    fieldsLayout_ = new QVBoxLayout;
-    layout->addLayout(fieldsLayout_);
-
     const QString introduction = dialog.value(QStringLiteral("introduction_text")).toString();
     if (!introduction.isEmpty()) {
         auto* introLabel = makeHelpLabel(introduction, this);
         layout->addWidget(introLabel);
     }
 
+    fieldsLayout_ = new QVBoxLayout;
+    layout->addLayout(fieldsLayout_);
     const QJsonArray elements = dialog.value(QStringLiteral("elements")).toArray();
     for (const QJsonValue& value : elements) {
         if (value.isObject()) {
@@ -279,6 +279,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
 
 void ServerDialog::submit()
 {
+    errorLabel_->hide();
     QVariantList values;
     for (const auto& field : fields_)
         values.append(field().toVariant());

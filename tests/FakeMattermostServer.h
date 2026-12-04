@@ -51,8 +51,10 @@ public:
                         && (requestLine.startsWith("PUT /api/v4/groups/group/patch ")
                             || requestLine.startsWith("POST /api/v4/groups/group/members ")
                             || requestLine.startsWith("DELETE /api/v4/groups/group/members "));
+                    const bool dialogSubmit = dialogSubmitFixture
+                        && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation) {
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -78,7 +80,13 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (groupMutation) {
+                    if (dialogSubmit) {
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        dialogSubmissions.append(payload.object());
+                        body = rejectDialogSubmit
+                            ? QByteArrayLiteral(R"({"errors":{"message":"Invalid value"}})")
+                            : QByteArrayLiteral("{}");
+                    } else if (groupMutation) {
                         groupMutationRequests.append(requestLine.split(' ').first());
                         const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
                         groupMutationPayloads.append(payload.object());
@@ -451,6 +459,9 @@ public:
     QList<int> groupMemberPages;
     QList<QJsonArray> groupMemberRows;
     QJsonArray groupDirectoryRows;
+    bool dialogSubmitFixture = false;
+    bool rejectDialogSubmit = false;
+    QList<QJsonObject> dialogSubmissions;
     bool groupMutationFixture = false;
     bool rejectGroupRemoval = false;
     QList<QByteArray> groupMutationRequests;

@@ -69,8 +69,9 @@ bool InteractiveDialogModel::open(Backend& session, const QJsonObject& definitio
     connect(&session, &Backend::sessionEnding, this, &InteractiveDialogModel::clear);
     connect(&session, &QObject::destroyed, this, &InteractiveDialogModel::clear);
     const auto id = _token;
+    const QPointer<InteractiveDialogModel> guard(this);
     emit changed();
-    if (_token == id)
+    if (guard && guard->_token == id)
         emit opened(id, presentation());
     return true;
 }
@@ -87,8 +88,9 @@ void InteractiveDialogModel::finish(bool accepted)
     _team.clear();
     _definition = {};
     _busy = false;
+    const QPointer<InteractiveDialogModel> guard(this);
     emit changed();
-    if (!id.isEmpty())
+    if (guard && !id.isEmpty())
         emit closed(id, accepted);
 }
 
@@ -186,6 +188,10 @@ void InteractiveDialogModel::submit(const QString& token, const QVariantList& va
 {
     if (token.isEmpty() || token != _token || _busy || !_session || _session->networkSession().retired())
         return;
+    if (!supported()) {
+        emit failed(token, tr("Unsupported or malformed interactive dialog."));
+        return;
+    }
     QJsonObject submission;
     const auto error = collectSubmission(_definition, values, submission);
     if (!error.isEmpty()) {
