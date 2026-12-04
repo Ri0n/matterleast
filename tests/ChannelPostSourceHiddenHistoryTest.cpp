@@ -147,9 +147,9 @@ public:
         const QString after = query.queryItemValue(QStringLiteral("after"));
         const QString anchor = after.isEmpty() ? before : after;
         bool validIndex = false;
-        const int index = anchor.mid(4).toInt(&validIndex);
-        const int anchorIndex = validIndex && index >= 0 && index < total
-            && anchor == postId(index) ? index : -1;
+        const int parsedIndex = anchor.mid(4).toInt(&validIndex);
+        const int anchorIndex = validIndex && parsedIndex >= 0 && parsedIndex < total
+            && anchor == postId(parsedIndex) ? parsedIndex : -1;
 
         int first = qMax(0, total - (page + 1) * perPage);
         int last = total - 1 - page * perPage;
