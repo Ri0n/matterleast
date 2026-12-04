@@ -45,8 +45,7 @@ private:
     QPointer<Backend> backend_;
     QPointer<BackendPoll> poll_;
     QVector<QPushButton*> optionButtons_;
-    QVector<QPushButton*> addOptionButtons_;
-    QVector<QPushButton*> managementButtons_;
+    void refreshButtons();
 };
 
 } /* namespace Mattermost */

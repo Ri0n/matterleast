@@ -104,7 +104,15 @@ Popup {
             RowLayout {
                 Layout.fillWidth: true
                 Label { Layout.fillWidth: true; text: qsTr("Maximum votes"); wrapMode: Text.Wrap }
-                SpinBox { id: votes; from: 1; to: Math.max(1, popup.options.length); enabled: !popup.busy }
+                SpinBox {
+                    id: votes
+                    from: 0
+                    to: Math.max(1, popup.options.length)
+                    enabled: !popup.busy
+                    textFromValue: function(value, locale) {
+                        return value === 0 ? qsTr("Unlimited") : Number(value).toLocaleString(locale, "f", 0)
+                    }
+                }
             }
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }
             Label {

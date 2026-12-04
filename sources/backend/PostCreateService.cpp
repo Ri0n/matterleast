@@ -22,6 +22,7 @@
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendTeam.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/outgoing-post/PollDraftPolicy.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/post/PostForwardPolicy.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -456,13 +457,8 @@ void PostCreateService::submitPoll(BackendChannel& channel,
     const QString channelId = channel.id;
     QString teamId = channel.team ? channel.team->id : pollData.commandTeamId;
     const QString key = channelId + QLatin1Char('/') + pollData.rootId;
-    QSet<QString> uniqueOptions;
-    for (const QString& option : pollData.options)
-        if (!option.trimmed().isEmpty())
-            uniqueOptions.insert(option.trimmed());
     if (&channel.storage != &backend.getStorage() || channelId.isEmpty()
-        || teamId.isEmpty() || pollData.question.trimmed().isEmpty()
-        || uniqueOptions.size() != pollData.options.size() || uniqueOptions.size() < 2
+        || teamId.isEmpty() || !pollDraftError(pollData).isEmpty()
         || activePolls_.contains(key)) {
         if (callback)
             callback(false);

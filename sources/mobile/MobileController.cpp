@@ -28,6 +28,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/outgoing-post/ComposerMarkdown.h"
+#include "chat-area/outgoing-post/PollDraftPolicy.h"
 #include "chat-area/outgoing-post/VoiceMessageRecorder.h"
 #include "chat-area/outgoing-post/VoiceRecordingPolicy.h"
 #include <QPermissions>
@@ -3089,25 +3090,15 @@ void MobileController::createPoll(const QString& context, const QString& request
     poll.isAnonymousCreator = anonymousCreator;
     poll.showProgress = progress;
     poll.allowAddOptions = allowAdd;
-    QSet<QString> unique;
-    for (const auto& option : options) {
-        const auto text = option.trimmed();
-        if (text.isEmpty())
-            continue;
-        if (unique.contains(text)) {
-            emit pollCreationFinished(context, request, false, tr("Poll options must be distinct."));
-            return;
-        }
-        unique.insert(text);
-        poll.options.append(text);
-    }
-    if (poll.question.isEmpty() || poll.options.size() < 2 || poll.options.size() > 30
-        || maxVotes < 1 || maxVotes > poll.options.size() || poll.commandTeamId.isEmpty()
+    poll.options = normalizedPollOptions(options);
+    poll.maxVotes = maxVotes;
+    const auto error = pollDraftError(poll);
+    if (!error.isEmpty() || poll.commandTeamId.isEmpty()
         || !_account->storage()->getTeamById(poll.commandTeamId)) {
-        emit pollCreationFinished(context, request, false, tr("Enter a question, at least two options and a valid team context."));
+        emit pollCreationFinished(context, request, false, error.isEmpty()
+            ? tr("A valid team context is required.") : error);
         return;
     }
-    poll.maxVotes = maxVotes;
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     PostCreateService::instance(*session).submitPoll(*_channel, poll,
