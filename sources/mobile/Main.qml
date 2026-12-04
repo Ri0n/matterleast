@@ -94,6 +94,11 @@ ApplicationWindow {
         controller: window.controller
         onOpened: window.activeBackPopup = directoryPopup
         onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
+        onProfileRequested: function(userId) {
+            const owner = window.controller.accountId
+            directoryPopup.close()
+            profilePopup.showProfile(owner, userId)
+        }
         onAddMembersRequested: {
             window.controller.openInvitePicker()
             if (window.controller.userPicker.active) {
@@ -404,6 +409,10 @@ ApplicationWindow {
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
+                TapHandler {
+                    enabled: window.chatVisible && window.controller.channelProfileId.length > 0
+                    onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
+                }
             }
         }
     }

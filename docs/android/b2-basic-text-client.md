@@ -115,3 +115,5 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 - Profile continuation: custom status editor uses shared emoji picker and BackendOwnStatus expiry/validation/clear semantics. Standard durations and preservation of an existing explicit expiry are available. New explicit date/time selection and shared server recent history/presets remain pending. Presence demand follows profile resolution rather than issuing an empty status request for an unknown author.
 
 - Custom status editor now supports explicit local date/time, suggestions, server recent status retrieval/removal, and profile-to-DM navigation via existing direct-channel storage/REST. Recent selection fills the editor without saving; removal refreshes server history after success. No new network implementation. CI/device verification pending.
+
+- Profile entry points added to the DM header and member directory. Existing explicit expiry is retained without losing seconds if the displayed local value is unchanged. DM navigation cancellation begins when the popup starts closing.

@@ -298,6 +298,12 @@ QString MobileController::channelTitle() const
         : (_channel->display_name.isEmpty() ? _channel->name : _channel->display_name);
     return _rootId.isEmpty() ? title : tr("Thread · %1").arg(title);
 }
+QString MobileController::channelProfileId() const
+{
+    return _channel && _rootId.isEmpty() && _channel->type == BackendChannel::directChannel
+        ? _channel->name : QString();
+}
+
 bool MobileController::channelMuted() const
 {
     return _account && _channel && _account->conversations().isChannelMuted(*_channel);

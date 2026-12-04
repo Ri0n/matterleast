@@ -51,6 +51,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
     Q_PROPERTY(QString rootId READ rootId NOTIFY channelChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
+    Q_PROPERTY(QString channelProfileId READ channelProfileId NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
@@ -112,6 +113,7 @@ public:
     QString channelId() const;
     QString rootId() const { return _rootId; }
     QString channelTitle() const;
+    QString channelProfileId() const;
     bool channelMuted() const;
     bool canCopyChannelReference() const;
     Q_INVOKABLE void toggleChannelMuted();

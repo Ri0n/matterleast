@@ -17,6 +17,7 @@ Popup {
     property var teams: []
     property bool creating: false
     signal addMembersRequested()
+    signal profileRequested(string userId)
     function chooseTeam() {
         teams = controller.directoryTeams()
         search.text = ""
@@ -127,6 +128,11 @@ Popup {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 2
+                        TapHandler {
+                            enabled: popup.directory.mode === 2 && !!item.rowData.id
+                            gesturePolicy: TapHandler.DragThreshold
+                            onTapped: popup.profileRequested(String(item.rowData.id))
+                        }
                         Label {
                             Layout.fillWidth: true
                             text: String(item.rowData.title || "")

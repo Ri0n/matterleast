@@ -16,6 +16,7 @@ Popup {
     property bool choosingEmoji: false
     property string statusEmoji: ""
     property string statusExpiry: ""
+    property string originalExpiry: ""
     property string action: ""
     property string historyRequest: ""
     property var recentStatuses: []
@@ -51,8 +52,11 @@ Popup {
         open()
         controller.requestUserProfile(account, user)
     }
-    onClosed: {
+    onAboutToHide: {
         controller.cancelProfileConversation(request)
+        historyRequest = ""
+    }
+    onClosed: {
         historyRequest = ""
         recentStatuses = []
         account = ""
@@ -107,6 +111,7 @@ Popup {
         statusField.text = String(row.text || "")
         const expiry = new Date(String(row.expiry || ""))
         const validExpiry = !isNaN(expiry.getTime()) && expiry.getTime() > Date.now()
+        originalExpiry = validExpiry ? String(row.expiry) : ""
         statusExpiry = validExpiry ? Qt.formatDateTime(expiry, "yyyy-MM-dd HH:mm") : ""
         dateField.text = statusExpiry
         const selected = durations.findIndex(item => item.value === row.duration)
@@ -125,7 +130,9 @@ Popup {
         error = ""
         const empty = !statusEmoji.trim().length && !statusField.text.trim().length
         const duration = clear || empty ? "" : durations[Math.max(0, durationBox.currentIndex)].value
-        const expiry = duration === "date_and_time" ? controller.profileExpiry(dateField.text.trim()) : ""
+        const expiry = duration !== "date_and_time" ? ""
+            : originalExpiry.length && dateField.text.trim() === statusExpiry ? originalExpiry
+            : controller.profileExpiry(dateField.text.trim())
         if (duration === "date_and_time" && !expiry.length) {
             error = qsTr("Enter a future local date and time (YYYY-MM-DD HH:mm).")
             return
@@ -274,6 +281,7 @@ Popup {
                 model: [{value: "online", label: qsTr("Online")}, {value: "away", label: qsTr("Away")},
                     {value: "dnd", label: qsTr("Do not disturb")}, {value: "offline", label: qsTr("Offline")}]
                 RadioButton {
+                    id: presenceOption
                     required property var modelData
                     Layout.fillWidth: true
                     visible: !!popup.profile.own && !popup.editingStatus
