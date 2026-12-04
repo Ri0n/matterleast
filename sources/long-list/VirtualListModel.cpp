@@ -25,6 +25,7 @@ QVariant VirtualListModel::data(const QModelIndex& index, int role) const
     case KeyRole: return row.key;
     case TopRole: return qreal(row.top);
     case PayloadRole: return row.payload;
+    case RevisionRole: return row.revision;
     default: return {};
     }
 }
@@ -32,7 +33,7 @@ QVariant VirtualListModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> VirtualListModel::roleNames() const
 {
-    return {{KeyRole, "rowKey"}, {TopRole, "rowTop"}, {PayloadRole, "rowData"}};
+    return {{KeyRole, "rowKey"}, {TopRole, "rowTop"}, {PayloadRole, "rowData"}, {RevisionRole, "rowRevision"}};
 }
 
 
@@ -126,6 +127,11 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
     if (resized) {
         if (nextWidth != _width) {
             _residentMeasurements.clear();
+            _pendingMeasurements.clear();
+            for (auto& row : _rows)
+                row.revision = nextRevision();
+            if (!_rows.isEmpty())
+                emit dataChanged(index(0), index(int(_rows.size()) - 1), {RevisionRole});
             resetGeometry();
         }
         _height = nextHeight;
@@ -152,25 +158,77 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
 }
 
 
+QString VirtualListModel::nextRevision()
+{
+    return QString::number(++_nextRevision);
+}
+
 void VirtualListModel::measure(const QString& key, qreal height, qreal width)
 {
     if (!qIsFinite(height) || !qIsFinite(width) || height <= 0 || qRound(width) != _width)
         return;
-    const int index = logicalIndex(key);
-    if (index < 0 || index >= _geometry.size() || std::none_of(_rows.cbegin(), _rows.cend(),
-            [&key](const Row& row) { return row.key == key; }))
+    const auto row = std::find_if(_rows.cbegin(), _rows.cend(),
+        [&key](const Row& item) { return item.key == key; });
+    if (row == _rows.cend())
         return;
     const int measured = qCeil(qBound<qreal>(1, height, 1000000));
-    const bool changed = _residentMeasurements.value(key, 0) != measured;
-    _residentMeasurements.insert(key, measured);
-    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
-    if (_geometry.measureHeight(index, measured))
-        publishGeometry(anchor);
-    measurementUpdated(key);
-    if (changed)
-        emit residentMeasurementChanged();
+    applyMeasurements({{key, {row->revision, measured, _width}}});
 }
 
+void VirtualListModel::queueMeasurement(const QString& key, const QString& revision,
+                                         qreal height, qreal width)
+{
+    if (!qIsFinite(height) || !qIsFinite(width) || height <= 0 || qRound(width) != _width)
+        return;
+    const auto row = std::find_if(_rows.cbegin(), _rows.cend(),
+        [&key, &revision](const Row& item) { return item.key == key && item.revision == revision; });
+    if (row == _rows.cend())
+        return;
+    const int measured = qCeil(qBound<qreal>(1, height, 1000000));
+    if (_residentMeasurements.value(key) != measured)
+        _residentMeasurements.remove(key); // old lower-edge evidence is invalid immediately
+    _pendingMeasurements.insert(key, {revision, measured, _width});
+    if (_measurementScheduled)
+        return;
+    _measurementScheduled = true;
+    QTimer::singleShot(0, this, [this] {
+        _measurementScheduled = false;
+        QHash<QString, Measurement> pending;
+        pending.swap(_pendingMeasurements);
+        applyMeasurements(pending);
+    });
+}
+
+void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& measurements)
+{
+    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
+    bool geometryChanged = false;
+    bool residentChanged = false;
+    for (auto it = measurements.cbegin(); it != measurements.cend(); ++it) {
+        const auto& key = it.key();
+        const auto& measurement = it.value();
+        if (measurement.width != _width)
+            continue;
+        const auto row = std::find_if(_rows.cbegin(), _rows.cend(), [&key, &measurement](const Row& item) {
+            return item.key == key && item.revision == measurement.revision;
+        });
+        const int index = logicalIndex(key);
+        if (row == _rows.cend() || index < 0 || index >= _geometry.size())
+            continue;
+        residentChanged |= _residentMeasurements.value(key) != measurement.height;
+        _residentMeasurements.insert(key, measurement.height);
+        geometryChanged |= _geometry.measureHeight(index, measurement.height);
+    }
+    // Commit the whole batch against one anchor. Same-height delegate
+    // reports are not viewport/demand transactions.
+    if ((geometryChanged || residentChanged) && restoreSpecialAnchor()) {
+        // Explicit semantic navigation owns the resulting offset.
+    } else if (geometryChanged) {
+        publishGeometry(anchor);
+    }
+    if (residentChanged)
+        emit residentMeasurementChanged();
+}
 
 LongListCore::Range VirtualListModel::desiredRange() const
 {
@@ -234,8 +292,10 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
         while (old < _rows.size() && _rows.at(old).key != row.key)
             ++old;
         if (old == _rows.size()) {
+            auto inserted = row;
+            inserted.revision = nextRevision();
             beginInsertRows({}, i, i);
-            _rows.insert(i, row);
+            _rows.insert(i, inserted);
             endInsertRows();
             continue;
         }
@@ -247,11 +307,15 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
         QVector<int> roles;
         if (_rows[i].top != row.top)
             roles.append(TopRole);
+        auto replacement = row;
+        replacement.revision = _rows[i].revision;
         if (_rows[i].payload != row.payload) {
             _residentMeasurements.remove(row.key);
+            replacement.revision = nextRevision();
             roles.append(PayloadRole);
+            roles.append(RevisionRole);
         }
-        _rows[i] = row;
+        _rows[i] = replacement;
         if (!roles.isEmpty())
             emit dataChanged(index(i), index(i), roles);
     }
@@ -282,7 +346,8 @@ void VirtualListModel::promoteRow(const QString& oldKey, const QString& newKey, 
         _residentMeasurements.remove(oldKey);
         _rows[row].key = newKey;
         _rows[row].payload = payload;
-        emit dataChanged(index(row), index(row), {KeyRole, PayloadRole});
+        _rows[row].revision = nextRevision();
+        emit dataChanged(index(row), index(row), {KeyRole, PayloadRole, RevisionRole});
         break;
     }
     scheduleRefresh();

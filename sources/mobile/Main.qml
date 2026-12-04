@@ -962,6 +962,7 @@ ApplicationWindow {
                         required property string rowKey
                         required property real rowTop
                         required property var rowData
+                        required property string rowRevision
                         width: history.width
                         y: rowTop
                         outgoing: rowData.outgoing
@@ -995,16 +996,20 @@ ApplicationWindow {
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
+                        function commitHeight() {
+                            if (messageBubble && rowRevision.length)
+                                history.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
+                        }
                         function reportHeight() {
-                            Qt.callLater(function() {
-                                if (messageBubble)
-                                    history.listModel.measure(rowKey, implicitHeight, width)
-                            })
+                            // Coalesce hints within the event-loop turn; the
+                            // model then commits all delegates in one batch.
+                            Qt.callLater(commitHeight)
                         }
                         onImplicitHeightChanged: reportHeight()
                         onWidthChanged: reportHeight()
                         onRowKeyChanged: reportHeight()
                         onRowDataChanged: reportHeight()
+                        onRowRevisionChanged: reportHeight()
                         Component.onCompleted: reportHeight()
                     }
                 }

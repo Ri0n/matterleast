@@ -68,6 +68,39 @@ private slots:
         QVERIFY(model.rowCount() <= 96);
     }
 
+    void batchedMeasurementsAndStaleDelegateRevisions()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        model.setViewport(500 * 82, 400, 300);
+        QTRY_VERIFY(model.rowCount() > 1);
+        const auto first = model.index(0, 0);
+        const auto second = model.index(1, 0);
+        const auto firstKey = first.data(VirtualListModel::KeyRole).toString();
+        const auto secondKey = second.data(VirtualListModel::KeyRole).toString();
+        const auto firstRevision = first.data(VirtualListModel::RevisionRole).toString();
+        const auto secondRevision = second.data(VirtualListModel::RevisionRole).toString();
+        QVERIFY(!firstRevision.isEmpty());
+        QSignalSpy geometry(&model, &VirtualListModel::extentChanged);
+        model.queueMeasurement(firstKey, firstRevision, 100, 300);
+        model.queueMeasurement(secondKey, secondRevision, 120, 300);
+        QTRY_COMPARE(model.extent(), qreal(1000 * 82 + 18 + 38));
+        QCOMPARE(geometry.size(), 1);
+        // Same-height reports must not publish geometry or wake demand.
+        model.queueMeasurement(firstKey, firstRevision, 100, 300);
+        QCoreApplication::processEvents();
+        QCOMPARE(geometry.size(), 1);
+        model.queueMeasurement(firstKey, firstRevision, 900, 300);
+        model.rename(firstKey.toInt(), QStringLiteral("confirmed"));
+        QCoreApplication::processEvents();
+        QCOMPARE(model.extent(), qreal(1000 * 82 + 18 + 38));
+        QVERIFY(first.data(VirtualListModel::RevisionRole).toString() != firstRevision);
+        // Reusing the current key with an old revision must also be ignored.
+        model.queueMeasurement(QStringLiteral("confirmed"), firstRevision, 900, 300);
+        QCoreApplication::processEvents();
+        QCOMPARE(model.extent(), qreal(1000 * 82 + 18 + 38));
+    }
+
     void onePixelAboveEndIsNotSticky()
     {
         TestList model(1000);

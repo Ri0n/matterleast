@@ -122,12 +122,6 @@ bool MobileTimelineModel::restoreSpecialAnchor()
     return _restoreAnchor && tryRestoreViewport();
 }
 
-void MobileTimelineModel::measurementUpdated(const QString& key)
-{
-    if (_restoreAnchor && key == _restoreAnchor->postId)
-        tryRestoreViewport();
-}
-
 std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
 {
     if (!_source || _tail || _restoreAnchor || !_height)

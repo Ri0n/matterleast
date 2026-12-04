@@ -67,7 +67,6 @@ private:
     int logicalIndex(const QString& key) const override;
     void refresh() override;
     bool restoreSpecialAnchor() override;
-    void measurementUpdated(const QString& key) override;
     QVariantMap payloadAt(int index) const;
     bool lowerEdgeVisible(const QString& key, int index) const;
 

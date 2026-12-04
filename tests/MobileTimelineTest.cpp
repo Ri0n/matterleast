@@ -277,11 +277,22 @@ private slots:
         model.resetReadObservation(QStringLiteral("999"));
         model.observeVisibleEdges(true);
         QCOMPARE(observations.size(), 1);
-        model.setViewport(0, 410, 360);
-        QCoreApplication::processEvents();
+        // Leave the tail and actually exhaust the resident budget before
+        // returning; an ordinary short scroll now retains the real delegate.
+        const auto contains = [&model](const QString& id) {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == id)
+                    return true;
+            return false;
+        };
+        for (int i = 0; i <= 300; i += 30) {
+            model.setViewport(i * 82, 410, 360);
+            QTRY_VERIFY(contains(QString::number(i)));
+        }
+        QVERIFY(!contains(QStringLiteral("999")));
         model.observeVisibleEdges(true);
         model.jumpToEnd();
-        QCoreApplication::processEvents();
+        QTRY_VERIFY(contains(QStringLiteral("999")));
         model.observeVisibleEdges(true);
         // A retained numeric height is not proof that the new delegate was laid out.
         QCOMPARE(observations.size(), 1);
