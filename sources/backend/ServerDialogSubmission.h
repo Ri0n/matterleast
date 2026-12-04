@@ -4,8 +4,60 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
+#include <QStringList>
+#include <QVariant>
 
 namespace Mattermost {
+
+inline QString serverDialogDefaultText(const QJsonValue& value)
+{
+    return value.isString() || value.isDouble() || value.isBool()
+        ? value.toVariant().toString() : QString();
+}
+
+inline bool serverDialogDefaultBool(const QJsonValue& value)
+{
+    const auto text = serverDialogDefaultText(value).trimmed().toLower();
+    return text == QLatin1String("true") || text == QLatin1String("1") || text == QLatin1String("yes");
+}
+
+// Index into the actual option array, not the presentation's optional
+// placeholder. Radio without a valid explicit default must remain unset.
+inline int serverDialogInitialChoice(const QJsonObject& field)
+{
+    const auto options = field.value("options").toArray();
+    const auto initial = serverDialogDefaultText(field.value("default"));
+    if (!initial.isEmpty()) {
+        for (int i = 0; i < options.size(); ++i)
+            if (options.at(i).toObject().value("value").toVariant().toString() == initial)
+                return i;
+    }
+    return field.value("type").toString() == QLatin1String("radio")
+        || field.value("optional").toBool() || options.isEmpty() ? -1 : 0;
+}
+
+inline QStringList serverDialogMultiDefaults(const QJsonObject& field)
+{
+    const auto defaults = serverDialogDefaultText(field.value("default")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    QStringList result;
+    for (const auto& option : field.value("options").toArray()) {
+        const auto value = option.toObject().value("value").toVariant().toString();
+        if (defaults.contains(value) && !result.contains(value))
+            result.append(value);
+    }
+    return result;
+}
+
+inline QJsonValue serverDialogTextValue(const QString& text, const QString& subtype)
+{
+    if (subtype == QLatin1String("number")) {
+        bool ok = false;
+        const double number = text.toDouble(&ok);
+        if (ok)
+            return QJsonValue(number);
+    }
+    return QJsonValue(text);
+}
 
 inline bool serverDialogValueMissing(const QJsonValue& value)
 {

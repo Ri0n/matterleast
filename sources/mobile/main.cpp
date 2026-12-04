@@ -453,6 +453,26 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                // The profile binding is pure; only the popup's explicit
+                // observation owns a subscription, and closing releases it.
+                controller.requestUserProfile(QStringLiteral("b"), QStringLiteral("smoke-user"));
+                auto* observed = storage.getUserById(QStringLiteral("smoke-user"));
+                if (!observed) { app.exit(1); return; }
+                const auto subscribedRevision = controller.profileRevision();
+                emit observed->onStatusChanged();
+                if (controller.profileRevision() != subscribedRevision + 1) {
+                    qWarning("Profile smoke: scoped observer did not refresh");
+                    app.exit(1);
+                    return;
+                }
+                controller.closeUserProfile();
+                const auto closedRevision = controller.profileRevision();
+                emit observed->onStatusChanged();
+                if (controller.profileRevision() != closedRevision) {
+                    qWarning("Profile smoke: observer survived popup closure");
+                    app.exit(1);
+                    return;
+                }
                 storage.addGroupChannel(QJsonObject{{"id", "smoke-one"}, {"type", "G"},
                     {"name", "one"}, {"display_name", "smoke-user, first"}});
                 storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},

@@ -66,7 +66,7 @@ ApplicationWindow {
     function handleBack() {
         if (Qt.inputMethod.visible) {
             Qt.inputMethod.hide()
-        } else if (activeBackPopup && activeBackPopup.opened) {
+        } else if (activeBackPopup && activeBackPopup.visible) {
             activeBackPopup.close()
         } else if (!controller.busy && backAvailable()) {
             goBack()
@@ -85,7 +85,7 @@ ApplicationWindow {
         id: serverDialogPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = serverDialogPopup
+        onAboutToShow: window.activeBackPopup = serverDialogPopup
         onClosed: if (window.activeBackPopup === serverDialogPopup) window.activeBackPopup = null
     }
     Connections {
@@ -100,42 +100,42 @@ ApplicationWindow {
         id: newPollPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = newPollPopup
+        onAboutToShow: window.activeBackPopup = newPollPopup
         onClosed: if (window.activeBackPopup === newPollPopup) window.activeBackPopup = null
     }
     PollPopup {
         id: pollPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = pollPopup
+        onAboutToShow: window.activeBackPopup = pollPopup
         onClosed: if (window.activeBackPopup === pollPopup) window.activeBackPopup = null
     }
     JoinTeamPopup {
         id: joinTeamPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = joinTeamPopup
+        onAboutToShow: window.activeBackPopup = joinTeamPopup
         onClosed: if (window.activeBackPopup === joinTeamPopup) window.activeBackPopup = null
     }
     SidebarCategoryPopup {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = categoryPopup
+        onAboutToShow: window.activeBackPopup = categoryPopup
         onClosed: if (window.activeBackPopup === categoryPopup) window.activeBackPopup = null
     }
     UserProfilePopup {
         id: profilePopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = profilePopup
+        onAboutToShow: window.activeBackPopup = profilePopup
         onClosed: if (window.activeBackPopup === profilePopup) window.activeBackPopup = null
     }
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = directoryPopup
+        onAboutToShow: window.activeBackPopup = directoryPopup
         onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
         onProfileRequested: function(userId) {
             const owner = window.controller.accountId
@@ -161,7 +161,7 @@ ApplicationWindow {
         id: channelDetailsPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = channelDetailsPopup
+        onAboutToShow: window.activeBackPopup = channelDetailsPopup
         onClosed: if (window.activeBackPopup === channelDetailsPopup) window.activeBackPopup = null
     }
     MediaGallery {

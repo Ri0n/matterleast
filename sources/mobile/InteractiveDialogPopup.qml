@@ -10,10 +10,6 @@ Popup {
     property var definition: ({})
     property bool busy: false
     property string error: ""
-    function defaultText(field) {
-        const value = field.default
-        return value === undefined || value === null ? "" : String(value)
-    }
     function supported(field) {
         return ["text", "textarea", "bool", "radio", "date", "datetime"].includes(field.type)
             || (field.type === "select" && !field.data_source)
@@ -124,16 +120,9 @@ Popup {
                         id: textField
                         TextField {
                             readonly property var fieldValue: text
-                            text: {
-                                const value = popup.defaultText(field.modelData)
-                                if (field.modelData.type === "datetime" && value.length) {
-                                    const date = new Date(value)
-                                    return isNaN(date.getTime()) ? "" : Qt.formatDateTime(date, "yyyy-MM-dd HH:mm")
-                                }
-                                return value
-                            }
+                            text: String(field.modelData.initialText || "")
                             placeholderText: field.modelData.type === "date" ? "YYYY-MM-DD"
-                                : field.modelData.type === "datetime" ? "YYYY-MM-DD HH:mm"
+                                : field.modelData.type === "datetime" ? "YYYY-MM-DD HH:mm[:ss]"
                                 : String(field.modelData.placeholder || "")
                             maximumLength: Number(field.modelData.max_length || 32767)
                             echoMode: field.modelData.subtype === "password" ? TextInput.Password : TextInput.Normal
@@ -144,7 +133,7 @@ Popup {
                         id: textareaField
                         TextArea {
                             readonly property var fieldValue: text
-                            text: popup.defaultText(field.modelData)
+                            text: String(field.modelData.initialText || "")
                             placeholderText: String(field.modelData.placeholder || "")
                             wrapMode: TextEdit.Wrap
                             implicitHeight: Math.max(80, contentHeight + 12)
@@ -154,8 +143,7 @@ Popup {
                         id: boolField
                         CheckBox {
                             readonly property var fieldValue: checked
-                            checked: field.modelData.default === true
-                                || ["true", "1", "yes"].includes(popup.defaultText(field.modelData).toLowerCase())
+                            checked: !!field.modelData.initialBool
                             text: String(field.modelData.placeholder || "")
                         }
                     }
@@ -170,8 +158,9 @@ Popup {
                             model: choices
                             textRole: "text"
                             Component.onCompleted: {
-                                const index = choices.findIndex(item => String(item.value) === popup.defaultText(field.modelData))
-                                currentIndex = index >= 0 ? index : choices.length ? 0 : -1
+                                const index = Number(field.modelData.initialChoice)
+                                const hasPlaceholder = radio || field.modelData.optional
+                                currentIndex = index < 0 ? (hasPlaceholder ? 0 : -1) : index + (hasPlaceholder ? 1 : 0)
                             }
                         }
                     }
@@ -179,8 +168,7 @@ Popup {
                         id: multiField
                         Column {
                             id: multi
-                            property var selected: popup.defaultText(field.modelData).split(",").filter(v =>
-                                v.length && (field.modelData.options || []).some(option => String(option.value) === v))
+                            property var selected: (field.modelData.initialMultiple || []).slice()
                             readonly property var fieldValue: selected
                             Repeater {
                                 model: field.modelData.options || []

@@ -40,6 +40,7 @@
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
+#include "backend/types/UserCustomStatus.h"
 #include "backend/types/BackendNewPollData.h"
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
@@ -586,10 +587,10 @@ QVariantMap MobileController::userProfile(const QString& account, const QString&
         {QStringLiteral("position"), profile->position},
         {QStringLiteral("email"), profile->email},
         {QStringLiteral("presence"), profile->status},
-        {QStringLiteral("emoji"), custom.emoji},
-        {QStringLiteral("statusText"), custom.text},
-        {QStringLiteral("duration"), custom.duration},
-        {QStringLiteral("expiry"), custom.expiresAt},
+        {QStringLiteral("emoji"), UserCustomStatus::name(*profile)},
+        {QStringLiteral("statusText"), UserCustomStatus::text(*profile)},
+        {QStringLiteral("duration"), UserCustomStatus::isExpired(*profile) ? QString() : custom.duration},
+        {QStringLiteral("expiry"), UserCustomStatus::isExpired(*profile) ? QString() : custom.expiresAt},
         {QStringLiteral("own"), _account->storage()->loginUser == profile},
         {QStringLiteral("canOpenConversation"), !profile->delete_at
             && (_account->storage()->getDirectChannelByUserId(user) || _account->backend())},
@@ -627,7 +628,7 @@ void MobileController::requestUserProfile(const QString& account, const QString&
             return;
         connect(profile, &BackendUser::onStatusChanged, context.data(), refresh);
         connect(profile, &BackendUser::onCustomStatusChanged, context.data(), refresh);
-        connect(profile, &QObject::destroyed, context.data(), refresh);
+        connect(profile, &QObject::destroyed, context.data(), refresh, Qt::QueuedConnection);
         refresh();
     };
     if (auto* stored = owner->storage()->getUserById(user))
@@ -3070,7 +3071,7 @@ void MobileController::createPoll(const QString& context, const QString& request
 void MobileController::bindServerUi()
 {
     auto* session = _account ? _account->backend() : nullptr;
-    if (_serverUiSession == session)
+    if (session && _serverUiSession == session)
         return;
     ++_serverActionEpoch;
     invalidateServerDialog();
@@ -3095,10 +3096,25 @@ void MobileController::bindServerUi()
             _serverDialogUrl = url;
             _serverDialogTeam = team;
             _serverDialogToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            QVariantList fields;
+            for (const auto& element : dialog.value("elements").toArray()) {
+                const auto field = element.toObject();
+                auto row = field.toVariantMap();
+                row.insert("initialText", serverDialogDefaultText(field.value("default")));
+                row.insert("initialBool", serverDialogDefaultBool(field.value("default")));
+                row.insert("initialChoice", serverDialogInitialChoice(field));
+                row.insert("initialMultiple", serverDialogMultiDefaults(field));
+                const auto type = field.value("type").toString();
+                if (type == QLatin1String("datetime")) {
+                    const auto date = QDateTime::fromString(serverDialogDefaultText(field.value("default")), Qt::ISODate);
+                    row.insert("initialText", date.isValid() ? date.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QString());
+                }
+                fields.append(row);
+            }
             QVariantMap presentation{{"title", dialog.value("title").toString()},
                 {"introduction", dialog.value("introduction_text").toString()},
                 {"submit", dialog.value("submit_label").toString()},
-                {"elements", dialog.value("elements").toArray().toVariantList()}};
+                {"elements", fields}};
             emit serverDialogOpened(_serverDialogToken, presentation);
         });
     // Ephemeral messages have an exact destination. Do not route the
@@ -3163,13 +3179,8 @@ void MobileController::submitServerDialog(const QString& token, const QVariantLi
             return;
         }
         if (type == QLatin1String("text") || type == QLatin1String("textarea")) {
-            value = values.at(index).toString();
-            if (type == QLatin1String("text") && field.value("subtype").toString() == QLatin1String("number")) {
-                bool valid = false;
-                const auto number = value.toString().toDouble(&valid);
-                if (valid)
-                    value = number;
-            }
+            value = serverDialogTextValue(values.at(index).toString(),
+                type == QLatin1String("text") ? field.value("subtype").toString() : QString());
         } else if (type == QLatin1String("bool")) {
             value = values.at(index).toBool();
         } else if (type == QLatin1String("radio") || (type == QLatin1String("select")
@@ -3202,7 +3213,9 @@ void MobileController::submitServerDialog(const QString& token, const QVariantLi
                 }
                 value = date.toString(Qt::ISODate);
             } else {
-                const auto date = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm"));
+                auto date = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+                if (!date.isValid())
+                    date = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm"));
                 if (!date.isValid()) {
                     emit serverDialogFinished(token, false, tr("Invalid date/time for %1.").arg(label));
                     return;

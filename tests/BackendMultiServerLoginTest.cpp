@@ -24,6 +24,7 @@
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
 #include "backend/ServerUiService.h"
+#include "backend/ServerDialogSubmission.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "AccountTestSession.h"
@@ -120,6 +121,65 @@ private slots:
         dialogs.addEvent(OpenDialogEvent(QString()));
         dialogs.addEvent(QString(), QStringLiteral("channel"), QStringLiteral("team"));
         QCOMPARE(requests.size(), 2);
+    }
+
+    void scopedDialogsPreserveOpaqueOriginInBothArrivalOrders()
+    {
+        Backend backend;
+        auto& dialogs = backend.getServerDialogsMap();
+        auto& ui = ServerUiService::instance(backend);
+        QSignalSpy legacy(&ui, &ServerUiService::interactiveDialogRequested);
+        QSignalSpy scoped(&ui, &ServerUiService::scopedInteractiveDialogRequested);
+        QVERIFY(scoped.isValid());
+        for (bool httpFirst : {true, false}) {
+            const auto trigger = httpFirst ? QStringLiteral("scoped-http") : QStringLiteral("scoped-ws");
+            const auto context = httpFirst ? QStringLiteral("42:1") : QStringLiteral("43:2");
+            OpenDialogEvent event(trigger);
+            event.url = QStringLiteral("https://example.test/dialog");
+            event.dialog = QJsonObject{{"title", trigger}};
+            const auto before = scoped.size();
+            if (httpFirst)
+                dialogs.addEvent(trigger, "same-channel", "team", context);
+            else
+                dialogs.addEvent(event);
+            QCOMPARE(scoped.size(), before);
+            if (httpFirst)
+                dialogs.addEvent(event);
+            else
+                dialogs.addEvent(trigger, "same-channel", "team", context);
+            QCOMPARE(scoped.size(), before + 1);
+            QCOMPARE(scoped.last().at(2).toString(), QStringLiteral("same-channel"));
+            QCOMPARE(scoped.last().at(4).toString(), context);
+            dialogs.addEvent(trigger, "same-channel", "team", "unrelated");
+            dialogs.addEvent(event);
+            QCOMPARE(scoped.size(), before + 1);
+        }
+        QCOMPARE(legacy.size(), 0);
+        OpenDialogEvent stale("stale-scoped");
+        dialogs.addEvent("stale-scoped", "same-channel", "team", "44:3");
+        dialogs.clear();
+        dialogs.addEvent(stale);
+        QCOMPARE(scoped.size(), 2);
+    }
+
+    void dialogDefaultsRetainZeroAndUnsetRadio()
+    {
+        QCOMPARE(serverDialogDefaultText(QJsonValue(0)), QStringLiteral("0"));
+        QVERIFY(!serverDialogDefaultBool(QJsonValue(false)));
+        QVERIFY(serverDialogDefaultBool(QJsonValue(QStringLiteral(" YES "))));
+        QCOMPARE(serverDialogTextValue(QStringLiteral("0"), QStringLiteral("number")).toInt(-1), 0);
+        QJsonObject field{{"type", "radio"}, {"options", QJsonArray{
+            QJsonObject{{"value", "first"}}, QJsonObject{{"value", 0}}}}};
+        QCOMPARE(serverDialogInitialChoice(field), -1);
+        field.insert("default", 0);
+        QCOMPARE(serverDialogInitialChoice(field), 1);
+        field.remove("default");
+        field.insert("type", "select");
+        QCOMPARE(serverDialogInitialChoice(field), 0);
+        field.insert("optional", true);
+        QCOMPARE(serverDialogInitialChoice(field), -1);
+        field.insert("default", "0,unknown,0");
+        QCOMPARE(serverDialogMultiDefaults(field), QStringList{QStringLiteral("0")});
     }
 
     void savedTokenVerificationClassifiesGatewayAndServerOutages()

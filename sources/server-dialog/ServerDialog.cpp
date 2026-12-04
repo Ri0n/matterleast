@@ -55,15 +55,6 @@ QString displayName(const QJsonObject& element)
     return name.isEmpty() ? element.value(QStringLiteral("name")).toString() : name;
 }
 
-bool boolDefault(const QJsonValue& value)
-{
-    if (value.isBool()) {
-        return value.toBool();
-    }
-    const QString text = value.toString().trimmed().toLower();
-    return text == QStringLiteral("true") || text == QStringLiteral("1")
-        || text == QStringLiteral("yes");
-}
 
 } // namespace
 
@@ -154,7 +145,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
     if (type == QStringLiteral("text")) {
         auto* edit = new QLineEdit(group);
         edit->setMinimumWidth(FieldMinimumWidth);
-        edit->setText(element.value(QStringLiteral("default")).toString());
+        edit->setText(serverDialogDefaultText(element.value(QStringLiteral("default"))));
         edit->setPlaceholderText(placeholder);
         if (maxLength > 0) {
             edit->setMaxLength(maxLength);
@@ -165,19 +156,12 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
         }
         groupLayout->addWidget(edit);
         binding.value = [edit, subtype] {
-            if (subtype == QStringLiteral("number")) {
-                bool ok = false;
-                const double number = edit->text().toDouble(&ok);
-                if (ok) {
-                    return QJsonValue(number);
-                }
-            }
-            return QJsonValue(edit->text());
+            return serverDialogTextValue(edit->text(), subtype);
         };
     } else if (type == QStringLiteral("textarea")) {
         auto* edit = new QPlainTextEdit(group);
         edit->setMinimumSize(TextAreaMinimumWidth, TextAreaMinimumHeight);
-        edit->setPlainText(element.value(QStringLiteral("default")).toString());
+        edit->setPlainText(serverDialogDefaultText(element.value(QStringLiteral("default"))));
         edit->setPlaceholderText(placeholder);
         groupLayout->addWidget(edit);
         binding.value = [edit] {
@@ -185,25 +169,25 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
         };
     } else if (type == QStringLiteral("bool")) {
         auto* check = new QCheckBox(placeholder, group);
-        check->setChecked(boolDefault(element.value(QStringLiteral("default"))));
+        check->setChecked(serverDialogDefaultBool(element.value(QStringLiteral("default"))));
         groupLayout->addWidget(check);
         binding.value = [check] {
             return QJsonValue(check->isChecked());
         };
     } else if (type == QStringLiteral("radio")) {
         auto* buttons = new QButtonGroup(group);
-        const QString defaultValue = element.value(QStringLiteral("default")).toString();
+        const int initial = serverDialogInitialChoice(element);
         const QJsonArray options = element.value(QStringLiteral("options")).toArray();
-        for (const QJsonValue& optionValue : options) {
+        for (int i = 0; i < options.size(); ++i) {
+            const auto optionValue = options.at(i);
             const QJsonObject option = optionValue.toObject();
             auto* radio = new QRadioButton(option.value(QStringLiteral("text")).toString(), group);
             const QString value = option.value(QStringLiteral("value")).toVariant().toString();
             radio->setProperty("dialogValue", value);
             buttons->addButton(radio);
             groupLayout->addWidget(radio);
-            if (!defaultValue.isEmpty() && value == defaultValue) {
+            if (i == initial)
                 radio->setChecked(true);
-            }
         }
         binding.value = [buttons] {
             if (QAbstractButton* checked = buttons->checkedButton()) {
@@ -215,13 +199,11 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
                && element.value(QStringLiteral("data_source")).toString().isEmpty()) {
         const bool multiselect = element.value(QStringLiteral("multiselect")).toBool(false);
         const QJsonArray options = element.value(QStringLiteral("options")).toArray();
-        const QString defaultValue = element.value(QStringLiteral("default")).toString();
-
         if (multiselect) {
             auto* list = new QListWidget(group);
             list->setMinimumSize(FieldMinimumWidth, ListMinimumHeight);
             list->setSelectionMode(QAbstractItemView::MultiSelection);
-            const QStringList defaults = defaultValue.split(QLatin1Char(','), Qt::SkipEmptyParts);
+            const QStringList defaults = serverDialogMultiDefaults(element);
             for (const QJsonValue& optionValue : options) {
                 const QJsonObject option = optionValue.toObject();
                 const QString value = option.value(QStringLiteral("value")).toVariant().toString();
@@ -243,18 +225,13 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
             if (optional) {
                 combo->addItem(placeholder, QVariant());
             }
-            int defaultIndex = -1;
             for (const QJsonValue& optionValue : options) {
                 const QJsonObject option = optionValue.toObject();
                 const QString value = option.value(QStringLiteral("value")).toVariant().toString();
                 combo->addItem(option.value(QStringLiteral("text")).toString(), value);
-                if (!defaultValue.isEmpty() && value == defaultValue) {
-                    defaultIndex = combo->count() - 1;
-                }
             }
-            if (defaultIndex >= 0) {
-                combo->setCurrentIndex(defaultIndex);
-            }
+            const int initial = serverDialogInitialChoice(element);
+            combo->setCurrentIndex(initial < 0 ? (optional ? 0 : -1) : initial + (optional ? 1 : 0));
             groupLayout->addWidget(combo);
             binding.value = [combo] {
                 const QVariant value = combo->currentData();
@@ -267,7 +244,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
         edit->setCalendarPopup(true);
         edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
         const QDate value = QDate::fromString(
-            element.value(QStringLiteral("default")).toString(), Qt::ISODate);
+            serverDialogDefaultText(element.value(QStringLiteral("default"))), Qt::ISODate);
         if (value.isValid()) {
             edit->setDate(value);
         }
@@ -281,7 +258,7 @@ void ServerDialog::addElement(const QJsonObject& element, QVBoxLayout* layout)
         edit->setCalendarPopup(true);
         edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm"));
         const QDateTime value = QDateTime::fromString(
-            element.value(QStringLiteral("default")).toString(), Qt::ISODate);
+            serverDialogDefaultText(element.value(QStringLiteral("default"))), Qt::ISODate);
         if (value.isValid()) {
             edit->setDateTime(value);
         }

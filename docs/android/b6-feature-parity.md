@@ -27,3 +27,10 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | LongList random-thumb generations, device/performance acceptance | Separate B3/B7 gates |
 
 The previous profile-only Android APK succeeded on 3019fca0. Later intermediate CI runs were superseded by new branch commits; do not treat them as passed. Latest full branch verification and real authenticated device acceptance remain open. No local Qt SDK or network checkout was available in the remote editing environment.
+
+## Audit corrections
+
+- Category order now routes through the common semantic move transaction with confirmed completion, generation fencing and rollback; category default sorting and Direct Messages restrictions are shared with Widgets. Per-channel positional move and merged sorting UI still open.
+- Profile reads are pure and observation is scoped to the popup; shared preset text deduplication and expired-status policy used by both frontends. Server dialog defaults, selection, bool/text conversion are shared; radio remains unset without a valid default. Quick date/time is still text-based.
+- Server dialog trigger correlation carries an opaque originating navigation/activation context through Backend/ServerDialogsMap/ServerUiService. Legacy Widgets signal is unchanged. Ephemeral notices have an exact conversation destination and independent expiry. Per-post pending admission prevents duplicate actions in the active conversation; poll HTTP acceptance is separate from metadata refresh, management waits for server dialogs/authoritative post updates.
+- Regression coverage added for scoped trigger arrival orders, form defaults, category defaults/restrictions, preset deduplication and scoped profile subscription. Full authenticated mutation and real device tests remain open. Android APK/Quick and Calls passed on 35fc503e, not yet on this updated revision.
