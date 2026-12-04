@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: matterleast-release
+  group: ${{ (github.event_name != 'create' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))) && 'matterleast-release' || format('matterleast-release-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
