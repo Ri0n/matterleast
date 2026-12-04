@@ -101,6 +101,15 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     if (inlineImages.isEmpty())
         return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining}};
 
+    // Fragment selection across a QTextTable can include more structure
+    // than the requested character range. Remove even authorized image
+    // objects before serializing any fragment, keeping UTF-16 positions.
+    for (auto it = inlineImages.crbegin(); it != inlineImages.crend(); ++it) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(it->first);
+        cursor.setPosition(it->first + 1, QTextCursor::KeepAnchor);
+        cursor.insertText(QString(QChar(0x200b)), QTextCharFormat());
+    }
     QVariantList parts;
     const auto addText = [&](int from, int to) {
         if (from >= to)

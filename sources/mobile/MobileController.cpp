@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QFileInfo>
+#include <QMimeDatabase>
+#include <QUuid>
 #include <QScopedValueRollback>
 
 #include "backend/AccountManager.h"
@@ -49,6 +51,12 @@
 
 namespace Mattermost {
 namespace {
+bool isInlineImagePath(const QString& path)
+{
+    return QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchExtension)
+        .name().startsWith(QLatin1String("image/"));
+}
+
 QVariantMap quickEmojiPresentation(const Emoji& emoji)
 {
     const auto path = EmojiRegistry::presentationImagePath(emoji);
@@ -1546,9 +1554,13 @@ QVariantMap MobileController::composerDraft() const
     const auto entry = currentDraft();
     const auto* quoted = _quoteLease.get();
     const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
+    QVariantList inlineImages;
+    for (const auto& path : entry.attachmentPaths)
+        inlineImages.append(isInlineImagePath(path));
     return {{QStringLiteral("context"), composerContext()},
             {QStringLiteral("message"), entry.message},
             {QStringLiteral("attachments"), entry.attachmentPaths},
+            {QStringLiteral("inlineImages"), inlineImages},
             {QStringLiteral("quote"), entry.replyToPostId},
             {QStringLiteral("quoteAuthor"), hasBody ? quoted->getDisplayAuthorName() : QString()},
             {QStringLiteral("quoteText"), hasBody ? QuotedReplyFormat::stripFallback(quoted->message) : QString()},
@@ -1921,6 +1933,28 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
     emit importingFilesChanged();
     worker->start();
     return true;
+}
+
+QVariantMap MobileController::makeInlineAttachment(const QString& text, int start, int end,
+    int index, const QString& path, const QString& context) const
+{
+    if (!_channel || context != composerContext() || !ComposerMarkdown::validRange(text, start, end))
+        return {};
+    // The current draft owns the attachment order. Never accept an arbitrary
+    // file path from the editor, or an old ordinal after removal/reordering.
+    const auto entry = currentDraft();
+    if (entry.message != text || index < 0 || index >= entry.attachmentPaths.size()
+        || entry.attachmentPaths.at(index) != path || !isInlineImagePath(path))
+        return {};
+    QString label = QFileInfo(path).fileName();
+    label.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    label.replace(QLatin1Char('\r'), QLatin1Char(' '));
+    const QString replacement = QStringLiteral("\n\n")
+        + LocalAttachmentMarkdown::image(label, QUuid::createUuid().toString(QUuid::WithoutBraces), index)
+        + QStringLiteral("\n\n");
+    const int cursor = start + int(replacement.size());
+    return {{"start", start}, {"end", end}, {"replacement", replacement},
+            {"selectionStart", cursor}, {"selectionEnd", cursor}};
 }
 
 void MobileController::removeDraftFile(int index, const QString& path, const QString& context)

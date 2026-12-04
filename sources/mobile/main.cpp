@@ -30,6 +30,10 @@
 #include "MobileMarkdown.h"
 #include "MobileImageLayout.h"
 #include <QTextDocument>
+#include <QTemporaryFile>
+#include <QDir>
+#include "backend/DraftService.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -292,7 +296,7 @@ int main(int argc, char** argv)
             smokeBubble.reset(component.createWithInitialProperties({
                 {QStringLiteral("width"), 360},
                 {QStringLiteral("outgoing"), false},
-                {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)")},
+                {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)\n![Inline](/api/v4/files/a)\nAfter")},
                 {QStringLiteral("author"), QStringLiteral("Smoke test")},
                 {QStringLiteral("timestamp"), QStringLiteral("12:00")},
                 {QStringLiteral("threadAvailable"), true},
@@ -337,6 +341,12 @@ int main(int argc, char** argv)
                 }
                 auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
                 if (!reactionFlow || reactionFlow->implicitHeight() <= 0) {
+                    app.exit(1);
+                    return;
+                }
+                const auto inlineMedia = smokeBubble->property("galleryMedia").toList();
+                if (inlineMedia.size() != 3 || inlineMedia.first().toMap().value("id").toString() != QStringLiteral("b")) {
+                    qWarning("Inline media smoke: wrong bottom gallery");
                     app.exit(1);
                     return;
                 }
@@ -429,6 +439,35 @@ int main(int argc, char** argv)
                     || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("bold"))))
                     || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
                     qWarning("Composer smoke: Markdown formatting failed");
+                    app.exit(1);
+                    return;
+                }
+                QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));
+                if (!draftImage.open()) {
+                    app.exit(1);
+                    return;
+                }
+                const auto path = draftImage.fileName();
+                draftImage.close();
+                account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, QStringLiteral("**bold**"), {}, {path});
+                const auto context = controller.composerDraft().value("context").toString();
+                const auto edit = controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path, context);
+                const auto replacement = edit.value("replacement").toString();
+                const auto refs = Mattermost::LocalAttachmentMarkdown::imageReferences(replacement);
+                if (refs.size() != 1 || refs.first().attachmentIndex != 0 || replacement.contains(path)
+                    || !controller.makeInlineAttachment(QStringLiteral("stale"), 0, 0, 0, path, context).isEmpty()
+                    || !controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path + QStringLiteral(".png"), context).isEmpty()
+                    || !QMetaObject::invokeMethod(editor(), "applyEdit", Q_ARG(QVariant, QVariant(edit)))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**") + replacement)) {
+                    qWarning("Inline composer smoke: invalid edit or draft");
+                    app.exit(1);
+                    return;
+                }
+                controller.removeDraftFile(0, path, context);
+                if (!Mattermost::LocalAttachmentMarkdown::imageReferences(controller.composerDraft().value("message").toString()).isEmpty()
+                    || !controller.composerDraft().value("attachments").toStringList().isEmpty()
+                    || !editor()->setProperty("text", QStringLiteral("**bold**"))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
                     app.exit(1);
                     return;
                 }

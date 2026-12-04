@@ -1212,6 +1212,15 @@ ApplicationWindow {
                         text: modelData.split("/").pop()
                         elide: Text.ElideMiddle
                     }
+                    ToolButton {
+                        text: qsTr("Inline")
+                        Accessible.name: qsTr("Insert image into message")
+                        visible: !!(conversation.draftState.inlineImages || [])[index]
+                        enabled: !editor.inputMethodComposing && !window.controller.importingFiles
+                        focusPolicy: Qt.NoFocus
+                        onClicked: editor.applyEdit(window.controller.makeInlineAttachment(editor.text,
+                            editor.selectionStart, editor.selectionEnd, index, modelData, editor.loadedDestination))
+                    }
                     ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index, modelData, conversation.draftState.context) }
                 }
             }
