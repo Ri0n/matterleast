@@ -1087,6 +1087,33 @@ int main(int argc, char** argv)
                 }
                 controller.back();
                 controller.back();
+                // Single-account pages show categories directly, not a second
+                // copy of the title; a swipe changes the semantic team root.
+                other->storage()->addTeam(QJsonObject{{"id", "another-team"}, {"name", "another"},
+                    {"display_name", "Another team"}});
+                controller.openWorkspace(QStringLiteral("va"), QStringLiteral("a"));
+                const auto initialTeam = controller.sidebarTeamRootIndex();
+                const auto initialTeamId = initialTeam.data(TeamIdRole).toString();
+                if (controller.sidebarTeamCount() != 2 || !initialTeam.isValid()
+                    || initialTeam.data(KindRole).toInt() != Team
+                    || !controller.switchSidebarTeam(true)
+                    || !controller.sidebarTeamRootIndex().isValid()
+                    || controller.sidebarTeamRootIndex().data(TeamIdRole).toString()
+                        == initialTeamId) {
+                    qWarning("Single-account sidebar smoke: title swipe must switch team root");
+                    app.exit(1);
+                    return;
+                }
+                auto* teamTree = window->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree"));
+                if (!teamTree || !waitFor([&] {
+                    return teamTree->property("rootIndex").value<QModelIndex>()
+                        == controller.sidebarTeamRootIndex();
+                })) {
+                    qWarning("Single-account sidebar smoke: tree root did not follow team selection");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
                 QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
             });
         });

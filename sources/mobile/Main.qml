@@ -989,7 +989,8 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
-                property string teamPage: window.controller.sidebarTeamTitle
+                rootIndex: window.controller.sidebarTeamRootIndex
+                property string teamPage: window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
                     initializedTeams = ({})
                     contentY = originY

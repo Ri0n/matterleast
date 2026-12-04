@@ -1210,6 +1210,22 @@ QString MobileController::sidebarTeamTitle() const
         ? owner->record()->name + QStringLiteral(" · ") + row->text() : row->text();
 }
 
+QString MobileController::sidebarTeamIdentity() const
+{
+    const auto& key = _sidebarProxy.selectedTeam();
+    return key.first + QLatin1Char('/') + key.second;
+}
+
+QModelIndex MobileController::sidebarTeamRootIndex() const
+{
+    // In a single-account View the toolbar already names the team.
+    // In a merged View retain the root so the global DM/GM branch stays visible.
+    if (_visibleAccountIds.size() != 1)
+        return {};
+    const auto* row = _sidebarModel.teamRows().value(_sidebarProxy.selectedTeam());
+    return row ? _sidebarProxy.mapFromSource(_sidebarModel.indexForNode(row)) : QModelIndex{};
+}
+
 int MobileController::sidebarTeamCount() const
 {
     return sidebarTeamKeys().size();
@@ -1255,7 +1271,7 @@ bool MobileController::switchSidebarTeam(bool forward)
         return false;
     const auto target = keys.at((current + (forward ? 1 : keys.size() - 1)) % keys.size());
     saveHistoryLocation();
-    if (!bindVisibleAccount(target.first))
+    if (target.first != accountId() && !bindVisibleAccount(target.first))
         return false;
     _composerTeamContext = target.second;
     synchronizeSidebarTeam();

@@ -63,6 +63,8 @@ class MobileController final : public QObject
     Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString sidebarTeamTitle READ sidebarTeamTitle NOTIFY sidebarTeamChanged)
+    Q_PROPERTY(QString sidebarTeamIdentity READ sidebarTeamIdentity NOTIFY sidebarTeamChanged)
+    Q_PROPERTY(QModelIndex sidebarTeamRootIndex READ sidebarTeamRootIndex NOTIFY sidebarTeamChanged)
     Q_PROPERTY(int sidebarTeamCount READ sidebarTeamCount NOTIFY sidebarTeamChanged)
     Q_PROPERTY(int sidebarTeamPosition READ sidebarTeamPosition NOTIFY sidebarTeamChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
@@ -114,6 +116,8 @@ public:
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     QString sidebarTeamTitle() const;
+    QString sidebarTeamIdentity() const;
+    QModelIndex sidebarTeamRootIndex() const;
     int sidebarTeamCount() const;
     int sidebarTeamPosition() const;
     Q_INVOKABLE bool switchSidebarTeam(bool forward);
