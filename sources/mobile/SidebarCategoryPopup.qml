@@ -132,7 +132,7 @@ Popup {
             }
             Button {
                 Layout.fillWidth: true
-                visible: !!popup.target.category && popup.mode === ""
+                visible: !!popup.target.muteAllowed && popup.mode === ""
                 enabled: !popup.busy
                 text: popup.target.muted ? qsTr("Unmute category") : qsTr("Mute category")
                 onClicked: popup.submit("mute", popup.target.muted ? "false" : "true")

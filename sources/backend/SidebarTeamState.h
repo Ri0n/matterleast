@@ -22,6 +22,13 @@ struct SidebarCategory {
     QJsonObject toJson() const;
 
     bool isCustom() const { return type == QStringLiteral("custom"); }
+    bool supportsMute() const { return type != QLatin1String("direct_messages"); }
+    bool supportsManualSort() const { return type != QLatin1String("direct_messages"); }
+    QString effectiveSorting() const
+    {
+        return sorting.isEmpty() ? (supportsManualSort() ? QStringLiteral("alpha") : QStringLiteral("recent"))
+                                 : sorting;
+    }
 };
 
 struct SidebarTeamState {

@@ -20,15 +20,7 @@ Popup {
     property string action: ""
     property string historyRequest: ""
     property var recentStatuses: []
-    readonly property var suggestions: [
-        {emoji: "calendar", text: qsTr("In a meeting"), duration: "one_hour"},
-        {emoji: "hamburger", text: qsTr("Out for lunch"), duration: "thirty_minutes"},
-        {emoji: "sneezing_face", text: qsTr("Out sick"), duration: "today"},
-        {emoji: "house", text: qsTr("Working from home"), duration: "today"},
-        {emoji: "palm_tree", text: qsTr("On a vacation"), duration: "this_week"}
-    ]
-    readonly property var filteredSuggestions: suggestions.filter(item => !recentStatuses.some(row =>
-        row.emoji === item.emoji && row.text === item.text && row.duration === item.duration))
+    readonly property var filteredSuggestions: controller.customStatusSuggestions(recentStatuses)
     readonly property var durations: [
         {value: "", label: qsTr("Don't clear")},
         {value: "thirty_minutes", label: qsTr("30 minutes")},
@@ -54,6 +46,8 @@ Popup {
     }
     onAboutToHide: {
         controller.cancelProfileConversation(request)
+        controller.closeUserProfile()
+        request = ""
         historyRequest = ""
     }
     onClosed: {

@@ -1152,10 +1152,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     const bool custom = category->isCustom();
     const bool muted = category->muted;
     const bool collapsed = category->collapsed;
-    const QString currentSorting = category->sorting.isEmpty()
-        ? (category->type == QLatin1String("direct_messages")
-            ? QStringLiteral("recent") : QStringLiteral("alpha"))
-        : category->sorting;
+    const QString currentSorting = category->effectiveSorting();
 
     QMenu menu(this);
     QAction* read = menu.addAction(
@@ -1163,7 +1160,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         tr("Mark category as read"));
     // Mattermost's Direct Messages category has its own sorting menu and
     // intentionally does not offer category-wide Mute.
-    QAction* mute = category->type == QLatin1String("direct_messages")
+    QAction* mute = !category->supportsMute()
         ? nullptr
         : menu.addAction(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/bell")),
@@ -1187,7 +1184,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     QMenu* sortMenu = menu.addMenu(tr("Sort: %1").arg(sortLabel));
     QAction* alpha = sortMenu->addAction(tr("Alphabetically"));
     QAction* recent = sortMenu->addAction(tr("Recent activity"));
-    QAction* manual = category->type == QLatin1String("direct_messages")
+    QAction* manual = !category->supportsManualSort()
         ? nullptr : sortMenu->addAction(tr("Manually"));
     for (QAction* action : {alpha, recent}) {
         action->setCheckable(true);

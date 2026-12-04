@@ -22,6 +22,7 @@
 #include <QVBoxLayout>
 
 #include "backend/CustomStatusValidation.h"
+#include "backend/CustomStatusPresets.h"
 #include "backend/emoji/EmojiRegistry.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "backend/Backend.h"
@@ -207,25 +208,10 @@ CustomStatusEditorDialog::CustomStatusEditorDialog(
     auto* presetTitle = new QLabel(tr("SUGGESTIONS"), m_suggestionSection);
     presetTitle->setContentsMargins(0, 0, 0, 5);
     suggestions->addWidget(presetTitle);
-    const struct {
-        const char* id;
-        const char* emoji;
-        QString text;
-        const char* duration;
-    } presets[] = {
-        {"Meeting", "calendar", tr("In a meeting"), "one_hour"},
-        {"Lunch", "hamburger", tr("Out for lunch"), "thirty_minutes"},
-        {"Sick", "sneezing_face", tr("Out sick"), "today"},
-        {"Home", "house", tr("Working from home"), "today"},
-        {"Vacation", "palm_tree", tr("On a vacation"), "this_week"}
-    };
-    for (const auto& preset : presets) {
-        BackendUserCustomStatus status;
-        status.emoji = QString::fromLatin1(preset.emoji);
-        status.text = preset.text;
-        status.duration = QString::fromLatin1(preset.duration);
+    for (const auto& preset : customStatusPresets()) {
+        const auto status = preset.status;
         auto* button = createSuggestionButton(status,
-            QStringLiteral("customStatusPreset") + QString::fromLatin1(preset.id),
+            QStringLiteral("customStatusPreset") + preset.id,
             m_suggestionSection);
         m_presets.push_back(button);
         m_presetStatuses.push_back(status);
@@ -396,14 +382,7 @@ void CustomStatusEditorDialog::updateSuggestionVisibility()
 
     // The web client avoids repeating a recently used status in suggestions.
     for (int i = 0; i < m_presets.size(); ++i) {
-        bool duplicate = false;
-        for (const auto& recent : m_recentStatuses) {
-            if (m_presetStatuses.at(i).text == recent.text) {
-                duplicate = true;
-                break;
-            }
-        }
-        m_presets.at(i)->setVisible(!duplicate);
+        m_presets.at(i)->setVisible(!isRecentCustomStatusPreset(m_presetStatuses.at(i), m_recentStatuses));
     }
 }
 

@@ -57,7 +57,8 @@ public:
                              const QString& targetChannelId, bool afterTarget,
                              bool explicitPosition, const QString& currentChannelId = {});
     bool moveCategoryRelative(const QString& teamId, const QString& categoryId,
-                              const QString& targetCategoryId, bool afterTarget);
+                              const QString& targetCategoryId, bool afterTarget,
+                              std::function<void(bool)> callback = {});
     void removeChannelFromCustomCategory(const QString& teamId,
                                          const QString& channelId,
                                          std::function<void(bool)> callback = {});
@@ -178,7 +179,8 @@ private:
                          std::function<void()> errorCallback, bool storeResponse);
     void rebuildMutedCategoryIndex();
     void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
-                           const SidebarTeamState& optimistic, const QStringList& changedCategories);
+                           const SidebarTeamState& optimistic, const QStringList& changedCategories,
+                           std::function<void(bool)> callback = {});
 
     Storage& storage_;
     QPointer<Backend> backend;

@@ -51,6 +51,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
+#include "backend/CustomStatusPresets.h"
 #include "backend/ServerUiService.h"
 #include "backend/ServerDialogSubmission.h"
 #include <QJsonDocument>
@@ -199,15 +200,6 @@ MobileController::MobileController(AccountManager& manager)
                     _timeline.contentChanged();
             }
         });
-    const auto profileChanged = [this](const QString& id, const QString&) {
-        if (accountId() == id) {
-            ++_profileRevision;
-            emit profilesChanged();
-        }
-    };
-    connect(&_sidebar, &SidebarChannelSources::userPresenceChanged, this, profileChanged);
-    connect(&_sidebar, &SidebarChannelSources::userCustomStatusChanged, this, profileChanged);
-    connect(&_sidebar, &SidebarChannelSources::profileResolved, this, profileChanged);
     connect(&_sidebar, &SidebarChannelSources::profileResolved, this,
         [this, catalogChanged](const QString& id, const QString&) {
             catalogChanged(id);
@@ -575,7 +567,7 @@ QString MobileController::ownProfileId() const
     return self ? self->id : QString();
 }
 
-QVariantMap MobileController::userProfile(const QString& account, const QString& user, quint64 revision)
+QVariantMap MobileController::userProfile(const QString& account, const QString& user, quint64 revision) const
 {
     Q_UNUSED(revision);
     if (!_account || accountId() != account || user.isEmpty())
@@ -583,7 +575,6 @@ QVariantMap MobileController::userProfile(const QString& account, const QString&
     auto* profile = _account->storage()->getUserById(user);
     if (!profile)
         return {};
-    _sidebar.observeUser(account, *profile);
     const auto& custom = profile->props.customStatus;
     return {{QStringLiteral("id"), profile->id},
         {QStringLiteral("name"), profile->getDisplayName()},
@@ -604,23 +595,54 @@ QVariantMap MobileController::userProfile(const QString& account, const QString&
             && !_manager.isRetiring(_account->backend())}};
 }
 
+void MobileController::closeUserProfile()
+{
+    delete _profileContext.data();
+    _profileContext = nullptr;
+    _profileConversationRequest.clear();
+}
+
 void MobileController::requestUserProfile(const QString& account, const QString& user)
 {
+    closeUserProfile();
     if (!_account || accountId() != account || user.isEmpty())
         return;
-    auto* session = _account->backend();
-    if (!session || _manager.isRetiring(session))
-        return;
+    _profileContext = new QObject(this);
+    const QPointer<QObject> context(_profileContext);
     const QPointer<MobileController> guard(this);
     const QPointer<Account> owner(_account);
-    const QPointer<Backend> transport(session);
-    UserProfileService::instance(*session).ensureUser(user,
-        [guard, owner, transport, user](const BackendUser* profile) {
-            if (!profile || !guard || !owner || !transport || guard->_account != owner
-                || owner->backend() != transport.data())
-                return;
-            UserProfileService::instance(*transport).ensureStatuses({user});
-        });
+    const QPointer<Backend> transport(_account->backend());
+    const auto refresh = [guard, context] {
+        if (guard && context) {
+            ++guard->_profileRevision;
+            emit guard->profilesChanged();
+        }
+    };
+    const auto observe = [guard, owner, context, user, refresh](const BackendUser* profile) {
+        if (!profile || !guard || !owner || !context || guard->_account != owner
+            || owner->storage()->getUserById(user) != profile)
+            return;
+        connect(profile, &BackendUser::onStatusChanged, context.data(), refresh);
+        connect(profile, &BackendUser::onCustomStatusChanged, context.data(), refresh);
+        connect(profile, &QObject::destroyed, context.data(), refresh);
+        refresh();
+    };
+    if (auto* stored = owner->storage()->getUserById(user))
+        observe(stored);
+    if (!transport || _manager.isRetiring(transport.data()))
+        return;
+    auto& service = UserProfileService::instance(*transport);
+    connect(&service, &UserProfileService::profileResolved, context.data(),
+        [user, refresh](const QString& id) { if (id == user) refresh(); });
+    const bool cached = owner->storage()->getUserById(user) != nullptr;
+    service.ensureUser(user, [guard, owner, transport, context, user, cached, observe](const BackendUser* profile) {
+        if (!profile || !guard || !owner || !transport || !context || guard->_account != owner
+            || owner->backend() != transport.data())
+            return;
+        if (!cached)
+            observe(profile);
+        UserProfileService::instance(*transport).ensureStatuses({user});
+    });
 }
 
 void MobileController::setProfileAvailability(const QString& account, const QString& user,
@@ -718,6 +740,23 @@ void MobileController::removeRecentStatus(const QString& account, const QString&
             && owner->backend() == session.data() && guard->ownProfileId() == user)
             emit guard->profileActionFinished(account, user, request, success, error);
     });
+}
+
+QVariantList MobileController::customStatusSuggestions(const QVariantList& recent) const
+{
+    QVector<BackendUserCustomStatus> statuses;
+    for (const auto& item : recent) {
+        BackendUserCustomStatus status;
+        status.text = item.toMap().value("text").toString();
+        statuses.append(status);
+    }
+    QVariantList result;
+    for (const auto& preset : customStatusPresets()) {
+        const auto& status = preset.status;
+        if (!isRecentCustomStatusPreset(status, statuses))
+            result.append(QVariantMap{{"emoji", status.emoji}, {"text", status.text}, {"duration", status.duration}});
+    }
+    return result;
 }
 
 QString MobileController::profileExpiry(const QString& localDateTime) const
@@ -976,6 +1015,7 @@ void MobileController::bindAccount(Account* account)
         refreshQueue();
         return;
     }
+    closeUserProfile();
     closeChannel();
     closeCollection();
     cancelQueueNavigation();
@@ -1270,8 +1310,9 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
         {"category", category ? category->id : QString()},
         {"label", row->data(Qt::DisplayRole).toString()},
         {"custom", category && category->isCustom()}, {"muted", category && category->muted},
-        {"sorting", category ? category->sorting : QString()},
-        {"manualAllowed", category && category->type != QLatin1String("direct_messages")},
+        {"sorting", category ? category->effectiveSorting() : QString()},
+        {"muteAllowed", category && category->supportsMute()},
+        {"manualAllowed", category && category->supportsManualSort()},
         {"canMoveUp", category && state->order.indexOf(category->id) > 0},
         {"canMoveDown", category && state->order.indexOf(category->id) >= 0
             && state->order.indexOf(category->id) + 1 < state->order.size()}};
@@ -1353,18 +1394,16 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     } else if (action == QLatin1String("read") && selected) {
         conversations.markCategoryRead(team, category, done);
     } else if (selected && (action == QLatin1String("up") || action == QLatin1String("down"))) {
-        auto order = state->order;
+        const auto& order = state->order;
         const int from = order.indexOf(category);
-        const int to = from + (action == QLatin1String("up") ? -1 : 1);
-        if (from < 0 || to < 0 || to >= order.size()) {
+        const bool down = action == QLatin1String("down");
+        const int to = from + (down ? 1 : -1);
+        if (from < 0 || to < 0 || to >= order.size()
+            || !conversations.moveCategoryRelative(team, category, order.at(to), down, done))
             done(false);
-            return;
-        }
-        order.move(from, to);
-        conversations.updateCategoryOrder(team, order, [done] { done(true); }, [done] { done(false); });
     } else if (selected && action == QLatin1String("sort")) {
         if (value != QLatin1String("alpha") && value != QLatin1String("recent")
-            && (value != QLatin1String("manual") || selected->type == QLatin1String("direct_messages"))) {
+            && (value != QLatin1String("manual") || !selected->supportsManualSort())) {
             done(false);
             return;
         }
@@ -1375,7 +1414,7 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         updated.sorting = value;
         conversations.updateCategory(updated, [done](const SidebarCategory&) { done(true); },
                                       [done] { done(false); });
-    } else if (selected && (action == QLatin1String("mute")
+    } else if (selected && ((action == QLatin1String("mute") && selected->supportsMute())
             || (action == QLatin1String("rename") && selected->isCustom() && !value.trimmed().isEmpty()))) {
         auto updated = *selected;
         if (action == QLatin1String("mute"))
