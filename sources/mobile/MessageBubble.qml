@@ -30,6 +30,8 @@ Item {
     signal threadRequested()
     signal actionsRequested()
     signal activated()
+    property bool profileInteractive: false
+    signal profileRequested()
     property url avatarSource: ""
     readonly property real avatarSize: 36
     readonly property real sideMargin: 3
@@ -57,6 +59,11 @@ Item {
             font.bold: true
             font.pixelSize: 15
             visible: image.status !== Image.Ready
+        }
+        TapHandler {
+            enabled: root.profileInteractive
+            gesturePolicy: TapHandler.DragThreshold
+            onTapped: root.profileRequested()
         }
         Image {
             id: image

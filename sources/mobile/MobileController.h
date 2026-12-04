@@ -68,6 +68,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString voiceElapsed READ voiceElapsed NOTIFY voiceChanged)
     Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
+    Q_PROPERTY(quint64 profileRevision READ profileRevision NOTIFY profilesChanged)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
@@ -137,6 +138,12 @@ public:
     Q_INVOKABLE void clearDraftQuote(const QString& context);
     Q_INVOKABLE void finishRecoveredDraft(const QString& context);
     quint64 avatarRevision() const { return _avatarRevision; }
+    quint64 profileRevision() const { return _profileRevision; }
+    Q_INVOKABLE QString ownProfileId() const;
+    Q_INVOKABLE QVariantMap userProfile(const QString& account, const QString& user, quint64 revision);
+    Q_INVOKABLE void requestUserProfile(const QString& account, const QString& user);
+    Q_INVOKABLE void setProfileAvailability(const QString& account, const QString& user,
+        const QString& request, const QString& availability);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
     Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
@@ -205,6 +212,9 @@ signals:
     void importingFilesChanged();
     void voiceChanged();
     void avatarsChanged();
+    void profilesChanged();
+    void profileActionFinished(const QString& account, const QString& user, const QString& request,
+                               bool success, const QString& error);
     void emojisChanged();
     void typingChanged();
     void queueChanged();
@@ -302,6 +312,7 @@ private:
     quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
+    quint64 _profileRevision = 0;
     quint64 _emojiRevision = 0;
     std::optional<PostCreateService::ForwardSource> _forwardSource;
     QPointer<Backend> _forwardSession;

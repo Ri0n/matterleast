@@ -189,6 +189,15 @@ MobileController::MobileController(AccountManager& manager)
                     _timeline.contentChanged();
             }
         });
+    const auto profileChanged = [this](const QString& id, const QString&) {
+        if (accountId() == id) {
+            ++_profileRevision;
+            emit profilesChanged();
+        }
+    };
+    connect(&_sidebar, &SidebarChannelSources::userPresenceChanged, this, profileChanged);
+    connect(&_sidebar, &SidebarChannelSources::userCustomStatusChanged, this, profileChanged);
+    connect(&_sidebar, &SidebarChannelSources::profileResolved, this, profileChanged);
     connect(&_sidebar, &SidebarChannelSources::profileResolved, this,
         [this, catalogChanged](const QString& id, const QString&) {
             catalogChanged(id);
@@ -498,6 +507,69 @@ QString MobileController::server() const
 QString MobileController::loginName() const
 {
     return _account && _account->record() ? _account->record()->loginName : QString();
+}
+
+QString MobileController::ownProfileId() const
+{
+    const auto* self = _account ? _account->storage()->loginUser : nullptr;
+    return self ? self->id : QString();
+}
+
+QVariantMap MobileController::userProfile(const QString& account, const QString& user, quint64 revision)
+{
+    Q_UNUSED(revision);
+    if (!_account || accountId() != account || user.isEmpty())
+        return {};
+    auto* profile = _account->storage()->getUserById(user);
+    if (!profile)
+        return {};
+    _sidebar.observeUser(account, *profile);
+    const auto& custom = profile->props.customStatus;
+    return {{QStringLiteral("id"), profile->id},
+        {QStringLiteral("name"), profile->getDisplayName()},
+        {QStringLiteral("username"), profile->username},
+        {QStringLiteral("nickname"), profile->nickname},
+        {QStringLiteral("position"), profile->position},
+        {QStringLiteral("email"), profile->email},
+        {QStringLiteral("presence"), profile->status},
+        {QStringLiteral("emoji"), custom.emoji},
+        {QStringLiteral("statusText"), custom.text},
+        {QStringLiteral("own"), _account->storage()->loginUser == profile},
+        {QStringLiteral("online"), _account->backend()
+            && _account->state() == AccountConnectionState::Connected
+            && !_manager.isRetiring(_account->backend())}};
+}
+
+void MobileController::requestUserProfile(const QString& account, const QString& user)
+{
+    if (!_account || accountId() != account || user.isEmpty())
+        return;
+    auto* session = _account->backend();
+    if (!session || _manager.isRetiring(session))
+        return;
+    auto& service = UserProfileService::instance(*session);
+    service.ensureUser(user);
+    service.ensureStatuses({user});
+}
+
+void MobileController::setProfileAvailability(const QString& account, const QString& user,
+    const QString& request, const QString& availability)
+{
+    if (!_account || accountId() != account || user.isEmpty() || user != ownProfileId()
+        || !_account->backend() || _account->state() != AccountConnectionState::Connected
+        || _manager.isRetiring(_account->backend())) {
+        emit profileActionFinished(account, user, request, false, tr("Profile is no longer available."));
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> owner(_account);
+    const QPointer<Backend> session(_account->backend());
+    session->setOwnAvailability(availability,
+        [guard, owner, session, account, user, request](bool success, const QString& error) {
+            if (guard && owner && session && guard->_account == owner
+                && owner->backend() == session.data() && guard->ownProfileId() == user)
+                emit guard->profileActionFinished(account, user, request, success, error);
+        });
 }
 
 QObject* MobileController::attachmentService() const

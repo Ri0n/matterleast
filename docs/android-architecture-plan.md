@@ -234,3 +234,7 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Composer visual parity: reuse the original desktop SVGs for attach, emoji, microphone and Markdown controls; use a shared flat Quick action style without idle square backgrounds. No desktop changes, no new graphics assets. CI/device visual check pending.
 
 - Composer formatting toolbar is now always visible; the redundant Aa button is removed. Preview remains opt-in and the toolbar retains horizontal scrolling on narrow screens. Smoke coverage updated; device/CI acceptance pending.
+
+### B6 profile continuation
+
+- Quick profile presentation reads the retained account Storage, reuses UserProfileService for profile/presence demand, existing account avatar and emoji registry, and BackendOwnStatus for confirmed availability changes. Open from message avatars or the selected account's Channels menu; close on account/session change and fence writes by account, session, user and dialog request. Offline cached profiles are read-only. No new profile cache or REST implementation. Remaining: custom status editor/history, profile DM action and remaining entry points, device acceptance. Smoke covers retained account-qualified lookup; CI pending.

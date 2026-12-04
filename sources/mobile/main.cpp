@@ -405,6 +405,14 @@ int main(int argc, char** argv)
                 }
                 auto& storage = *account->storage();
                 storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
+                const auto profile = controller.userProfile(QStringLiteral("b"), QStringLiteral("smoke-user"), 0);
+                if (profile.value("username").toString() != QStringLiteral("smoke-user")
+                    || profile.value("online").toBool()
+                    || !controller.userProfile(QStringLiteral("a"), QStringLiteral("smoke-user"), 0).isEmpty()) {
+                    qWarning("Profile smoke: missing retained profile or incorrect account scope");
+                    app.exit(1);
+                    return;
+                }
                 storage.addGroupChannel(QJsonObject{{"id", "smoke-one"}, {"type", "G"},
                     {"name", "one"}, {"display_name", "smoke-user, first"}});
                 storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},
@@ -424,7 +432,7 @@ int main(int argc, char** argv)
                 auto* channelPage = loader->property("item").value<QObject*>();
                 auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
                 if (!headerActions || !headerActions->isVisible() || !channelMenu
-                    || channelMenu->property("count").toInt() != 3 || !searchAction || !filter || !filter->isVisible()
+                    || channelMenu->property("count").toInt() != 4 || !searchAction || !filter || !filter->isVisible()
                     || !QMetaObject::invokeMethod(searchAction, "triggered")
                     || controller.collection()->property("mode").toInt() != 4
                     || headerActions->isVisible()) {

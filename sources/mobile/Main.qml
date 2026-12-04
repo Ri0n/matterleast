@@ -81,6 +81,13 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    UserProfilePopup {
+        id: profilePopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = profilePopup
+        onClosed: if (window.activeBackPopup === profilePopup) window.activeBackPopup = null
+    }
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
@@ -252,6 +259,12 @@ ApplicationWindow {
                     ChannelActionItem {
                         text: qsTr("Browse public channels")
                         onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
+                    }
+                    ChannelActionItem {
+                        text: qsTr("My profile")
+                        enabled: window.controller.accountId.length > 0
+                        onTriggered: if (window.channelActionsVisible)
+                            profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
                     }
                 }
                 Menu {
@@ -1160,6 +1173,8 @@ ApplicationWindow {
                         onThreadRequested: window.controller.openThread(rowKey)
                         onActionsRequested: postActions.openFor(rowKey)
                         author: rowData.author
+                        profileInteractive: !!rowData.authorId
+                        onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
                         timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
