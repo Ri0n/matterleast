@@ -468,11 +468,13 @@ int main(int argc, char** argv)
                     return color.isValid() && color.alpha() == 0
                         && (!glyph || source == QUrl(QStringLiteral("qrc:/sidebar-icons/") + QString::fromLatin1(glyph)));
                 };
-                if (!flatComposerAction("composerAttachButton", "paperclip.svg")
-                    || !flatComposerAction("composerFormattingButton", nullptr)
+                auto* formattingToolbar = chatPage ? chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingToolbar")) : nullptr;
+                if (!formattingToolbar || !formattingToolbar->isVisible()
+                    || chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingButton"))
+                    || !flatComposerAction("composerAttachButton", "paperclip.svg")
                     || !flatComposerAction("composerEmojiButton", "emoji.svg")
                     || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
-                    qWarning("Composer smoke: shared icons or flat idle background missing");
+                    qWarning("Composer smoke: persistent formatting toolbar or flat shared icons missing");
                     app.exit(1);
                     return;
                 }

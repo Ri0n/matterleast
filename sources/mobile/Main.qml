@@ -1100,7 +1100,6 @@ ApplicationWindow {
         ColumnLayout {
             id: conversation
             readonly property var draftState: window.controller.composerDraft
-            property bool formattingVisible: false
             property bool previewVisible: false
             spacing: 0
             Item {
@@ -1369,7 +1368,7 @@ ApplicationWindow {
                 id: markdownPreview
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(160, implicitHeight)
-                visible: conversation.formattingVisible && conversation.previewVisible
+                visible: conversation.previewVisible
                 controller: window.controller
                 sourceText: editor.text
                 context: editor.loadedDestination
@@ -1468,9 +1467,10 @@ ApplicationWindow {
                 }
             }
             Flickable {
+                objectName: "composerFormattingToolbar"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
-                visible: conversation.formattingVisible
+                enabled: !window.controller.voiceBusy
                 contentWidth: formatRow.implicitWidth
                 contentHeight: height
                 clip: true
@@ -1563,19 +1563,6 @@ ApplicationWindow {
                         attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
                     }
-                }
-                ComposerActionButton {
-                    objectName: "composerFormattingButton"
-                    Layout.alignment: Qt.AlignBottom
-                    Layout.preferredWidth: 44
-                    Layout.preferredHeight: 48
-                    text: "Aa"
-                    Accessible.name: qsTr("Markdown formatting")
-                    checkable: true
-                    checked: conversation.formattingVisible
-                    focusPolicy: Qt.NoFocus
-                    enabled: !window.controller.voiceBusy
-                    onClicked: conversation.formattingVisible = checked
                 }
                 ComposerActionButton {
                     objectName: "composerEmojiButton"

@@ -232,3 +232,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Channels page polish: global search, new conversation and public channel directory now use the shared header hamburger instead of three full-width buttons. No backend or navigation ownership changes; Quick smoke extended. CI/device review pending.
 
 - Composer visual parity: reuse the original desktop SVGs for attach, emoji, microphone and Markdown controls; use a shared flat Quick action style without idle square backgrounds. No desktop changes, no new graphics assets. CI/device visual check pending.
+
+- Composer formatting toolbar is now always visible; the redundant Aa button is removed. Preview remains opt-in and the toolbar retains horizontal scrolling on narrow screens. Smoke coverage updated; device/CI acceptance pending.
