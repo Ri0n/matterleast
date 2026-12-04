@@ -7,6 +7,11 @@
 #include <QtMath>
 #include <QSet>
 #include "backend/PostRepository.h"
+#include "backend/PostProps.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/post/PostForwardPolicy.h"
 
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendPost.h"
@@ -27,10 +32,11 @@ MobileTimelineModel::~MobileTimelineModel()
 }
 
 void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
-                                    const QString& loginUserId)
+                                    const QString& loginUserId, const Storage* storage)
 {
     if (_source == source && _repository == repository) {
-        if (_loginUserId != loginUserId) {
+        if (_loginUserId != loginUserId || _storage != storage) {
+            _storage = storage;
             _loginUserId = loginUserId;
             scheduleRefresh();
         }
@@ -46,6 +52,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _source = source;
     _repository = repository;
     _loginUserId = loginUserId;
+    _storage = storage;
     _requestPending = false;
     _earlierPending = false;
     _serverUnreadCount = 0;
@@ -368,7 +375,8 @@ void MobileTimelineModel::contentChanged()
     scheduleRefresh();
 }
 
-QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId)
+QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId,
+                                             const Storage* storage)
 {
     const auto* post = &body;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
@@ -396,6 +404,59 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             }
         }
     }
+    QVariantMap quote;
+    QVariantList previews;
+    QString forwarded;
+    if (!post->isDeleted && !post->hidden) {
+        const auto replyId = post->props.toObject().value(QString::fromLatin1(PostProps::ReplyToPostId)).toString();
+        if (!replyId.isEmpty() && replyId != post->id) {
+            const auto fallback = QuotedReplyFormat::parseFallback(text, replyId);
+            QString author = fallback.valid ? fallback.author : QString();
+            QString excerpt = fallback.valid ? fallback.text : QString();
+            if (fallback.valid)
+                text = fallback.body;
+            // Read a resident body only. No unbounded network requests for
+            // off-screen or missing quote targets.
+            if (const auto* channel = storage ? storage->getChannelById(post->channel_id) : nullptr) {
+                if (const auto* target = channel->postIdToPost.value(replyId, nullptr)) {
+                    if (target->isDeleted || target->hidden) {
+                        author.clear();
+                        excerpt = tr("Message unavailable");
+                    } else {
+                        author = target->getDisplayAuthorName();
+                        excerpt = QuotedReplyFormat::compactText(
+                            QuotedReplyFormat::stripFallback(target->message), !target->files.empty());
+                    }
+                }
+            }
+            quote = {{QStringLiteral("id"), replyId},
+                {QStringLiteral("title"), author.isEmpty() ? tr("Quoted reply") : author},
+                {QStringLiteral("text"), excerpt.isEmpty() ? tr("Message reference") : excerpt}};
+        }
+        const auto copy = forwardedCopyInfo(post->props);
+        if (copy.isForwarded) {
+            const auto* author = storage ? storage->getUserById(copy.originalAuthorId) : nullptr;
+            const auto name = author ? author->getDisplayName() : QString();
+            forwarded = name.isEmpty() ? tr("Forwarded message") : tr("Forwarded from %1").arg(name);
+        }
+        for (const auto& preview : authorizedPermalinkPreviews(post->embeds)) {
+            const auto* author = storage ? storage->getUserById(preview.post.value(QStringLiteral("user_id")).toString()) : nullptr;
+            QString title = author ? author->getDisplayName() : QString();
+            if (title.isEmpty())
+                title = preview.post.value(QStringLiteral("props")).toObject()
+                    .value(QStringLiteral("override_username")).toString();
+            if (title.isEmpty())
+                title = tr("Message");
+            if (!preview.channelName.isEmpty())
+                title += QStringLiteral(" · ") + preview.channelName;
+            const bool files = !preview.post.value(QStringLiteral("file_ids")).toArray().isEmpty()
+                || !preview.post.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("files")).toArray().isEmpty();
+            const auto excerpt = QuotedReplyFormat::compactText(
+                preview.post.value(QStringLiteral("message")).toString(), files);
+            previews.append(QVariantMap{{QStringLiteral("id"), preview.postId},
+                {QStringLiteral("title"), title}, {QStringLiteral("text"), excerpt}});
+        }
+    }
     QVariantList reactions;
     if (!post->isDeleted && !post->hidden) {
         for (const auto& reaction : post->reactions) {
@@ -409,6 +470,8 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
     return {{QStringLiteral("message"), text},
             {QStringLiteral("media"), media},
             {QStringLiteral("attachments"), attachments},
+            {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
+            {QStringLiteral("forwarded"), forwarded},
             {QStringLiteral("reactions"), reactions},
             {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
@@ -426,7 +489,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     const auto* post = _source ? _source->postAt(index) : nullptr;
     if (!post)
         return {};
-    auto result = postPayload(*post, _loginUserId);
+    auto result = postPayload(*post, _loginUserId, _storage);
     QString delivery;
     bool failed = false;
     if (const auto* outbox = qobject_cast<const OutboxPostSource*>(_source.data())) {

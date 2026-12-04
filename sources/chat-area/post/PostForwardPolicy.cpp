@@ -161,39 +161,41 @@ QString nativeForwardPermalink(QString siteUrl,
 // Only suppress a technical permalink when the server supplied an authorized
 // preview for that exact post. An absent/denied embed must leave the link
 // visible rather than misleadingly pretending that forwarding succeeded.
-QString textWithPermalinkPreview(const QString& message,
-                                       const QJsonArray& embeds)
+QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds)
+{
+    QVector<PermalinkPreview> result;
+    QSet<QString> seen;
+    for (const auto& value : embeds) {
+        const auto embed = value.toObject();
+        if (embed.value(QStringLiteral("type")).toString() != QLatin1String("permalink"))
+            continue;
+        const auto data = embed.value(QStringLiteral("data")).toObject();
+        const auto preview = data.value(QStringLiteral("post")).toObject();
+        if (preview.isEmpty())
+            continue;
+        auto id = data.value(QStringLiteral("post_id")).toString();
+        const auto bodyId = preview.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            id = bodyId;
+        if (id.isEmpty() || (!bodyId.isEmpty() && bodyId != id) || seen.contains(id))
+            continue;
+        seen.insert(id);
+        result.append({id, data.value(QStringLiteral("channel_display_name")).toString(), preview});
+    }
+    return result;
+}
+
+QString textWithPermalinkPreview(const QString& message, const QJsonArray& embeds)
 {
     const int newline = message.lastIndexOf(QLatin1Char('\n'));
-    const QString trailingLine = message.mid(newline + 1).trimmed();
+    const auto trailingLine = message.mid(newline + 1).trimmed();
     const QUrl url(trailingLine, QUrl::StrictMode);
     if (!url.isValid() || url.host().isEmpty()
-        || (url.scheme() != QLatin1String("https")
-            && url.scheme() != QLatin1String("http"))) {
+        || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
         return message;
-    }
-
-    for (const QJsonValue& embedValue : embeds) {
-        const QJsonObject embed = embedValue.toObject();
-        if (embed.value(QStringLiteral("type")).toString()
-            != QLatin1String("permalink")) {
-            continue;
-        }
-        const QJsonObject data = embed.value(QStringLiteral("data")).toObject();
-        const QJsonObject preview = data.value(QStringLiteral("post")).toObject();
-        if (preview.isEmpty()) {
-            // Preview content withheld by the server: do not reveal anything.
-            continue;
-        }
-        QString postId = data.value(QStringLiteral("post_id")).toString();
-        if (postId.isEmpty()) {
-            postId = preview.value(QStringLiteral("id")).toString();
-        }
-        if (!postId.isEmpty()
-            && url.path().endsWith(QStringLiteral("/pl/") + postId)) {
+    for (const auto& preview : authorizedPermalinkPreviews(embeds))
+        if (url.path().endsWith(QStringLiteral("/pl/") + preview.postId))
             return newline < 0 ? QString() : message.left(newline);
-        }
-    }
     return message;
 }
 

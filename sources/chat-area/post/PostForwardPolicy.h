@@ -40,6 +40,15 @@ QVector<ForwardDestination> forwardNewDirectDestinations(const Storage& storage,
 QString nativeForwardPermalink(QString siteUrl, const QString& teamSlug,
                                const QString& postId);
 
+// A server-authorized preview is present only when the embed contains the
+// actual post snapshot. Never resolve withheld embeds from this projection.
+struct PermalinkPreview {
+    QString postId;
+    QString channelName;
+    QJsonObject post;
+};
+QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds);
+
 // Only suppress the trailing link for an authorized server permalink embed.
 QString textWithPermalinkPreview(const QString& message,
                                 const QJsonArray& embeds);

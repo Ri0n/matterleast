@@ -17,6 +17,8 @@
 
 namespace Mattermost {
 
+class Storage;
+
 // A bounded presentation of the real sparse source. LongListCore owns all
 // logical geometry; the QML viewport never creates delegates for missing slots.
 class MobileTimelineModel final : public VirtualListModel
@@ -34,9 +36,10 @@ public:
     void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
-                   const QString& loginUserId = {});
+                   const QString& loginUserId = {}, const Storage* storage = nullptr);
     void contentChanged();
-    static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {});
+    static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {},
+                                   const Storage* storage = nullptr);
     AbstractPostSource* source() const { return _source.data(); }
     std::optional<NavigationTabsModel::ViewportAnchor> viewportBookmark() const;
     std::optional<NavigationTabsModel::ViewportAnchor> pendingViewportBookmark() const { return _restoreAnchor; }
@@ -71,6 +74,7 @@ private:
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
     QString _loginUserId;
+    const Storage* _storage = nullptr;
     std::map<QString, PostResidencyLease> _leases;
     quint64 _serverUnreadCount = 0;
     QString _firstUnreadId;

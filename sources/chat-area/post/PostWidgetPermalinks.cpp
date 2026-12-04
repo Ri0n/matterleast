@@ -108,29 +108,9 @@ void PostWidget::refreshPermalinkPreviews()
     }
 
     int insertIndex = ui->verticalLayout->indexOf(messageContent) + 1;
-    for (const QJsonValue& embedValue : post.embeds) {
-        const QJsonObject embed = embedValue.toObject();
-        if (embed.value(QStringLiteral("type")).toString()
-            != QStringLiteral("permalink")) {
-            continue;
-        }
-
-        const QJsonObject embedData = embed.value(QStringLiteral("data")).toObject();
-        const QJsonObject previewPost = embedData.value(QStringLiteral("post")).toObject();
-        if (previewPost.isEmpty()) {
-            // Mattermost omits the embedded post when the viewer is not allowed
-            // to see it. Do not issue a second client-side fetch that could
-            // bypass the server's preview/permission decision.
-            continue;
-        }
-
-        QString postId = embedData.value(QStringLiteral("post_id")).toString();
-        if (postId.isEmpty()) {
-            postId = previewPost.value(QStringLiteral("id")).toString();
-        }
-        if (postId.isEmpty()) {
-            continue;
-        }
+    for (const auto& entry : authorizedPermalinkPreviews(post.embeds)) {
+        const auto& previewPost = entry.post;
+        const auto& postId = entry.postId;
 
         const QString userId = previewPost.value(QStringLiteral("user_id")).toString();
         QString authorName;
@@ -145,8 +125,7 @@ void PostWidget::refreshPermalinkPreviews()
             authorName = tr("Message");
         }
 
-        const QString channelName =
-            embedData.value(QStringLiteral("channel_display_name")).toString();
+        const QString channelName = entry.channelName;
         const QString title = channelName.isEmpty()
             ? authorName
             : authorName + QStringLiteral(" · ") + channelName;

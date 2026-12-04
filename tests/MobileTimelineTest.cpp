@@ -10,6 +10,8 @@
 #include "backend/types/BackendPost.h"
 #include "mobile/MobileTimelineModel.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "backend/PostProps.h"
 
 using namespace Mattermost;
 
@@ -111,6 +113,27 @@ private slots:
         QVERIFY(reactions.at(0).toMap().value("mine").toBool());
         QCOMPARE(reactions.at(1).toMap().value("name").toString(), QStringLiteral("custom_name"));
         QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
+    }
+
+    void structuredPreviewsRespectAuthorizedMetadata()
+    {
+        Storage storage;
+        const auto body = QuotedReplyFormat::buildFallback(QStringLiteral("quote"), QStringLiteral("Alice"),
+            QStringLiteral("quoted"), false) + QStringLiteral("answer");
+        const auto embeds = QJsonArray{
+            QJsonObject{{"type", "permalink"}, {"data", QJsonObject{{"post_id", "withheld"}}}},
+            QJsonObject{{"type", "permalink"}, {"data", QJsonObject{{"post_id", "allowed"},
+                {"post", QJsonObject{{"id", "allowed"}, {"message", "preview"}}}}}}
+        };
+        BackendPost post(QJsonObject{{"id", "reply"}, {"channel_id", "channel"}, {"user_id", "author"},
+            {"message", body}, {"props", QJsonObject{{QString::fromLatin1(PostProps::ReplyToPostId), "quote"}}},
+            {"metadata", QJsonObject{{"embeds", embeds}}}}, storage);
+        const auto payload = MobileTimelineModel::postPayload(post);
+        QCOMPARE(payload.value("message").toString(), QStringLiteral("answer"));
+        QCOMPARE(payload.value("quote").toMap().value("text").toString(), QStringLiteral("quoted"));
+        const auto previews = payload.value("previews").toList();
+        QCOMPARE(previews.size(), 1);
+        QCOMPARE(previews.first().toMap().value("id").toString(), QStringLiteral("allowed"));
     }
 
     void filePayloadPreservesAudioAndBinaryAttachments()

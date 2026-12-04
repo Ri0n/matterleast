@@ -35,6 +35,18 @@ private slots:
         QCOMPARE(QuotedReplyFormat::stripFallback(userBlockquote), userBlockquote);
     }
 
+    void fallbackRequiresMatchingReplyIdentity()
+    {
+        const auto message = QuotedReplyFormat::buildFallback(QStringLiteral("post-id"),
+            QStringLiteral("A [B] \\ C"), QStringLiteral("quoted body"), false) + QStringLiteral("answer");
+        const auto preview = QuotedReplyFormat::parseFallback(message, QStringLiteral("post-id"));
+        QVERIFY(preview.valid);
+        QCOMPARE(preview.author, QStringLiteral("A [B] \\ C"));
+        QCOMPARE(preview.text, QStringLiteral("quoted body"));
+        QCOMPARE(preview.body, QStringLiteral("answer"));
+        QVERIFY(!QuotedReplyFormat::parseFallback(message, QStringLiteral("different")).valid);
+    }
+
     void compactsLongQuotedText()
     {
         const QString longText(400, QLatin1Char('x'));
