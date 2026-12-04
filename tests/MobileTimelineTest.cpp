@@ -332,6 +332,34 @@ private slots:
         QVERIFY(qAbs(restored->fraction - bookmark->fraction) < 0.01);
     }
 
+    void semanticViewportLockSurvivesLaterReflow()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.beginViewportRestore({QStringLiteral("500"), false, 0});
+        QVERIFY(model.tryRestoreViewport());
+        const auto containsTarget = [&model] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QStringLiteral("500"))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(containsTarget());
+        model.measure(QStringLiteral("500"), 82, 360);
+        QVERIFY(!model.restoringViewport());
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 41 - 205));
+        model.measure(QStringLiteral("500"), 200, 360);
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 100 - 205));
+        model.setViewport(model.viewportOffset(), 510, 360);
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 100 - 255));
+        model.cancelViewportRestore();
+        const auto ordinaryOffset = model.viewportOffset();
+        model.measure(QStringLiteral("500"), 300, 360);
+        QCOMPARE(model.viewportOffset(), ordinaryOffset);
+    }
+
     void failedDemandDoesNotSpin()
     {
         Storage storage;

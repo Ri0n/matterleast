@@ -327,7 +327,8 @@ void VirtualListModel::insertGeometry(int first, int count)
     const auto anchor = _geometry.anchorForInsert(_offset, atEnd(),
         _geometry.maximumOffset(_height) > 0, first, count, true);
     _geometry.insert(first, count, EstimatedHeight);
-    publishGeometry(anchor);
+    if (!restoreSpecialAnchor())
+        publishGeometry(anchor);
 }
 
 void VirtualListModel::removeGeometry(int first, int count)
@@ -335,7 +336,8 @@ void VirtualListModel::removeGeometry(int first, int count)
     const auto anchor = _geometry.anchorForRemoval(_offset, atEnd(),
         _geometry.maximumOffset(_height) > 0, first, count);
     _geometry.remove(first, count);
-    publishGeometry(anchor);
+    if (!restoreSpecialAnchor())
+        publishGeometry(anchor);
 }
 
 void VirtualListModel::promoteRow(const QString& oldKey, const QString& newKey, const QVariantMap& payload)

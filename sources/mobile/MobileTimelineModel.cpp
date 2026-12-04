@@ -61,6 +61,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _observedReadAt = 0;
     _observedTail = false;
     _restoreAnchor.reset();
+    _lockedAnchor.reset();
     _manualUnreadGate.clear();
     _residentMeasurements.clear();
     _tail = true;
@@ -119,7 +120,23 @@ int MobileTimelineModel::logicalIndex(const QString& key) const
 
 bool MobileTimelineModel::restoreSpecialAnchor()
 {
-    return _restoreAnchor && tryRestoreViewport();
+    if (_restoreAnchor)
+        return tryRestoreViewport();
+    if (!_lockedAnchor || !_source)
+        return false;
+    const int index = _source->indexOfPost(_lockedAnchor->postId);
+    if (index < 0 || index >= _geometry.size()) {
+        _lockedAnchor.reset();
+        return false;
+    }
+    const auto point = _lockedAnchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
+                                              : LongListCore::SemanticAnchorPoint::ItemCenter;
+    _tail = false;
+    _offset = qBound<qint64>(0, _geometry.lockedOffset(index, _height, 0, true,
+                                                      point, _lockedAnchor->fraction),
+                            _geometry.maximumOffset(_height));
+    publishGeometry(_geometry.captureAnchor(_offset, false));
+    return true;
 }
 
 std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
@@ -159,8 +176,10 @@ std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewport
 
 void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
 {
-    if (anchor.isValid())
+    if (anchor.isValid()) {
+        _lockedAnchor.reset();
         _restoreAnchor = anchor;
+    }
 }
 
 bool MobileTimelineModel::tryRestoreViewport()
@@ -180,18 +199,21 @@ bool MobileTimelineModel::tryRestoreViewport()
     const bool ready = _height > 0 && _geometry.isMeasured(index)
         && _residentMeasurements.value(_restoreAnchor->postId) == height
         && _source->isPostPositionAuthoritative(_restoreAnchor->postId);
-    if (ready)
+    if (ready) {
+        _lockedAnchor = _restoreAnchor;
         _restoreAnchor.reset();
+    }
     publishGeometry(_geometry.captureAnchor(_offset, false));
     return true;
 }
 
 void MobileTimelineModel::cancelViewportRestore()
 {
-    if (!_restoreAnchor)
-        return;
-    _restoreAnchor.reset();
-    emit edgeChanged();
+    _lockedAnchor.reset();
+    if (_restoreAnchor) {
+        _restoreAnchor.reset();
+        emit edgeChanged();
+    }
 }
 
 MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool requireNextPost) const
@@ -259,6 +281,7 @@ void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId
 
 void MobileTimelineModel::jumpToUnreadOrEnd()
 {
+    cancelViewportRestore();
     if (_source) {
         const int target = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
         if (target >= 0 && target < _geometry.size()) {

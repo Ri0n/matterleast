@@ -1294,10 +1294,10 @@ void MobileController::saveViewportBookmark()
 void MobileController::cancelViewportRestore()
 {
     ++_restoreGeneration;
-    if (_timeline.restoringViewport()) {
-        _timeline.cancelViewportRestore();
+    const bool wasRestoring = _timeline.restoringViewport();
+    _timeline.cancelViewportRestore();
+    if (wasRestoring)
         setStatus({});
-    }
 }
 
 void MobileController::restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor)

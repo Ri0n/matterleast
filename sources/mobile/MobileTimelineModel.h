@@ -84,6 +84,9 @@ private:
     bool _earlierPending = false;
     bool _requestPending = false;
     std::optional<NavigationTabsModel::ViewportAnchor> _restoreAnchor;
+    // Keep semantic placement after the first authoritative measurement. It
+    // no longer gates read observations, but later reflow must retain it.
+    std::optional<NavigationTabsModel::ViewportAnchor> _lockedAnchor;
 };
 
 } // namespace Mattermost

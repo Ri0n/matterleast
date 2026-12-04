@@ -224,3 +224,7 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Shared Markdown file-path recognition, parsed inline image projection and local draft marker insertion/preview implemented. Authorized images render at their Markdown location, gallery keeps original media indices and no duplicate bottom tile. Local preview uses current draft ordinal/path/context and existing bounded raster decoder. Qt fragment formatting around complex tables/quotes and real-device memory/IME acceptance remain open.
 - Quick now composes the common AccountNotifications policy, with foreground banner delivery and exact session/view target validation. Background/push and native permission/delivery are not implemented; no persistent background service added.
 - Last verified full CI: ee630b35 (all jobs passed). Android APK and Quick smoke passed a681a988; Quick smoke passed f4b90f0e. New notification revision still requires CI and authenticated device acceptance.
+
+### Semantic viewport lock continuation
+
+- Quick retains explicit bookmark/permalink placement through subsequent reflow, resize and structural geometry changes after initial read-gate release. User scrolling, explicit unread/latest navigation and source teardown release the lock. Regression test added; full random-thumb seek generation parity and device timing acceptance remain open. CI pending.

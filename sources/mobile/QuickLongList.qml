@@ -11,6 +11,7 @@ Flickable {
     required property var listModel
     required property Component rowDelegate
     signal viewportActivity()
+    signal userScrollStarted()
     property bool initialized: false
     clip: true
     contentWidth: width
@@ -23,6 +24,7 @@ Flickable {
         listModel.setViewport(contentY, height, width)
         viewportActivity()
     }
+    onMovementStarted: userScrollStarted()
     onMovementEnded: viewportActivity()
     onVisibleChanged: viewportActivity()
     onContentYChanged: syncViewport()
@@ -50,5 +52,7 @@ Flickable {
         model: viewport.listModel
         delegate: viewport.rowDelegate
     }
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: ScrollBar {
+        onPressedChanged: if (pressed) viewport.userScrollStarted()
+    }
 }
