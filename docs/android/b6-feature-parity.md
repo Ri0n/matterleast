@@ -38,3 +38,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Loopback integration fixtures now exercise an out-of-order rejected category reorder followed by an accepted newer reorder, rollback of a current rejected reorder, and rejected versus accepted post-action trigger admission. These are transport-level tests, not a substitute for authenticated mobile interaction/device acceptance.
 
 - Qt 5 CI exposed a transport-order assumption in the loopback test: do not wait for a later PUT response while retaining the first. Assert that the newer optimistic state survives the obsolete rejection at callback time, then await the newer acceptance. Qt 6 and Android passed on 2e071b4a; Qt 5 rerun required.
+
+- Conversation list scroll feedback: set a common vertical flick policy (6000 px/s maximum, 1500 px/s² deceleration) for Channels/Unread/Attention; only expandable rows schedule branch synchronization, and hidden queue icons/avatars do not request new images. Keep account-bound avatar provider synchronous for Storage thread safety. Smoke checks policy on both views; physical scroll feel, frame timings and cold avatar cost remain unmeasured.

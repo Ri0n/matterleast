@@ -958,6 +958,11 @@ ApplicationWindow {
             }
             TreeView {
                 id: tree
+                objectName: "mobileChannelTree"
+                // Keep touch scrolling responsive in long conversation lists.
+                maximumFlickVelocity: 6000
+                flickDeceleration: 1500
+                flickableDirection: Flickable.VerticalFlick
                 visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1153,13 +1158,19 @@ ApplicationWindow {
                             }
                         }
                     }
-                    onHasChildrenChanged: Qt.callLater(synchronizeBranch)
-                    onCategoryCollapsedChanged: Qt.callLater(synchronizeBranch)
-                    Component.onCompleted: Qt.callLater(synchronizeBranch)
-                    TableView.onReused: Qt.callLater(synchronizeBranch)
+                    function scheduleBranchSynchronization() {
+                        // Only expandable branches need deferred tree work.
+                        if (section && hasChildren)
+                            Qt.callLater(synchronizeBranch)
+                    }
+                    onHasChildrenChanged: scheduleBranchSynchronization()
+                    onCategoryCollapsedChanged: scheduleBranchSynchronization()
+                    Component.onCompleted: scheduleBranchSynchronization()
+                    TableView.onReused: scheduleBranchSynchronization()
                     Connections {
                         target: conversationSearch
-                        function onTextChanged() { Qt.callLater(entry.synchronizeBranch) }
+                        enabled: entry.section && entry.hasChildren
+                        function onTextChanged() { entry.scheduleBranchSynchronization() }
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}

@@ -673,7 +673,11 @@ int main(int argc, char** argv)
                     {"name", "two"}, {"display_name", "smoke-user, second"}});
                 controller.setQueueMode(1);
                 auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
-                if (!queue || !queue->isVisible()) {
+                auto* queueList = queue ? queue->findChild<QQuickItem*>(QStringLiteral("mobileQueueList")) : nullptr;
+                if (!queue || !queue->isVisible() || !queueList
+                    || queueList->property("maximumFlickVelocity").toReal() != 6000
+                    || queueList->property("flickDeceleration").toReal() != 1500) {
+                    qWarning("Queue smoke: missing list or unexpected touch scroll policy");
                     app.exit(1);
                     return;
                 }
@@ -685,6 +689,13 @@ int main(int argc, char** argv)
                 auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
                 auto* channelPage = loader->property("item").value<QObject*>();
                 auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
+                auto* channelTree = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
+                if (!channelTree || channelTree->property("maximumFlickVelocity").toReal() != 6000
+                    || channelTree->property("flickDeceleration").toReal() != 1500) {
+                    qWarning("Channels smoke: missing tree or unexpected touch scroll policy");
+                    app.exit(1);
+                    return;
+                }
                 if (!headerActions || !headerActions->isVisible() || !channelMenu
                     || channelMenu->property("count").toInt() != 5 || !searchAction || !filter || !filter->isVisible()
                     || !QMetaObject::invokeMethod(searchAction, "triggered")
