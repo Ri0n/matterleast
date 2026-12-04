@@ -16,6 +16,9 @@
 #include <QQuickImageProvider>
 #include <QPainter>
 #include <QPainterPath>
+#include <QImage>
+#include <QFontMetricsF>
+#include "ui/EmojiFont.h"
 #include <QThread>
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
@@ -92,6 +95,45 @@ private:
 };
 
 // Reuse the desktop glyphs and SVG assets; only the tint belongs to QML.
+// Rasterize Unicode reactions on a premultiplied transparent surface.
+// This bypasses Quick's color-glyph atlas, which can exhibit an opaque
+// background on some Android renderers. Custom emoji keep their source pixels.
+class MobileReactionGlyphProvider final : public QQuickImageProvider
+{
+public:
+    MobileReactionGlyphProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override
+    {
+        if (id.isEmpty() || id.size() > 256 || id.size() % 2)
+            return {};
+        const auto bytes = QByteArray::fromHex(id.toLatin1());
+        if (bytes.toHex() != id.toLatin1().toLower())
+            return {};
+        const auto glyph = QString::fromUtf8(bytes);
+        if (glyph.isEmpty())
+            return {};
+        const int edge = qBound(24, requestedSize.isValid()
+            ? qMax(requestedSize.width(), requestedSize.height()) : 72, 128);
+        QImage image(edge, edge, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        auto font = Mattermost::EmojiFont::applySystemEmojiFamily(QGuiApplication::font());
+        font.setPixelSize(qMax(1, qRound(edge * 0.72)));
+        const auto advance = QFontMetricsF(font).horizontalAdvance(glyph);
+        if (advance > edge * 0.90)
+            font.setPixelSize(qMax(1, qRound(font.pixelSize() * edge * 0.90 / advance)));
+        painter.setFont(font);
+        painter.setPen(Qt::white);
+        painter.drawText(image.rect(), Qt::AlignCenter | Qt::TextSingleLine, glyph);
+        painter.end();
+        if (size)
+            *size = image.size();
+        return image;
+    }
+};
+
 class MobileSidebarIconProvider final : public QQuickImageProvider
 {
 public:
@@ -185,6 +227,7 @@ int main(int argc, char** argv)
         });
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
+    engine.addImageProvider(QStringLiteral("reaction-glyphs"), new MobileReactionGlyphProvider);
     auto* sidebarIcons = new MobileSidebarIconProvider;
     engine.addImageProvider(QStringLiteral("sidebar-icons"), sidebarIcons);
     engine.setInitialProperties({
@@ -219,9 +262,20 @@ int main(int argc, char** argv)
                 return 1;
         }
         for (const auto* icon : {"paperclip.svg", "emoji.svg", "voice-microphone.svg",
-                                 "link.svg", "eye.svg", "format-bullet-list.svg", "format-numbered-list.svg"}) {
+                                 "link.svg", "eye.svg", "format-bullet-list.svg", "format-numbered-list.svg",
+                                 "message-balloon.svg"}) {
             if (!QFile::exists(QStringLiteral(":/sidebar-icons/") + QString::fromLatin1(icon)))
                 return 1;
+        }
+        MobileReactionGlyphProvider reactionGlyphs;
+        const auto checkGlyph = reactionGlyphs.requestImage(
+            QString::fromLatin1(QStringLiteral("✅").toUtf8().toHex()), nullptr, QSize(72, 72));
+        if (checkGlyph.isNull() || !checkGlyph.hasAlphaChannel()
+            || checkGlyph.pixelColor(0, 0).alpha() != 0
+            || checkGlyph.pixelColor(checkGlyph.width() - 1, checkGlyph.height() - 1).alpha() != 0
+            || !reactionGlyphs.requestImage(QStringLiteral("not-hex"), nullptr, QSize()).isNull()) {
+            qWarning("Reaction glyph smoke: transparent raster or invalid input handling failed");
+            return 1;
         }
         // Exercise the same adapter that renders live bubbles, including
         // safe image fallback and rejection of unsafe URL schemes.
@@ -374,7 +428,9 @@ int main(int argc, char** argv)
                 {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)\n![Inline](/api/v4/files/a)\nAfter")},
                 {QStringLiteral("author"), QStringLiteral("Smoke test")},
                 {QStringLiteral("timestamp"), QStringLiteral("12:00")},
+                {QStringLiteral("fullTimestamp"), QStringLiteral("04.12.2026 12:00")},
                 {QStringLiteral("threadAvailable"), true},
+                {QStringLiteral("reactionInteractive"), true},
                 {QStringLiteral("replyCount"), 3},
                 {QStringLiteral("reactions"), QVariantList{
                     QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
@@ -415,7 +471,36 @@ int main(int argc, char** argv)
                     return;
                 }
                 auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
-                if (!reactionFlow || reactionFlow->implicitHeight() <= 0) {
+                auto* footer = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageFooter"));
+                auto* thread = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageThreadButton"));
+                auto* addReaction = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageAddReactionButton"));
+                auto* stamp = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageTimestamp"));
+                auto* chip = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageReactionChip"));
+                const auto background = [](QObject* button) {
+                    return QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>();
+                };
+                if (!reactionFlow || reactionFlow->implicitHeight() <= 0 || !footer
+                    || !thread || !addReaction || !stamp || !chip || !thread->isVisible()
+                    || !addReaction->isVisible()
+                    || QQmlProperty::read(thread, QStringLiteral("icon.source")).toUrl()
+                        != QUrl(QStringLiteral("qrc:/sidebar-icons/message-balloon.svg"))
+                    || background(thread).alpha() == 0 || background(addReaction).alpha() != 0
+                    || QQmlProperty::read(thread, QStringLiteral("background.radius")).toReal()
+                        != QQmlProperty::read(chip, QStringLiteral("background.radius")).toReal()
+                    || qAbs(stamp->y() + stamp->height() - footer->height()) > 1
+                    || !QMetaObject::invokeMethod(stamp, "clicked")
+                    || !stamp->property("text").toString().contains(QStringLiteral("04.12.2026"))
+                    || !QMetaObject::invokeMethod(stamp, "clicked")
+                    || stamp->property("text").toString() != QStringLiteral("12:00")) {
+                    qWarning("Message footer smoke: shared row, chip style or timestamp failed");
+                    app.exit(1);
+                    return;
+                }
+                smokeBubble->setProperty("replyCount", 0);
+                smokeBubble->setProperty("reactions", QVariantList{});
+                if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
+                    || background(thread).alpha() != 0 || !addReaction->isVisible()) {
+                    qWarning("Message footer smoke: empty thread/reaction affordances failed");
                     app.exit(1);
                     return;
                 }

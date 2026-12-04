@@ -78,6 +78,7 @@ Item {
                     author: String(result.rowData.author || "")
                     showAuthor: true
                     timestamp: String(result.rowData.timestamp || "")
+                    fullTimestamp: String(result.rowData.fullTimestamp || "")
                     avatarSource: page.controller.avatarSource(String(result.rowData.authorId || ""),
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []

@@ -29,6 +29,7 @@ Item {
     property var emojiController: null
     property bool reactionInteractive: false
     signal reactionActivated(string name)
+    signal addReactionRequested()
     signal mediaActivated(int index)
     property bool threadAvailable: false
     property int replyCount: 0
@@ -42,6 +43,9 @@ Item {
     readonly property real sideMargin: 3
     readonly property real avatarGap: 3
     property string timestamp: ""
+    property string fullTimestamp: ""
+    property bool fullTimestampVisible: false
+    onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
     property string delivery: pending ? qsTr("Sending…") : ""
     property bool failed: false
@@ -83,17 +87,17 @@ Item {
     Rectangle {
         id: bubble
         readonly property real inset: 12
+        readonly property real bottomInset: 7
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
         y: 3
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, body.implicitWidth + 2 * inset,
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
-                                 root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
-        implicitHeight: content.implicitHeight + 2 * inset
+        implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
         radius: 14
         topLeftRadius: root.outgoing ? radius : 0
@@ -332,79 +336,152 @@ Item {
                     onClicked: root.fileActivated(modelData)
                 }
             }
-            Flow {
-                id: reactionFlow
-                objectName: "reactionFlow"
-                width: parent.width
-                visible: root.reactions.length > 0
-                spacing: 4
-                Repeater {
-                    model: root.reactions
-                    delegate: ToolButton {
-                        id: chip
-                        required property var modelData
-                        height: 32
-                        width: Math.min(implicitWidth, reactionFlow.width)
-                        padding: 5
-                        enabled: root.reactionInteractive
-                        Accessible.name: String(modelData.name) + " · " + String(modelData.count)
-                        onClicked: root.reactionActivated(String(modelData.name))
-                        background: Rectangle {
-                            radius: 12
-                            color: chip.modelData.mine ? MobileTheme.accent : MobileTheme.surface
-                        }
-                        contentItem: RowLayout {
-                            spacing: 4
-                            EmojiGlyph {
-                                Layout.preferredWidth: Math.min(88, implicitWidth)
-                                Layout.preferredHeight: 22
-                                presentation: root.emojiController
-                                    ? root.emojiController.emojiPresentation(String(chip.modelData.name), root.emojiController.emojiRevision)
-                                    : ({ name: chip.modelData.name, glyph: ":" + chip.modelData.name + ":" })
-                            }
-                            Label { text: String(chip.modelData.count); color: MobileTheme.primaryText }
-                        }
-                    }
-                }
-            }
             Item {
                 id: footerRow
-                visible: threadButton.visible || footer.visible
+                objectName: "messageFooter"
+                readonly property real chipHeight: 28
+                readonly property real chipRadius: 9
+                readonly property real gap: 4
+                readonly property bool hasActions: root.threadAvailable || root.reactions.length > 0
+                    || root.reactionInteractive
+                readonly property real actionWidth: (root.threadAvailable ? threadButton.implicitWidth
+                    + (root.reactions.length ? gap : 0) : 0)
+                    + (root.reactionInteractive ? addReactionButton.implicitWidth : 0)
+                    + root.reactions.length * 52
+                    + Math.max(0, root.reactions.length + (root.threadAvailable ? 1 : 0)
+                        + (root.reactionInteractive ? 1 : 0) - 1) * gap
+                visible: hasActions || footer.visible
                 width: parent.width
-                implicitWidth: (threadButton.visible ? threadButton.implicitWidth + 8 : 0)
-                               + footer.implicitWidth
-                implicitHeight: Math.max(threadButton.visible ? threadButton.height : 0,
+                implicitWidth: actionWidth + (footer.visible ? footer.implicitWidth + (hasActions ? 6 : 0) : 0)
+                implicitHeight: Math.max(reactionFlow.visible ? reactionFlow.implicitHeight : 0,
                                          footer.visible ? footer.implicitHeight : 0)
                 height: implicitHeight
-                ToolButton {
-                    id: threadButton
-                    visible: root.threadAvailable && root.replyCount > 0
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 36
-                    width: Math.min(parent.width, Math.max(40, implicitWidth))
-                    icon.source: "image://sidebar-icons/thread/b7ced9"
-                    icon.width: 18
-                    icon.height: 18
-                    icon.color: MobileTheme.secondaryText
-                    text: root.replyCount > 0 ? String(root.replyCount) : ""
-                    Accessible.name: root.replyCount > 0
-                        ? qsTr("Open thread (%1 replies)").arg(root.replyCount)
-                        : qsTr("Reply in thread")
-                    onClicked: root.threadRequested()
+
+                // One flow for the entire action group. Wrap only when the
+                // actual bubble is too narrow, reserving room for the timestamp.
+                Flow {
+                    id: reactionFlow
+                    objectName: "reactionFlow"
+                    visible: footerRow.hasActions
+                    width: Math.max(0, parent.width - (footer.visible ? footer.width + 6 : 0))
+                    spacing: footerRow.gap
+                    Item {
+                        visible: root.threadAvailable
+                        width: threadButton.width + (root.reactions.length ? footerRow.gap : 0)
+                        height: footerRow.chipHeight
+                        ToolButton {
+                            id: threadButton
+                            objectName: "messageThreadButton"
+                            visible: root.threadAvailable
+                            width: Math.max(footerRow.chipHeight, implicitWidth)
+                            height: footerRow.chipHeight
+                            padding: 4
+                            focusPolicy: Qt.NoFocus
+                            icon.source: "qrc:/sidebar-icons/message-balloon.svg"
+                            icon.width: 18
+                            icon.height: 18
+                            icon.color: MobileTheme.secondaryText
+                            display: AbstractButton.TextBesideIcon
+                            text: root.replyCount > 0 ? String(root.replyCount) : ""
+                            font.pixelSize: 13
+                            palette.buttonText: MobileTheme.primaryText
+                            Accessible.name: root.replyCount > 0
+                                ? qsTr("Open thread (%1 replies)").arg(root.replyCount)
+                                : qsTr("Reply in thread")
+                            background: Rectangle {
+                                radius: footerRow.chipRadius
+                                color: root.replyCount > 0 || threadButton.down ? MobileTheme.surface : "transparent"
+                            }
+                            onClicked: root.threadRequested()
+                        }
+                    }
+                    Repeater {
+                        model: root.reactions
+                        delegate: ToolButton {
+                            id: chip
+                            required property var modelData
+                            objectName: "messageReactionChip"
+                            height: footerRow.chipHeight
+                            width: Math.min(implicitWidth, reactionFlow.width)
+                            padding: 4
+                            focusPolicy: Qt.NoFocus
+                            enabled: root.reactionInteractive
+                            Accessible.name: String(modelData.name) + " · " + String(modelData.count)
+                            onClicked: root.reactionActivated(String(modelData.name))
+                            background: Rectangle {
+                                radius: footerRow.chipRadius
+                                color: chip.modelData.mine ? MobileTheme.accent : MobileTheme.surface
+                            }
+                            contentItem: RowLayout {
+                                spacing: 3
+                                EmojiGlyph {
+                                    Layout.preferredWidth: Math.min(64, implicitWidth)
+                                    Layout.preferredHeight: 20
+                                    glyphExtent: 20
+                                    rasterizeUnicode: true
+                                    presentation: root.emojiController
+                                        ? root.emojiController.emojiPresentation(String(chip.modelData.name),
+                                            root.emojiController.emojiRevision)
+                                        : ({ name: chip.modelData.name, glyph: ":" + chip.modelData.name + ":" })
+                                }
+                                Label {
+                                    text: String(chip.modelData.count)
+                                    font.pixelSize: 13
+                                    color: MobileTheme.primaryText
+                                }
+                            }
+                        }
+                    }
+                    ToolButton {
+                        id: addReactionButton
+                        objectName: "messageAddReactionButton"
+                        visible: root.reactionInteractive
+                        width: footerRow.chipHeight
+                        height: footerRow.chipHeight
+                        padding: 4
+                        focusPolicy: Qt.NoFocus
+                        icon.source: "qrc:/sidebar-icons/emoji.svg"
+                        icon.width: 20
+                        icon.height: 20
+                        icon.color: MobileTheme.secondaryText
+                        Accessible.name: qsTr("Add reaction")
+                        background: Rectangle {
+                            radius: footerRow.chipRadius
+                            color: addReactionButton.down ? MobileTheme.surface : "transparent"
+                        }
+                        onClicked: root.addReactionRequested()
+                    }
                 }
-                Text {
+                ToolButton {
                     id: footer
+                    objectName: "messageTimestamp"
                     visible: root.timestamp.length > 0 || root.delivery.length > 0
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth,
-                                    Math.max(0, parent.width - (threadButton.visible ? threadButton.width + 8 : 0)))
-                    text: root.timestamp + (root.delivery.length > 0 ? " · " + root.delivery : "")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
+                    anchors.bottom: parent.bottom
+                    width: Math.min(implicitWidth, Math.max(0, parent.width -
+                        (footerRow.hasActions ? Math.min(parent.width * 0.6,
+                            (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
+                            + (root.reactionInteractive ? addReactionButton.width : 0)
+                            + (root.reactions.length ? 40 : 0)) + 6 : 0)))
+                    height: implicitHeight
+                    padding: 0
+                    focusPolicy: Qt.NoFocus
+                    enabled: root.fullTimestamp.length > 0
+                    text: (root.fullTimestampVisible && root.fullTimestamp.length ? root.fullTimestamp : root.timestamp)
+                        + (root.delivery.length > 0 ? " · " + root.delivery : "")
+                    Accessible.name: root.fullTimestamp.length ? root.fullTimestamp : text
                     font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
-                    color: MobileTheme.secondaryText
+                    background: Rectangle { color: "transparent" }
+                    contentItem: Text {
+                        text: footer.text
+                        textFormat: Text.PlainText
+                        font: footer.font
+                        color: MobileTheme.secondaryText
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignBottom
+                        wrapMode: Text.Wrap
+                    }
+                    onClicked: root.fullTimestampVisible = !root.fullTimestampVisible
                 }
             }
             Button {

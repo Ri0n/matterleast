@@ -13,6 +13,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/post/PostForwardPolicy.h"
 #include "chat-area/post/PostStructuredProjection.h"
+#include "chat-area/post/PostTimestampPresentation.h"
 
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendPost.h"
@@ -497,6 +498,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
             {QStringLiteral("forwarded"), forwarded},
             {QStringLiteral("reactions"), reactions},
+            {QStringLiteral("reactionAvailable"), !post->isDeleted && !post->hidden},
             {QStringLiteral("structured"), post->isDeleted || post->hidden || post->poll ? QVariantList{}
                 : structuredPostCards(post->props.toObject())},
             {QStringLiteral("poll"), !post->isDeleted && !post->hidden && post->poll
@@ -508,6 +510,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
             {QStringLiteral("outgoing"), post->isOwnPost()},
             {QStringLiteral("timestamp"), post->getCreationTime().toLocalTime().toString(QStringLiteral("HH:mm"))},
+            {QStringLiteral("fullTimestamp"), PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post->create_at))},
 
             {QStringLiteral("edited"), post->edit_at != 0}};
 }
@@ -532,6 +535,8 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     result.insert(QStringLiteral("failed"), failed);
     result.insert(QStringLiteral("threadAvailable"),
                   _source->isAuthoritativeRow(index) && result.value(QStringLiteral("threadAvailable")).toBool());
+    result.insert(QStringLiteral("reactionAvailable"),
+                  _source->isAuthoritativeRow(index) && result.value(QStringLiteral("reactionAvailable")).toBool());
     return result;
 }
 

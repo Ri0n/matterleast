@@ -78,7 +78,10 @@ QVariantMap quickEmojiPresentation(const Emoji& emoji)
             : path.startsWith(QLatin1String("qrc:/")) ? QUrl(path) : QUrl::fromLocalFile(path);
     return {{QStringLiteral("name"), emoji.name},
             {QStringLiteral("glyph"), path.isEmpty() ? emoji.unicodeString : QString()},
-            {QStringLiteral("image"), image}};
+            {QStringLiteral("image"), image},
+            {QStringLiteral("raster"), path.isEmpty() && !emoji.unicodeString.isEmpty()
+                ? QUrl(QStringLiteral("image://reaction-glyphs/")
+                    + QString::fromLatin1(emoji.unicodeString.toUtf8().toHex())) : QUrl()}};
 }
 }
 

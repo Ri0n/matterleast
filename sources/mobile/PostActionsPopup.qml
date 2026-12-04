@@ -10,6 +10,7 @@ Popup {
     property var details: ({})
     property string conversation: ""
     property string mode: "actions"
+    property bool directReaction: false
     property bool submitting: false
     property string error: ""
     property var forwardState: ({})
@@ -61,14 +62,15 @@ Popup {
         return controller.accountId + "/" + controller.channelId + "/" + controller.rootId
     }
     function sameConversation() { return currentConversation() === conversation }
-    function openFor(postId) {
+    function openFor(postId, initialMode) {
         let info = controller.postActionDetails(postId)
-        if (info.context === undefined)
+        if (info.context === undefined || (initialMode === "react" && info.online !== true))
             return
         key = postId
         details = info
         conversation = currentConversation()
-        mode = "actions"
+        directReaction = initialMode === "react"
+        mode = directReaction ? "react" : "actions"
         submitting = false
         error = ""
         open()
@@ -349,7 +351,12 @@ Popup {
                 active: popup.opened && visible
                 controller: popup.controller
                 onPicked: function(name) { popup.invoke("react", name) }
-                onCancelled: popup.mode = "actions"
+                onCancelled: {
+                    if (popup.directReaction)
+                        popup.close()
+                    else
+                        popup.mode = "actions"
+                }
             }
             Column {
                 width: parent.width

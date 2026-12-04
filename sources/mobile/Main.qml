@@ -1246,8 +1246,9 @@ ApplicationWindow {
                         }
                         reactions: rowData.reactions || []
                         emojiController: window.controller
-                        reactionInteractive: window.controller.canSend
+                        reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
                         onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                        onAddReactionRequested: postActions.openFor(rowKey, "react")
                         onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
@@ -1259,6 +1260,8 @@ ApplicationWindow {
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
                         timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
+                        fullTimestamp: rowData.fullTimestamp ? rowData.fullTimestamp
+                            + (rowData.edited ? " · " + qsTr("edited") : "") : ""
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
