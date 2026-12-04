@@ -1,6 +1,6 @@
 #include <QtTest>
 
-#include "channel-tree-dialogs/UserGroupEditorPolicy.h"
+#include "application/UserGroupEditorPolicy.h"
 
 using namespace Mattermost;
 

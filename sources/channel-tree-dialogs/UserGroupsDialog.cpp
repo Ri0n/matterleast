@@ -1,34 +1,24 @@
 #include "UserGroupsDialog.h"
 
-#include <algorithm>
-
 #include <QDialogButtonBox>
 #include <QFont>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPointer>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
 #include "UserGroupEditorDialog.h"
-#include "backend/Backend.h"
+#include "backend/Account.h"
 
 namespace Mattermost {
-namespace {
 
-constexpr int SearchDelayMs = 250;
-constexpr int GroupSearchLimit = 100;
-
-} // namespace
-
-UserGroupsDialog::UserGroupsDialog(Backend& sourceBackend, QWidget* parent)
+UserGroupsDialog::UserGroupsDialog(Account& account, QWidget* parent)
     : QDialog(parent)
-    , backend(sourceBackend)
-    , groupService(MentionGroupService::instance(sourceBackend))
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("User groups"));
@@ -47,7 +37,7 @@ UserGroupsDialog::UserGroupsDialog(Backend& sourceBackend, QWidget* parent)
     }
     title->setFont(titleFont);
 
-    auto* createButton = new QPushButton(tr("Create group"), this);
+    createButton = new QPushButton(tr("Create group"), this);
     header->addWidget(title);
     header->addStretch(1);
     header->addWidget(createButton);
@@ -57,6 +47,10 @@ UserGroupsDialog::UserGroupsDialog(Backend& sourceBackend, QWidget* parent)
     searchEdit->setPlaceholderText(tr("Search groups"));
     searchEdit->setClearButtonEnabled(true);
     layout->addWidget(searchEdit);
+    statusLabel = new QLabel(this);
+    statusLabel->setTextFormat(Qt::PlainText);
+    statusLabel->setWordWrap(true);
+    layout->addWidget(statusLabel);
 
     table = new QTableWidget(this);
     table->setColumnCount(3);
@@ -78,140 +72,76 @@ UserGroupsDialog::UserGroupsDialog(Backend& sourceBackend, QWidget* parent)
     openButton->setEnabled(false);
     layout->addWidget(buttons);
 
-    searchTimer.setSingleShot(true);
-    searchTimer.setInterval(SearchDelayMs);
-
-    connect(&searchTimer, &QTimer::timeout,
-            this, &UserGroupsDialog::reload);
-    connect(searchEdit, &QLineEdit::textChanged,
-            this, &UserGroupsDialog::scheduleSearch);
-    connect(createButton, &QPushButton::clicked,
-            this, &UserGroupsDialog::createGroup);
-    connect(openButton, &QPushButton::clicked,
-            this, &UserGroupsDialog::openSelectedGroup);
-    connect(buttons, &QDialogButtonBox::rejected,
-            this, &QDialog::reject);
-    connect(table, &QTableWidget::cellDoubleClicked,
-            this, [this](int row, int) { openGroup(row); });
-    connect(table, &QTableWidget::itemSelectionChanged, this, [this] {
-        const int row = table->currentRow();
-        const bool valid = row >= 0 && row < visibleGroups.size();
-        openButton->setEnabled(valid);
-        if (valid) {
-            const MentionGroup& selected = visibleGroups.at(row);
-            openButton->setText(
-                selected.isCustom() && !selected.isArchived()
-                    ? tr("Edit") : tr("View"));
-        }
+    connect(searchEdit, &QLineEdit::textChanged, &model, &UserGroupsModel::searchGroups);
+    connect(createButton, &QPushButton::clicked, this, [this] {
+        if (model.createGroup())
+            openEditor();
     });
-
-    reload();
+    connect(openButton, &QPushButton::clicked, this, &UserGroupsDialog::openSelectedGroup);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(table, &QTableWidget::cellDoubleClicked, this, [this](int, int) { openSelectedGroup(); });
+    connect(table, &QTableWidget::itemSelectionChanged, this, &UserGroupsDialog::updateSelection);
+    connect(&model, &UserGroupsModel::changed, this, &UserGroupsDialog::refresh);
+    model.open(account);
 }
 
-void UserGroupsDialog::scheduleSearch(const QString& text)
+void UserGroupsDialog::refresh()
 {
-    searchTimer.stop();
-    query = text.trimmed();
-    ++generation;
-    searchTimer.start();
-}
-
-void UserGroupsDialog::reload()
-{
-    const QString requestedQuery = query;
-    const int requestedGeneration = generation;
-    QPointer<UserGroupsDialog> guard(this);
-
-    groupService.searchGroups(
-        requestedQuery, GroupSearchLimit,
-        [guard, requestedQuery, requestedGeneration](
-            QVector<MentionGroup> groups) mutable {
-            if (!guard
-                || requestedGeneration != guard->generation
-                || requestedQuery != guard->query) {
-                return;
-            }
-            guard->showGroups(std::move(groups));
-        });
-}
-
-void UserGroupsDialog::showGroups(QVector<MentionGroup> groups)
-{
-    std::sort(groups.begin(), groups.end(),
-              [](const MentionGroup& lhs, const MentionGroup& rhs) {
-        const QString left = lhs.displayName.isEmpty()
-            ? lhs.name : lhs.displayName;
-        const QString right = rhs.displayName.isEmpty()
-            ? rhs.name : rhs.displayName;
-        return left.compare(right, Qt::CaseInsensitive) < 0;
-    });
-
-    visibleGroups = std::move(groups);
+    if (model.editing())
+        return;
+    const auto* selected = table->item(table->currentRow(), 0);
+    const auto selectedId = selected ? selected->data(Qt::UserRole).toString() : QString();
+    const auto rows = model.groups();
+    const QSignalBlocker block(table);
     table->clearContents();
-    table->setRowCount(visibleGroups.size());
-
-    for (int row = 0; row < visibleGroups.size(); ++row) {
-        const MentionGroup& group = visibleGroups.at(row);
-        QString display = group.displayName.isEmpty()
-            ? group.name : group.displayName;
-        if (group.isArchived()) {
-            display += tr(" (archived)");
-        }
-
-        auto* displayItem = new QTableWidgetItem(display);
-        displayItem->setData(Qt::UserRole, group.id);
-        if (!group.isCustom()) {
-            displayItem->setToolTip(
-                tr("Directory-backed group; details are read-only"));
-        }
-
-        table->setItem(row, 0, displayItem);
-        table->setItem(
-            row, 1,
-            new QTableWidgetItem(
-                group.name.isEmpty()
-                    ? QString()
-                    : QStringLiteral("@") + group.name));
-        table->setItem(
-            row, 2,
-            new QTableWidgetItem(QString::number(group.memberCount)));
+    table->setRowCount(rows.size());
+    int selectedRow = -1;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto row = rows.at(i).toMap();
+        const auto id = row.value("id").toString();
+        QString label = row.value("label").toString();
+        if (row.value("archived").toBool())
+            label += tr(" (archived)");
+        auto* item = new QTableWidgetItem(label);
+        item->setData(Qt::UserRole, id);
+        item->setData(Qt::UserRole + 1, row.value("editable"));
+        if (!row.value("editable").toBool())
+            item->setToolTip(tr("Read-only group"));
+        table->setItem(i, 0, item);
+        table->setItem(i, 1, new QTableWidgetItem(QStringLiteral("@") + row.value("name").toString()));
+        table->setItem(i, 2, new QTableWidgetItem(row.value("count").toString()));
+        if (id == selectedId)
+            selectedRow = i;
     }
+    if (!rows.isEmpty())
+        table->selectRow(selectedRow < 0 ? 0 : selectedRow);
+    searchEdit->setEnabled(model.active());
+    createButton->setEnabled(model.active() && !model.saving());
+    statusLabel->setText(!model.error().isEmpty() ? model.error()
+        : model.busy() ? tr("Loading…") : !model.active() ? tr("Server is disconnected.") : QString());
+    statusLabel->setVisible(!statusLabel->text().isEmpty());
+    updateSelection();
+}
 
-    if (!visibleGroups.isEmpty()) {
-        table->selectRow(0);
-    } else {
-        openButton->setEnabled(false);
-    }
+void UserGroupsDialog::updateSelection()
+{
+    const auto* item = table->item(table->currentRow(), 0);
+    openButton->setEnabled(item && model.active() && !model.busy() && !model.editing());
+    openButton->setText(item && item->data(Qt::UserRole + 1).toBool() ? tr("Edit") : tr("View"));
 }
 
 void UserGroupsDialog::openSelectedGroup()
 {
-    openGroup(table->currentRow());
+    const auto* item = table->item(table->currentRow(), 0);
+    if (item && model.openGroup(item->data(Qt::UserRole).toString()))
+        openEditor();
 }
 
-void UserGroupsDialog::openGroup(int row)
+void UserGroupsDialog::openEditor()
 {
-    if (row < 0 || row >= visibleGroups.size()) {
-        return;
-    }
-
-    auto* editor = new UserGroupEditorDialog(
-        backend, visibleGroups.at(row), this);
-    connect(editor, &QDialog::accepted, this, [this] {
-        ++generation;
-        reload();
-    });
-    editor->show();
-}
-
-void UserGroupsDialog::createGroup()
-{
-    auto* editor = new UserGroupEditorDialog(
-        backend, std::nullopt, this);
-    connect(editor, &QDialog::accepted, this, [this] {
-        ++generation;
-        reload();
-    });
+    auto* editor = new UserGroupEditorDialog(model, this);
+    editor->setWindowModality(Qt::WindowModal);
+    connect(editor, &QDialog::finished, this, [this] { model.back(); });
     editor->show();
 }
 

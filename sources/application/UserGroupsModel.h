@@ -13,9 +13,10 @@ namespace Mattermost {
 class Account;
 class Backend;
 
-// A popup-local editing session. The shared services own HTTP, caching,
-// validation and confirmed membership transactions.
-class MobileUserGroups final : public QObject
+// Frontend-independent, account-scoped group directory and staged editor.
+// The view owns this model; services own transport and authoritative caches.
+// No dependency on Widgets, Quick or QtQml.
+class UserGroupsModel final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ active NOTIFY changed)
@@ -31,7 +32,7 @@ class MobileUserGroups final : public QObject
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
-    explicit MobileUserGroups(QObject* parent = nullptr);
+    explicit UserGroupsModel(QObject* parent = nullptr);
     bool active() const;
     bool editing() const { return _editing; }
     bool newGroup() const { return _editing && _group.id.isEmpty(); }
@@ -57,6 +58,7 @@ public:
     Q_INVOKABLE void save(const QString& name, const QString& mention);
 signals:
     void changed();
+    void saved();
 private:
     void fetchGroups();
     void fetchUsers();

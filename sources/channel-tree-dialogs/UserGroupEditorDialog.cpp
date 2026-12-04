@@ -1,7 +1,5 @@
 #include "UserGroupEditorDialog.h"
 
-#include <algorithm>
-
 #include <QDialogButtonBox>
 #include <QFont>
 #include <QFormLayout>
@@ -10,83 +8,32 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
-#include <QPointer>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
-#include "UserGroupEditorPolicy.h"
-#include "backend/Backend.h"
-#include "backend/Storage.h"
-#include "backend/UserProfileService.h"
-#include "backend/types/BackendUser.h"
+#include "application/UserGroupsModel.h"
 
 namespace Mattermost {
-namespace {
 
-constexpr int UserSearchDelayMs = 250;
-constexpr int MinimumUserSearchLength = 2;
-constexpr int UserSearchLimit = 50;
-
-} // namespace
-
-UserGroupEditorDialog::UserGroupEditorDialog(
-    Backend& sourceBackend,
-    std::optional<MentionGroup> sourceGroup,
-    QWidget* parent)
-    : QDialog(parent)
-    , backend(sourceBackend)
-    , groupService(MentionGroupService::instance(sourceBackend))
-    , group(std::move(sourceGroup))
+UserGroupEditorDialog::UserGroupEditorDialog(UserGroupsModel& source, QWidget* parent)
+    : QDialog(parent), model(source)
 {
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowTitle(group ? tr("Edit user group") : tr("Create user group"));
+    setWindowTitle(model.newGroup() ? tr("Create user group") : tr("Edit user group"));
     resize(560, 620);
-
     buildUi();
-
-    searchTimer.setSingleShot(true);
-    searchTimer.setInterval(UserSearchDelayMs);
-    connect(&searchTimer, &QTimer::timeout,
-            this, &UserGroupEditorDialog::performUserSearch);
-
-    if (group) {
-        displayNameEdit->setText(group->displayName);
-        mentionEdit->setText(QStringLiteral("@") + group->name);
-        loadMembers();
-    } else {
-        rebuildMembers();
+    if (!model.newGroup()) {
+        const auto group = model.group();
+        displayNameEdit->setText(group.value("label").toString());
+        mentionEdit->setText(QStringLiteral("@") + group.value("name").toString());
+        mentionEditedManually = true;
     }
-
-    const bool canEdit = editable();
-    displayNameEdit->setReadOnly(!canEdit);
-    mentionEdit->setReadOnly(!canEdit);
-    userSearchEdit->setEnabled(canEdit && (!group || membersLoaded));
-    userSearchResults->setEnabled(canEdit && (!group || membersLoaded));
-    addPersonButton->setEnabled(false);
-    removeMemberButton->setEnabled(false);
-    saveButton->setVisible(canEdit);
-    saveButton->setEnabled(canEdit && (!group || membersLoaded));
-    if (!canEdit) {
-        if (auto* buttonBox = findChild<QDialogButtonBox*>()) {
-            if (QPushButton* closeButton =
-                    buttonBox->button(QDialogButtonBox::Cancel)) {
-                closeButton->setText(tr("Close"));
-            }
-        }
-    }
-
-    if (!canEdit) {
-        auto* note = new QLabel(
-            tr("This group is managed by the server directory and is read-only here."),
-            this);
-        note->setWordWrap(true);
-        if (auto* layout = qobject_cast<QVBoxLayout*>(this->layout())) {
-            layout->insertWidget(1, note);
-        }
-    }
+    connect(&model, &UserGroupsModel::changed, this, &UserGroupEditorDialog::refresh);
+    connect(&model, &UserGroupsModel::saved, this, &QDialog::accept);
+    refresh();
 }
 
 void UserGroupEditorDialog::buildUi()
@@ -107,8 +54,8 @@ void UserGroupEditorDialog::buildUi()
 
     connect(displayNameEdit, &QLineEdit::textChanged, this,
             [this](const QString& text) {
-        if (!group && !mentionEditedManually) {
-            const QString suggested = suggestedGroupMention(text);
+        if (model.newGroup() && !mentionEditedManually) {
+            const QString suggested = model.suggestMention(text);
             mentionEdit->setText(
                 suggested.isEmpty() ? QString() : QStringLiteral("@") + suggested);
         }
@@ -142,10 +89,7 @@ void UserGroupEditorDialog::buildUi()
     layout->addWidget(removeMemberButton, 0, Qt::AlignRight);
     connect(removeMemberButton, &QPushButton::clicked,
             this, &UserGroupEditorDialog::removeSelectedMember);
-    connect(memberTable, &QTableWidget::itemSelectionChanged, this, [this] {
-        removeMemberButton->setEnabled(
-            editable() && memberTable->currentRow() >= 0);
-    });
+    connect(memberTable, &QTableWidget::itemSelectionChanged, this, &UserGroupEditorDialog::updateSelection);
 
     auto* addLabel = new QLabel(tr("Add people"), this);
     QFont addFont = addLabel->font();
@@ -167,305 +111,116 @@ void UserGroupEditorDialog::buildUi()
     addPersonButton->hide();
     layout->addWidget(addPersonButton, 0, Qt::AlignRight);
 
-    const auto addSelectedSearchUser = [this] {
-        QListWidgetItem* item = userSearchResults->currentItem();
-        if (!item || !editable()) {
-            return;
-        }
-        const QString userId = item->data(Qt::UserRole).toString();
-        if (BackendUser* user = backend.getStorage().getUserById(userId)) {
-            addUser(*user);
-        }
-    };
+    connect(userSearchEdit, &QLineEdit::textChanged, &model, &UserGroupsModel::searchUsers);
+    connect(userSearchResults, &QListWidget::itemSelectionChanged, this, &UserGroupEditorDialog::updateSelection);
+    connect(userSearchResults, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { addSelectedPerson(); });
+    connect(addPersonButton, &QPushButton::clicked, this, &UserGroupEditorDialog::addSelectedPerson);
 
-    connect(userSearchEdit, &QLineEdit::textChanged,
-            this, &UserGroupEditorDialog::scheduleUserSearch);
-    connect(userSearchResults, &QListWidget::itemSelectionChanged, this, [this] {
-        addPersonButton->setEnabled(
-            editable() && userSearchResults->currentItem());
-    });
-    connect(userSearchResults, &QListWidget::itemDoubleClicked,
-            this, [addSelectedSearchUser](QListWidgetItem*) {
-        addSelectedSearchUser();
-    });
-    connect(addPersonButton, &QPushButton::clicked,
-            this, addSelectedSearchUser);
+    statusLabel = new QLabel(this);
+    statusLabel->setTextFormat(Qt::PlainText);
+    statusLabel->setWordWrap(true);
+    layout->addWidget(statusLabel);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
-    saveButton = buttons->addButton(
-        group ? tr("Save") : tr("Create group"),
+    closeButton = buttons->button(QDialogButtonBox::Cancel);
+    retryButton = buttons->addButton(tr("Retry members"), QDialogButtonBox::ActionRole);
+    saveButton = buttons->addButton(model.newGroup() ? tr("Create group") : tr("Save"),
         QDialogButtonBox::AcceptRole);
-    if (!group) {
-        buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
-    }
     layout->addWidget(buttons);
-
-    connect(saveButton, &QPushButton::clicked,
-            this, &UserGroupEditorDialog::save);
-    connect(buttons, &QDialogButtonBox::rejected,
-            this, &QDialog::reject);
-}
-
-bool UserGroupEditorDialog::editable() const
-{
-    return !group || (group->isCustom() && !group->isArchived());
-}
-
-void UserGroupEditorDialog::loadMembers()
-{
-    if (!group) {
-        return;
-    }
-
-    memberCountLabel->setText(tr("Loading…"));
-    const QString groupId = group->id;
-    QPointer<UserGroupEditorDialog> guard(this);
-    groupService.retrieveMembers(
-        groupId,
-        [guard](QVector<MentionGroupMember> loaded) mutable {
-            if (!guard) {
-                return;
-            }
-
-            guard->members.clear();
-            guard->initialMemberIds.clear();
-            for (MentionGroupMember& member : loaded) {
-                if (member.id.isEmpty()) {
-                    continue;
-                }
-                guard->initialMemberIds.insert(member.id);
-                guard->members.insert(member.id, std::move(member));
-            }
-            guard->membersLoaded = true;
-            guard->rebuildMembers();
-            guard->userSearchEdit->setEnabled(guard->editable());
-            guard->userSearchResults->setEnabled(guard->editable());
-            guard->saveButton->setEnabled(guard->editable());
-        }, [guard](const QString& error) {
-            if (!guard)
-                return;
-            guard->memberCountLabel->setText(tr("Could not load group members: %1").arg(error));
-            guard->saveButton->setEnabled(false);
-        });
-}
-
-void UserGroupEditorDialog::rebuildMembers()
-{
-    memberTable->setRowCount(0);
-
-    QVector<MentionGroupMember> ordered;
-    ordered.reserve(members.size());
-    for (auto it = members.cbegin(); it != members.cend(); ++it) {
-        ordered.push_back(it.value());
-    }
-    std::sort(ordered.begin(), ordered.end(),
-              [](const MentionGroupMember& lhs, const MentionGroupMember& rhs) {
-        const QString left =
-            lhs.displayName.isEmpty() ? lhs.username : lhs.displayName;
-        const QString right =
-            rhs.displayName.isEmpty() ? rhs.username : rhs.displayName;
-        return left.compare(right, Qt::CaseInsensitive) < 0;
+    connect(retryButton, &QPushButton::clicked, &model, &UserGroupsModel::loadMembers);
+    connect(saveButton, &QPushButton::clicked, this, [this] {
+        model.save(displayNameEdit->text(), mentionEdit->text());
     });
-
-    for (const MentionGroupMember& member : ordered) {
-        const int row = memberTable->rowCount();
-        memberTable->insertRow(row);
-
-        auto* nameItem = new QTableWidgetItem(
-            member.displayName.isEmpty() ? member.username : member.displayName);
-        nameItem->setData(Qt::UserRole, member.id);
-        memberTable->setItem(row, 0, nameItem);
-        memberTable->setItem(
-            row, 1,
-            new QTableWidgetItem(member.username.isEmpty()
-                ? QString() : QStringLiteral("@") + member.username));
-    }
-
-    memberCountLabel->setText(tr("%n member(s)", nullptr, members.size()));
-    removeMemberButton->setEnabled(
-        editable() && memberTable->currentRow() >= 0);
+    connect(buttons, &QDialogButtonBox::rejected, this, &UserGroupEditorDialog::reject);
 }
 
-void UserGroupEditorDialog::scheduleUserSearch(const QString& text)
+void UserGroupEditorDialog::refresh()
 {
-    searchTimer.stop();
-    searchTerm = text.trimmed();
-    ++searchGeneration;
+    if (!model.active()) {
+        reject();
+        return;
+    }
+    // A successful save returns the model to its directory before emitting saved().
+    if (!model.editing())
+        return;
+
+    const bool editable = model.canEdit() && !model.busy();
+    const auto group = model.group();
+    const bool writableGroup = model.newGroup() || group.value("editable").toBool();
+    displayNameEdit->setReadOnly(!editable);
+    mentionEdit->setReadOnly(!editable);
+    userSearchEdit->setEnabled(editable);
+    userSearchResults->setEnabled(editable);
+    saveButton->setVisible(writableGroup);
+    saveButton->setEnabled(editable);
+    closeButton->setEnabled(!model.saving());
+    closeButton->setText(writableGroup ? tr("Cancel") : tr("Close"));
+    retryButton->setVisible(!model.newGroup() && !model.membersReady());
+    retryButton->setEnabled(!model.busy());
+    statusLabel->setText(!model.error().isEmpty() ? model.error()
+        : !writableGroup ? tr("Directory-backed or archived groups are read-only.") : QString());
+    statusLabel->setVisible(!statusLabel->text().isEmpty());
+
+    const QSignalBlocker membersBlock(memberTable), candidatesBlock(userSearchResults);
+    const auto* selected = memberTable->item(memberTable->currentRow(), 0);
+    const auto selectedId = selected ? selected->data(Qt::UserRole).toString() : QString();
+    const auto* candidate = userSearchResults->currentItem();
+    const auto candidateId = candidate ? candidate->data(Qt::UserRole).toString() : QString();
+    const auto members = model.members();
+    memberTable->clearContents();
+    memberTable->setRowCount(members.size());
+    for (int i = 0; i < members.size(); ++i) {
+        const auto row = members.at(i).toMap();
+        auto* item = new QTableWidgetItem(row.value("label").toString());
+        item->setData(Qt::UserRole, row.value("id"));
+        memberTable->setItem(i, 0, item);
+        memberTable->setItem(i, 1, new QTableWidgetItem(QStringLiteral("@") + row.value("username").toString()));
+        if (row.value("id").toString() == selectedId)
+            memberTable->selectRow(i);
+    }
+    memberCountLabel->setText(!model.membersReady() && model.busy() ? tr("Loading…")
+        : tr("%n member(s)", nullptr, members.size()));
 
     userSearchResults->clear();
-    userSearchResults->hide();
-    addPersonButton->setEnabled(false);
-    addPersonButton->hide();
-
-    if (!editable() || searchTerm.size() < MinimumUserSearchLength) {
-        return;
+    for (const auto& value : model.candidates()) {
+        const auto row = value.toMap();
+        auto* item = new QListWidgetItem(row.value("label").toString() + QStringLiteral("  @")
+            + row.value("username").toString(), userSearchResults);
+        item->setData(Qt::UserRole, row.value("id"));
+        if (row.value("id").toString() == candidateId)
+            userSearchResults->setCurrentItem(item);
     }
-    searchTimer.start();
+    const bool hasCandidates = userSearchResults->count() > 0;
+    userSearchResults->setVisible(hasCandidates);
+    addPersonButton->setVisible(hasCandidates);
+    updateSelection();
 }
 
-void UserGroupEditorDialog::performUserSearch()
+void UserGroupEditorDialog::updateSelection()
 {
-    if (!editable() || searchTerm.size() < MinimumUserSearchLength) {
-        return;
-    }
-
-    UserSearchOptions options;
-    options.term = searchTerm;
-    options.limit = UserSearchLimit;
-
-    const int generation = searchGeneration;
-    QPointer<UserGroupEditorDialog> guard(this);
-    UserProfileService::instance(backend).searchUsers(
-        options,
-        [guard, generation](QVector<const BackendUser*> users) mutable {
-            if (!guard || generation != guard->searchGeneration) {
-                return;
-            }
-            guard->showUserSearchResults(users);
-        });
+    const bool editable = model.canEdit() && !model.busy();
+    removeMemberButton->setEnabled(editable && memberTable->item(memberTable->currentRow(), 0));
+    addPersonButton->setEnabled(editable && userSearchResults->currentItem());
 }
 
-void UserGroupEditorDialog::showUserSearchResults(
-    const QVector<const BackendUser*>& users)
+void UserGroupEditorDialog::addSelectedPerson()
 {
-    userSearchResults->clear();
-
-    for (const BackendUser* user : users) {
-        if (!user || user->id.isEmpty() || members.contains(user->id)) {
-            continue;
-        }
-
-        QString label = user->getDisplayName();
-        if (label.isEmpty()) {
-            label = user->username;
-        }
-        if (!user->username.isEmpty()
-            && label.compare(user->username, Qt::CaseInsensitive) != 0) {
-            label += QStringLiteral("  @") + user->username;
-        }
-
-        auto* item = new QListWidgetItem(label, userSearchResults);
-        item->setData(Qt::UserRole, user->id);
-    }
-
-    const bool hasResults = userSearchResults->count() > 0;
-    userSearchResults->setVisible(hasResults);
-    addPersonButton->setVisible(hasResults);
-    addPersonButton->setEnabled(
-        hasResults && userSearchResults->currentItem());
-}
-
-void UserGroupEditorDialog::addUser(const BackendUser& user)
-{
-    if (user.id.isEmpty() || members.contains(user.id)) {
-        return;
-    }
-
-    MentionGroupMember member;
-    member.id = user.id;
-    member.username = user.username;
-    member.displayName = user.getDisplayName();
-    members.insert(member.id, std::move(member));
-
-    rebuildMembers();
-    scheduleUserSearch(userSearchEdit->text());
+    const auto* item = userSearchResults->currentItem();
+    if (item)
+        model.toggleMember(item->data(Qt::UserRole).toString());
 }
 
 void UserGroupEditorDialog::removeSelectedMember()
 {
-    if (!editable()) {
-        return;
-    }
-
-    const int row = memberTable->currentRow();
-    QTableWidgetItem* item = row >= 0 ? memberTable->item(row, 0) : nullptr;
-    if (!item) {
-        return;
-    }
-
-    const QString userId = item->data(Qt::UserRole).toString();
-    if (!userId.isEmpty()) {
-        members.remove(userId);
-        rebuildMembers();
-    }
+    const auto* item = memberTable->item(memberTable->currentRow(), 0);
+    if (item)
+        model.toggleMember(item->data(Qt::UserRole).toString());
 }
 
-QString UserGroupEditorDialog::validationMessage() const
+void UserGroupEditorDialog::reject()
 {
-    return userGroupValidationMessage(validateUserGroupEditor(displayNameEdit->text(),
-        mentionEdit->text(), members.size(), !group.has_value()));
-}
-
-void UserGroupEditorDialog::save()
-{
-    if (!editable() || saving || (group && !membersLoaded)) {
-        return;
-    }
-
-    const QString error = validationMessage();
-    if (!error.isEmpty()) {
-        QMessageBox::warning(this, windowTitle(), error);
-        return;
-    }
-
-    const QString displayName = displayNameEdit->text().trimmed();
-    const QString mention = canonicalGroupMention(mentionEdit->text());
-
-    saving = true;
-    saveButton->setEnabled(false);
-
-    if (!group) {
-        QStringList userIds = members.keys();
-        groupService.createCustomGroup(
-            displayName, mention, userIds,
-            [guard = QPointer<UserGroupEditorDialog>(this)](
-                MentionGroupMutationResult result) mutable {
-                if (guard) {
-                    guard->finishMutation(result);
-                }
-            });
-        return;
-    }
-
-    saveExisting(displayName, mention);
-}
-
-void UserGroupEditorDialog::saveExisting(const QString& displayName,
-                                         const QString& mention)
-{
-    if (!group || !membersLoaded)
-        return;
-    QSet<QString> desired;
-    for (auto it = members.cbegin(); it != members.cend(); ++it)
-        desired.insert(it.key());
-    const QPointer<UserGroupEditorDialog> guard(this);
-    groupService.updateCustomGroupAndMembers(group->id, displayName, mention, initialMemberIds, desired,
-        [guard](MentionGroupMutationResult result, QSet<QString> confirmed) {
-            if (!guard)
-                return;
-            guard->initialMemberIds = std::move(confirmed);
-            guard->finishMutation(result);
-        });
-}
-
-void UserGroupEditorDialog::finishMutation(
-    const MentionGroupMutationResult& result)
-{
-    saving = false;
-    if (saveButton) {
-        saveButton->setEnabled(true);
-    }
-
-    if (!result.ok) {
-        QString message = result.errorMessage;
-        if (message.isEmpty()) {
-            message = tr("Mattermost rejected the group update.");
-        }
-        QMessageBox::warning(this, windowTitle(), message);
-        return;
-    }
-
-    QDialog::accept();
+    if (!model.saving())
+        QDialog::reject();
 }
 
 } // namespace Mattermost

@@ -228,7 +228,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager.listModel(), &QAbstractItemModel::rowsInserted, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
-    connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &MobileUserGroups::clear);
+    connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &UserGroupsModel::clear);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::historyChanged);
     connect(this, &MobileController::accountChanged, this, &MobileController::historyChanged);

@@ -1,45 +1,33 @@
 #pragma once
 
 #include <QDialog>
-#include <QTimer>
-#include <QVector>
+#include "application/UserGroupsModel.h"
 
-#include "backend/MentionGroupService.h"
-
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
 
 namespace Mattermost {
+class Account;
 
-class Backend;
-
-/**
- * Server-backed user-group browser launched from the sidebar header menu.
- * Custom groups can be created/edited; directory-backed groups remain view-only.
- */
+// Widgets presentation of the same group directory/editor model as Quick.
 class UserGroupsDialog final : public QDialog
 {
 public:
-    explicit UserGroupsDialog(Backend& backend, QWidget* parent = nullptr);
+    explicit UserGroupsDialog(Account& account, QWidget* parent = nullptr);
 
 private:
-    void scheduleSearch(const QString& text);
-    void reload();
-    void showGroups(QVector<MentionGroup> groups);
+    void refresh();
+    void updateSelection();
     void openSelectedGroup();
-    void openGroup(int row);
-    void createGroup();
+    void openEditor();
 
-    Backend& backend;
-    MentionGroupService& groupService;
+    UserGroupsModel model;
     QLineEdit* searchEdit = nullptr;
     QTableWidget* table = nullptr;
     QPushButton* openButton = nullptr;
-    QTimer searchTimer;
-    QString query;
-    int generation = 0;
-    QVector<MentionGroup> visibleGroups;
+    QPushButton* createButton = nullptr;
+    QLabel* statusLabel = nullptr;
 };
-
-} // namespace Mattermost
+}

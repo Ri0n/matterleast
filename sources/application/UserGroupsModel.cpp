@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "MobileUserGroups.h"
+#include "UserGroupsModel.h"
 
 #include <algorithm>
 #include <utility>
@@ -7,7 +7,7 @@
 #include "backend/Backend.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendUser.h"
-#include "channel-tree-dialogs/UserGroupEditorPolicy.h"
+#include "UserGroupEditorPolicy.h"
 
 namespace Mattermost {
 namespace {
@@ -25,28 +25,28 @@ QVariantMap memberRow(const MentionGroupMember& member)
 }
 }
 
-MobileUserGroups::MobileUserGroups(QObject* parent) : QObject(parent)
+UserGroupsModel::UserGroupsModel(QObject* parent) : QObject(parent)
 {
     for (auto* timer : {&_groupTimer, &_userTimer}) {
         timer->setSingleShot(true);
         timer->setInterval(250);
     }
-    connect(&_groupTimer, &QTimer::timeout, this, &MobileUserGroups::fetchGroups);
-    connect(&_userTimer, &QTimer::timeout, this, &MobileUserGroups::fetchUsers);
+    connect(&_groupTimer, &QTimer::timeout, this, &UserGroupsModel::fetchGroups);
+    connect(&_userTimer, &QTimer::timeout, this, &UserGroupsModel::fetchUsers);
 }
 
-bool MobileUserGroups::active() const
+bool UserGroupsModel::active() const
 {
     return _owner && _session && _owner->backend() == _session.data()
         && _owner->state() == AccountConnectionState::Connected && !_session->networkSession().retired();
 }
 
-bool MobileUserGroups::canEdit() const
+bool UserGroupsModel::canEdit() const
 {
     return active() && _editing && _membersReady && (newGroup() || (_group.isCustom() && !_group.isArchived()));
 }
 
-QVariantList MobileUserGroups::groups() const
+QVariantList UserGroupsModel::groups() const
 {
     QVariantList rows;
     for (const auto& group : _groups)
@@ -54,9 +54,9 @@ QVariantList MobileUserGroups::groups() const
     return rows;
 }
 
-QVariantMap MobileUserGroups::group() const { return groupRow(_group); }
+QVariantMap UserGroupsModel::group() const { return groupRow(_group); }
 
-QVariantList MobileUserGroups::members() const
+QVariantList UserGroupsModel::members() const
 {
     QVariantList rows;
     for (const auto& member : _members)
@@ -67,7 +67,7 @@ QVariantList MobileUserGroups::members() const
     return rows;
 }
 
-QVariantList MobileUserGroups::candidates() const
+QVariantList UserGroupsModel::candidates() const
 {
     QVariantList rows;
     for (const auto& candidate : _candidates)
@@ -76,7 +76,7 @@ QVariantList MobileUserGroups::candidates() const
     return rows;
 }
 
-void MobileUserGroups::clearEditor()
+void UserGroupsModel::clearEditor()
 {
     ++_userGeneration;
     _userTimer.stop();
@@ -88,7 +88,7 @@ void MobileUserGroups::clearEditor()
     _candidates.clear();
 }
 
-void MobileUserGroups::clear()
+void UserGroupsModel::clear()
 {
     ++_generation;
     _groupTimer.stop();
@@ -106,7 +106,7 @@ void MobileUserGroups::clear()
     emit changed();
 }
 
-void MobileUserGroups::open(Account& owner)
+void UserGroupsModel::open(Account& owner)
 {
     clear();
     _owner = &owner;
@@ -117,13 +117,13 @@ void MobileUserGroups::open(Account& owner)
     }
     connect(&owner, &Account::stateChanged, this, [this] { if (!active()) clear(); });
     connect(&owner, &Account::sessionChanged, this, [this](Backend*) { if (!active()) clear(); });
-    connect(&owner, &Account::retainedDataClearing, this, &MobileUserGroups::clear);
-    connect(&owner, &QObject::destroyed, this, &MobileUserGroups::clear);
-    connect(_session.data(), &QObject::destroyed, this, &MobileUserGroups::clear);
+    connect(&owner, &Account::retainedDataClearing, this, &UserGroupsModel::clear);
+    connect(&owner, &QObject::destroyed, this, &UserGroupsModel::clear);
+    connect(_session.data(), &QObject::destroyed, this, &UserGroupsModel::clear);
     searchGroups({});
 }
 
-void MobileUserGroups::searchGroups(const QString& query)
+void UserGroupsModel::searchGroups(const QString& query)
 {
     if (!active() || _editing || _saving)
         return;
@@ -136,12 +136,12 @@ void MobileUserGroups::searchGroups(const QString& query)
     emit changed();
 }
 
-void MobileUserGroups::fetchGroups()
+void UserGroupsModel::fetchGroups()
 {
     if (!active() || _editing)
         return;
     const auto generation = _generation;
-    const QPointer<MobileUserGroups> guard(this);
+    const QPointer<UserGroupsModel> guard(this);
     MentionGroupService::instance(*_session).searchGroups(_query, 100,
         [guard, generation](QVector<MentionGroup> rows) {
             if (!guard || !guard->active() || guard->_generation != generation)
@@ -162,7 +162,7 @@ void MobileUserGroups::fetchGroups()
         });
 }
 
-bool MobileUserGroups::openGroup(const QString& id)
+bool UserGroupsModel::openGroup(const QString& id)
 {
     if (!active() || busy() || _editing)
         return false;
@@ -176,7 +176,7 @@ bool MobileUserGroups::openGroup(const QString& id)
     return true;
 }
 
-bool MobileUserGroups::createGroup()
+bool UserGroupsModel::createGroup()
 {
     if (!active() || _saving || _editing)
         return false;
@@ -190,7 +190,7 @@ bool MobileUserGroups::createGroup()
     return true;
 }
 
-void MobileUserGroups::loadMembers()
+void UserGroupsModel::loadMembers()
 {
     if (!active() || !_editing || newGroup() || busy() || _membersReady)
         return;
@@ -198,7 +198,7 @@ void MobileUserGroups::loadMembers()
     _membersReady = false;
     _loading = true;
     _error.clear();
-    const QPointer<MobileUserGroups> guard(this);
+    const QPointer<UserGroupsModel> guard(this);
     emit changed();
     MentionGroupService::instance(*_session).retrieveMembers(_group.id,
         [guard, generation](QVector<MentionGroupMember> rows) {
@@ -223,7 +223,7 @@ void MobileUserGroups::loadMembers()
         });
 }
 
-void MobileUserGroups::back()
+void UserGroupsModel::back()
 {
     if (!_editing || _saving)
         return;
@@ -232,7 +232,7 @@ void MobileUserGroups::back()
     searchGroups(_query);
 }
 
-void MobileUserGroups::searchUsers(const QString& query)
+void UserGroupsModel::searchUsers(const QString& query)
 {
     if (!canEdit() || _saving)
         return;
@@ -245,7 +245,7 @@ void MobileUserGroups::searchUsers(const QString& query)
     emit changed();
 }
 
-void MobileUserGroups::fetchUsers()
+void UserGroupsModel::fetchUsers()
 {
     if (!canEdit() || _saving || _userQuery.size() < 2)
         return;
@@ -253,7 +253,7 @@ void MobileUserGroups::fetchUsers()
     options.term = _userQuery;
     options.limit = 50;
     const auto generation = _userGeneration;
-    const QPointer<MobileUserGroups> guard(this);
+    const QPointer<UserGroupsModel> guard(this);
     UserProfileService::instance(*_session).searchUsers(options,
         [guard, generation](QVector<const BackendUser*> users) {
             if (!guard || !guard->canEdit() || guard->_saving || guard->_userGeneration != generation)
@@ -266,7 +266,7 @@ void MobileUserGroups::fetchUsers()
         });
 }
 
-void MobileUserGroups::toggleMember(const QString& id)
+void UserGroupsModel::toggleMember(const QString& id)
 {
     if (!canEdit() || busy())
         return;
@@ -279,9 +279,9 @@ void MobileUserGroups::toggleMember(const QString& id)
     emit changed();
 }
 
-QString MobileUserGroups::suggestMention(const QString& name) const { return suggestedGroupMention(name); }
+QString UserGroupsModel::suggestMention(const QString& name) const { return suggestedGroupMention(name); }
 
-void MobileUserGroups::save(const QString& name, const QString& mention)
+void UserGroupsModel::save(const QString& name, const QString& mention)
 {
     if (!canEdit() || busy())
         return;
@@ -295,7 +295,7 @@ void MobileUserGroups::save(const QString& name, const QString& mention)
     _userTimer.stop();
     _saving = true;
     emit changed();
-    const QPointer<MobileUserGroups> guard(this);
+    const QPointer<UserGroupsModel> guard(this);
     auto& service = MentionGroupService::instance(*_session);
     const auto display = name.trimmed(), canonical = canonicalGroupMention(mention);
     if (newGroup()) {
@@ -318,11 +318,12 @@ void MobileUserGroups::save(const QString& name, const QString& mention)
     }
 }
 
-void MobileUserGroups::finishSave(MentionGroupMutationResult result)
+void UserGroupsModel::finishSave(MentionGroupMutationResult result)
 {
     _saving = false;
     if (result.ok) {
         back();
+        emit saved();
         return;
     }
     _error = result.errorMessage.isEmpty() ? tr("Mattermost rejected the group update.") : result.errorMessage;

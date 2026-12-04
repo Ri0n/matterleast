@@ -22,7 +22,7 @@
 #include "MobileCollectionModel.h"
 #include "MobileDirectoryModel.h"
 #include "MobileUserPicker.h"
-#include "MobileUserGroups.h"
+#include "application/UserGroupsModel.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
@@ -387,7 +387,7 @@ private:
     MobileCollectionModel _collection;
     MobileDirectoryModel _directory;
     MobileUserPicker _userPicker;
-    MobileUserGroups _userGroups;
+    UserGroupsModel _userGroups;
     SidebarTreeModel _queueModel;
     SidebarQueueSources _queueSources;
     UnreadViewFilters _unreadFilters;

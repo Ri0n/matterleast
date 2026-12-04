@@ -1195,8 +1195,10 @@ void MainWindow::createMenu()
                                  QStringLiteral(":/icons/menu-logout"));
 
     QAction* groupsAction = mainMenu->addAction(tr("User groups…"), [this] {
-        if (!backendOrNull()) return;
-        auto* dialog = new UserGroupsDialog(backendInstance(), this);
+        auto* session = backendOrNull();
+        auto* account = session ? navigationAccountForBackend(*session) : nullptr;
+        if (!account) return;
+        auto* dialog = new UserGroupsDialog(*account, this);
         dialog->show();
     });
     groupsAction->setObjectName(QStringLiteral("sidebarUserGroupsAction"));
