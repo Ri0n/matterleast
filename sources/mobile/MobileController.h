@@ -353,6 +353,7 @@ private:
     QString postActionContext() const;
     QString composerContext() const;
     void resetComposerPriority();
+    void resetComposerInteraction();
     void updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);

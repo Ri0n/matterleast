@@ -844,7 +844,7 @@ void OutgoingPostCreator::prepareAndSendPost()
                 return;
             guard->outgoingPostData->attachments = std::move(attachments);
             if (!error.isEmpty()) {
-                guard->failAttachmentUpload(guard->tr("Attachment upload failed: %1 · click Send to retry").arg(error));
+                guard->failBeforeAdmission(guard->tr("Attachment upload failed: %1 · click Send to retry").arg(error));
                 return;
             }
             guard->setSendActivityText();
@@ -887,13 +887,16 @@ void OutgoingPostCreator::sendPost()
             });
     } else {
         if (!outbox_) {
-            failSend();
+            failBeforeAdmission(tr("Message could not be queued. Draft retained."));
             return;
         }
-        const auto submitted = draftSession.submit(*outbox_, *channel, outgoingPostData->draft,
-            outgoingPostData->attachments, outgoingPostData->pendingPostId, outgoingPostData->metadata);
+        const auto* sending = outgoingPostData.get();
+        const auto submitted = draftSession.submit(*outbox_, *channel, sending->draft,
+            sending->attachments, sending->pendingPostId, sending->metadata);
+        if (!guard || outgoingPostData.get() != sending)
+            return;
         if (!submitted.accepted()) {
-            failSend(submitted.error);
+            failBeforeAdmission(submitted.error);
             return;
         }
         // The durable outbox owns upload/retry/correlation after admission.
@@ -982,7 +985,10 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	setStatusLabelText(QString());
 	updateSendButtonState();
 
-    if (wasEdit || wasRecovered) {
+    const auto remaining = draftSession.snapshot();
+    if (wasEdit || wasRecovered || !remaining.message.isEmpty()
+        || !remaining.attachmentPaths.isEmpty() || !remaining.replyToPostId.isEmpty()) {
+        // A synchronous outbox observer can have written a newer draft.
         restorePersistentDraft();
     }
 
@@ -991,15 +997,14 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	}
 }
 
-void OutgoingPostCreator::failAttachmentUpload(const QString& statusText)
+void OutgoingPostCreator::failBeforeAdmission(const QString& statusText)
 {
     if (!outgoingPostData) {
         return;
     }
 
-    // Upload failure is not an ambiguous post mutation. Return to the editable
-    // draft instead of trapping the composer in retry-only mode. This also lets
-    // the user remove a file rejected by server policy before sending again.
+    // No ambiguous post mutation or durable handoff occurred. Keep the
+    // editor usable so stale snapshots and invalid attachments can be corrected.
     const BackendPost* editingPost = outgoingPostData->postToEdit;
     outgoingPostData.reset();
     postToEdit = editingPost;

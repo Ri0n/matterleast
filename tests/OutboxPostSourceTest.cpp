@@ -260,6 +260,21 @@ private slots:
         QVERIFY(drafts.findDraft(channel.id, QStringLiteral("thread"), thread));
         QCOMPARE(thread.message, QStringLiteral("thread draft"));
         QVERIFY(outbox.cancel(id));
+
+        entry.message = QStringLiteral("send this");
+        QVERIFY(session.update(entry));
+        entry = session.snapshot();
+        const auto laterId = outbox.newPendingPostId();
+        const auto observer = connect(&outbox, &PendingPostService::postAdded, &drafts,
+            [&](const QString&, const QString&, const QString& added) {
+                if (added == laterId)
+                    drafts.updateDraft(channel.id, {}, QStringLiteral("arrived during handoff"), {});
+            });
+        QVERIFY(session.submit(outbox, channel, entry, {}, laterId).accepted());
+        disconnect(observer);
+        QCOMPARE(session.snapshot().message, QStringLiteral("arrived during handoff"));
+        QVERIFY(outbox.cancel(laterId));
+        session.discard();
         drafts.removeDraft(channel.id, QStringLiteral("thread"));
     }
 

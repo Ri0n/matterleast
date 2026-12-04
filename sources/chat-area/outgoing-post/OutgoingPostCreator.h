@@ -162,7 +162,7 @@ private:
     void schedulePersistentDraftSave();
     void savePersistentDraftNow();
     void discardPersistentDraft();
-    void failAttachmentUpload(const QString& statusText);
+    void failBeforeAdmission(const QString& statusText);
     void releaseComposerAttachmentUploads();
     void syncInlineImageAttachmentReferences(
         const QString& removedAttachmentId = QString());

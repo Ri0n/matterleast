@@ -326,3 +326,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Pending navigation consolidation in Quick removes redundant route state and reuses the account navigation request gate; [B6](android/b6-feature-parity.md). Remaining audit: forwarding and composer lifecycle, dead code and test overlap. Previous revision 30708e7a passed all CI.
 
 - Forwarding preflight consolidated in existing PostCreateService rather than introducing a new controller/model. Frontend-specific destination presentation remains local; existing rejection test extended. See [B6](android/b6-feature-parity.md); current CI pending.
+
+- Composer pre-admission recovery and draft transition cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: broader attachment/edit lifecycle review, dead-code/test-overlap audit and device acceptance.

@@ -2158,28 +2158,25 @@ void MobileController::activateRecoveredDraft(const QString& key)
     _draftSession.flush();
     if (!_draftSession.selectDraft(key, true))
         return;
-    cancelVoice();
-    if (_importThread)
-        _importThread->requestInterruption();
-    if (_autocomplete)
-        _autocomplete->clear();
-    ++_composerRevision;
-    resetComposerPriority();
-    refreshComposerQuote();
-    emit draftChanged();
+    resetComposerInteraction();
 }
 
 void MobileController::finishRecoveredDraft(const QString& context)
 {
     if (context != composerContext() || !_draftSession.recovered())
         return;
+    _draftSession.selectOrdinary();
+    resetComposerInteraction();
+}
+
+void MobileController::resetComposerInteraction()
+{
+    ++_composerRevision;
     cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
     if (_autocomplete)
         _autocomplete->clear();
-    _draftSession.selectOrdinary();
-    ++_composerRevision;
     resetComposerPriority();
     refreshComposerQuote();
     emit draftChanged();
