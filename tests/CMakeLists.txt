@@ -1276,6 +1276,10 @@ if(TARGET matterleast-widgets)
     # icons. The GUI resources are linked into the app, not matterleast-widgets.
     add_executable(channel-member-invite-test
         ChannelMemberInviteTest.cpp
+        "${CMAKE_SOURCE_DIR}/sources/mobile/MobileUserPicker.cpp"
+        "${CMAKE_SOURCE_DIR}/sources/mobile/MobileUserPicker.h"
+        "${CMAKE_SOURCE_DIR}/sources/mobile/MobileDirectoryModel.cpp"
+        "${CMAKE_SOURCE_DIR}/sources/mobile/MobileDirectoryModel.h"
         "${CMAKE_SOURCE_DIR}/resource.qrc")
     target_link_libraries(channel-member-invite-test PRIVATE
         matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)

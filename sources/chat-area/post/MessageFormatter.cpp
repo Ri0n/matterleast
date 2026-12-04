@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QPalette>
 #include <QVector>
+#include <QUrl>
 
 #include <QTextBlock>
 #include <QTextBoundaryFinder>
@@ -23,6 +24,23 @@
 
 namespace Mattermost {
 namespace MessageFormatter {
+
+QString attachmentFileIdForImageSource(const QString& source)
+{
+    const QUrl url(source);
+    const QString path = url.path();
+    const QString prefix = QStringLiteral("/api/v4/files/");
+    if (!path.startsWith(prefix)) {
+        return {};
+    }
+
+    const QString fileId = path.mid(prefix.size());
+    if (fileId.isEmpty() || fileId.contains(QLatin1Char('/'))) {
+        return {};
+    }
+    return fileId;
+}
+
 
 #if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
 static void replaceEmojis(QString& text, EmojiRegistry* registry)

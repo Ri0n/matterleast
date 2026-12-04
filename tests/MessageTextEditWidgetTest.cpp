@@ -211,6 +211,15 @@ private slots:
         QCOMPARE(editor.textCursor().selectedText(), QStringLiteral("world"));
     }
 
+    void prefixOnFirstBlankLineDoesNotSkipIt()
+    {
+        MessageTextEditWidget editor;
+        editor.setPlainText(QStringLiteral("\nnext"));
+        selectRange(editor, 0, 0);
+        editor.toggleQuote();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("> \nnext"));
+    }
+
     void markdownBlockHelpersPrefixSelectedLines()
     {
         MessageTextEditWidget editor;

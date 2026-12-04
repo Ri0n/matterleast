@@ -4,25 +4,41 @@
 #include <QQuickItem>
 #include <QTimer>
 #include <QQmlError>
+#include <QJSValue>
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlProperty>
+#include <QFile>
+#include <QQuickWindow>
+#include <memory>
 #include <QQuickImageProvider>
 #include <QPainter>
 #include <QPainterPath>
 #include <QThread>
 #include "backend/AccountManager.h"
+#include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
 #include "channel-tree/ChannelIcons.h"
+#include "channel-tree/SidebarItem.h"
+#include <functional>
+#include <QJsonArray>
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
+#include <QJsonObject>
 #include <QUrl>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
+#include "notifications/AccountNotifications.h"
 #include "MobileMarkdown.h"
 #include "MobileImageLayout.h"
 #include <QTextDocument>
+#include <QTemporaryFile>
+#include <QDir>
+#include "backend/DraftService.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
@@ -140,16 +156,30 @@ int main(int argc, char** argv)
         QObject::connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
                          &runtime.accounts(), &Mattermost::AccountManager::onNetworkChanged);
     }
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &runtime,
-        [&runtime](Qt::ApplicationState state) {
-            if (state == Qt::ApplicationActive)
-                runtime.accounts().onNetworkChanged();
-            else if (state == Qt::ApplicationSuspended || state == Qt::ApplicationInactive)
-                runtime.accounts().persistViewSessions();
-        });
+
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
+    Mattermost::AccountNotifications notifications(runtime.plugins(),
+        [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
+            return controller.notificationDestinationVisible(session, channel, root);
+        });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountConnected, &notifications,
+        [&notifications](Mattermost::Account* owner, Mattermost::Backend*) { if (owner) notifications.watch(*owner); });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::sessionRetirementRequested, &notifications,
+        [&notifications](Mattermost::Account*, Mattermost::Backend* session) { notifications.unwatch(session); });
+    QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountUnregistered, &notifications,
+        [&notifications](Mattermost::Backend* session) { notifications.unwatch(session); });
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
+        [&controller](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
+            controller.receiveNotification(title, body, target);
+        });
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::sessionCleared, &controller,
+        &Mattermost::MobileController::clearSessionNotification);
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &controller,
+        [&controller](Qt::ApplicationState state) {
+            controller.setApplicationActive(state == Qt::ApplicationActive);
+        });
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
     auto* sidebarIcons = new MobileSidebarIconProvider;
@@ -185,6 +215,11 @@ int main(int argc, char** argv)
                                              nullptr, QSize(72, 72)).isNull())
                 return 1;
         }
+        for (const auto* icon : {"paperclip.svg", "emoji.svg", "voice-microphone.svg",
+                                 "link.svg", "eye.svg", "format-bullet-list.svg", "format-numbered-list.svg"}) {
+            if (!QFile::exists(QStringLiteral(":/sidebar-icons/") + QString::fromLatin1(icon)))
+                return 1;
+        }
         // Exercise the same adapter that renders live bubbles, including
         // safe image fallback and rejection of unsafe URL schemes.
         Mattermost::MobileMarkdown markdown;
@@ -200,11 +235,36 @@ int main(int argc, char** argv)
             return 1;
         Mattermost::MobileImageLayout imageLayout;
         const QVariantList media {
-            QVariantMap{{"width", 800}, {"height", 600}},
-            QVariantMap{{"width", 600}, {"height", 800}},
-            QVariantMap{{"video", true}},
-            QVariantMap{{"width", 1}, {"height", 1000}}
+            QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
+            QVariantMap{{"id", "b"}, {"name", "Portrait"}, {"width", 600}, {"height", 800}, {"video", false}},
+            QVariantMap{{"id", "c"}, {"name", "Video"}, {"video", true}},
+            QVariantMap{{"id", "d"}, {"name", "Panorama"}, {"width", 1}, {"height", 1000}, {"video", false}}
         };
+        const auto inlineProjection = markdown.project(QStringLiteral(
+            "Before **bold**\n![One](/api/v4/files/a)\nBetween\n"
+            "![Again](/api/v4/files/a)\n![Unknown](/api/v4/files/unknown)\n"
+            "![Video](/api/v4/files/c)\n![Local](file:///private.png)\n"
+            "`![Code](/api/v4/files/b)`\nAfter"), media, app.font(), QColor(Qt::white), QColor(Qt::cyan));
+        const auto parts = inlineProjection.value("parts").toList();
+        QString combined;
+        int inlineCount = 0;
+        for (const auto& value : parts) {
+            const auto part = value.toMap();
+            if (part.value("mediaIndex").toInt() >= 0) {
+                if (part.value("mediaIndex").toInt() != 0) return 1;
+                ++inlineCount;
+            } else {
+                const auto fragment = part.value("html").toString();
+                if (fragment.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) return 1;
+                rendered.setHtml(fragment);
+                combined += rendered.toPlainText();
+            }
+        }
+        if (inlineCount != 2 || !combined.contains(QStringLiteral("Before bold"))
+            || !combined.contains(QStringLiteral("Between")) || !combined.contains(QStringLiteral("Unknown"))
+            || !combined.contains(QStringLiteral("Local")) || !combined.contains(QStringLiteral("After"))
+            || inlineProjection.value("remaining").toList() != QVariantList{1, 2, 3})
+            return 1;
         const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
         if (tiles.size() != media.size())
             return 1;
@@ -218,6 +278,22 @@ int main(int argc, char** argv)
         auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
         if (!backShortcut)
             return 1;
+        // Notification presenter keeps only the latest foreground banner and
+        // rejects a delayed action from a replaced banner.
+        controller.setApplicationActive(true);
+        controller.receiveNotification(QStringLiteral("First"), QStringLiteral("<b>Plain</b>"), {});
+        const auto previousNotice = controller.notification().value("token").toString();
+        controller.receiveNotification(QStringLiteral("Second"), QStringLiteral("Message"), {});
+        const auto currentNotice = controller.notification().value("token").toString();
+        if (previousNotice.isEmpty() || previousNotice == currentNotice
+            || controller.notification().value("actionable").toBool()) return 1;
+        controller.dismissNotification(previousNotice);
+        if (controller.notification().value("token").toString() != currentNotice) return 1;
+        controller.setApplicationActive(false);
+        if (!controller.notification().isEmpty()) return 1;
+        controller.receiveNotification(QStringLiteral("Inactive"), QStringLiteral("Message"), {});
+        if (!controller.notification().isEmpty()) return 1;
+        controller.setApplicationActive(QGuiApplication::applicationState() == Qt::ApplicationActive);
         // A fresh profile must open the login form without manual navigation.
         if (controller.hasAccounts() || !window->property("loginVisible").toBool())
             return 1;
@@ -236,6 +312,7 @@ int main(int argc, char** argv)
         // and viewport height as when an Android keyboard opens/closes.
         QTimer loginEdits;
         int step = 0;
+        std::unique_ptr<QObject> smokeBubble;
         QObject::connect(&loginEdits, &QTimer::timeout, &app, [&] {
             if (step < 12) {
                 auto* field = step < 6 ? server : user;
@@ -254,12 +331,30 @@ int main(int argc, char** argv)
                 app.exit(1);
                 return;
             }
-            window->setProperty("showLogin", false);
-            window->setProperty("showPreview", true);
-            if (!loader->property("item").value<QObject*>()) {
+            // Render the real delegate in the test only. No preview page or
+            // synthetic conversation is shipped in the QML application.
+            QQmlComponent component(&engine);
+            component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("MessageBubble"));
+            smokeBubble.reset(component.createWithInitialProperties({
+                {QStringLiteral("width"), 360},
+                {QStringLiteral("outgoing"), false},
+                {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)\n![Inline](/api/v4/files/a)\nAfter")},
+                {QStringLiteral("author"), QStringLiteral("Smoke test")},
+                {QStringLiteral("timestamp"), QStringLiteral("12:00")},
+                {QStringLiteral("threadAvailable"), true},
+                {QStringLiteral("replyCount"), 3},
+                {QStringLiteral("reactions"), QVariantList{
+                    QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
+                    QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
+                {QStringLiteral("media"), media}
+            }));
+            auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
+            auto* quickWindow = qobject_cast<QQuickWindow*>(window);
+            if (!bubble || !quickWindow) {
                 app.exit(1);
                 return;
             }
+            bubble->setParentItem(quickWindow->contentItem());
             QTimer::singleShot(250, &app, [&] {
                 // Use a credential-free catalog, with the second profile active.
                 // Exercise the real shared tree and startup selection, not mocks.
@@ -267,9 +362,11 @@ int main(int argc, char** argv)
                 layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A")},
                                    {QStringLiteral("b"), QStringLiteral("Server B")}};
                 layout.profiles = {{QStringLiteral("pa"), QStringLiteral("Profile A"), {QStringLiteral("a")}},
-                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}}};
+                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}},
+                                   {QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
                 layout.views = {{QStringLiteral("va"), QStringLiteral("pa"), QStringLiteral("View A"), {QStringLiteral("a")}},
-                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}}};
+                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}},
+                                {QStringLiteral("vab"), QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
                 layout.activeViewId = QStringLiteral("vb");
                 if (!runtime.accounts().load(layout.toJson())) {
                     app.exit(1);
@@ -280,10 +377,229 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
-                window->setProperty("showPreview", false);
+                if (!smokeBubble || smokeBubble->property("implicitHeight").toReal() <= 36) {
+                    app.exit(1);
+                    return;
+                }
+                auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
+                if (!reactionFlow || reactionFlow->implicitHeight() <= 0) {
+                    app.exit(1);
+                    return;
+                }
+                const auto galleryProperty = smokeBubble->property("galleryMedia");
+                const auto inlineMedia = galleryProperty.canConvert<QJSValue>()
+                    ? galleryProperty.value<QJSValue>().toVariant().toList() : galleryProperty.toList();
+                if (inlineMedia.size() != 3 || inlineMedia.first().toMap().value("id").toString() != QStringLiteral("b")) {
+                    qWarning("Inline media smoke: wrong bottom gallery");
+                    app.exit(1);
+                    return;
+                }
+                smokeBubble.reset();
+                // Exercise the actual conversation page and editor with two
+                // retained offline channels. No second fake controller or
+                // network credentials are needed to test draft routing.
+                auto* account = runtime.accounts().account(QStringLiteral("b"));
+                if (!account) {
+                    app.exit(1);
+                    return;
+                }
+                auto& storage = *account->storage();
+                storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
+                storage.addGroupChannel(QJsonObject{{"id", "smoke-one"}, {"type", "G"},
+                    {"name", "one"}, {"display_name", "smoke-user, first"}});
+                storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},
+                    {"name", "two"}, {"display_name", "smoke-user, second"}});
+                controller.setQueueMode(1);
+                auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
+                if (!queue || !queue->isVisible()) {
+                    app.exit(1);
+                    return;
+                }
+                controller.setQueueMode(0);
+                // Channel actions share the chat header's hamburger, while
+                // the conversation filter remains in the Channels page.
+                auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
+                auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
+                auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
+                auto* channelPage = loader->property("item").value<QObject*>();
+                auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
+                if (!headerActions || !headerActions->isVisible() || !channelMenu
+                    || channelMenu->property("count").toInt() != 3 || !searchAction || !filter || !filter->isVisible()
+                    || !QMetaObject::invokeMethod(searchAction, "triggered")
+                    || controller.collection()->property("mode").toInt() != 4
+                    || headerActions->isVisible()) {
+                    qWarning("Channel header menu smoke: missing actions, filter or search routing");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (!headerActions->isVisible()) {
+                    app.exit(1);
+                    return;
+                }
+                const auto editor = [&]() -> QQuickItem* {
+                    // Loader disposes of the previous page via deferred deletion.
+                    // Never inspect an editor from an inactive page.
+                    auto* page = loader->property("item").value<QObject*>();
+                    return page ? page->findChild<QQuickItem*>(QStringLiteral("mobileComposerEditor")) : nullptr;
+                };
+                const auto verifyEditor = [&](const QString& channel, const QString& message) {
+                    auto* field = editor();
+                    const auto draft = controller.composerDraft();
+                    if (controller.channelId() == channel && field
+                        && field->property("text").toString() == message
+                        && field->property("loadedDestination").toString() == draft.value("context").toString()
+                        && draft.value("message").toString() == message)
+                        return true;
+                    qWarning() << "Composer smoke: expected" << channel << message
+                               << "actual" << controller.channelId() << draft
+                               << "editor" << (field ? field->property("text") : QVariant())
+                               << "editor context" << (field ? field->property("loadedDestination") : QVariant());
+                    return false;
+                };
+                controller.openChannel(QStringLiteral("smoke-one"));
+                auto* chatPage = loader->property("item").value<QObject*>();
+                const auto flatComposerAction = [chatPage](const char* name, const char* glyph) {
+                    auto* button = chatPage ? chatPage->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
+                    if (!button)
+                        return false;
+                    const auto color = QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>();
+                    const auto source = QQmlProperty::read(button, QStringLiteral("icon.source")).toUrl();
+                    return color.isValid() && color.alpha() == 0
+                        && (!glyph || source == QUrl(QStringLiteral("qrc:/sidebar-icons/") + QString::fromLatin1(glyph)));
+                };
+                auto* formattingToolbar = chatPage ? chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingToolbar")) : nullptr;
+                if (!formattingToolbar || !formattingToolbar->isVisible()
+                    || chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingButton"))
+                    || !flatComposerAction("composerAttachButton", "paperclip.svg")
+                    || !flatComposerAction("composerEmojiButton", "emoji.svg")
+                    || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
+                    qWarning("Composer smoke: persistent formatting toolbar or flat shared icons missing");
+                    app.exit(1);
+                    return;
+                }
+                const auto firstContext = controller.composerDraft().value("context").toString();
+                if (!verifyEditor(QStringLiteral("smoke-one"), {})
+                    || !editor()->setProperty("text", QStringLiteral("first draft"))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-two"));
+                controller.saveDraft(QStringLiteral("stale edit"), firstContext);
+                if (!verifyEditor(QStringLiteral("smoke-two"), {})
+                    || !editor()->setProperty("text", QStringLiteral("second draft"))
+                    || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-one"));
+                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
+                    app.exit(1);
+                    return;
+                }
+                // Exercise the shared completion and Markdown commands in
+                // the actual Quick editor, without a mock data provider.
+                if (!editor()->setProperty("text", QStringLiteral("@ch"))
+                    || !editor()->setProperty("cursorPosition", 3)) {
+                    qWarning("Composer smoke: could not set completion prefix");
+                    app.exit(1);
+                    return;
+                }
+                const auto completion = controller.composerCompletion(QStringLiteral("@ch"), 3,
+                    controller.composerDraft().value("context").toString());
+                const auto rows = completion.value("rows").toList();
+                if (rows.isEmpty() || rows.first().toMap().value("token").toString() != QStringLiteral("channel")) {
+                    qWarning() << "Composer smoke: missing special mention" << completion;
+                    app.exit(1);
+                    return;
+                }
+                if (!QMetaObject::invokeMethod(editor(), "acceptCompletion", Q_ARG(QVariant, QVariant(QStringLiteral("channel"))))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("@channel "))) {
+                    app.exit(1);
+                    return;
+                }
+                if (!editor()->setProperty("text", QStringLiteral("bold"))
+                    || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 0), Q_ARG(int, 4))
+                    || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("bold"))))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
+                    qWarning("Composer smoke: Markdown formatting failed");
+                    app.exit(1);
+                    return;
+                }
+                QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));
+                if (!draftImage.open()) {
+                    app.exit(1);
+                    return;
+                }
+                const auto path = draftImage.fileName();
+                draftImage.close();
+                account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, QStringLiteral("**bold**"), {}, {path});
+                const auto context = controller.composerDraft().value("context").toString();
+                const auto edit = controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path, context);
+                const auto replacement = edit.value("replacement").toString();
+                const auto refs = Mattermost::LocalAttachmentMarkdown::imageReferences(replacement);
+                const auto localProjection = Mattermost::MobileMarkdown().projectDraft(
+                    replacement + QStringLiteral("\n![Forbidden](file:///private.png)"),
+                    QVariantList{true}, app.font(), QColor(Qt::white), QColor(Qt::cyan));
+                const auto localParts = localProjection.value("parts").toList();
+                if (localParts.isEmpty() || localParts.first().toMap().value("mediaIndex").toInt() != 0
+                    || controller.draftImageSource(0, path, context).toLocalFile() != path
+                    || !controller.draftImageSource(0, path + QStringLiteral(".png"), context).isEmpty()) {
+                    qWarning("Inline draft preview: unsafe or missing projection");
+                    app.exit(1);
+                    return;
+                }
+                if (refs.size() != 1 || refs.first().attachmentIndex != 0 || replacement.contains(path)
+                    || !controller.makeInlineAttachment(QStringLiteral("stale"), 0, 0, 0, path, context).isEmpty()
+                    || !controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path + QStringLiteral(".png"), context).isEmpty()
+                    || !QMetaObject::invokeMethod(editor(), "applyEdit", Q_ARG(QVariant, QVariant(edit)))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**") + replacement)) {
+                    qWarning("Inline composer smoke: invalid edit or draft");
+                    app.exit(1);
+                    return;
+                }
+                controller.removeDraftFile(0, path, context);
+                if (!Mattermost::LocalAttachmentMarkdown::imageReferences(controller.composerDraft().value("message").toString()).isEmpty()
+                    || !controller.composerDraft().value("attachments").toStringList().isEmpty()
+                    || !editor()->setProperty("text", QStringLiteral("**bold**"))
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
+                    app.exit(1);
+                    return;
+                }
+                // Pinned collection must use the existing channel snapshot
+                // even offline and return to the owning conversation.
+                auto* pinnedChannel = storage.getChannelById(QStringLiteral("smoke-one"));
+                if (!pinnedChannel) {
+                    app.exit(1);
+                    return;
+                }
+                pinnedChannel->addPinnedPosts(QJsonArray{QStringLiteral("pin-smoke")}, QJsonObject{
+                    {"pin-smoke", QJsonObject{{"id", "pin-smoke"}, {"channel_id", "smoke-one"},
+                                              {"user_id", "smoke-user"}, {"message", "pinned"}}}});
+                controller.openPinnedPosts();
+                if (controller.collection()->rowCount() != 1 || !controller.channelId().isEmpty()) {
+                    qWarning("Pinned collection smoke: missing cached pin");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
+                    qWarning("Pinned collection smoke: did not restore conversation draft");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
                 // Exercise the window-level Back shortcut wiring. Platform
                 // gesture delivery itself still requires an Android device.
-                if (!backShortcut->property("enabled").toBool()
+                controller.openCollection(4);
+                if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))) {
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (controller.accountId() != QStringLiteral("b")
+                    || !backShortcut->property("enabled").toBool()
                     || !QMetaObject::invokeMethod(backShortcut, "activated")
                     || !controller.accountId().isEmpty()) {
                     app.exit(1);
@@ -293,14 +609,52 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                auto* other = runtime.accounts().account(QStringLiteral("a"));
+                if (!other) {
+                    app.exit(1);
+                    return;
+                }
+                other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
+                storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
+                controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
+                const auto* sidebar = controller.sidebar();
+                using namespace Mattermost::SidebarItem;
+                QModelIndex draftA;
+                int teams = 0;
+                std::function<void(const QModelIndex&)> inspect = [&](const QModelIndex& parent) {
+                    for (int i = 0; i < sidebar->rowCount(parent); ++i) {
+                        const auto index = sidebar->index(i, 0, parent);
+                        const auto kind = index.data(KindRole).toInt();
+                        if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team"))
+                            ++teams;
+                        if (kind == VirtualDestination && index.data(AccountIdRole).toString() == QStringLiteral("a")
+                            && index.data(DestinationRole).toInt() == DraftsDestination)
+                            draftA = index;
+                        inspect(index);
+                    }
+                };
+                inspect({});
+                if (teams != 2 || !draftA.isValid()) {
+                    qWarning() << "Merged sidebar smoke: missing account-qualified teams" << teams;
+                    app.exit(1);
+                    return;
+                }
+                controller.activateSidebar(draftA);
+                if (controller.accountId() != QStringLiteral("a")) {
+                    qWarning("Merged sidebar smoke: routed to wrong account");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                controller.back();
                 QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
             });
         });
         loginEdits.start(50);
         return app.exec();
     }
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &runtime, [&runtime] {
-        runtime.accounts().persistViewSessions();
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, [&controller] {
+        controller.checkpointForSuspend();
     });
     return app.exec();
 }

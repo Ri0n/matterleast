@@ -1,4 +1,5 @@
 #include "InteractiveTextEdit.h"
+#include "TextCompletionRange.h"
 
 #include <algorithm>
 
@@ -22,27 +23,6 @@ constexpr int CompletionInsertRole = Qt::UserRole + 1;
 constexpr int CompletionPopupDelayMs = 300;
 constexpr int CompletionMaximumVisibleItems = 8;
 constexpr int CompletionMinimumWidth = 280;
-
-bool completionCandidateMatches(
-    const InteractiveTextEdit::CompletionCandidate& candidate,
-    const QString& query)
-{
-    if (query.isEmpty()) {
-        return true;
-    }
-
-    if (candidate.displayText.contains(query, Qt::CaseInsensitive)
-        || candidate.detailText.contains(query, Qt::CaseInsensitive)) {
-        return true;
-    }
-
-    for (const QString& key : candidate.filterKeys) {
-        if (key.contains(query, Qt::CaseInsensitive)) {
-            return true;
-        }
-    }
-    return false;
-}
 
 bool isModifierKey(int key)
 {
@@ -194,38 +174,15 @@ InteractiveTextEdit::ActiveCompletion InteractiveTextEdit::activeCompletion() co
         return result;
     }
 
-    const QString blockText = block.text();
-    const QString beforeCursor = blockText.left(blockOffset);
-    int tokenStart = beforeCursor.size();
-    while (tokenStart > 0 && !beforeCursor.at(tokenStart - 1).isSpace()) {
-        --tokenStart;
-    }
-
-    const QString typedToken = beforeCursor.mid(tokenStart);
-    const int exclusionOffset = typedToken.startsWith(QLatin1Char('-')) ? 1 : 0;
-    const QString ruleText = typedToken.mid(exclusionOffset);
-
-    for (int index = 0; index < completionRules.size(); ++index) {
-        const CompletionRule& rule = completionRules.at(index);
-        if (!ruleText.startsWith(rule.prefix, Qt::CaseInsensitive)) {
-            continue;
-        }
-
-        const int queryOffset = exclusionOffset + rule.prefix.size();
-        int tokenEnd = blockOffset;
-        while (tokenEnd < blockText.size() && !blockText.at(tokenEnd).isSpace()) {
-            ++tokenEnd;
-        }
-
-        result.ruleIndex = index;
-        result.queryStart = block.position() + tokenStart + queryOffset;
-        // Replace the complete value belonging to the active prefix, not just
-        // the substring before the cursor. This keeps editing an existing token
-        // deterministic: `in:geneXral` with the caret at X becomes exactly the
-        // selected canonical channel value.
-        result.queryEnd = block.position() + tokenEnd;
-        result.query = typedToken.mid(queryOffset);
-        return result;
+    QStringList prefixes;
+    for (const auto& rule : completionRules)
+        prefixes.append(rule.prefix);
+    const auto range = textCompletionRange(block.text(), blockOffset, prefixes);
+    if (range.valid()) {
+        result.ruleIndex = range.ruleIndex;
+        result.queryStart = block.position() + range.queryStart;
+        result.queryEnd = block.position() + range.queryEnd;
+        result.query = range.query;
     }
 
     return result;
@@ -277,7 +234,7 @@ void InteractiveTextEdit::rebuildCompletionModel(
         const QString insertText = candidate.insertText.isEmpty()
             ? candidate.displayText : candidate.insertText;
         if (candidate.displayText.isEmpty() || insertText.isEmpty()
-            || !completionCandidateMatches(candidate, query)) {
+            || !textCompletionMatches(candidate.displayText, candidate.detailText, candidate.filterKeys, query)) {
             continue;
         }
 

@@ -179,7 +179,7 @@ public:
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
 	                     std::function<void(BackendChannel&)> callback = {},
-                             bool membershipKnown = true);
+                             bool membershipKnown = true, std::function<void()> failure = {});
     void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
@@ -187,7 +187,7 @@ public:
 	void retrieveChannelPosts (BackendChannel& channel, int page, int perPage);
 
 	//get channel's pinned posts (/channels/{channel_id}/pinned)
-	void retrieveChannelPinnedPosts (BackendChannel& channel);
+	void retrieveChannelPinnedPosts (BackendChannel& channel, std::function<void(bool)> completed = {});
 
 	//get older posts in a channel (before the first one) (/channels/ID/posts)
 	void retrieveChannelOlderPosts (BackendChannel& channel, int perPage);
@@ -257,7 +257,8 @@ public:
 	                   const QString& displayName,
 	                   const QString& purpose,
 	                   bool privateChannel,
-	                   std::function<void(BackendChannel&)> callback = {});
+	                   std::function<void(BackendChannel&)> callback = {},
+                           std::function<void(const QString&)> failure = {});
 
 	//create a direct channel with given user (/channels/direct)
 	void createDirectChannel(const BackendUser& user,
@@ -270,7 +271,8 @@ public:
 
 	//create/open a group direct channel (/channels/group)
 	void createGroupChannel(const QStringList& userIds,
-	                        std::function<void(BackendChannel&)> callback = {});
+	                        std::function<void(BackendChannel&)> callback = {},
+                            std::function<void(const QString&)> failure = {});
     void retrieveGroupConversionTeams(const QString& channelId,
         std::function<void(QJsonArray, const QString&)> callback);
     void convertGroupMessageToChannel(const QString& channelId, const QString& teamId,
@@ -301,14 +303,15 @@ public:
                                std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
-	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
+	void removeUserFromChannel (const BackendChannel& channel, const QString& userID,
+                                StatusUpdateResult completed = {});
 
 	//join a channel (addUserToChannel for loginUser)
 	void joinChannel (const BackendChannel& channel,
 	                  std::function<void()> callback = {});
 
 	//leave a channel (/channels/{channel_id}/members/{user_id})
-	void leaveChannel (const BackendChannel& channel);
+	void leaveChannel (const BackendChannel& channel, StatusUpdateResult completed = {});
 
 	//add a user to a team (/teams/{team_id}/members)
 	void addUserToTeam (const BackendTeam& team, const QString& userID);

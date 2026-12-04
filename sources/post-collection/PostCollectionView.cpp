@@ -25,7 +25,6 @@
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
-#include "backend/RecentMentionsPolicy.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -58,7 +57,7 @@ public:
             // an actionTriggered scrollbar value. Evaluate the logical viewport
             // on the next turn, after the user gesture has taken effect.
             QTimer::singleShot(0, this, [this] {
-                if (!_owner.hasMoreResults() || _owner.loading) {
+                if (!_owner.hasMoreResults() || _owner._pager.loading()) {
                     return;
                 }
                 const Range visible = visibleRange();
@@ -87,8 +86,25 @@ PostCollectionView::PostCollectionView(Account& account, Mode viewMode, QWidget*
     : QWidget(parent)
     , _account(&account)
     , mode(viewMode)
+    , _pager(account)
 {
     buildUi();
+    connect(&_pager, &PostCollectionPager::pageReady, this, &PostCollectionView::appendPosts);
+    connect(&_pager, &PostCollectionPager::changed, this, &PostCollectionView::updateStatus);
+    connect(&_pager, &PostCollectionPager::failed, this, [this] {
+        if (!statusLabel)
+            return;
+        const int count = static_cast<int>(posts.size());
+        statusLabel->setVisible(true);
+        if (count > 0)
+            statusLabel->setText(tr("%1 messages loaded — loading more failed").arg(count));
+        else if (mode == Mode::Saved)
+            statusLabel->setText(tr("Could not load saved messages."));
+        else if (mode == Mode::RecentMentions)
+            statusLabel->setText(tr("Could not load recent mentions."));
+        else
+            statusLabel->setText(tr("Search failed."));
+    });
 
     if (mode == Mode::Drafts)
         connect(&account.drafts(), &DraftService::draftsChanged,
@@ -108,9 +124,6 @@ void PostCollectionView::bindSession(Backend* session)
         return;
     // Invalidate pending callbacks, but keep the rows and pagination cursor.
     // Only an explicitly interrupted request is resumed on the new session.
-    retryPage_ = retryPage_ || loading;
-    ++generation;
-    loading = false;
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = session;
@@ -124,9 +137,10 @@ void PostCollectionView::bindSession(Backend* session)
             connect(session, &Backend::onFlaggedPostChanged, sessionConnections_,
                     [this](const QString& id, bool flagged) { handleFlaggedPostChanged(id, flagged); });
     }
+    _pager.sessionChanged(session != nullptr);
     emit networkAvailabilityChanged(session != nullptr);
     updateStatus();
-    if (session && retryPage_)
+    if (session && _pager.retryPending())
         loadNextPage();
 }
 
@@ -305,7 +319,6 @@ void PostCollectionView::activateSaved()
     if (mode != Mode::Saved || !session_) {
         return;
     }
-    ++generation;
     activeTerms.clear();
     activeTeamId.clear();
     resetCollection();
@@ -327,7 +340,6 @@ void PostCollectionView::activateRecentMentions()
     if (mode != Mode::RecentMentions || !session_) {
         return;
     }
-    ++generation;
     activeTerms.clear();
     activeTeamId.clear();
     resetCollection();
@@ -340,7 +352,6 @@ void PostCollectionView::refreshDrafts()
         return;
     }
 
-    ++generation;
 
     if (!_account || !_account->storage()->loginUser)
         return;
@@ -478,7 +489,6 @@ void PostCollectionView::activateSearch(const QString& preferredTeamId,
 
     // A contextual search opens the ordinary Search surface, but it should not
     // leave stale results from a previous query under a newly scoped input.
-    ++generation;
     activeTerms.clear();
     activeTeamId.clear();
     resetCollection();
@@ -494,7 +504,6 @@ void PostCollectionView::activatePinned(BackendChannel& channel)
         return;
     }
 
-    ++generation;
     pinnedChannel = &channel;
     resetCollection();
 
@@ -667,7 +676,6 @@ void PostCollectionView::startSearch()
     const QString terms = searchEdit->toPlainText().trimmed();
     if (terms.isEmpty()) {
         activeTerms.clear();
-        ++generation;
         resetCollection();
         updateStatus();
         return;
@@ -675,7 +683,6 @@ void PostCollectionView::startSearch()
 
     activeTerms = terms;
     activeTeamId = scopeCombo ? scopeCombo->currentData().toString() : QString();
-    ++generation;
     resetCollection();
     loadNextPage();
 }
@@ -687,20 +694,14 @@ void PostCollectionView::resetCollection()
     }
     posts.clear();
     postIds.clear();
-    bufferedPosts.clear();
-    bufferedOffset = 0;
-    nextPage = 0;
-    loading = false;
-    serverHasMore = false;
-    retryPage_ = false;
+    _pager.reset();
     updateStatus();
 }
 
 bool PostCollectionView::hasMoreResults() const
 {
     return mode != Mode::Pinned && mode != Mode::Drafts
-        && ((session_ && serverHasMore)
-            || bufferedOffset < static_cast<int>(bufferedPosts.size()));
+        && _pager.hasMore();
 }
 
 void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
@@ -733,134 +734,14 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
     }
 }
 
-bool PostCollectionView::appendBufferedPage()
-{
-    const int bufferedCount = static_cast<int>(bufferedPosts.size());
-    if (bufferedOffset < 0 || bufferedOffset >= bufferedCount) {
-        return false;
-    }
-
-    const int end = std::min(bufferedCount, bufferedOffset + PageSize);
-    QVector<QJsonObject> page;
-    page.reserve(end - bufferedOffset);
-    for (int index = bufferedOffset; index < end; ++index) {
-        page.push_back(bufferedPosts.at(index));
-    }
-    bufferedOffset = end;
-    if (bufferedOffset >= bufferedCount) {
-        bufferedPosts.clear();
-        bufferedOffset = 0;
-    }
-
-    appendPosts(page);
-    updateStatus();
-    return true;
-}
-
 void PostCollectionView::loadNextPage()
 {
-    if (mode == Mode::Pinned || mode == Mode::Drafts || loading) {
-        return;
-    }
-    if (bufferedOffset < static_cast<int>(bufferedPosts.size())) {
-        appendBufferedPage();
-        return;
-    }
-    if (nextPage > 0 && !serverHasMore) {
-        return;
-    }
-    if (mode == Mode::Search && activeTerms.isEmpty()) {
-        return;
-    }
-
-    if (!session_ || !_account)
-        return;
-    retryPage_ = false;
-    loading = true;
-    updateStatus();
-    const quint64 requestGeneration = generation;
-    const int page = nextPage;
-    QPointer<PostCollectionView> guard(this);
-
-    auto callback = [guard, requestGeneration, page](const PostRepository::CollectionPage& result) {
-        if (!guard || requestGeneration != guard->generation) {
-            return;
-        }
-
-        // Coalesced GET cancellation is delivered by PostRepository before
-        // our sessionEnding slot runs. Preserve the request for rebinding.
-        if (!result.success && guard->_account && !guard->_account->posts().online()) {
-            guard->retryPage_ = true;
-            return;
-        }
-        guard->loading = false;
-        if (!result.success) {
-            guard->serverHasMore = false;
-            guard->bufferedPosts.clear();
-            guard->bufferedOffset = 0;
-            guard->updateStatus();
-            if (guard->statusLabel) {
-                const int count = static_cast<int>(guard->posts.size());
-                guard->statusLabel->setVisible(true);
-                if (count > 0) {
-                    guard->statusLabel->setText(
-                        guard->tr("%1 messages loaded — loading more failed").arg(count));
-                } else if (guard->mode == Mode::Saved) {
-                    guard->statusLabel->setText(
-                        guard->tr("Could not load saved messages."));
-                } else if (guard->mode == Mode::RecentMentions) {
-                    guard->statusLabel->setText(
-                        guard->tr("Could not load recent mentions."));
-                } else {
-                    guard->statusLabel->setText(guard->tr("Search failed."));
-                }
-            }
-            return;
-        }
-
-        const int oldCount = static_cast<int>(guard->posts.size());
-        guard->nextPage = page + 1;
-
-        if (result.completeResultSet) {
-            // The backend ignored per_page (database search is the common
-            // example). Keep the full response in memory but expose only one
-            // ten-row page now; subsequent pages are revealed on user scroll
-            // without issuing the same expensive search again.
-            guard->serverHasMore = false;
-            guard->bufferedPosts = result.posts;
-            guard->bufferedOffset = 0;
-            guard->appendBufferedPage();
-            return;
-        }
-
-        guard->appendPosts(result.posts);
-        const int newCount = static_cast<int>(guard->posts.size());
-        guard->serverHasMore = result.hasMore && newCount > oldCount;
-        guard->updateStatus();
-    };
-
-    if (!_account) {
-        callback({});
-        return;
-    }
-
-    auto& repository = _account->posts();
-    if (mode == Mode::RecentMentions) {
-        const auto* user = _account->storage()->loginUser;
-        if (!user) {
-            callback({});
-            return;
-        }
-        repository.searchRecentMentions(RecentMentionsPolicy::searchTerms(*user),
-                                        page, PageSize, std::move(callback));
-        return;
-    }
-    if (mode == Mode::Saved) {
-        repository.loadFlaggedPosts(page, PageSize, std::move(callback));
-    } else {
-        repository.searchPosts(activeTeamId, activeTerms, page, PageSize,
-                               std::move(callback));
-    }
+    if (mode == Mode::Saved)
+        _pager.loadNext(PostCollectionPager::Kind::Saved);
+    else if (mode == Mode::RecentMentions)
+        _pager.loadNext(PostCollectionPager::Kind::RecentMentions);
+    else if (mode == Mode::Search)
+        _pager.loadNext(PostCollectionPager::Kind::Search, activeTeamId, activeTerms);
 }
 
 QWidget* PostCollectionView::createRow(int index, QWidget* parent)
@@ -1103,7 +984,7 @@ void PostCollectionView::handleFlaggedPostChanged(const QString& postId, bool fl
         removeSavedPostLocally(postId);
         return;
     }
-    if (!postIds.contains(postId) && !loading) {
+    if (!postIds.contains(postId) && !_pager.loading()) {
         QTimer::singleShot(0, this, &PostCollectionView::activateSaved);
     }
 }
@@ -1132,8 +1013,8 @@ void PostCollectionView::updateStatus()
         _titleLabel->setText(tr("%n recent mention(s)", nullptr, count));
     }
     if (_refreshButton) {
-        _refreshButton->setProperty(ThemeIconBusyProperty, loading);
-        _refreshButton->setEnabled(!loading && (session_ || mode == Mode::Drafts));
+        _refreshButton->setProperty(ThemeIconBusyProperty, _pager.loading());
+        _refreshButton->setEnabled(!_pager.loading() && (session_ || mode == Mode::Drafts));
     }
     if (searchAction) searchAction->setEnabled(session_ != nullptr);
     if (!statusLabel) {
@@ -1164,7 +1045,7 @@ void PostCollectionView::updateStatus()
         statusLabel->setText(tr("Offline — %n cached message(s)", nullptr, count));
         return;
     }
-    if (loading) {
+    if (_pager.loading()) {
         statusLabel->setText(tr("Loading…"));
         return;
     }

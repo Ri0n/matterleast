@@ -1,0 +1,93 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QAbstractListModel>
+#include <QHash>
+#include <QVariantMap>
+#include "LongListCore.h"
+
+namespace Mattermost {
+
+// Sparse variable-height list presentation. The derived adapter owns source
+// identity, asynchronous demand and payload policy; this class owns geometry,
+// viewport and bounded delegate identities. No QtQuick/Widgets dependency.
+class VirtualListModel : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(qreal extent READ extent NOTIFY extentChanged)
+    Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY offsetRequested)
+    Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
+public:
+    explicit VirtualListModel(QObject* parent = nullptr);
+    enum Roles { KeyRole = Qt::UserRole + 1, TopRole, PayloadRole, RevisionRole };
+    int rowCount(const QModelIndex& parent = {}) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    qreal extent() const { return qreal(_geometry.totalHeight()); }
+    qreal viewportOffset() const { return qreal(_offset); }
+    bool atTail() const { return _tail; }
+    Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
+    // Trusted synchronous entry for native adapters/tests. Quick delegates
+    // use the revision-fenced batched entry below.
+    void measure(const QString& key, qreal height, qreal width);
+    Q_INVOKABLE void queueMeasurement(const QString& key, const QString& revision,
+                                       qreal height, qreal width);
+
+signals:
+    void extentChanged();
+    void edgeChanged();
+    void offsetRequested(qreal offset);
+    void residentMeasurementChanged();
+
+protected:
+    struct Row {
+        QString key;
+        qint64 top = 0;
+        QVariantMap payload;
+        QString revision = {};
+    };
+    static constexpr int EstimatedHeight = 82;
+    static constexpr int DelegateBudget = 96;
+    virtual int logicalCount() const = 0;
+    virtual int logicalIndex(const QString& key) const = 0;
+    virtual void refresh() = 0;
+    virtual bool restoreSpecialAnchor() { return false; }
+    void scheduleRefresh();
+    void reconcile(const QVector<Row>& next);
+    void publishGeometry(const LongListCore::ViewAnchor& anchor);
+    void resetGeometry();
+    void remapGeometry();
+    void insertGeometry(int first, int count);
+    void removeGeometry(int first, int count);
+    void promoteRow(const QString& oldKey, const QString& newKey, const QVariantMap& payload);
+    bool atEnd() const;
+    LongListCore::Range desiredRange() const;
+    // Keep already resident rows until the shared eviction policy needs space.
+    // Desired missing slots reserve budget too; only the source decides availability.
+    QVector<int> materializationIndices(const LongListCore::Range& desired) const;
+
+    LongListCore _geometry;
+    QVector<Row> _rows;
+    qint64 _offset = 0;
+    int _height = 0;
+    int _width = 0;
+    bool _tail = true;
+    QHash<QString, int> _residentMeasurements;
+
+private:
+    struct Measurement {
+        QString revision;
+        int height = 0;
+        int width = 0;
+    };
+    QString nextRevision();
+    void applyMeasurements(const QHash<QString, Measurement>& measurements);
+    QHash<QString, Measurement> _pendingMeasurements;
+    quint64 _nextRevision = 0;
+    bool _measurementScheduled = false;
+    bool _refreshScheduled = false;
+    bool _adjusting = false;
+};
+
+} // namespace Mattermost

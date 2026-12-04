@@ -9,6 +9,9 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
 #include "mobile/MobileTimelineModel.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "backend/PostProps.h"
 
 using namespace Mattermost;
 
@@ -78,6 +81,79 @@ class MobileTimelineTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void removingAttachmentPreservesInlineImageIdentity()
+    {
+        using namespace LocalAttachmentMarkdown;
+        const QString first = image(QStringLiteral("first"), QStringLiteral("abc"), 0);
+        const QString second = image(QStringLiteral("second"), QStringLiteral("def"), 1);
+        const QString third = image(QStringLiteral("third"), QStringLiteral("123"), 2);
+        const QString source = first + QStringLiteral(" text ") + second + third + second;
+        const auto edited = removeAttachmentAt(source, 1);
+        QCOMPARE(edited, first + QStringLiteral(" text ")
+            + image(QStringLiteral("third"), QStringLiteral("123"), 1));
+        QString delivered, error;
+        QVERIFY(resolveForDelivery(edited, {QStringLiteral("one"), QStringLiteral("three")}, delivered, error));
+        QVERIFY(delivered.contains(QStringLiteral("/api/v4/files/one")));
+        QVERIFY(delivered.contains(QStringLiteral("/api/v4/files/three")));
+        QVERIFY(!delivered.contains(QStringLiteral("second")));
+    }
+
+    void reactionPayloadKeepsWireIdentity()
+    {
+        Storage storage;
+        BackendPost post(QJsonObject{{"id", "reaction-post"}, {"channel_id", "channel"},
+            {"user_id", "author"}, {"message", "hello"}}, storage);
+        post.addReaction(QStringLiteral("me"), QStringLiteral("+1"));
+        post.addReaction(QStringLiteral("other"), QStringLiteral("+1"));
+        post.addReaction(QStringLiteral("other"), QStringLiteral("custom_name"));
+        const auto reactions = MobileTimelineModel::postPayload(post, QStringLiteral("me")).value("reactions").toList();
+        QCOMPARE(reactions.size(), 2);
+        QCOMPARE(reactions.at(0).toMap().value("name").toString(), QStringLiteral("+1"));
+        QCOMPARE(reactions.at(0).toMap().value("count").toInt(), 2);
+        QVERIFY(reactions.at(0).toMap().value("mine").toBool());
+        QCOMPARE(reactions.at(1).toMap().value("name").toString(), QStringLiteral("custom_name"));
+        QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
+    }
+
+    void structuredPreviewsRespectAuthorizedMetadata()
+    {
+        Storage storage;
+        const auto body = QuotedReplyFormat::buildFallback(QStringLiteral("quote"), QStringLiteral("Alice"),
+            QStringLiteral("quoted"), false) + QStringLiteral("answer");
+        const auto embeds = QJsonArray{
+            QJsonObject{{"type", "permalink"}, {"data", QJsonObject{{"post_id", "withheld"}}}},
+            QJsonObject{{"type", "permalink"}, {"data", QJsonObject{{"post_id", "allowed"},
+                {"post", QJsonObject{{"id", "allowed"}, {"message", "preview"}}}}}}
+        };
+        BackendPost post(QJsonObject{{"id", "reply"}, {"channel_id", "channel"}, {"user_id", "author"},
+            {"message", body}, {"props", QJsonObject{{QString::fromLatin1(PostProps::ReplyToPostId), "quote"}}},
+            {"metadata", QJsonObject{{"embeds", embeds}}}}, storage);
+        const auto payload = MobileTimelineModel::postPayload(post);
+        QCOMPARE(payload.value("message").toString(), QStringLiteral("answer"));
+        QCOMPARE(payload.value("quote").toMap().value("text").toString(), QStringLiteral("quoted"));
+        const auto previews = payload.value("previews").toList();
+        QCOMPARE(previews.size(), 1);
+        QCOMPARE(previews.first().toMap().value("id").toString(), QStringLiteral("allowed"));
+    }
+
+    void filePayloadPreservesAudioAndBinaryAttachments()
+    {
+        Storage storage;
+        BackendPost post(QJsonObject{{"id", "files"}, {"channel_id", "channel"},
+            {"user_id", "author"}, {"message", ""},
+            {"metadata", QJsonObject{{"files", QJsonArray{
+                QJsonObject{{"id", "audio"}, {"name", "voice.m4a"}, {"mime_type", "audio/mp4"}, {"size", 1234}},
+                QJsonObject{{"id", "doc"}, {"name", "report.pdf"}, {"mime_type", "application/pdf"}, {"size", 4567}}
+            }}}}}, storage);
+        const auto payload = MobileTimelineModel::postPayload(post);
+        const auto files = payload.value("attachments").toList();
+        QCOMPARE(files.size(), 2);
+        QVERIFY(payload.value("message").toString().isEmpty());
+        QVERIFY(files.at(0).toMap().value("audio").toBool());
+        QCOMPARE(files.at(1).toMap().value("id").toString(), QStringLiteral("doc"));
+        QCOMPARE(files.at(1).toMap().value("size").toULongLong(), qulonglong(4567));
+    }
+
     void mixedMediaKeepsOrder()
     {
         Storage storage;
@@ -102,7 +178,10 @@ private slots:
         QCOMPARE(media[1].toMap().value("id").toString(), QStringLiteral("video"));
         QVERIFY(media[1].toMap().value("video").toBool());
         QVERIFY(!media[2].toMap().value("allowOriginal").toBool());
-        QVERIFY(payload.value("message").toString().contains(QStringLiteral("[Attachments]")));
+        QCOMPARE(payload.value("message").toString(), QStringLiteral("0"));
+        const auto files = payload.value("attachments").toList();
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().toMap().value("id").toString(), QStringLiteral("other"));
     }
 
     void boundedTailAndStickyMeasurement()
@@ -119,6 +198,9 @@ private slots:
         QCOMPARE(source->requestedLast, 9999);
         const auto last = model.index(model.rowCount() - 1, 0);
         QCOMPARE(model.data(last, MobileTimelineModel::KeyRole).toString(), QStringLiteral("9999"));
+        const auto payload = model.data(last, MobileTimelineModel::PayloadRole).toMap();
+        QVERIFY(payload.value(QStringLiteral("threadAvailable")).toBool());
+        QCOMPARE(payload.value(QStringLiteral("replyCount")).toInt(), 0);
         model.measure(QStringLiteral("9999"), 180, 360);
         QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
         source->append();
@@ -156,6 +238,11 @@ private slots:
         QCOMPARE(observations.last().at(0).toString(), QStringLiteral("980"));
         QCOMPARE(observations.last().at(1).toBool(), false);
         QCOMPARE(model.unreadCount(), quint64(19));
+        QCOMPARE(model.readCheckpoint().nextPostId, QStringLiteral("981"));
+        QCOMPARE(model.readCheckpoint(false).timestamp, model.readCheckpoint().timestamp);
+        QVERIFY(model.readCheckpoint(false).nextPostId.isEmpty());
+        QVERIFY(model.readCheckpoint().timestamp > 0);
+        QCOMPARE(model.observedAuthoritativeTailAt(), quint64(0));
         model.resetReadObservation();
         QCOMPARE(model.unreadCount(), quint64(20));
         model.jumpToEnd();
@@ -190,11 +277,22 @@ private slots:
         model.resetReadObservation(QStringLiteral("999"));
         model.observeVisibleEdges(true);
         QCOMPARE(observations.size(), 1);
-        model.setViewport(0, 410, 360);
-        QCoreApplication::processEvents();
+        // Leave the tail and actually exhaust the resident budget before
+        // returning; an ordinary short scroll now retains the real delegate.
+        const auto contains = [&model](const QString& id) {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == id)
+                    return true;
+            return false;
+        };
+        for (int i = 0; i <= 300; i += 30) {
+            model.setViewport(i * 82, 410, 360);
+            QTRY_VERIFY(contains(QString::number(i)));
+        }
+        QVERIFY(!contains(QStringLiteral("999")));
         model.observeVisibleEdges(true);
         model.jumpToEnd();
-        QCoreApplication::processEvents();
+        QTRY_VERIFY(contains(QStringLiteral("999")));
         model.observeVisibleEdges(true);
         // A retained numeric height is not proof that the new delegate was laid out.
         QCOMPARE(observations.size(), 1);
@@ -202,6 +300,64 @@ private slots:
         QCoreApplication::processEvents();
         model.observeVisibleEdges(true);
         QCOMPARE(observations.size(), 2);
+    }
+
+    void semanticViewportBookmarkSuppressesIncidentalReads()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.setViewport(500 * 82 + 20, 410, 360);
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        model.measure(QStringLiteral("500"), 100, 360);
+        QCoreApplication::processEvents();
+        const auto bookmark = model.viewportBookmark();
+        QVERIFY(bookmark.has_value());
+        QCOMPARE(bookmark->postId, QStringLiteral("500"));
+        model.setSource(new Source(storage, 1000));
+        QSignalSpy observed(&model, &MobileTimelineModel::visiblePostObserved);
+        model.beginViewportRestore(*bookmark);
+        QVERIFY(model.tryRestoreViewport());
+        QVERIFY(model.restoringViewport());
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        model.observeVisibleEdges(true);
+        QCOMPARE(observed.size(), 0);
+        model.measure(QStringLiteral("500"), 200, 360);
+        QCoreApplication::processEvents();
+        QVERIFY(!model.restoringViewport());
+        const auto restored = model.viewportBookmark();
+        QVERIFY(restored.has_value());
+        QCOMPARE(restored->postId, bookmark->postId);
+        QVERIFY(qAbs(restored->fraction - bookmark->fraction) < 0.01);
+    }
+
+    void semanticViewportLockSurvivesLaterReflow()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.beginViewportRestore({QStringLiteral("500"), false, 0});
+        QVERIFY(model.tryRestoreViewport());
+        const auto containsTarget = [&model] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QStringLiteral("500"))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(containsTarget());
+        model.measure(QStringLiteral("500"), 82, 360);
+        QVERIFY(!model.restoringViewport());
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 41 - 205));
+        model.measure(QStringLiteral("500"), 200, 360);
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 100 - 205));
+        model.setViewport(model.viewportOffset(), 510, 360);
+        QCOMPARE(model.viewportOffset(), qreal(500 * 82 + 100 - 255));
+        model.cancelViewportRestore();
+        const auto ordinaryOffset = model.viewportOffset();
+        model.measure(QStringLiteral("500"), 300, 360);
+        QCOMPARE(model.viewportOffset(), ordinaryOffset);
     }
 
     void failedDemandDoesNotSpin()

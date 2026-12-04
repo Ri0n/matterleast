@@ -406,28 +406,21 @@ void ThreadFollowService::setFollowing(const QString& teamId,
     }
 
     NetworkRequest request(_backend.networkSession(), threadPath(teamId, threadId) + QStringLiteral("/following"));
-    if (!following) {
-        // HTTPConnector's DELETE API is intentionally fire-and-forget. Update
-        // the UI optimistically; the next thread query reconciles it.
-        _httpConnector.del(request);
-        applyServerFollowingState(teamId, threadId, false);
-        if (callback) {
-            callback(true);
-        }
-        return;
-    }
-
-    _httpConnector.put(request, QByteArrayCreator(QJsonObject {}),
-                       HttpResponseCallback([this, teamId, threadId, callback = std::move(callback)](
-                                                QVariant status, const QJsonDocument&) mutable {
-        const bool success = status.toInt() == QNetworkReply::NoError;
-        if (success) {
-            applyServerFollowingState(teamId, threadId, true);
-        }
-        if (callback) {
-            callback(success);
-        }
-    }));
+    const auto completed = HttpResponseCallback(
+        [this, teamId, threadId, following, callback = std::move(callback)](
+            const QJsonDocument&, const QNetworkReply& reply) {
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool success = reply.error() == QNetworkReply::NoError
+                && status >= 200 && status < 300;
+            if (success)
+                applyServerFollowingState(teamId, threadId, following);
+            if (callback)
+                callback(success);
+        });
+    if (following)
+        _httpConnector.put(request, QByteArrayCreator(QJsonObject{}), completed);
+    else
+        _httpConnector.del(request, QByteArrayCreator(QByteArray()), completed);
 }
 
 void ThreadFollowService::markThreadUnread(const QString& teamId,

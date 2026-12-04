@@ -208,15 +208,30 @@ private slots:
             QCOMPARE(file.write("image"), qint64(5));
         }
 
+        QString importError;
+        const QString imported = AttachmentUploadService::importLocalFile(external, importError);
+        QVERIFY2(!imported.isEmpty(), qPrintable(importError));
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(imported));
+        QCOMPARE(QFileInfo(imported).fileName(), QFileInfo(external).fileName());
+        {
+            QFile copy(imported);
+            QVERIFY(copy.open(QIODevice::ReadOnly));
+            QCOMPARE(copy.readAll(), QByteArray("image"));
+        }
+        QVERIFY(AttachmentUploadService::importLocalFile(external, importError, [] { return false; }).isEmpty());
+        QVERIFY(!importError.isEmpty());
         const QString id = outbox.newPendingPostId();
         QVERIFY(!id.isEmpty());
         QVERIFY(id != outbox.newPendingPostId());
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
             {{QString(), managed, QStringLiteral("file-1")},
-             {QString(), external, QStringLiteral("file-2")}}, {}, {}, id), id);
+             {QString(), external, QStringLiteral("file-2")},
+             {QString(), imported, QStringLiteral("file-3")}}, {}, {}, id), id);
         QVERIFY(QFile::exists(managed));
+        QVERIFY(QFile::exists(imported));
         QVERIFY(outbox.cancel(id));
         QVERIFY(!QFile::exists(managed));
+        QVERIFY(!QFile::exists(imported));
         QVERIFY(QFile::exists(external));
     }
 
@@ -234,8 +249,14 @@ private slots:
         const QString orphan = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-33333333-3333-3333-3333-333333333333.png"));
         const QString recent = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-44444444-4444-4444-4444-444444444444.png"));
         const QString external = root.filePath(QStringLiteral("clipboard-attachments/user-document.png"));
+        const QString importDir = QStringLiteral("imported-attachments/55555555-5555-5555-5555-555555555555");
+        const QString importKeepDir = QStringLiteral("imported-attachments/66666666-6666-6666-6666-666666666666");
+        QVERIFY(root.mkpath(importDir));
+        QVERIFY(root.mkpath(importKeepDir));
+        const QString importOrphan = root.filePath(importDir + QStringLiteral("/report.pdf"));
+        const QString importReferenced = root.filePath(importKeepDir + QStringLiteral("/report.pdf"));
         const auto cutoff = QDateTime::currentDateTimeUtc().addDays(-7);
-        for (const auto& path : {draftFile, pendingFile, orphan, recent, external}) {
+        for (const auto& path : {draftFile, pendingFile, orphan, recent, external, importOrphan, importReferenced}) {
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly));
             QCOMPARE(file.write("x"), qint64(1));
@@ -253,6 +274,7 @@ private slots:
         };
         writeStore(root.filePath(QStringLiteral("drafts/account-one.json")), QStringLiteral("drafts"), draftFile);
         writeStore(root.filePath(QStringLiteral("outbox/account-two.json")), QStringLiteral("posts"), pendingFile);
+        writeStore(root.filePath(QStringLiteral("drafts/account-three.json")), QStringLiteral("drafts"), importReferenced);
         const QString broken = root.filePath(QStringLiteral("drafts/other-account.json"));
         {
             QFile file(broken);
@@ -262,8 +284,10 @@ private slots:
         QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 0);
         QVERIFY(QFile::exists(orphan));
         QVERIFY(QFile::remove(broken));
-        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 1);
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 2);
         QVERIFY(!QFile::exists(orphan));
+        QVERIFY(!QFile::exists(importOrphan));
+        QVERIFY(QFile::exists(importReferenced));
         QVERIFY(QFile::exists(draftFile));
         QVERIFY(QFile::exists(pendingFile));
         QVERIFY(QFile::exists(recent));

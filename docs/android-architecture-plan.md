@@ -200,3 +200,37 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - A verified event gap triggers bounded in-place catalog recovery, with replacement as fallback. Catalog and CRT/category/preference snapshots must be valid and current before application; failures preserve prior snapshots. Leased or later acquired cached post bodies are validated lazily, not by scanning all cold history. HTTP fallback polls open histories and less frequently refreshes closed-channel activity.
 - Existing plugin ABI remains unchanged. Session-scoped MCP and dialog callbacks reject retired sessions. Tests use real Account composition, including a common single-account RAII fixture; protocol-only tests remain independent of the frontend. Tests of obsolete source parking and overlapping ephemeral dispatch assertions have been removed/replaced.
 - Verification: all CI jobs passed on 402e16f before cleanup. The cleanup revision requires fresh full CI. Manual desktop acceptance, complete headless dependency closure, sidebar model extraction, and remaining platform/UI boundaries are still open. Phase B has not started.
+
+### B2/B3 continuation after media viewer integration
+
+Initial text client #473 and read observation #474 are merged, as is the first media viewer. Next work package implements transport-suspension retention, semantic channel viewport bookmarks and partial read checkpoints using existing services. See [B3 details](android/b3-quick-long-list.md). No device acceptance claimed for the new package; complete B2/B3, B4 upload/composer, B5 notification feasibility and B6 parity remain open.
+
+## PR #477 continuation — current implementation checkpoint
+
+- B3: QtCore VirtualListModel and generic QuickLongList extracted; compared against desktop resident retention and exact sticky-end invariants, added shared eviction planning, one-batch height measurement and stale delegate revision fencing. Tests added; complete persistent seek lock parity, device timing/performance and physical visibility confirmation are not yet accepted.
+- B2/B4: merged account views, collections including pinned messages, thread subscription, rich composer, reactions, voice and ordinary attachments, structured quote/permalink cards are implemented in the branch. Authenticated device acceptance and remaining channel/user administration, inline attachments and structured post actions are outstanding.
+- B5: suspend checkpoint and foreground gating implemented using existing runtime; no native notification delivery or background push yet. Notification feasibility and process-death acceptance remain separate gates.
+- Latest full green before these changes: 950bbbd9. The later structured preview build had a missing const Storage lookup; corrected in e5020b40. New commits require CI and device review. See detailed B2/B3/B5 notes; do not treat implementation status as release acceptance.
+
+### Channel discovery and administration continuation
+
+- Quick now uses PublicChannelDirectory and ChannelMemberDirectory through one bounded MobileDirectoryModel; directory extension retains the old viewport rather than live-tail intent. UserDiscovery provides DM/GM search, participant matching, exact existing-chat opening and creation, and classified member invitations; shared sequential batch and permission resolution are reused. Explicit success/failure callbacks for join/create/leave also benefit the existing backend API. Account-qualified team/account selection is required in merged Views.
+- Channel information includes purpose, Markdown topic, edit topic, Favorites and confirmed leave; session/navigation/request generations prevent a delayed completion from completing a newer dialog action. Permission and membership remain server-owned.
+- Added Quick adapter integration cases to the existing loopback member-server tests for partial invitation failure/retry and denied join/create. Android APK and Quick smoke succeeded on 47df03db, Quick smoke on 9ed1cf23. Full desktop CI and new channel action revision still require verification; authenticated device acceptance is not claimed.
+- Remaining: richer channel/category administration (team join, custom categories, conversion/removal, user details), inline/embedded attachments, notification transport feasibility, Calls, complete LongList seek parity and final device/performance audit.
+
+### Inline attachments and foreground notification continuation
+
+- Shared Markdown file-path recognition, parsed inline image projection and local draft marker insertion/preview implemented. Authorized images render at their Markdown location, gallery keeps original media indices and no duplicate bottom tile. Local preview uses current draft ordinal/path/context and existing bounded raster decoder. Qt fragment formatting around complex tables/quotes and real-device memory/IME acceptance remain open.
+- Quick now composes the common AccountNotifications policy, with foreground banner delivery and exact session/view target validation. Background/push and native permission/delivery are not implemented; no persistent background service added.
+- Last verified full CI: ee630b35 (all jobs passed). Android APK and Quick smoke passed a681a988; Quick smoke passed f4b90f0e. New notification revision still requires CI and authenticated device acceptance.
+
+### Semantic viewport lock continuation
+
+- Quick retains explicit bookmark/permalink placement through subsequent reflow, resize and structural geometry changes after initial read-gate release. User scrolling, explicit unread/latest navigation and source teardown release the lock. Regression test added; full random-thumb seek generation parity and device timing acceptance remain open. CI pending.
+
+- Channels page polish: global search, new conversation and public channel directory now use the shared header hamburger instead of three full-width buttons. No backend or navigation ownership changes; Quick smoke extended. CI/device review pending.
+
+- Composer visual parity: reuse the original desktop SVGs for attach, emoji, microphone and Markdown controls; use a shared flat Quick action style without idle square backgrounds. No desktop changes, no new graphics assets. CI/device visual check pending.
+
+- Composer formatting toolbar is now always visible; the redundant Aa button is removed. Preview remains opt-in and the toolbar retains horizontal scrolling on narrow screens. Smoke coverage updated; device/CI acceptance pending.

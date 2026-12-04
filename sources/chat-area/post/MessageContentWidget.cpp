@@ -171,21 +171,6 @@ bool isDraggableMessageLink(const QString& link)
         && scheme != QStringLiteral("mattermost-group");
 }
 
-QString mattermostFileIdForImageSource(const QString& source)
-{
-    const QUrl url(source);
-    const QString path = url.path();
-    const QString prefix = QStringLiteral("/api/v4/files/");
-    if (!path.startsWith(prefix)) {
-        return {};
-    }
-
-    const QString fileId = path.mid(prefix.size());
-    if (fileId.isEmpty() || fileId.contains(QLatin1Char('/'))) {
-        return {};
-    }
-    return fileId;
-}
 
 class InlineImageDecodeTask final : public QRunnable
 {
@@ -929,7 +914,7 @@ MessageContentWidget::inlineImageAt(const QPoint& globalPos) const
         if (resource.canConvert<QImage>()) {
             image.rendered = resource.value<QImage>();
         }
-        const QString fileId = mattermostFileIdForImageSource(source);
+        const QString fileId = MessageFormatter::attachmentFileIdForImageSource(source);
         if (_inlineAttachmentFileIds.contains(fileId)) {
             image.fileId = fileId;
         }
@@ -1170,7 +1155,7 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
 
             const QString source =
                 fragment.charFormat().toImageFormat().name();
-            const QString fileId = mattermostFileIdForImageSource(source);
+            const QString fileId = MessageFormatter::attachmentFileIdForImageSource(source);
             if (fileId.isEmpty() || !_inlineImageCandidates.contains(fileId)) {
                 continue;
             }

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QDir>
+#include <QFile>
+#include <QSaveFile>
 #include <QFileInfo>
 #include <QSet>
 #include <QString>
@@ -37,6 +39,46 @@ inline QString safeName(QString name)
         name.prepend(QLatin1Char('_'));
     }
     return name;
+}
+
+// Copy without buffering a complete attachment in memory. A regular local
+// destination is committed atomically by QSaveFile; an explicit document
+// provider destination can instead supply its already-open QIODevice.
+inline QString copyContents(QIODevice& source, QIODevice& target)
+{
+    QByteArray buffer(256 * 1024, Qt::Uninitialized);
+    for (;;) {
+        const auto count = source.read(buffer.data(), buffer.size());
+        if (count < 0)
+            return source.errorString();
+        if (!count)
+            return {};
+        qint64 offset = 0;
+        while (offset < count) {
+            const auto written = target.write(buffer.constData() + offset, count - offset);
+            if (written <= 0)
+                return target.errorString();
+            offset += written;
+        }
+    }
+}
+
+inline QString copyFileAtomically(const QString& sourcePath, const QString& destination)
+{
+    if (QFileInfo(sourcePath) == QFileInfo(destination))
+        return {};
+    QFile source(sourcePath);
+    if (!source.open(QIODevice::ReadOnly))
+        return source.errorString();
+    QSaveFile target(destination);
+    if (!target.open(QIODevice::WriteOnly))
+        return target.errorString();
+    const auto error = copyContents(source, target);
+    if (!error.isEmpty()) {
+        target.cancelWriting();
+        return error;
+    }
+    return target.commit() ? QString() : target.errorString();
 }
 
 // Never silently replace an existing download; disambiguate duplicate names

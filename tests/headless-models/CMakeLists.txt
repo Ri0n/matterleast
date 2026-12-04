@@ -14,6 +14,7 @@ function(matterleast_add_headless_model_test target source)
 endfunction()
 
 matterleast_add_headless_model_test(long-list-core-test LongListCoreTest.cpp)
+matterleast_add_headless_model_test(virtual-list-model-test VirtualListModelTest.cpp)
 matterleast_add_headless_model_test(image-grid-layout-test ImageGridLayoutTest.cpp)
 matterleast_add_headless_model_test(manual-unread-visibility-gate-test ManualUnreadVisibilityGateTest.cpp)
 matterleast_add_headless_model_test(view-navigation-session-test ViewNavigationSessionTest.cpp)

@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: window
@@ -27,11 +28,41 @@ ApplicationWindow {
     palette.link: MobileTheme.senderText
     property bool catalogReady: false
     property bool showLogin: false
-    property bool showPreview: false
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
-    readonly property bool chatVisible: catalogReady && !loginVisible && !showPreview
+    readonly property bool chatVisible: catalogReady && !loginVisible
                                         && controller.channelId.length > 0
+    readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
+                                              && controller.collection.mode > 0
+    readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
+        && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
+    onChannelActionsVisibleChanged: {
+        if (!channelActionsVisible && channelActionsMenu && channelActionsMenu.visible)
+            channelActionsMenu.close()
+    }
+    onChatVisibleChanged: {
+        if (!chatVisible && conversationMenu && conversationMenu.visible)
+            conversationMenu.close()
+    }
     property var activeBackPopup: null
+
+    // Keep the desktop's flat composer appearance without reducing touch targets.
+    component ComposerActionButton: ToolButton {
+        id: actionButton
+        focusPolicy: Qt.NoFocus
+        font.pixelSize: 16
+        icon.width: 24
+        icon.height: 24
+        icon.color: !enabled ? MobileTheme.placeholderText
+            : checked ? MobileTheme.accent : MobileTheme.primaryText
+        palette.buttonText: checked ? MobileTheme.accent : MobileTheme.primaryText
+        background: Rectangle {
+            radius: Math.min(width, height) / 2
+            color: actionButton.down ? MobileTheme.headerBackground : "transparent"
+        }
+    }
+    readonly property bool notificationDestinationVisible: window.chatVisible && window.active
+        && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
+    onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
         if (Qt.inputMethod.visible) {
             Qt.inputMethod.hide()
@@ -42,25 +73,92 @@ ApplicationWindow {
         }
     }
     function goBack() {
-        if (showPreview)
-            showPreview = false
-        else if (showLogin)
+        if (showLogin)
             showLogin = false
         else
             controller.back()
     }
     function backAvailable() {
-        return showPreview || (loginVisible ? controller.hasAccounts : controller.accountId.length > 0)
+        return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
+    }
+    DirectoryPopup {
+        id: directoryPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = directoryPopup
+        onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
+        onAddMembersRequested: {
+            window.controller.openInvitePicker()
+            if (window.controller.userPicker.active) {
+                directoryPopup.close()
+                userPickerPopup.showInvitations()
+            }
+        }
+    }
+    UserPickerPopup {
+        id: userPickerPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = userPickerPopup
+        onClosed: if (window.activeBackPopup === userPickerPopup) window.activeBackPopup = null
+    }
+    ChannelDetailsPopup {
+        id: channelDetailsPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = channelDetailsPopup
+        onClosed: if (window.activeBackPopup === channelDetailsPopup) window.activeBackPopup = null
     }
     MediaGallery {
         id: gallery
         parent: Overlay.overlay
-        service: window.controller.attachmentService
+        onSaveRequested: function(file) {
+            const owner = gallery.service
+            gallery.close()
+            filePopup.showFile(owner, file)
+        }
         onOpened: window.activeBackPopup = gallery
         onClosed: if (window.activeBackPopup === gallery) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (gallery.visible) gallery.close() }
+            function onAccountChanged() {
+                if (gallery.visible && gallery.service !== window.controller.attachmentService)
+                    gallery.close()
+            }
+        }
+    }
+    AttachmentFilePopup {
+        id: filePopup
+        parent: Overlay.overlay
+        onOpened: window.activeBackPopup = filePopup
+        onClosed: if (window.activeBackPopup === filePopup) window.activeBackPopup = null
+        Connections {
+            target: window.controller
+            function onChannelChanged() { if (filePopup.opened) filePopup.close() }
+            function onAccountChanged() {
+                if (filePopup.opened && filePopup.service !== window.controller.attachmentService)
+                    filePopup.close()
+            }
+        }
+    }
+    PostActionsPopup {
+        id: postActions
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = postActions
+        onClosed: if (window.activeBackPopup === postActions) window.activeBackPopup = null
+        Connections {
+            target: window.controller
+            function onChannelChanged() {
+                if (postActions.opened && !postActions.sameConversation())
+                    postActions.close()
+            }
+            function onAccountChanged() {
+                if (postActions.opened && (!postActions.sameConversation()
+                    || (postActions.details.online && !window.controller.canSend)))
+                    postActions.close()
+            }
         }
     }
     // ApplicationWindow's content area respects the Android safe area.
@@ -97,17 +195,65 @@ ApplicationWindow {
             }
             ToolButton {
                 id: conversationMenuButton
+                objectName: "headerActionsButton"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
-                visible: window.chatVisible
+                visible: window.chatVisible || window.channelActionsVisible
                 icon.source: "qrc:/sidebar-icons/burger_icon.svg"
                 icon.width: 24
                 icon.height: 24
                 icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Conversation actions")
-                onClicked: conversationMenu.open()
+                Accessible.name: window.chatVisible ? qsTr("Conversation actions") : qsTr("Channel actions")
+                onClicked: {
+                    if (window.chatVisible)
+                        conversationMenu.open()
+                    else if (window.channelActionsVisible)
+                        channelActionsMenu.open()
+                }
+                Menu {
+                    id: channelActionsMenu
+                    objectName: "channelActionsMenu"
+                    popupType: Popup.Item
+                    width: Math.min(280, window.width - 24)
+                    x: conversationMenuButton.width - width
+                    y: conversationMenuButton.height + 4
+                    padding: 6
+                    margins: 8
+                    background: Rectangle {
+                        radius: 12
+                        color: MobileTheme.surface
+                        border.color: MobileTheme.divider
+                        border.width: 1
+                    }
+                    onOpened: window.activeBackPopup = channelActionsMenu
+                    onClosed: if (window.activeBackPopup === channelActionsMenu) window.activeBackPopup = null
+                    component ChannelActionItem: MenuItem {
+                        height: 48
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    ChannelActionItem {
+                        objectName: "searchMessagesAction"
+                        text: qsTr("Search messages")
+                        onTriggered: if (window.channelActionsVisible) window.controller.openCollection(4)
+                    }
+                    ChannelActionItem {
+                        text: qsTr("New conversation")
+                        onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
+                    }
+                    ChannelActionItem {
+                        text: qsTr("Browse public channels")
+                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
+                    }
+                }
                 Menu {
                     id: conversationMenu
                     objectName: "conversationActionsMenu"
@@ -165,6 +311,54 @@ ApplicationWindow {
                                 ? MobileTheme.headerBackground : "transparent"
                         }
                     }
+                    MenuItem {
+                        visible: window.controller.rootId.length > 0
+                        height: visible ? 48 : 0
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/bell.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
+                        enabled: window.controller.canToggleThreadFollowing
+                        onTriggered: window.controller.toggleThreadFollowing()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
+                    MenuItem {
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        text: qsTr("Channel information")
+                        onTriggered: channelDetailsPopup.showDetails()
+                    }
+                    MenuItem {
+                        height: 48
+                        text: qsTr("Members")
+                        enabled: window.controller.canSend
+                        onTriggered: directoryPopup.showMembers()
+                    }
+                    MenuItem {
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/pin.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        text: qsTr("Pinned messages")
+                        enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
+                        onTriggered: window.controller.openPinnedPosts()
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.highlighted || parent.down
+                                ? MobileTheme.headerBackground : "transparent"
+                        }
+                    }
                 }
             }
             ToolButton {
@@ -192,10 +386,10 @@ ApplicationWindow {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
-                text: window.showPreview ? qsTr("Message preview")
-                    : window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
+                    : window.collectionVisible ? window.controller.collection.title
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
             }
         }
@@ -234,11 +428,72 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         sourceComponent: !window.catalogReady ? null
-                       : window.showPreview ? previewPage
                        : window.loginVisible ? loginPage
                        : window.controller.channelId.length > 0 ? conversationPage
+                       : window.collectionVisible ? collectionPage
                        : window.controller.accountId.length > 0 ? channelPage
                        : accountsPage
+    }
+
+    Rectangle {
+        id: notice
+        readonly property var notificationData: window.controller.notification
+        anchors.top: mobileHeader.bottom
+        anchors.topMargin: 6
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 8
+        z: 20
+        radius: 10
+        color: MobileTheme.surface
+        border.color: MobileTheme.divider
+        height: noticeContent.implicitHeight + 16
+        visible: !!notificationData.token && window.catalogReady && !window.loginVisible && window.active
+            && window.activeBackPopup === null
+        RowLayout {
+            id: noticeContent
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 3
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.notificationData.account || "")
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    color: MobileTheme.secondaryText
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.notificationData.title || "")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.bold: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: String(notice.notificationData.body || "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                TapHandler {
+                    enabled: !!notice.notificationData.actionable
+                    onTapped: window.controller.activateNotification(String(notice.notificationData.token))
+                }
+            }
+            ToolButton {
+                text: "×"
+                Accessible.name: qsTr("Dismiss notification")
+                onClicked: window.controller.dismissNotification(String(notice.notificationData.token))
+            }
+        }
     }
 
     Component {
@@ -545,17 +800,33 @@ ApplicationWindow {
     Component {
         id: channelPage
         ColumnLayout {
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 6
+                spacing: 4
+                Repeater {
+                    model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
+                    delegate: Button {
+                        required property int index
+                        required property string modelData
+                        Layout.fillWidth: true
+                        text: modelData
+                        highlighted: window.controller.queueMode === index
+                        onClicked: window.controller.setQueueMode(index)
+                    }
+                }
+            }
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 12
-                visible: window.controller.sidebarEmpty
+                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
                 text: qsTr("Waiting for conversations. If needed, sign in again.")
                 wrapMode: Text.WordWrap
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Sign in again")
-                visible: window.controller.sidebarEmpty
+                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
                 onClicked: window.showLogin = true
             }
             Label {
@@ -567,6 +838,8 @@ ApplicationWindow {
             }
             TextField {
                 id: conversationSearch
+                objectName: "conversationSearch"
+                visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 0
@@ -595,6 +868,7 @@ ApplicationWindow {
             }
             TreeView {
                 id: tree
+                visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -612,6 +886,7 @@ ApplicationWindow {
                     required property var destination
                     required property var categoryCollapsed
                     required property var teamId
+                    required property var accountId
                     required property var unread
                     required property var mentioned
                     required property var muted
@@ -619,7 +894,7 @@ ApplicationWindow {
                     required property var presence
                     required property var categoryType
                     required property var channelType
-                    readonly property bool section: kind === 1 || kind === 2
+                    readonly property bool section: kind === 1 || kind === 2 || kind === 6 || kind === 7
                     readonly property bool favorite: kind === 2 && categoryType === "favorites"
                     readonly property string symbol: {
                         if (section)
@@ -659,7 +934,7 @@ ApplicationWindow {
                         rightPadding: entry.section ? 12 : 16
                         topPadding: 6
                         bottomPadding: 6
-                        enabled: entry.kind !== 5 || entry.destination === 1
+                        enabled: true
                         background: Rectangle {
                             color: sectionControl.down ? MobileTheme.divider
                                  : entry.section ? MobileTheme.surface : "transparent"
@@ -689,7 +964,7 @@ ApplicationWindow {
                                         asynchronous: false
                                         sourceSize: Qt.size(96, 96)
                                         source: entry.userId && entry.visible
-                                            ? window.controller.avatarSource(String(entry.userId), "",
+                                            ? window.controller.accountAvatarSource(String(entry.accountId), String(entry.userId),
                                                                             window.controller.avatarRevision) : ""
                                     }
                                 }
@@ -747,7 +1022,7 @@ ApplicationWindow {
                             }
                         }
                         onClicked: {
-                            if (entry.kind === 1 || entry.kind === 2) {
+                            if (entry.section) {
                                 const next = !entry.expanded
                                 if (entry.kind === 2 && !conversationSearch.text.trim().length)
                                     window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
@@ -763,9 +1038,10 @@ ApplicationWindow {
                     function synchronizeBranch() {
                         if (!hasChildren)
                             return
-                        if (kind === 1) {
-                            if (!tree.initializedTeams[teamId]) {
-                                tree.initializedTeams[teamId] = true
+                        if (kind === 1 || kind === 6 || kind === 7) {
+                            const key = JSON.stringify([kind, accountId || "", teamId || ""])
+                            if (!tree.initializedTeams[key]) {
+                                tree.initializedTeams[key] = true
                                 tree.expand(row)
                             }
                         } else if (kind === 2) {
@@ -790,11 +1066,41 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
+            QueuePage {
+                objectName: "mobileQueuePage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: window.controller.queueMode !== 0
+                controller: window.controller
+            }
+        }
+    }
+    Component {
+        id: collectionPage
+        CollectionPage {
+            objectName: "mobileCollectionPage"
+            controller: window.controller
+            onFileRequested: function(file) {
+                if (file.audio)
+                    gallery.showMedia(window.controller.attachmentService, [file], 0)
+                else
+                    filePopup.showFile(window.controller.attachmentService, file)
+            }
+            onMediaRequested: function(media, index) {
+                gallery.showMedia(window.controller.attachmentService, media, index)
+            }
+            onPopupOpened: function(popup) { window.activeBackPopup = popup }
+            onPopupClosed: function(popup) {
+                if (window.activeBackPopup === popup) window.activeBackPopup = null
+            }
         }
     }
     Component {
         id: conversationPage
         ColumnLayout {
+            id: conversation
+            readonly property var draftState: window.controller.composerDraft
+            property bool previewVisible: false
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -803,22 +1109,56 @@ ApplicationWindow {
                 QuickLongList {
                     id: history
                     anchors.fill: parent
-                    timeline: window.controller.timeline
-                    observeReads: window.chatVisible && window.active && window.controller.canSend
+                    listModel: window.controller.timeline
+                    readonly property bool observeReads: window.chatVisible && window.active && window.controller.canSend
                                   && Qt.application.state === Qt.ApplicationActive
                                   && window.activeBackPopup === null
+                    onObserveReadsChanged: {
+                        if (observeReads) readTimer.restart()
+                        else readTimer.stop()
+                    }
+                    onViewportActivity: if (observeReads) readTimer.restart()
+                    onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
+                        listModel.loadEarlier()
+                    onUserScrollStarted: window.controller.cancelViewportRestore()
+                    Timer {
+                        id: readTimer
+                        interval: 120
+                        onTriggered: history.listModel.observeVisibleEdges(history.observeReads
+                            && history.visible && !history.moving)
+                    }
                     rowDelegate: MessageBubble {
                         id: messageBubble
                         required property string rowKey
                         required property real rowTop
                         required property var rowData
+                        required property string rowRevision
                         width: history.width
                         y: rowTop
                         outgoing: rowData.outgoing
                         message: rowData.message
                         media: rowData.media || []
+                        attachments: rowData.attachments || []
+                        quote: rowData.quote || ({})
+                        previews: rowData.previews || []
+                        forwarded: rowData.forwarded || ""
+                        onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
                         attachmentService: window.controller.attachmentService
-                        onMediaActivated: function(index) { gallery.showMedia(media, index) }
+                        onFileActivated: function(file) {
+                            if (file.audio)
+                                gallery.showMedia(window.controller.attachmentService, [file], 0)
+                            else
+                                filePopup.showFile(window.controller.attachmentService, file)
+                        }
+                        reactions: rowData.reactions || []
+                        emojiController: window.controller
+                        reactionInteractive: window.controller.canSend
+                        onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                        onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
+                        threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
+                        replyCount: rowData.replyCount || 0
+                        onThreadRequested: window.controller.openThread(rowKey)
+                        onActionsRequested: postActions.openFor(rowKey)
                         author: rowData.author
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
@@ -826,17 +1166,44 @@ ApplicationWindow {
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
+                        function commitHeight() {
+                            if (messageBubble && rowRevision.length)
+                                history.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
+                        }
                         function reportHeight() {
-                            Qt.callLater(function() {
-                                if (messageBubble)
-                                    history.timeline.measure(rowKey, implicitHeight, width)
-                            })
+                            // Coalesce hints within the event-loop turn; the
+                            // model then commits all delegates in one batch.
+                            Qt.callLater(commitHeight)
                         }
                         onImplicitHeightChanged: reportHeight()
                         onWidthChanged: reportHeight()
                         onRowKeyChanged: reportHeight()
                         onRowDataChanged: reportHeight()
+                        onRowRevisionChanged: reportHeight()
                         Component.onCompleted: reportHeight()
+                    }
+                }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 10
+                    z: 2
+                    width: Math.min(parent.width - 20, typingLabel.implicitWidth + 24)
+                    height: 32
+                    radius: 16
+                    color: MobileTheme.headerBackground
+                    opacity: history.listModel.atTail && window.controller.typingText.length > 0 ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+                    Label {
+                        id: typingLabel
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: window.controller.typingText
+                        color: MobileTheme.secondaryText
                     }
                 }
                 ToolButton {
@@ -847,7 +1214,7 @@ ApplicationWindow {
                     width: 48
                     height: 48
                     z: 2
-                    visible: !history.timeline.atTail || history.timeline.unreadCount > 0
+                    visible: !history.listModel.atTail || history.listModel.unreadCount > 0
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
@@ -859,7 +1226,10 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    onClicked: history.timeline.jumpToUnreadOrEnd()
+                    onClicked: {
+                        window.controller.cancelViewportRestore()
+                        history.listModel.jumpToUnreadOrEnd()
+                    }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.top
@@ -867,12 +1237,12 @@ ApplicationWindow {
                         height: 20
                         width: Math.max(height, badgeText.implicitWidth + 12)
                         radius: height / 2
-                        visible: history.timeline.unreadCount > 0
+                        visible: history.listModel.unreadCount > 0
                         color: MobileTheme.accent
                         Text {
                             id: badgeText
                             anchors.centerIn: parent
-                            text: history.timeline.unreadCount > 999 ? "999+" : String(history.timeline.unreadCount)
+                            text: history.listModel.unreadCount > 999 ? "999+" : String(history.listModel.unreadCount)
                             font.pixelSize: 12
                             font.bold: true
                             color: MobileTheme.primaryText
@@ -883,16 +1253,315 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 8
-                visible: !window.controller.draftSupported || window.controller.status.length > 0
+                visible: window.controller.status.length > 0
                 wrapMode: Text.WordWrap
-                text: !window.controller.draftSupported
-                    ? qsTr("This draft has attachments or a quote. Edit it on desktop for now.")
-                    : window.controller.status
+                text: window.controller.status
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: !!conversation.draftState.recovered
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Recovered draft")
+                    color: MobileTheme.senderText
+                }
+                ToolButton {
+                    text: qsTr("Done")
+                    onClicked: window.controller.finishRecoveredDraft(conversation.draftState.context)
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: String(conversation.draftState.quote || "").length > 0
+                Rectangle {
+                    Layout.preferredWidth: 3
+                    Layout.fillHeight: true
+                    radius: 1
+                    color: MobileTheme.senderText
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 0
+                    Label {
+                        Layout.fillWidth: true
+                        text: conversation.draftState.quoteAuthor || qsTr("Quoted reply")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: MobileTheme.senderText
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: conversation.draftState.quoteText || qsTr("Message reference")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+                ToolButton {
+                    text: "×"
+                    Accessible.name: qsTr("Remove quote")
+                    onClicked: window.controller.clearDraftQuote(conversation.draftState.context)
+                }
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(count, 3) * 40
+                visible: count > 0
+                clip: true
+                model: conversation.draftState.attachments || []
+                delegate: RowLayout {
+                    required property string modelData
+                    required property int index
+                    width: ListView.view.width
+                    height: 40
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 12
+                        text: modelData.split("/").pop()
+                        elide: Text.ElideMiddle
+                    }
+                    ToolButton {
+                        text: qsTr("Inline")
+                        Accessible.name: qsTr("Insert image into message")
+                        visible: !!(conversation.draftState.inlineImages || [])[index]
+                        enabled: !editor.inputMethodComposing && !window.controller.importingFiles
+                        focusPolicy: Qt.NoFocus
+                        onClicked: editor.applyEdit(window.controller.makeInlineAttachment(editor.text,
+                            editor.selectionStart, editor.selectionEnd, index, modelData, editor.loadedDestination))
+                    }
+                    ToolButton { text: "×"; Accessible.name: qsTr("Remove attachment"); onClicked: window.controller.removeDraftFile(index, modelData, conversation.draftState.context) }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: window.controller.importingFiles
+                text: qsTr("Importing files…")
+                color: MobileTheme.secondaryText
+            }
+            ListView {
+                id: completionList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(count, 4) * 44
+                visible: count > 0 && editor.activeFocus && !editor.inputMethodComposing
+                clip: true
+                model: editor.completionState.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: completionList.width
+                    height: 44
+                    text: String(modelData.label) + (modelData.detail && modelData.detail !== modelData.label
+                          ? " — " + modelData.detail : "")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: editor.acceptCompletion(String(modelData.token))
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+            MobileDraftPreview {
+                id: markdownPreview
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(160, implicitHeight)
+                visible: conversation.previewVisible
+                controller: window.controller
+                sourceText: editor.text
+                context: editor.loadedDestination
+                draft: conversation.draftState
+            }
+            Popup {
+                id: composerLinkPopup
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 24, 440)
+                modal: true
+                padding: 12
+                property string context: ""
+                property string originalText: ""
+                property var range: ({})
+                function showForEditor() {
+                    if (editor.inputMethodComposing) return
+                    context = editor.loadedDestination
+                    originalText = editor.text
+                    range = window.controller.composerLink(originalText, editor.selectionStart, editor.selectionEnd, context)
+                    if (range.start === undefined) return
+                    linkLabel.text = range.label || ""
+                    linkUrl.text = range.url || ""
+                    linkError.text = ""
+                    open()
+                    linkUrl.forceActiveFocus()
+                }
+                onOpened: window.activeBackPopup = composerLinkPopup
+                onClosed: if (window.activeBackPopup === composerLinkPopup) window.activeBackPopup = null
+                contentItem: ColumnLayout {
+                    Label { text: qsTr("Link"); font.bold: true }
+                    TextField { id: linkLabel; Layout.fillWidth: true; placeholderText: qsTr("Text") }
+                    TextField { id: linkUrl; Layout.fillWidth: true; placeholderText: "https://"; inputMethodHints: Qt.ImhUrlCharactersOnly }
+                    Label { id: linkError; Layout.fillWidth: true; visible: text.length > 0; wrapMode: Text.Wrap }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button { text: qsTr("Cancel"); onClicked: composerLinkPopup.close() }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: qsTr("Apply")
+                            onClicked: {
+                                if (editor.loadedDestination !== composerLinkPopup.context || editor.text !== composerLinkPopup.originalText) {
+                                    composerLinkPopup.close()
+                                    return
+                                }
+                                const edit = window.controller.makeComposerLink(editor.text, composerLinkPopup.range.start,
+                                    composerLinkPopup.range.end, linkLabel.text, linkUrl.text, composerLinkPopup.context)
+                                if (edit.start === undefined) {
+                                    linkError.text = qsTr("Enter a valid HTTP or HTTPS URL.")
+                                    return
+                                }
+                                composerLinkPopup.close()
+                                editor.applyEdit(edit)
+                            }
+                        }
+                    }
+                }
+            }
+            Popup {
+                id: composerEmojiPopup
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 24, 440)
+                modal: true
+                padding: 12
+                property string context: ""
+                property string originalText: ""
+                property int start: 0
+                property int end: 0
+                function showForEditor() {
+                    if (editor.inputMethodComposing) return
+                    context = editor.loadedDestination
+                    originalText = editor.text
+                    start = editor.selectionStart
+                    end = editor.selectionEnd
+                    open()
+                }
+                onOpened: window.activeBackPopup = composerEmojiPopup
+                onClosed: if (window.activeBackPopup === composerEmojiPopup) window.activeBackPopup = null
+                contentItem: MobileEmojiPicker {
+                    controller: window.controller
+                    active: composerEmojiPopup.opened
+                    onCancelled: composerEmojiPopup.close()
+                    onPicked: function(name) {
+                        if (editor.loadedDestination !== composerEmojiPopup.context || editor.text !== composerEmojiPopup.originalText) {
+                            composerEmojiPopup.close()
+                            return
+                        }
+                        const value = window.controller.composerEmoji(name, composerEmojiPopup.context)
+                        if (!value.length) return
+                        const cursor = composerEmojiPopup.start + value.length
+                        composerEmojiPopup.close()
+                        editor.applyEdit({start: composerEmojiPopup.start, end: composerEmojiPopup.end,
+                            replacement: value, selectionStart: cursor, selectionEnd: cursor})
+                    }
+                }
+            }
+            Flickable {
+                objectName: "composerFormattingToolbar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                enabled: !window.controller.voiceBusy
+                contentWidth: formatRow.implicitWidth
+                contentHeight: height
+                clip: true
+                flickableDirection: Flickable.HorizontalFlick
+                Row {
+                    id: formatRow
+                    height: parent.height
+                    Repeater {
+                        model: [
+                            {label: "B", command: "bold", name: qsTr("Bold")},
+                            {label: "I", command: "italic", name: qsTr("Italic")},
+                            {label: "S", command: "strike", name: qsTr("Strikethrough")},
+                            {label: "</>", command: "code", name: qsTr("Inline code")},
+                            {label: "```", command: "block", name: qsTr("Code block")},
+                            {label: "❝", command: "quote", name: qsTr("Quote")},
+                            {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
+                            {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")}
+                        ]
+                        delegate: ComposerActionButton {
+                            required property var modelData
+                            width: 44
+                            height: 40
+                            text: modelData.label || ""
+                            icon.source: modelData.glyph ? "qrc:/sidebar-icons/" + modelData.glyph : ""
+                            icon.width: 22
+                            icon.height: 22
+                            font.bold: modelData.command === "bold"
+                            font.italic: modelData.command === "italic"
+                            font.strikeout: modelData.command === "strike"
+                            Accessible.name: modelData.name
+                            onClicked: editor.formatMarkdown(modelData.command)
+                        }
+                    }
+                    ComposerActionButton {
+                        width: 44
+                        height: 40
+                        icon.source: "qrc:/sidebar-icons/link.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        Accessible.name: qsTr("Link")
+                        onClicked: composerLinkPopup.showForEditor()
+                    }
+                    ComposerActionButton {
+                        width: 44
+                        height: 40
+                        icon.source: "qrc:/sidebar-icons/eye.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        Accessible.name: qsTr("Preview")
+                        checkable: true
+                        checked: conversation.previewVisible
+                        onClicked: conversation.previewVisible = checked
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: window.controller.voiceBusy
+                Label {
+                    Layout.fillWidth: true
+                    text: window.controller.voiceRecording
+                          ? qsTr("Recording · %1").arg(window.controller.voiceElapsed)
+                          : qsTr("Preparing or finalizing recording…")
+                    color: MobileTheme.primaryText
+                }
+                Button { text: qsTr("Cancel"); onClicked: window.controller.finishVoice(false) }
+            }
+            FileDialog {
+                id: attachmentPicker
+                title: qsTr("Attach files")
+                fileMode: FileDialog.OpenFiles
+                property string destination: ""
+                onAccepted: window.controller.addDraftFiles(selectedFiles, destination)
             }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.margins: 6
-                spacing: 6
+                spacing: 2
+                ComposerActionButton {
+                    objectName: "composerEmojiButton"
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 48
+                    icon.source: "qrc:/sidebar-icons/emoji.svg"
+                    Accessible.name: qsTr("Insert emoji")
+                    focusPolicy: Qt.NoFocus
+                    enabled: !window.controller.voiceBusy
+                    onClicked: composerEmojiPopup.showForEditor()
+                }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -902,19 +1571,93 @@ ApplicationWindow {
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     TextArea {
                         id: editor
+                        objectName: "mobileComposerEditor"
                         property bool initialized: false
-                        property bool editedLocally: false
+                        property bool savingDraft: false
+                        property string loadedDestination: ""
+                        property var completionState: ({})
+                        function refreshCompletion() {
+                            if (!initialized || !activeFocus || inputMethodComposing || selectionStart !== selectionEnd) {
+                                completionState = ({})
+                                window.controller.cancelComposerCompletion(loadedDestination)
+                                return
+                            }
+                            completionState = window.controller.composerCompletion(text, cursorPosition, loadedDestination)
+                        }
+                        function scheduleCompletion() { completionTimer.restart() }
+                        function acceptCompletion(token) {
+                            // Recompute the active range at the actual tap.
+                            const state = window.controller.composerCompletion(text, cursorPosition, loadedDestination)
+                            if (state.context !== loadedDestination || !state.rows
+                                || !state.rows.some(row => row.token === token))
+                                return
+                            initialized = false
+                            remove(state.start, state.end)
+                            insert(state.start, token + " ")
+                            cursorPosition = state.start + token.length + 1
+                            initialized = true
+                            completionState = ({})
+                            window.controller.cancelComposerCompletion(loadedDestination)
+                            savingDraft = true
+                            window.controller.saveDraft(text, loadedDestination)
+                            savingDraft = false
+                            forceActiveFocus()
+                        }
+                        Timer {
+                            id: completionTimer
+                            interval: 100
+                            onTriggered: editor.refreshCompletion()
+                        }
+                        onCursorPositionChanged: scheduleCompletion()
+                        onSelectionStartChanged: scheduleCompletion()
+                        onSelectionEndChanged: scheduleCompletion()
+                        onActiveFocusChanged: scheduleCompletion()
+                        onInputMethodComposingChanged: scheduleCompletion()
+                        function formatMarkdown(command) {
+                            if (!initialized || inputMethodComposing)
+                                return
+                            const edit = window.controller.formatComposer(text, selectionStart, selectionEnd,
+                                                                          command, loadedDestination)
+                            applyEdit(edit)
+                        }
+                        function applyEdit(edit) {
+                            if (!initialized || inputMethodComposing || edit.start === undefined)
+                                return
+                            // Suppress the intermediate deletion from autosave.
+                            initialized = false
+                            remove(edit.start, edit.end)
+                            insert(edit.start, edit.replacement)
+                            select(edit.selectionStart, edit.selectionEnd)
+                            initialized = true
+                            savingDraft = true
+                            window.controller.saveDraft(text, loadedDestination)
+                            savingDraft = false
+                            forceActiveFocus()
+                        }
+                        function reloadDraft() {
+                            const state = window.controller.composerDraft
+                            if (initialized && loadedDestination === state.context
+                                && text === state.message)
+                                return
+                            initialized = false
+                            completionState = ({})
+                            loadedDestination = state.context
+                            text = state.message || ""
+                            initialized = true
+                            scheduleCompletion()
+                        }
                         Connections {
                             target: window.controller
                             function onDraftChanged() {
-                                if (!editor.initialized || editor.editedLocally)
-                                    return
-                                editor.initialized = false
-                                editor.text = window.controller.draft()
-                                editor.initialized = true
+                                if (!editor.savingDraft)
+                                    editor.reloadDraft()
+                            }
+                            function onComposerCompletionsChanged() {
+                                editor.scheduleCompletion()
                             }
                         }
-                        placeholderText: qsTr("Message")
+                        readOnly: window.controller.voiceBusy
+                        placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font.pixelSize: 16
                         topPadding: 12
@@ -923,46 +1666,58 @@ ApplicationWindow {
                         rightPadding: 12
                         verticalAlignment: TextEdit.AlignVCenter
                         wrapMode: TextEdit.Wrap
-                        enabled: window.controller.draftSupported
-                        Component.onCompleted: {
-                            text = window.controller.draft()
-                            initialized = true
-                        }
+                        Component.onCompleted: reloadDraft()
                         onTextChanged: {
-                            if (initialized) {
-                                editedLocally = true
-                                window.controller.saveDraft(text)
+                            scheduleCompletion()
+                            if (initialized && loadedDestination === conversation.draftState.context
+                                && window.controller.channelId.length > 0) {
+                                savingDraft = true
+                                window.controller.saveDraft(text, loadedDestination)
+                                savingDraft = false
+                                if (activeFocus && text.trim().length > 0 && window.active
+                                    && Qt.application.state === Qt.ApplicationActive)
+                                    window.controller.publishTyping()
                             }
                         }
                     }
                 }
-                ToolButton {
-                    id: sendButton
+                ComposerActionButton {
+                    objectName: "composerAttachButton"
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    icon.source: Qt.resolvedUrl("icons/send.svg")
-                    icon.width: 24
-                    icon.height: 24
-                    icon.color: enabled ? MobileTheme.primaryText : MobileTheme.placeholderText
-                    Accessible.name: qsTr("Send")
-                    background: Rectangle {
-                        radius: width / 2
-                        color: sendButton.enabled ? MobileTheme.outgoingBubble : "transparent"
-                    }
-                    enabled: window.controller.canSend && window.controller.draftSupported
-                             && editor.text.trim().length > 0
+                    icon.source: "qrc:/sidebar-icons/paperclip.svg"
+                    Accessible.name: qsTr("Attach files")
+                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
                     onClicked: {
-                        if (window.controller.send(editor.text)) {
-                            editor.initialized = false
-                            editor.clear()
-                            editor.editedLocally = false
-                            editor.initialized = true
-                        }
+                        attachmentPicker.destination = conversation.draftState.context
+                        attachmentPicker.open()
+                    }
+                }
+                ComposerActionButton {
+                    id: sendButton
+                    objectName: "composerSendButton"
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    readonly property bool hasContent: editor.text.trim().length > 0
+                        || (conversation.draftState.attachments || []).length > 0
+                    icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg")
+                        : "qrc:/sidebar-icons/voice-microphone.svg"
+                    Accessible.name: window.controller.voiceRecording ? qsTr("Send recording")
+                                    : hasContent ? qsTr("Send") : qsTr("Record voice message")
+                    enabled: window.controller.voiceRecording || (window.controller.canSend
+                             && !window.controller.importingFiles && !window.controller.voiceBusy)
+                    onClicked: {
+                        if (window.controller.voiceRecording)
+                            window.controller.finishVoice(true)
+                        else if (!hasContent)
+                            window.controller.startVoice(editor.loadedDestination)
+                        else if (window.controller.send(editor.text, editor.loadedDestination))
+                            editor.reloadDraft()
                     }
                 }
             }
         }
     }
-    Component { id: previewPage; BubblePreview {} }
 }

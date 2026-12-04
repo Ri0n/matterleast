@@ -322,26 +322,49 @@ UserDiscovery::Actions UserDiscovery::actions(const QSet<QString>& selected,
     return result;
 }
 
-void UserDiscovery::createConversation(QStringList userIds, std::function<void(QString)> done)
+void UserDiscovery::createConversation(QStringList userIds, std::function<void(QString)> done,
+                                       std::function<void(const QString&)> failed)
 {
     if (!active_ || !done) return;
     userIds.removeAll(backend.getLoginUser().id);
     userIds.removeAll(QString());
     userIds.removeDuplicates();
-    if (userIds.isEmpty() || userIds.size() > MaxRemoteGroupParticipants) return;
+    if (userIds.isEmpty() || userIds.size() > MaxRemoteGroupParticipants) {
+        if (failed) failed(tr("Invalid participant count."));
+        return;
+    }
     QPointer<UserDiscovery> guard(this);
     const auto complete = [guard, done = std::move(done)](BackendChannel& channel) {
         if (guard && guard->active_) done(channel.id);
     };
+    const auto fail = [guard, failed = std::move(failed)](const QString& error) {
+        if (guard && guard->active_ && failed) failed(error);
+    };
+    for (const auto& id : userIds) {
+        const auto* user = backend.getStorage().getUserById(id);
+        if (!user || user->delete_at) {
+            fail(tr("A participant is no longer available."));
+            return;
+        }
+    }
     if (userIds.size() == 1) {
         const auto& id = userIds.first();
         if (auto* existing = backend.getStorage().getDirectChannelByUserId(id)) {
-            complete(*existing);
-        } else if (auto* user = backend.getStorage().getUserById(id)) {
-            backend.createDirectChannel(*user, complete);
+            if (!backend.getStorage().channelMembershipUnconfirmed(existing->id))
+                complete(*existing);
+            else
+                backend.createDirectChannelDetailed(*backend.getStorage().getUserById(id),
+                    [complete, fail](BackendChannel* channel, const QString& error) {
+                        if (channel) complete(*channel); else fail(error);
+                    });
+        } else {
+            backend.createDirectChannelDetailed(*backend.getStorage().getUserById(id),
+                [complete, fail](BackendChannel* channel, const QString& error) {
+                    if (channel) complete(*channel); else fail(error);
+                });
         }
     } else {
-        backend.createGroupChannel(userIds, complete);
+        backend.createGroupChannel(userIds, complete, fail);
     }
 }
 

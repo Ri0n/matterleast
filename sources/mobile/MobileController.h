@@ -8,15 +8,28 @@
 #include <QUrl>
 #include <QAbstractItemModel>
 #include <QSortFilterProxyModel>
+#include <QTimer>
+#include <QThread>
+#include "navigation/NavigationTabsModel.h"
+#include "backend/PostResidencyLease.h"
+#include "backend/PostCreateService.h"
+#include "notifications/NotificationTarget.h"
 
 #include "MobileTimelineModel.h"
+#include "MobileCollectionModel.h"
+#include "MobileDirectoryModel.h"
+#include "MobileUserPicker.h"
 #include "backend/Account.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
+#include "channel-tree/SidebarQueueSources.h"
 
 namespace Mattermost {
 
 class AccountManager;
+class ComposerAutocomplete;
+class VoiceMessageRecorder;
+struct DraftEntry;
 
 class MobileController final : public QObject
 {
@@ -25,45 +38,119 @@ class MobileController final : public QObject
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* collection READ collection CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* directory READ directory CONSTANT)
+    Q_PROPERTY(QObject* userPicker READ userPicker CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* queue READ queue CONSTANT)
+    Q_PROPERTY(int queueMode READ queueMode NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadFollowing READ unreadFollowing NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadChannels READ unreadChannels NOTIFY queueChanged)
+    Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
     Q_PROPERTY(bool sidebarEmpty READ sidebarEmpty NOTIFY channelsChanged)
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
+    Q_PROPERTY(QString rootId READ rootId NOTIFY channelChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
+    Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
+    Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
-    Q_PROPERTY(bool draftSupported READ draftSupported NOTIFY draftChanged)
+    Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
+    Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
+    Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceChanged)
+    Q_PROPERTY(bool voiceRecording READ voiceRecording NOTIFY voiceChanged)
+    Q_PROPERTY(QString voiceElapsed READ voiceElapsed NOTIFY voiceChanged)
+    Q_PROPERTY(QString typingText READ typingText NOTIFY typingChanged)
     Q_PROPERTY(quint64 avatarRevision READ avatarRevision NOTIFY avatarsChanged)
+    Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
     QAbstractItemModel* workspace() const;
     void restoreWorkspaceSelection();
+    void saveViewportBookmark();
+    void setApplicationActive(bool active);
+    void checkpointForSuspend();
+    bool notificationDestinationVisible(const Backend& session, const QString& channel, const QString& root) const;
+    void receiveNotification(const QString& title, const QString& body, const NotificationTarget& target);
+    void clearSessionNotification(const QObject& session);
+    QVariantMap notification() const { return _notification; }
+    Q_INVOKABLE void setNotificationViewVisible(bool visible) { _notificationViewVisible = visible; }
+    Q_INVOKABLE void dismissNotification(const QString& token);
+    Q_INVOKABLE void activateNotification(const QString& token);
+    Q_INVOKABLE void cancelViewportRestore();
     bool hasAccounts() const;
     QAbstractItemModel* timeline() { return &_timeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
+    QAbstractItemModel* collection() { return &_collection; }
+    QAbstractItemModel* directory() { return &_directory; }
+    Q_INVOKABLE QVariantList directoryTeams() const;
+    Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
+    Q_INVOKABLE void openMemberDirectory();
+    QObject* userPicker() { return &_userPicker; }
+    Q_INVOKABLE QVariantList pickerAccounts() const;
+    Q_INVOKABLE void openConversationPicker(const QString& account);
+    Q_INVOKABLE void openInvitePicker();
+    QAbstractItemModel* queue() { return &_queueModel; }
+    int queueMode() const { return _queueMode; }
+    bool unreadFollowing() const { return _unreadFilters.following; }
+    bool unreadChannels() const { return _unreadFilters.channels; }
+    bool unreadMuted() const { return _unreadFilters.muted; }
+    Q_INVOKABLE void setQueueMode(int mode);
+    Q_INVOKABLE void setUnreadFilters(bool following, bool channels, bool muted);
+    Q_INVOKABLE void activateQueueEntry(const QString& account, const QString& channel, const QString& thread);
     bool sidebarEmpty() const { return _sidebarModel.rowCount() == 0; }
     QString accountId() const;
     QString channelId() const;
+    QString rootId() const { return _rootId; }
     QString channelTitle() const;
     bool channelMuted() const;
     bool canCopyChannelReference() const;
     Q_INVOKABLE void toggleChannelMuted();
     Q_INVOKABLE void copyChannelReference();
+    Q_INVOKABLE QVariantMap channelDetails() const;
+    Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
+    Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
+    Q_INVOKABLE void leaveCurrentChannel(const QString& context, const QString& request);
+    bool threadFollowing() const { return _threadFollowing; }
+    bool canToggleThreadFollowing() const;
+    Q_INVOKABLE void toggleThreadFollowing();
     QString server() const;
     QString loginName() const;
     QString status() const { return _status; }
     bool busy() const { return _busy; }
     bool canSend() const;
-    bool draftSupported() const;
+    QVariantMap composerDraft() const;
+    bool importingFiles() const { return _importThread != nullptr; }
+    Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
+    Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
+    Q_INVOKABLE QUrl draftImageSource(int index, const QString& path, const QString& context) const;
+    Q_INVOKABLE QVariantMap makeInlineAttachment(const QString& text, int start, int end,
+        int index, const QString& path, const QString& context) const;
+    Q_INVOKABLE void clearDraftQuote(const QString& context);
+    Q_INVOKABLE void finishRecoveredDraft(const QString& context);
     quint64 avatarRevision() const { return _avatarRevision; }
+    quint64 emojiRevision() const { return _emojiRevision; }
+    Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
+    Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
+    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision);
+    Q_INVOKABLE void requestEmojiCatalog(const QString& search, int category);
+    Q_INVOKABLE bool toggleReaction(const QString& key, const QString& name);
+    Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);
+    Q_INVOKABLE bool submitForward(const QString& context, const QString& target,
+                                   const QString& comment, bool permalink);
+    Q_INVOKABLE void searchForwardUsers(const QString& context, const QString& term);
+    Q_INVOKABLE void abandonForward(const QString& context);
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
+    Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
     Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
@@ -71,14 +158,39 @@ public:
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     Q_INVOKABLE void openChannel(const QString& id);
+    Q_INVOKABLE void openThread(const QString& rootId);
+    Q_INVOKABLE void openCollection(int mode);
+    Q_INVOKABLE void openPinnedPosts();
+    Q_INVOKABLE bool removePinnedEntry(const QString& key);
+    Q_INVOKABLE void activateCollectionEntry(const QString& key);
+    Q_INVOKABLE bool removeSavedEntry(const QString& key);
     Q_INVOKABLE void activateSidebar(const QModelIndex& index);
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE void back();
-    Q_INVOKABLE QString draft() const;
-    Q_INVOKABLE void saveDraft(const QString& message);
-    Q_INVOKABLE bool send(const QString& message);
+    bool voiceBusy() const;
+    bool voiceRecording() const;
+    QString voiceElapsed() const;
+    Q_INVOKABLE void startVoice(const QString& context);
+    Q_INVOKABLE void finishVoice(bool sendRecording);
+    Q_INVOKABLE QVariantMap composerCompletion(const QString& text, int cursor, const QString& context);
+    Q_INVOKABLE void cancelComposerCompletion(const QString& context);
+    Q_INVOKABLE QVariantMap composerLink(const QString& text, int start, int end,
+                                        const QString& context) const;
+    Q_INVOKABLE QVariantMap makeComposerLink(const QString& text, int start, int end,
+        const QString& label, const QString& url, const QString& context) const;
+    Q_INVOKABLE QString composerEmoji(const QString& name, const QString& context);
+    Q_INVOKABLE QVariantMap formatComposer(const QString& text, int start, int end,
+                                          const QString& command, const QString& context) const;
+    Q_INVOKABLE void saveDraft(const QString& message, const QString& context);
+    Q_INVOKABLE bool send(const QString& message, const QString& context);
     Q_INVOKABLE void retryPost(const QString& key);
+    Q_INVOKABLE void openPostReference(const QString& key, const QString& target);
+    Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
+    Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
+                                       const QString& action, const QString& value = {});
+    Q_INVOKABLE void publishTyping();
+    QString typingText() const;
 
 signals:
     void accountsChanged();
@@ -86,33 +198,128 @@ signals:
     void channelChanged();
     void channelsChanged();
     void statusChanged();
+    void notificationChanged();
     void loginSucceeded();
     void draftChanged();
+    void composerCompletionsChanged();
+    void importingFilesChanged();
+    void voiceChanged();
     void avatarsChanged();
+    void emojisChanged();
+    void typingChanged();
+    void queueChanged();
+    void threadFollowChanged();
+    void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void postEditFinished(const QString& key, const QString& context, bool success);
+    void forwardFinished(const QString& context, bool success, const QString& error);
+    void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
 private:
     void setStatus(const QString& status, bool busy = false);
+    void clearNotification();
     void bindAccount(Account* account);
+    void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
+    void closeCollection();
+    void scheduleQueueRefresh();
+    void refreshQueue();
+    void cancelQueueNavigation();
+    void cancelReferenceNavigation();
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
     void refreshUnreadEdge();
+    QString favoriteTeamContext() const;
+    void bindThreadFollow();
+    void resetThreadFollow();
+    void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
+    void flushReadCheckpoint();
+    void resetReadCheckpoint();
     void clearSidebar();
+    void syncVisibleAccounts();
+    bool bindVisibleAccount(const QString& id);
+    const BackendPost* actionablePost(const QString& key) const;
+    QString postActionContext() const;
+    QString composerContext() const;
+    DraftEntry currentDraft() const;
+    void updateComposerDraft(const DraftEntry& entry);
+    void refreshComposerQuote();
+    void activateRecoveredDraft(const QString& key);
+    void cancelVoice();
+    void startVoiceGranted(const QString& context);
     AccountManager& _manager;
     SidebarTreeModel _sidebarModel;
     QSortFilterProxyModel _sidebarProxy;
     SidebarChannelSources _sidebar;
+    QStringList _visibleAccountIds;
+    SidebarTreeNode* _sharedConversations = nullptr;
+    QString _conversationSearch;
     MobileTimelineModel _timeline;
+    MobileCollectionModel _collection;
+    MobileDirectoryModel _directory;
+    MobileUserPicker _userPicker;
+    SidebarTreeModel _queueModel;
+    SidebarQueueSources _queueSources;
+    UnreadViewFilters _unreadFilters;
+    int _queueMode = 0;
+    bool _queueRefreshScheduled = false;
+    QString _queueTargetChannel;
+    quint64 _queueGeneration = 0;
+    QString _collectionTarget;
+    QString _referenceTarget;
+    QString _collectionDraftRoot;
+    QString _collectionRecoveredKey;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;
     QObject* _channelContext = nullptr;
+    QString _channelViewId;
+    QString _rootId;
+    QString _threadFollowTeam;
+    QPointer<Backend> _threadFollowSession;
+    QMetaObject::Connection _threadFollowConnection;
+    quint64 _threadFollowGeneration = 0;
+    bool _threadFollowKnown = false;
+    bool _threadFollowing = false;
+    bool _threadFollowBusy = false;
+    QString _composerTeamContext;
+    ComposerAutocomplete* _autocomplete = nullptr;
+    QString _recoveryId;
+    QString _emptyDraftQuote;
+    QString _quoteLoadId;
+    PostResidencyLease _quoteLease;
+    quint64 _composerRevision = 0;
+    QThread* _importThread = nullptr;
+    VoiceMessageRecorder* _voice = nullptr;
+    QString _voiceContext;
+    qint64 _voiceElapsed = 0;
+    bool _voicePermissionPending = false;
+    quint64 _voicePermissionGeneration = 0;
+    bool _updatingComposerDraft = false;
+    QTimer _readCheckpointTimer;
+    quint64 _readCheckpointGeneration = 0;
+    quint64 _readCheckpointSentAt = 0;
+    bool _readCheckpointInFlight = false;
+    quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;
+    quint64 _emojiRevision = 0;
+    std::optional<PostCreateService::ForwardSource> _forwardSource;
+    QPointer<Backend> _forwardSession;
+    QString _forwardContext;
+    quint64 _forwardGeneration = 0;
+    quint64 _forwardSearchGeneration = 0;
+    QSet<QString> _forwardUserIds;
+    bool _forwardSubmitting = false;
     bool _creatingPersonal = false;
     QString _status;
     bool _busy = false;
     bool _channelsScheduled = false;
+    bool _applicationActive = false;
+    bool _notificationViewVisible = false;
+    QVariantMap _notification;
+    NotificationTarget _notificationTarget;
+    QTimer _notificationTimer;
+    quint64 _notificationSerial = 0;
 };
 
 } // namespace Mattermost
