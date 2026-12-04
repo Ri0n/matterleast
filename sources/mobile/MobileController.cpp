@@ -260,6 +260,7 @@ void MobileController::restoreWorkspaceSelection()
 
 void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
 {
+    saveHistoryLocation();
     if (_channel && _channelViewId != viewId)
         closeChannel();
     if (!_manager.activateView(viewId))
@@ -1026,6 +1027,7 @@ void MobileController::bindAccount(Account* account)
         refreshQueue();
         return;
     }
+    saveHistoryLocation();
     closeUserProfile();
     closeChannel();
     closeCollection();

@@ -54,7 +54,12 @@ void MobileController::recordHistoryLocation()
     if (_replayingHistory)
         return;
     if (auto* session = historySession()) {
-        session->recordVisit(currentHistoryLocation());
+        auto location = currentHistoryLocation();
+        if (location.sameDestination(session->currentLocation())) {
+            saveHistoryLocation();
+        } else {
+            session->recordVisit(location);
+        }
         emit historyChanged();
     }
 }
@@ -125,7 +130,15 @@ bool MobileController::presentHistoryLocation(const Location& location)
         // The source and bookmark restoration are the ordinary navigation
         // path, not another history-specific timeline implementation.
         closeCollection();
+        const bool same = channelId() == location.channelId && _rootId == location.rootId;
         openConversation(location.channelId, location.rootId);
+        if (same) {
+            cancelViewportRestore();
+            if (location.viewportAnchor)
+                restoreViewportBookmark(*location.viewportAnchor);
+            else
+                _timeline.jumpToEnd();
+        }
         return channelId() == location.channelId && _rootId == location.rootId;
     }
     closeChannel();
@@ -145,9 +158,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
     case Location::Kind::Drafts: _collection.open(*_account, MobileCollectionModel::Drafts); break;
     case Location::Kind::RecentMentions: _collection.open(*_account, MobileCollectionModel::RecentMentions); break;
     case Location::Kind::Search:
-        _collection.open(*_account, MobileCollectionModel::Search);
-        if (!location.searchTerms.isEmpty())
-            _collection.search(location.searchTerms);
+        _collection.open(*_account, MobileCollectionModel::Search, location.searchTerms);
         break;
     default: return false;
     }
@@ -165,11 +176,26 @@ bool MobileController::historyStep(bool forward)
     auto snapshot = session->snapshot();
     auto& entries = forward ? snapshot.forward : snapshot.back;
     const auto oldSize = entries.size();
-    while (!entries.isEmpty() && !historyLocationAvailable(entries.last()))
+    while (!entries.isEmpty() && !historyLocationAvailable(entries.last())) {
+        const auto& location = entries.last();
+        auto* owner = _manager.account(location.accountId);
+        const auto* channel = owner && (location.isChat() || location.kind == Location::Kind::Pinned)
+            ? owner->storage()->getChannelById(location.channelId) : nullptr;
+        const auto* root = channel && !location.rootId.isEmpty()
+            ? channel->postIdToPost.value(location.rootId, nullptr) : nullptr;
+        const bool gone = !location.valid() || !owner || !owner->record()
+            || !session->allowsAccount(location.accountId)
+            || (channel && channel->delete_at)
+            || (root && (root->isDeleted || root->hidden || !root->root_id.isEmpty()));
+        if (!gone)
+            break; // A cold/offline destination may become available again.
         entries.removeLast();
+    }
     if (entries.size() != oldSize && !session->restoreSnapshot(snapshot))
         return false;
-    if (entries.isEmpty()) {
+    if (entries.isEmpty() || !historyLocationAvailable(entries.last())) {
+        if (!entries.isEmpty())
+            setStatus(tr("History destination is not currently available."));
         emit historyChanged();
         return false;
     }

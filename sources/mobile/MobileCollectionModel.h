@@ -39,7 +39,7 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     QVariantMap entry(const QString& key) const;
-    void open(Account& account, Mode mode);
+    void open(Account& account, Mode mode, const QString& terms = {});
     void openPinned(Account& account, BackendChannel& channel);
     QString pinnedChannelId() const { return _pinnedChannelId; }
     Q_PROPERTY(QString searchTerms READ searchTerms NOTIFY changed)

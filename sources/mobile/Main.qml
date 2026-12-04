@@ -481,11 +481,14 @@ ApplicationWindow {
                     yAxis.enabled: false
                     property real distance: 0
                     onActiveTranslationChanged: if (active) distance = activeTranslation.x
-                    onActiveChanged: {
-                        if (active) {
-                            distance = activeTranslation.x
-                        } else if (Math.abs(distance) >= 64) {
-                            window.moveHistory(distance < 0)
+                    onActiveChanged: if (active) distance = activeTranslation.x
+                    onGrabChanged: function(transition, point) {
+                        if (transition === PointerDevice.UngrabExclusive) {
+                            const delta = distance
+                            distance = 0
+                            if (Math.abs(delta) >= 64)
+                                window.moveHistory(delta < 0)
+                        } else if (transition === PointerDevice.CancelGrabExclusive) {
                             distance = 0
                         }
                     }

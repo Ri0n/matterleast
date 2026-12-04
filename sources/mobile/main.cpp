@@ -965,7 +965,42 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
+                auto* forwardButton = window->findChild<QQuickItem*>(QStringLiteral("historyForwardButton"));
+                if (!forwardButton || !forwardButton->isVisible()
+                    || !controller.canHistoryForward()
+                    || !QMetaObject::invokeMethod(forwardButton, "clicked")
+                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))
+                    || !pressBack() || !controller.channelId().isEmpty()
+                    || !controller.canHistoryForward()) {
+                    qWarning("History smoke: parent Back must leave a usable Forward destination");
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-two"));
+                if (!verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                    || controller.canHistoryForward()
+                    || !controller.historyBack() || !controller.channelId().isEmpty()
+                    || !controller.historyForward()
+                    || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
+                    qWarning("History smoke: branching and chronological movement failed");
+                    app.exit(1);
+                    return;
+                }
                 controller.openCollection(4);
+                auto* searchCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+                if (!searchCollection) {
+                    app.exit(1);
+                    return;
+                }
+                searchCollection->search(QStringLiteral("history smoke"));
+                if (!controller.historyBack()
+                    || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                    || !controller.historyForward()
+                    || searchCollection->searchTerms() != QStringLiteral("history smoke")) {
+                    qWarning("History smoke: search destination and query not restored");
+                    app.exit(1);
+                    return;
+                }
                 if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))
                     || !pressBack() || controller.collection()->property("mode").toInt() != 0
                     || controller.accountId() != QStringLiteral("b")

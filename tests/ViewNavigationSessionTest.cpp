@@ -329,6 +329,16 @@ private slots:
         QVERIFY(restored.restoreSerializedSnapshot(session.serializeSnapshot()));
         QCOMPARE(restored.goForward()->channelId, QStringLiteral("other"));
         QCOMPARE(restored.goBack()->channelId, QStringLiteral("channel"));
+        ViewNavigationSession::Location search;
+        search.accountId = "a";
+        search.kind = ViewNavigationSession::Location::Kind::Search;
+        search.searchTerms = "test query";
+        QVERIFY(restored.recordVisit(search));
+        QVERIFY(!restored.canGoForward());
+        QVERIFY(restored.goBack());
+        ViewNavigationSession reopened("mobile");
+        QVERIFY(reopened.restoreSerializedSnapshot(restored.serializeSnapshot()));
+        QCOMPARE(reopened.goForward()->searchTerms, QStringLiteral("test query"));
     }
 
     void ordinaryNavigationReusesOnlyUnpinnedChannelTabs()
