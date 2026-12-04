@@ -233,7 +233,7 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 
 - Composer visual parity: reuse the original desktop SVGs for attach, emoji, microphone and Markdown controls; use a shared flat Quick action style without idle square backgrounds. No desktop changes, no new graphics assets. CI/device visual check pending.
 
-- Composer formatting toolbar is now always visible; the redundant Aa button is removed. Preview remains opt-in and the toolbar retains horizontal scrolling on narrow screens. Smoke coverage updated; device/CI acceptance pending.
+- Composer formatting toolbar follows editor active focus and actual software keyboard visibility; hidden otherwise. The redundant Aa button stays removed. Preview remains opt-in and the toolbar retains horizontal scrolling on narrow screens. Offscreen smoke simulates keyboard visibility and checks real editor focus; native IME acceptance pending.
 
 ### B6 profile continuation
 

@@ -1573,6 +1573,8 @@ ApplicationWindow {
             }
             Flickable {
                 objectName: "composerFormattingToolbar"
+                property bool keyboardVisible: Qt.inputMethod.visible
+                visible: editor.activeFocus && keyboardVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 enabled: !window.controller.voiceBusy

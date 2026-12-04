@@ -537,12 +537,42 @@ int main(int argc, char** argv)
                         && (!glyph || source == QUrl(QStringLiteral("qrc:/sidebar-icons/") + QString::fromLatin1(glyph)));
                 };
                 auto* formattingToolbar = chatPage ? chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingToolbar")) : nullptr;
-                if (!formattingToolbar || !formattingToolbar->isVisible()
+                if (!formattingToolbar || formattingToolbar->isVisible()
                     || chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingButton"))
                     || !flatComposerAction("composerAttachButton", "paperclip.svg")
                     || !flatComposerAction("composerEmojiButton", "emoji.svg")
                     || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
-                    qWarning("Composer smoke: persistent formatting toolbar or flat shared icons missing");
+                    qWarning("Composer smoke: unexpected formatting toolbar or flat shared icons missing");
+                    app.exit(1);
+                    return;
+                }
+                // The offscreen platform has no native keyboard. Simulate only
+                // its visibility input; exercise the actual QML focus binding.
+                auto* composer = editor();
+                auto* chatItem = qobject_cast<QQuickItem*>(chatPage);
+                if (!composer || !chatItem) {
+                    app.exit(1);
+                    return;
+                }
+                composer->forceActiveFocus();
+                if (formattingToolbar->isVisible()
+                    || !formattingToolbar->setProperty("keyboardVisible", true)
+                    || !formattingToolbar->isVisible()) {
+                    qWarning("Composer smoke: formatting toolbar must follow keyboard visibility");
+                    app.exit(1);
+                    return;
+                }
+                chatItem->forceActiveFocus();
+                if (formattingToolbar->isVisible()) {
+                    qWarning("Composer smoke: formatting toolbar must hide when editor loses focus");
+                    app.exit(1);
+                    return;
+                }
+                composer->forceActiveFocus();
+                if (!formattingToolbar->isVisible()
+                    || !formattingToolbar->setProperty("keyboardVisible", false)
+                    || formattingToolbar->isVisible()) {
+                    qWarning("Composer smoke: hiding keyboard must hide formatting toolbar");
                     app.exit(1);
                     return;
                 }
