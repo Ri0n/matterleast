@@ -872,11 +872,24 @@ ApplicationWindow {
                 QuickLongList {
                     id: history
                     anchors.fill: parent
-                    timeline: window.controller.timeline
-                    observeReads: window.chatVisible && window.active && window.controller.canSend
+                    listModel: window.controller.timeline
+                    readonly property bool observeReads: window.chatVisible && window.active && window.controller.canSend
                                   && Qt.application.state === Qt.ApplicationActive
                                   && window.activeBackPopup === null
+                    onObserveReadsChanged: {
+                        if (observeReads) readTimer.restart()
+                        else readTimer.stop()
+                    }
+                    onViewportActivity: if (observeReads) readTimer.restart()
+                    onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
+                        listModel.loadEarlier()
                     onMovementStarted: window.controller.cancelViewportRestore()
+                    Timer {
+                        id: readTimer
+                        interval: 120
+                        onTriggered: history.listModel.observeVisibleEdges(history.observeReads
+                            && history.visible && !history.moving)
+                    }
                     rowDelegate: MessageBubble {
                         id: messageBubble
                         required property string rowKey
@@ -907,7 +920,7 @@ ApplicationWindow {
                         function reportHeight() {
                             Qt.callLater(function() {
                                 if (messageBubble)
-                                    history.timeline.measure(rowKey, implicitHeight, width)
+                                    history.listModel.measure(rowKey, implicitHeight, width)
                             })
                         }
                         onImplicitHeightChanged: reportHeight()
@@ -926,7 +939,7 @@ ApplicationWindow {
                     height: 32
                     radius: 16
                     color: MobileTheme.headerBackground
-                    opacity: history.timeline.atTail && window.controller.typingText.length > 0 ? 1 : 0
+                    opacity: history.listModel.atTail && window.controller.typingText.length > 0 ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 160 } }
                     Label {
@@ -948,7 +961,7 @@ ApplicationWindow {
                     width: 48
                     height: 48
                     z: 2
-                    visible: !history.timeline.atTail || history.timeline.unreadCount > 0
+                    visible: !history.listModel.atTail || history.listModel.unreadCount > 0
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
@@ -962,7 +975,7 @@ ApplicationWindow {
                     }
                     onClicked: {
                         window.controller.cancelViewportRestore()
-                        history.timeline.jumpToUnreadOrEnd()
+                        history.listModel.jumpToUnreadOrEnd()
                     }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -971,12 +984,12 @@ ApplicationWindow {
                         height: 20
                         width: Math.max(height, badgeText.implicitWidth + 12)
                         radius: height / 2
-                        visible: history.timeline.unreadCount > 0
+                        visible: history.listModel.unreadCount > 0
                         color: MobileTheme.accent
                         Text {
                             id: badgeText
                             anchors.centerIn: parent
-                            text: history.timeline.unreadCount > 999 ? "999+" : String(history.timeline.unreadCount)
+                            text: history.listModel.unreadCount > 999 ? "999+" : String(history.listModel.unreadCount)
                             font.pixelSize: 12
                             font.bold: true
                             color: MobileTheme.primaryText

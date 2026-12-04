@@ -14,7 +14,7 @@
 
 namespace Mattermost {
 
-MobileTimelineModel::MobileTimelineModel(QObject* parent) : QAbstractListModel(parent) {}
+MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent) {}
 
 MobileTimelineModel::~MobileTimelineModel()
 {
@@ -24,29 +24,6 @@ MobileTimelineModel::~MobileTimelineModel()
         disconnect(_source, nullptr, this, nullptr);
         delete _source.data();
     }
-}
-
-int MobileTimelineModel::rowCount(const QModelIndex& parent) const
-{
-    return parent.isValid() ? 0 : int(_rows.size());
-}
-
-QVariant MobileTimelineModel::data(const QModelIndex& index, int role) const
-{
-    if (!index.isValid() || index.row() < 0 || index.row() >= _rows.size())
-        return {};
-    const auto& row = _rows.at(index.row());
-    switch (role) {
-    case KeyRole: return row.key;
-    case TopRole: return qreal(row.top);
-    case PayloadRole: return row.payload;
-    default: return {};
-    }
-}
-
-QHash<int, QByteArray> MobileTimelineModel::roleNames() const
-{
-    return {{KeyRole, "rowKey"}, {TopRole, "rowTop"}, {PayloadRole, "rowData"}};
 }
 
 void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
@@ -87,16 +64,10 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
         source->setParent(this);
         source->authoritativeSource()->setRecoveryDemand(true);
         connect(source, &AbstractPostSource::itemsInserted, this, [this](int first, int count) {
-            const auto anchor = _geometry.anchorForInsert(_offset, atEnd(),
-                _geometry.maximumOffset(_height) > 0, first, count, true);
-            _geometry.insert(first, count, EstimatedHeight);
-            publishGeometry(anchor);
+            insertGeometry(first, count);
         });
         connect(source, &AbstractPostSource::itemsRemoved, this, [this](int first, int count) {
-            const auto anchor = _geometry.anchorForRemoval(_offset, atEnd(),
-                _geometry.maximumOffset(_height) > 0, first, count);
-            _geometry.remove(first, count);
-            publishGeometry(anchor);
+            removeGeometry(first, count);
         });
         connect(source, &AbstractPostSource::itemCountChanged, this, [this](int count) {
             if (count != _geometry.size())
@@ -122,137 +93,32 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
                     [this] { scheduleRefresh(); });
             connect(outbox, &OutboxPostSource::pendingPromoted, this,
                     [this](int index, const QString& pending, const QString& confirmed) {
-                for (int row = 0; row < _rows.size(); ++row) {
-                    if (_rows[row].key != pending)
-                        continue;
-                    _residentMeasurements.remove(pending);
-                    _rows[row].key = confirmed;
-                    _rows[row].payload = payloadAt(index);
-                    emit dataChanged(this->index(row), this->index(row), {KeyRole, PayloadRole});
-                    break;
-                }
-                scheduleRefresh();
+                promoteRow(pending, confirmed, payloadAt(index));
             });
         }
     }
     jumpToEnd();
 }
 
-void MobileTimelineModel::resetGeometry()
+int MobileTimelineModel::logicalCount() const
 {
-    _geometry.reset(_source ? _source->itemCount() : 0, EstimatedHeight);
+    return _source ? _source->itemCount() : 0;
 }
 
-bool MobileTimelineModel::atEnd() const
+int MobileTimelineModel::logicalIndex(const QString& key) const
 {
-    return _tail;
+    return _source ? _source->indexOfPost(key) : -1;
 }
 
-void MobileTimelineModel::remapGeometry()
+bool MobileTimelineModel::restoreSpecialAnchor()
 {
-    auto anchor = _geometry.captureAnchor(_offset, atEnd());
-    QString identity;
-    qint64 within = 0;
-    if (!atEnd()) {
-        for (const auto& row : _rows) {
-            if (row.top <= _offset) {
-                identity = row.key;
-                within = _offset - row.top;
-            } else {
-                break;
-            }
-        }
-    }
-    // The source has already published its final coordinates. Preserve the
-    // semantic anchor and the measurements of surviving materialized rows.
-    QVector<QPair<QString, int>> measured;
-    for (const auto& row : _rows) {
-        const int oldIndex = _geometry.indexAtPixel(row.top);
-        if (oldIndex >= 0 && _geometry.isMeasured(oldIndex))
-            measured.append({row.key, _geometry.value(oldIndex)});
-    }
-    resetGeometry();
-    if (_source) {
-        for (const auto& entry : measured) {
-            const int index = _source->indexOfPost(entry.first);
-            if (index >= 0)
-                _geometry.measureHeight(index, entry.second);
-        }
-        if (!identity.isEmpty()) {
-            const int index = _source->indexOfPost(identity);
-            if (index >= 0) {
-                anchor.kind = LongListCore::ViewAnchor::Item;
-                anchor.index = index;
-                anchor.offsetInsideItem = within;
-            }
-        }
-    }
-    if (!_restoreAnchor || !tryRestoreViewport())
-        publishGeometry(anchor);
+    return _restoreAnchor && tryRestoreViewport();
 }
 
-void MobileTimelineModel::publishGeometry(const LongListCore::ViewAnchor& anchor)
+void MobileTimelineModel::measurementUpdated(const QString& key)
 {
-    if (_tail)
-        _offset = _geometry.maximumOffset(_height);
-    else
-        _offset = qBound<qint64>(0, _geometry.restoreAnchor(anchor, _offset, _height),
-                                 _geometry.maximumOffset(_height));
-    _adjusting = true;
-    emit extentChanged();
-    emit edgeChanged();
-    emit offsetRequested(qreal(_offset));
-    _adjusting = false;
-    scheduleRefresh();
-}
-
-void MobileTimelineModel::setViewport(qreal offset, qreal height, qreal width)
-{
-    if (_adjusting || !qIsFinite(offset) || !qIsFinite(height) || !qIsFinite(width))
-        return;
-    const int nextHeight = qMax(0, qRound(height));
-    const int nextWidth = qMax(0, qRound(width));
-    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
-    const bool resized = nextHeight != _height || nextWidth != _width;
-    if (resized) {
-        if (nextWidth != _width) {
-            _residentMeasurements.clear();
-            resetGeometry();
-        }
-        _height = nextHeight;
-        _width = nextWidth;
-        _geometry.invalidateViewportSync();
-        if (!_restoreAnchor || !tryRestoreViewport())
-            publishGeometry(anchor);
-        return;
-    }
-    _offset = qBound<qint64>(0, qRound64(offset), _geometry.maximumOffset(_height));
-    const bool nextTail = _geometry.maximumOffset(_height) - _offset <= 2;
-    if (_tail != nextTail) {
-        _tail = nextTail;
-        emit edgeChanged();
-    }
-    scheduleRefresh();
-}
-
-void MobileTimelineModel::measure(const QString& key, qreal height, qreal width)
-{
-    if (!_source || !qIsFinite(height) || height <= 0 || qRound(width) != _width)
-        return;
-    const int index = _source->indexOfPost(key);
-    if (index < 0 || std::none_of(_rows.cbegin(), _rows.cend(),
-            [&key](const Row& row) { return row.key == key; }))
-        return;
-    const int measured = qCeil(qBound<qreal>(1, height, 1000000));
-    const bool changed = _residentMeasurements.value(key, 0) != measured;
-    _residentMeasurements.insert(key, measured);
-    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
-    if (_geometry.measureHeight(index, measured))
-        publishGeometry(anchor);
     if (_restoreAnchor && key == _restoreAnchor->postId)
         tryRestoreViewport();
-    if (changed)
-        emit residentMeasurementChanged();
 }
 
 std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
@@ -502,23 +368,6 @@ void MobileTimelineModel::contentChanged()
     scheduleRefresh();
 }
 
-LongListCore::Range MobileTimelineModel::desiredRange() const
-{
-    const auto desired = _geometry.desiredRange(_offset, _height, 1);
-    return _geometry.planSync(desired, DelegateBudget).desired;
-}
-
-void MobileTimelineModel::scheduleRefresh()
-{
-    if (_refreshScheduled)
-        return;
-    _refreshScheduled = true;
-    QTimer::singleShot(0, this, [this] {
-        _refreshScheduled = false;
-        refresh();
-    });
-}
-
 QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId)
 {
     const auto* post = &body;
@@ -654,48 +503,6 @@ void MobileTimelineModel::refresh()
                 _restoreAnchor ? AbstractPostSource::RequestReason::EnsureVisible
                                : AbstractPostSource::RequestReason::Scroll, 0);
         }
-    }
-}
-
-void MobileTimelineModel::reconcile(const QVector<Row>& next)
-{
-    QSet<QString> wanted;
-    for (const auto& row : next)
-        wanted.insert(row.key);
-    for (int i = int(_rows.size()) - 1; i >= 0; --i) {
-        if (wanted.contains(_rows.at(i).key))
-            continue;
-        _residentMeasurements.remove(_rows.at(i).key);
-        beginRemoveRows({}, i, i);
-        _rows.removeAt(i);
-        endRemoveRows();
-    }
-    for (int i = 0; i < next.size(); ++i) {
-        const auto& row = next.at(i);
-        int old = i;
-        while (old < _rows.size() && _rows.at(old).key != row.key)
-            ++old;
-        if (old == _rows.size()) {
-            beginInsertRows({}, i, i);
-            _rows.insert(i, row);
-            endInsertRows();
-            continue;
-        }
-        if (old != i) {
-            beginMoveRows({}, old, old, {}, i);
-            _rows.move(old, i);
-            endMoveRows();
-        }
-        QList<int> roles;
-        if (_rows[i].top != row.top)
-            roles.append(TopRole);
-        if (_rows[i].payload != row.payload) {
-            _residentMeasurements.remove(row.key);
-            roles.append(PayloadRole);
-        }
-        _rows[i] = row;
-        if (!roles.isEmpty())
-            emit dataChanged(index(i), index(i), roles);
     }
 }
 
