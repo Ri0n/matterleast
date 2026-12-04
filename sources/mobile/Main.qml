@@ -1552,19 +1552,6 @@ ApplicationWindow {
                 Layout.margins: 6
                 spacing: 2
                 ComposerActionButton {
-                    objectName: "composerAttachButton"
-                    Layout.alignment: Qt.AlignBottom
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 48
-                    icon.source: "qrc:/sidebar-icons/paperclip.svg"
-                    Accessible.name: qsTr("Attach files")
-                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
-                    onClicked: {
-                        attachmentPicker.destination = conversation.draftState.context
-                        attachmentPicker.open()
-                    }
-                }
-                ComposerActionButton {
                     objectName: "composerEmojiButton"
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 44
@@ -1692,6 +1679,19 @@ ApplicationWindow {
                                     window.controller.publishTyping()
                             }
                         }
+                    }
+                }
+                ComposerActionButton {
+                    objectName: "composerAttachButton"
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    icon.source: "qrc:/sidebar-icons/paperclip.svg"
+                    Accessible.name: qsTr("Attach files")
+                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
+                    onClicked: {
+                        attachmentPicker.destination = conversation.draftState.context
+                        attachmentPicker.open()
                     }
                 }
                 ComposerActionButton {
