@@ -29,7 +29,7 @@ private:
     void retry();
     QPointer<Account> _owner;
     QPointer<BackendChannel> _channel;
-    QString _id;
+    QString _postId;
     PostResidencyLease _lease;
     quint64 _generation = 0;
     bool _attempted = false;
