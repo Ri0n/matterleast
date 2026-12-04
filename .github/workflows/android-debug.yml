@@ -158,7 +158,7 @@ jobs:
           cmake -S . -B build-quick -G Ninja \
             -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF
+            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF -DMATTERLEAST_QUICK_SMOKE_TEST=ON
           cmake --build build-quick --target matterleast-mobile --parallel 4
       - name: Load embedded QML with an isolated profile
         run: |
