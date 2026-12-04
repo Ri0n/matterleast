@@ -33,6 +33,7 @@
 #include "widgets/TextCompletionRange.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "chat-area/post/PostForwardPolicy.h"
+#include "chat-area/post/PostStructuredProjection.h"
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
@@ -2689,6 +2690,14 @@ void MobileController::abandonForward(const QString& context)
     _forwardSession.clear();
     _forwardContext.clear();
     _forwardSubmitting = false;
+}
+
+void MobileController::invokeStructuredAction(const QString& key, const QString& action)
+{
+    const auto* post = actionablePost(key);
+    if (!canSend() || !post || !hasStructuredButtonAction(post->props.toObject(), action))
+        return;
+    _account->backend()->sendPostAction(*post, action, favoriteTeamContext());
 }
 
 QString MobileController::postActionContext() const

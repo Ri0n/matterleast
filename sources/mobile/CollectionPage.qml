@@ -84,6 +84,7 @@ Item {
                     attachments: result.rowData.attachments || []
                     quote: result.rowData.quote || ({})
                     previews: result.rowData.previews || []
+                    structured: result.rowData.structured || []
                     forwarded: result.rowData.forwarded || ""
                     onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
                     onFileActivated: function(file) { page.fileRequested(file) }

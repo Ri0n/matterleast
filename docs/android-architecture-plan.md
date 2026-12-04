@@ -248,3 +248,7 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 ### B6 category administration
 
 - Long-press team/category/channel sidebar rows opens account-qualified category administration. Reuse ConversationsManager for create/rename/delete/mute/mark-read and moving channels (including explicit team selection for merged DMs). Delete/read require confirmation; result callbacks are fenced by account/session/view and popup request. No additional category storage or REST. Category order/sorting controls and team join remain pending; CI/device acceptance pending.
+
+### B6 structured messages
+
+- Extract existing desktop attachment Markdown and mm_blocks text fallback into a shared QtCore projection. Quick uses it in conversation and collection cards with the existing sanitized renderer; no remote image auto-load. Simple button actions use only validated current authoritative post IDs and advertised button action IDs via existing Backend::sendPostAction; no arbitrary integration URL execution. Poll attachments remain read-only fallback until dedicated metadata/permission support; server-requested interactive dialogs and select actions are not yet supported. CI/device review pending.

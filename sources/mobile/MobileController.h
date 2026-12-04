@@ -214,6 +214,7 @@ public:
     Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
     Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
                                        const QString& action, const QString& value = {});
+    Q_INVOKABLE void invokeStructuredAction(const QString& key, const QString& action);
     Q_INVOKABLE void publishTyping();
     QString typingText() const;
 

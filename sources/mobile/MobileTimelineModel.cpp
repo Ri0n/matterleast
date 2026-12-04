@@ -12,6 +12,7 @@
 #include "backend/types/BackendChannel.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/post/PostForwardPolicy.h"
+#include "chat-area/post/PostStructuredProjection.h"
 
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendPost.h"
@@ -491,6 +492,8 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
             {QStringLiteral("forwarded"), forwarded},
             {QStringLiteral("reactions"), reactions},
+            {QStringLiteral("structured"), post->isDeleted || post->hidden ? QVariantList{}
+                : structuredPostCards(post->props.toObject())},
             {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},

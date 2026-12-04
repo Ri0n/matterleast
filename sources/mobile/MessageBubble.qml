@@ -16,6 +16,9 @@ Item {
     property var attachments: []
     property var quote: ({})
     property var previews: []
+    property var structured: []
+    property bool structuredInteractive: false
+    signal structuredActionRequested(string action)
     property string forwarded: ""
     signal referenceActivated(string id)
     signal fileActivated(var file)
@@ -86,7 +89,7 @@ Item {
                                  footerRow.implicitWidth + 2 * inset,
                                  root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
-                                 root.attachments.length > 0 ? 260 + 2 * inset : 0,
+                                 root.attachments.length > 0 || root.structured.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
         height: implicitHeight
@@ -183,6 +186,63 @@ Item {
                     width: content.width
                     reference: modelData
                     onActivated: root.referenceActivated(String(modelData.id))
+                }
+            }
+            Repeater {
+                model: root.structured
+                delegate: Column {
+                    id: structuredCard
+                    required property var modelData
+                    width: content.width
+                    spacing: 4
+                    Text {
+                        width: parent.width
+                        visible: !!structuredCard.modelData.pretext
+                        textFormat: Text.RichText
+                        text: MobileMarkdown.render(String(structuredCard.modelData.pretext || ""), font,
+                            MobileTheme.primaryText, MobileTheme.senderText)
+                        color: MobileTheme.primaryText
+                        wrapMode: Text.Wrap
+                        onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                    }
+                    Rectangle {
+                        width: parent.width
+                        implicitHeight: cardContent.implicitHeight + 12
+                        radius: 6
+                        color: MobileTheme.surface
+                        Rectangle {
+                            width: 3
+                            height: parent.height
+                            radius: 2
+                            color: MobileTheme.accent
+                        }
+                        Column {
+                            id: cardContent
+                            x: 10
+                            y: 6
+                            width: Math.max(0, parent.width - 16)
+                            spacing: 4
+                            Text {
+                                width: parent.width
+                                textFormat: Text.RichText
+                                text: MobileMarkdown.render(String(structuredCard.modelData.markdown || ""), font,
+                                    MobileTheme.primaryText, MobileTheme.senderText)
+                                color: MobileTheme.primaryText
+                                wrapMode: Text.Wrap
+                                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                            }
+                            Repeater {
+                                model: structuredCard.modelData.actions || []
+                                delegate: Button {
+                                    required property var modelData
+                                    width: cardContent.width
+                                    enabled: root.structuredInteractive
+                                    text: String(modelData.name)
+                                    onClicked: root.structuredActionRequested(String(modelData.id))
+                                }
+                            }
+                        }
+                    }
                 }
             }
             MessageImageGrid {

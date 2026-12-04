@@ -1177,6 +1177,11 @@ ApplicationWindow {
                         attachments: rowData.attachments || []
                         quote: rowData.quote || ({})
                         previews: rowData.previews || []
+                        structured: rowData.structured || []
+                        structuredInteractive: window.controller.canSend && !rowData.delivery
+                        onStructuredActionRequested: function(action) {
+                            window.controller.invokeStructuredAction(rowKey, action)
+                        }
                         forwarded: rowData.forwarded || ""
                         onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
                         attachmentService: window.controller.attachmentService
