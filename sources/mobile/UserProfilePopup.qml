@@ -50,6 +50,12 @@ Popup {
         {value: "date_and_time", label: qsTr("Date and time")}
     ]
     readonly property var profile: profileModel.details
+    onProfileChanged: {
+        if (submitting && !profile.online) {
+            submitting = false
+            error = qsTr("Server is disconnected.")
+        }
+    }
     function showProfile(owner, id) {
         if (!owner || !id || !controller.openUserProfile(owner, id))
             return

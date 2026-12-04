@@ -29,6 +29,7 @@
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/MessageContentWidget.h"
 #include "info-dialogs/UserProfileDialog.h"
+#include "application/UserProfileModel.h"
 #include "ui/PresenceAvatarLabel.h"
 
 using namespace Mattermost;
@@ -406,6 +407,65 @@ private slots:
         user->props.customStatus = {};
         emit user->onCustomStatusChanged();
         QVERIFY(emoji->isHidden());
+    }
+
+    void sharedProfileModelKeepsAccountAndObservationScope()
+    {
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("profile-first"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("profile-second"));
+        const auto selfId = QStringLiteral("self");
+        for (auto* account : {&first, &second})
+            QVERIFY(account->storage()->addUser(QJsonObject{{"id", selfId}, {"username", "self"}}, true));
+        auto* firstUser = first.storage()->addUser(userJson());
+        auto other = userJson();
+        other.insert(QStringLiteral("username"), QStringLiteral("other-account"));
+        auto* secondUser = second.storage()->addUser(other);
+        QVERIFY(firstUser && secondUser);
+        auto* channel = first.storage()->addDirectChannel(QJsonObject{
+            {"id", "first-dm"}, {"type", "D"}, {"name", selfId + QStringLiteral("__") + kUserId}});
+        QVERIFY(channel);
+        UserProfileModel model;
+        QSignalSpy actions(&model, &UserProfileModel::actionFinished);
+        QSignalSpy destinations(&model, &UserProfileModel::conversationReady);
+        model.open(first, kUserId);
+        QCOMPARE(model.user(), firstUser);
+        QVERIFY(!model.online());
+        QVERIFY(model.canOpenConversation());
+        const auto revision = model.revision();
+        emit secondUser->onStatusChanged();
+        QCOMPARE(model.revision(), revision);
+        emit firstUser->onStatusChanged();
+        QCOMPARE(model.revision(), revision + 1);
+        model.setAvailability(QStringLiteral("peer-status"), QStringLiteral("online"));
+        QCOMPARE(actions.size(), 1);
+        QVERIFY(!actions.last().at(3).toBool());
+
+        // Quick closes the profile synchronously upon action completion.
+        // Confirm that the resolved destination retains its original identity.
+        connect(&model, &UserProfileModel::actionFinished, &model,
+            [&model](const QString&, const QString&, const QString&, bool success, const QString&) {
+                if (success) model.clear();
+            });
+        model.requestConversation(QStringLiteral("existing-dm"));
+        QCOMPARE(actions.size(), 2);
+        QVERIFY(actions.last().at(3).toBool());
+        QCOMPARE(destinations.size(), 1);
+        QCOMPARE(destinations.last().at(0).toString(), first.id());
+        QCOMPARE(destinations.last().at(1).toString(), channel->id);
+        QVERIFY(model.details().isEmpty());
+
+        model.open(second, kUserId);
+        QCOMPARE(model.user(), secondUser);
+        QVERIFY(!model.canOpenConversation());
+        QCOMPARE(model.details().value("username").toString(), QStringLiteral("other-account"));
+        const auto secondRevision = model.revision();
+        emit firstUser->onStatusChanged();
+        QCOMPARE(model.revision(), secondRevision);
+        model.clear();
+        const auto closed = model.revision();
+        emit secondUser->onStatusChanged();
+        QCOMPARE(model.revision(), closed);
     }
 
     void profileDialogRebindsToReplacementSession()

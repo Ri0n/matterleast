@@ -70,7 +70,6 @@ private:
 
     Ui::UserProfileDialog* ui;
     UserProfileModel model;
-    bool openingConversation = false;
 };
 
 } /* namespace Mattermost */

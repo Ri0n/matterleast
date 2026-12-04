@@ -72,7 +72,11 @@ void UserProfileModel::open(Account& owner, const QString& userId)
     connect(&owner, &Account::retainedDataClearing, this, &UserProfileModel::clear);
     connect(&owner, &QObject::destroyed, this, &UserProfileModel::clear);
     connect(&owner, &Account::sessionChanged, this, [this](Backend*) { bindSession(); });
-    connect(&owner, &Account::stateChanged, this, &UserProfileModel::refresh);
+    connect(&owner, &Account::stateChanged, this, [this] {
+        if (!online())
+            cancelConversation();
+        refresh();
+    });
     observeUser();
     bindSession();
 }
@@ -88,10 +92,11 @@ void UserProfileModel::observeUser()
             connect(stored, &BackendUser::onStatusChanged, this, &UserProfileModel::refresh);
             connect(stored, &BackendUser::onCustomStatusChanged, this, &UserProfileModel::refresh);
             connect(stored, &BackendUser::onAvatarChanged, this, &UserProfileModel::refresh);
-            const auto generation = _generation;
-            connect(stored, &QObject::destroyed, this, [this, generation] {
-                if (_generation == generation)
-                    refresh();
+            const auto id = _userId;
+            const QPointer<Account> owner(_owner);
+            connect(stored, &QObject::destroyed, this, [this, owner, id] {
+                if (owner && _owner == owner && _userId == id)
+                    observeUser();
             }, Qt::QueuedConnection);
         }
     }
@@ -133,7 +138,8 @@ void UserProfileModel::bindSession()
         if (!guard || !contextGuard || !session || guard->_session != session || guard->_userId != id)
             return;
         guard->observeUser();
-        UserProfileService::instance(*session).ensureStatuses({id});
+        if (guard && contextGuard && session && guard->_session == session)
+            UserProfileService::instance(*session).ensureStatuses({id});
     });
 }
 
@@ -175,7 +181,9 @@ UserProfileModel::Result UserProfileModel::completion(const QString& request)
 
 void UserProfileModel::fail(const QString& request, const QString& reason)
 {
-    emit actionFinished(_owner ? _owner->id() : QString(), _userId, request, false, reason);
+    const auto accountId = _owner ? _owner->id() : QString();
+    const auto userId = _userId;
+    emit actionFinished(accountId, userId, request, false, reason);
 }
 
 void UserProfileModel::setAvailability(const QString& request, const QString& availability)
@@ -265,7 +273,14 @@ QString UserProfileModel::profileExpiry(const QString& localDateTime) const
     return parsed.toUTC().toString(Qt::ISODateWithMs);
 }
 
-void UserProfileModel::cancelConversation() { ++_conversationGeneration; }
+void UserProfileModel::cancelConversation()
+{
+    ++_conversationGeneration;
+    if (_conversationPending) {
+        _conversationPending = false;
+        refresh();
+    }
+}
 
 void UserProfileModel::finishConversation(const QString& request, const QString& channel)
 {
@@ -274,6 +289,10 @@ void UserProfileModel::finishConversation(const QString& request, const QString&
     const auto userId = _userId;
     const auto destination = channel;
     const QPointer<UserProfileModel> guard(this);
+    _conversationPending = false;
+    refresh();
+    if (!guard)
+        return;
     emit actionFinished(accountId, userId, request, true, {});
     if (guard)
         emit guard->conversationReady(accountId, destination);
@@ -281,6 +300,8 @@ void UserProfileModel::finishConversation(const QString& request, const QString&
 
 void UserProfileModel::requestConversation(const QString& request)
 {
+    if (_conversationPending)
+        return;
     if (request.isEmpty() || !canOpenConversation()) {
         fail(request, tr("Conversation is not available."));
         return;
@@ -293,14 +314,22 @@ void UserProfileModel::requestConversation(const QString& request)
         }
     }
     const QPointer<UserProfileModel> guard(this);
+    _conversationPending = true;
+    refresh();
+    if (!guard || !_conversationPending || _conversationGeneration != generation || !online() || !user())
+        return;
     _session->createDirectChannelDetailed(*user(),
         [guard, generation, request](BackendChannel* channel, const QString& error) {
             if (!guard || guard->_conversationGeneration != generation || !guard->online())
                 return;
             if (channel)
                 guard->finishConversation(request, channel->id);
-            else
-                guard->fail(request, error.isEmpty() ? tr("Could not open conversation.") : error);
+            else {
+                guard->_conversationPending = false;
+                guard->refresh();
+                if (guard)
+                    guard->fail(request, error.isEmpty() ? tr("Could not open conversation.") : error);
+            }
         });
 }
 }

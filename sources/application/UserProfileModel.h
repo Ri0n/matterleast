@@ -20,6 +20,7 @@ class UserProfileModel final : public QObject
     Q_OBJECT
     Q_PROPERTY(QVariantMap details READ details NOTIFY changed)
     Q_PROPERTY(quint64 revision READ revision NOTIFY changed)
+    Q_PROPERTY(bool conversationPending READ conversationPending NOTIFY changed)
 public:
     using Result = std::function<void(bool, const QString&)>;
     explicit UserProfileModel(QObject* parent = nullptr);
@@ -29,6 +30,7 @@ public:
     const BackendUser* user() const;
     bool online() const;
     bool canOpenConversation() const;
+    bool conversationPending() const { return _conversationPending; }
     QVariantMap details() const;
     quint64 revision() const { return _revision; }
 
@@ -68,5 +70,6 @@ private:
     quint64 _revision = 0;
     quint64 _generation = 0;
     quint64 _conversationGeneration = 0;
+    bool _conversationPending = false;
 };
 }

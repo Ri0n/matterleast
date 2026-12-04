@@ -87,14 +87,8 @@ UserProfileDialog::UserProfileDialog(Account* account,
     connect(&model, &UserProfileModel::changed, this, &UserProfileDialog::refreshProfile);
     connect(&model, &UserProfileModel::actionFinished, this,
         [this](const QString&, const QString&, const QString&, bool success, const QString& error) {
-            if (!openingConversation)
-                return;
-            openingConversation = false;
-            if (!success) {
-                ui->messageButton->setText(tr("Message"));
+            if (!success)
                 ui->messageButton->setToolTip(error);
-                ui->messageButton->setEnabled(model.canOpenConversation());
-            }
         });
     connect(&model, &UserProfileModel::conversationReady, this, [this](const QString& accountId, const QString& channel) {
         auto* owner = model.account();
@@ -117,7 +111,8 @@ UserProfileDialog::~UserProfileDialog()
 void UserProfileDialog::refreshProfile()
 {
     const auto* stored = model.user();
-    ui->messageButton->setEnabled(!openingConversation && model.canOpenConversation());
+    ui->messageButton->setEnabled(!model.conversationPending() && model.canOpenConversation());
+    ui->messageButton->setText(model.conversationPending() ? tr("Starting…") : tr("Message"));
     if (!stored)
         return;
     renderProfile(*stored);
@@ -223,11 +218,8 @@ bool UserProfileDialog::event(QEvent* event)
 
 void UserProfileDialog::startDirectMessage()
 {
-    if (openingConversation || !model.canOpenConversation())
+    if (model.conversationPending() || !model.canOpenConversation())
         return;
-    openingConversation = true;
-    ui->messageButton->setEnabled(false);
-    ui->messageButton->setText(tr("Starting…"));
     ui->messageButton->setToolTip({});
     model.requestConversation(QStringLiteral("desktop"));
 }
