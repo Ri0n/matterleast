@@ -10,6 +10,7 @@
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <QThread>
+#include <QJsonObject>
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
 #include "backend/PostCreateService.h"
@@ -222,6 +223,8 @@ public:
     Q_INVOKABLE void createPoll(const QString& context, const QString& request, const QString& question,
         const QStringList& options, bool anonymous, bool anonymousCreator, bool progress,
         bool allowAdd, int maxVotes);
+    Q_INVOKABLE void submitServerDialog(const QString& token, const QVariantList& values);
+    Q_INVOKABLE void cancelServerDialog(const QString& token);
     Q_INVOKABLE void publishTyping();
     QString typingText() const;
 
@@ -239,6 +242,9 @@ signals:
     void voiceChanged();
     void avatarsChanged();
     void profilesChanged();
+    void serverDialogOpened(const QString& token, const QVariantMap& presentation);
+    void serverDialogInvalidated(const QString& token);
+    void serverDialogFinished(const QString& token, bool success, const QString& error);
     void pollCreationFinished(const QString& context, const QString& request, bool success, const QString& error);
     void pollDetailsReceived(const QString& key, const QString& context, const QString& request,
                              const QVariantMap& details, const QString& error);
@@ -262,6 +268,8 @@ private:
     void setStatus(const QString& status, bool busy = false);
     void clearNotification();
     void bindAccount(Account* account);
+    void bindServerUi();
+    void invalidateServerDialog();
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
     void scheduleQueueRefresh();
@@ -312,6 +320,14 @@ private:
     QString _referenceTarget;
     QString _collectionDraftRoot;
     QString _collectionRecoveredKey;
+    QPointer<Backend> _serverUiSession;
+    QMetaObject::Connection _serverDialogConnection;
+    QMetaObject::Connection _serverEphemeralConnection;
+    QString _serverDialogToken;
+    QString _serverDialogUrl;
+    QString _serverDialogTeam;
+    QJsonObject _serverDialogDefinition;
+    bool _serverDialogSubmitting = false;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
     QObject* _accountContext = nullptr;

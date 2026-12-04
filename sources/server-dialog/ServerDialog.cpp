@@ -31,6 +31,7 @@
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
+#include "backend/ServerDialogSubmission.h"
 
 namespace Mattermost {
 namespace {
@@ -309,29 +310,11 @@ bool ServerDialog::collectSubmission(QJsonObject& submission)
 {
     for (const FieldBinding& field : fields_) {
         const QJsonValue value = field.value();
-        const bool isEmptyString = value.isString() && value.toString().isEmpty();
-        const bool isEmptyArray = value.isArray() && value.toArray().isEmpty();
-        const bool isMissing = value.isUndefined() || value.isNull() || isEmptyString || isEmptyArray;
-
-        if (!field.optional && isMissing) {
-            showValidationError(tr("%1 is required.").arg(field.displayName));
+        const bool isMissing = serverDialogValueMissing(value);
+        const auto error = serverDialogFieldError(value, field.displayName, field.optional, field.minLength, field.maxLength);
+        if (!error.isEmpty()) {
+            showValidationError(error);
             return false;
-        }
-
-        if (value.isString()) {
-            const int length = value.toString().size();
-            if (field.minLength > 0 && length < field.minLength) {
-                showValidationError(tr("%1 must contain at least %2 characters.")
-                                        .arg(field.displayName)
-                                        .arg(field.minLength));
-                return false;
-            }
-            if (field.maxLength > 0 && length > field.maxLength) {
-                showValidationError(tr("%1 must contain at most %2 characters.")
-                                        .arg(field.displayName)
-                                        .arg(field.maxLength));
-                return false;
-            }
         }
 
         if (!isMissing || !field.optional) {
@@ -348,18 +331,7 @@ void ServerDialog::submit(bool cancelled)
         return;
     }
 
-    QJsonObject request {
-        {QStringLiteral("callback_id"), dialog_.value(QStringLiteral("callback_id")).toString()},
-        {QStringLiteral("channel_id"), channelId_},
-        {QStringLiteral("state"), dialog_.value(QStringLiteral("state")).toString()},
-        {QStringLiteral("submission"), submission},
-        {QStringLiteral("team_id"), teamId_},
-        {QStringLiteral("url"), url_},
-    };
-    if (cancelled) {
-        request.insert(QStringLiteral("cancelled"), true);
-    }
-
+    const auto request = serverDialogRequest(dialog_, url_, channelId_, teamId_, submission, cancelled);
     backend_.sendSubmitDialog(QJsonDocument(request));
     done(cancelled ? QDialog::Rejected : QDialog::Accepted);
 }

@@ -81,6 +81,21 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    InteractiveDialogPopup {
+        id: serverDialogPopup
+        parent: Overlay.overlay
+        controller: window.controller
+        onOpened: window.activeBackPopup = serverDialogPopup
+        onClosed: if (window.activeBackPopup === serverDialogPopup) window.activeBackPopup = null
+    }
+    Connections {
+        target: window.controller
+        function onServerDialogOpened(token, presentation) {
+            if (window.activeBackPopup && window.activeBackPopup !== serverDialogPopup)
+                window.activeBackPopup.close()
+            serverDialogPopup.showDialog(token, presentation)
+        }
+    }
     NewPollPopup {
         id: newPollPopup
         parent: Overlay.overlay

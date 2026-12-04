@@ -2420,17 +2420,28 @@ void Backend::removeUserFromTeam (const BackendTeam& team, const QString& userID
 }
 
 
-void Backend::sendSubmitDialog (const QJsonDocument& json)
+void Backend::sendSubmitDialog(const QJsonDocument& json, StatusUpdateResult callback)
 {
-	// The dialog submission may contain private data; do not log the payload.
-	NetworkRequest request (_networkSession, "actions/dialogs/submit");
-	httpConnector.post (request, json, HttpResponseCallback ([] (QVariant, QByteArray) {
-#if 0
-		QJsonDocument doc2 = QJsonDocument::fromJson(data);
-		QString jsonString = doc2.toJson(QJsonDocument::Indented);
-		qDebug() << "SendSubmitDialog reply: " << jsonString.toStdString().c_str();
-#endif
-	}));
+    // Submissions can contain private data. Never log them.
+    NetworkRequest request(_networkSession, "actions/dialogs/submit");
+    httpConnector.post(request, json, HttpResponseCallback([callback](const QJsonDocument& doc, const QNetworkReply& reply) {
+        if (!callback)
+            return;
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto object = doc.object();
+        const auto errors = object.value(QStringLiteral("errors")).toObject();
+        const auto message = object.value(QStringLiteral("error")).toString();
+        const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+            && errors.isEmpty() && message.isEmpty();
+        QString error;
+        if (!success && reply.error() != QNetworkReply::OperationCanceledError) {
+            error = !message.isEmpty() ? message : !errors.isEmpty()
+                ? errors.constBegin().value().toString() : reply.errorString();
+            if (error.isEmpty())
+                error = QObject::tr("Dialog submission failed.");
+        }
+        callback(success, error);
+    }));
 }
 
 const BackendUser& Backend::getLoginUser () const

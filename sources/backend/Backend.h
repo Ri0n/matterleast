@@ -322,7 +322,7 @@ public:
 	void removeUserFromTeam (const BackendTeam& team, const QString& userID);
 
 	//send a submit dialog response. In most cases, dialogs are handled by the UI
-	void sendSubmitDialog (const QJsonDocument& json);
+	void sendSubmitDialog (const QJsonDocument& json, StatusUpdateResult callback = {});
 
 	const BackendUser& getLoginUser () const;
 
