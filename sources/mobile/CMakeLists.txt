@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
+    MobileHistoryNavigation.cpp
     MobileTimelineModel.cpp MobileTimelineModel.h MobileCollectionModel.cpp MobileCollectionModel.h
     MobileDirectoryModel.cpp MobileDirectoryModel.h MobileUserPicker.cpp MobileUserPicker.h)
 set_source_files_properties(MobileTheme.qml MobileBackNavigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

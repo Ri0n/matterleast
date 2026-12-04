@@ -94,6 +94,14 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    readonly property bool historyGestureAvailable: catalogReady && !loginVisible
+        && !keyboardVisible && activeBackPopup === null && !controller.busy
+        && !controller.voiceBusy && !controller.importingFiles
+    function moveHistory(forward) {
+        if (!historyGestureAvailable)
+            return false
+        return forward ? controller.historyForward() : controller.historyBack()
+    }
     InteractiveDialogPopup {
         id: serverDialogPopup
         parent: Overlay.overlay
@@ -234,6 +242,21 @@ ApplicationWindow {
                 icon.color: MobileTheme.headerText
                 Accessible.name: qsTr("Back")
                 onClicked: window.goBack()
+            }
+            ToolButton {
+                id: forwardButton
+                objectName: "historyForwardButton"
+                anchors.left: backButton.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 40
+                height: 48
+                visible: window.historyGestureAvailable && window.controller.canHistoryForward
+                icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Forward in history")
+                onClicked: window.moveHistory(true)
             }
             ToolButton {
                 id: conversationMenuButton
@@ -430,7 +453,8 @@ ApplicationWindow {
             }
             Label {
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
+                width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
+                        + (forwardButton.visible ? forwardButton.width : 0),
                         conversationMenuButton.visible ? conversationMenuButton.width : 0,
                         addServerButton.visible ? addServerButton.width : 0) + 4))
                 font.pixelSize: 20
@@ -444,6 +468,28 @@ ApplicationWindow {
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
+                // Use the title rather than screen edges or the timeline:
+                // Android reserves edge swipes for system Back, and the media
+                // viewer already uses horizontal gestures for file navigation.
+                DragHandler {
+                    id: historySwipe
+                    objectName: "historySwipe"
+                    enabled: window.historyGestureAvailable
+                        && (window.controller.canHistoryBack || window.controller.canHistoryForward)
+                    target: null
+                    xAxis.enabled: true
+                    yAxis.enabled: false
+                    property real distance: 0
+                    onActiveTranslationChanged: if (active) distance = activeTranslation.x
+                    onActiveChanged: {
+                        if (active) {
+                            distance = activeTranslation.x
+                        } else if (Math.abs(distance) >= 64) {
+                            window.moveHistory(distance < 0)
+                            distance = 0
+                        }
+                    }
+                }
                 TapHandler {
                     enabled: window.chatVisible && window.controller.channelProfileId.length > 0
                     onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)

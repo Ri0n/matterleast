@@ -12,6 +12,7 @@
 #include <QThread>
 #include <QJsonObject>
 #include "navigation/NavigationTabsModel.h"
+#include "navigation/ViewNavigationSession.h"
 #include "backend/PostResidencyLease.h"
 #include "backend/PostCreateService.h"
 #include "notifications/NotificationTarget.h"
@@ -51,6 +52,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString accountId READ accountId NOTIFY accountChanged)
     Q_PROPERTY(QString channelId READ channelId NOTIFY channelChanged)
     Q_PROPERTY(QString rootId READ rootId NOTIFY channelChanged)
+    Q_PROPERTY(bool canHistoryBack READ canHistoryBack NOTIFY historyChanged)
+    Q_PROPERTY(bool canHistoryForward READ canHistoryForward NOTIFY historyChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
     Q_PROPERTY(QString channelProfileId READ channelProfileId NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
@@ -207,6 +210,10 @@ public:
         const QString& category, const QString& channel, const QString& action,
         const QString& value, const QString& request);
     Q_INVOKABLE void back();
+    bool canHistoryBack() const;
+    bool canHistoryForward() const;
+    Q_INVOKABLE bool historyBack();
+    Q_INVOKABLE bool historyForward();
     bool voiceBusy() const;
     bool voiceRecording() const;
     QString voiceElapsed() const;
@@ -243,6 +250,7 @@ signals:
     void accountsChanged();
     void accountChanged();
     void channelChanged();
+    void historyChanged();
     void channelsChanged();
     void statusChanged();
     void conversationNoticeChanged();
@@ -294,6 +302,14 @@ private:
     void clearPostActions();
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
     void closeCollection();
+    ViewNavigationSession* historySession() const;
+    ViewNavigationSession::Location currentHistoryLocation() const;
+    void recordHistoryLocation();
+    void saveHistoryLocation();
+    bool historyStep(bool forward);
+    bool historyLocationAvailable(const ViewNavigationSession::Location& location) const;
+    bool presentHistoryLocation(const ViewNavigationSession::Location& location);
+    bool _replayingHistory = false;
     void scheduleQueueRefresh();
     void refreshQueue();
     void cancelQueueNavigation();

@@ -22,6 +22,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")
+                Component.onCompleted: text = page.collection.searchTerms
                 onAccepted: page.collection.search(text)
             }
             Item { Layout.fillWidth: true; visible: page.collection.mode !== 4 }

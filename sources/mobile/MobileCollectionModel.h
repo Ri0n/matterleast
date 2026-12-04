@@ -42,6 +42,8 @@ public:
     void open(Account& account, Mode mode);
     void openPinned(Account& account, BackendChannel& channel);
     QString pinnedChannelId() const { return _pinnedChannelId; }
+    Q_PROPERTY(QString searchTerms READ searchTerms NOTIFY changed)
+    QString searchTerms() const { return _terms; }
     bool removePinned(const QString& key);
     void clear();
     Q_INVOKABLE void refresh();

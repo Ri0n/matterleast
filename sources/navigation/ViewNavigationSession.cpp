@@ -38,6 +38,12 @@ QJsonObject encodeLocation(const Location& location)
                         {"post", location.postId}};
     if (location.viewportAnchor)
         object.insert("anchor", encodeAnchor(location.viewportAnchor));
+    if (!location.teamContextId.isEmpty())
+        object.insert("team_context", location.teamContextId);
+    if (!location.searchTerms.isEmpty())
+        object.insert("search_terms", location.searchTerms);
+    if (location.queueMode)
+        object.insert("queue_mode", location.queueMode);
     return object;
 }
 bool decodeLocation(const QJsonValue& value, Location& result, bool allowEmpty)
@@ -47,7 +53,7 @@ bool decodeLocation(const QJsonValue& value, Location& result, bool allowEmpty)
     const auto object = value.toObject();
     const auto kind = object.value("kind");
     if (!kind.isDouble() || kind.toInt(-1) < 0
-        || kind.toInt(-1) > int(Location::Kind::Search)
+        || kind.toInt(-1) > int(Location::Kind::Pinned)
         || !object.value("account").isString()
         || !object.value("channel").isString()
         || !object.value("root").isString()
@@ -57,6 +63,16 @@ bool decodeLocation(const QJsonValue& value, Location& result, bool allowEmpty)
     result.channelId = object.value("channel").toString();
     result.rootId = object.value("root").toString();
     result.postId = object.value("post").toString();
+    const auto team = object.value("team_context");
+    const auto search = object.value("search_terms");
+    const auto queue = object.value("queue_mode");
+    if ((!team.isUndefined() && !team.isString())
+        || (!search.isUndefined() && !search.isString())
+        || (!queue.isUndefined() && (!queue.isDouble() || queue.toDouble() != queue.toInt(-1))))
+        return false;
+    result.teamContextId = team.toString();
+    result.searchTerms = search.toString();
+    result.queueMode = queue.isUndefined() ? 0 : queue.toInt(-1);
     return decodeAnchor(object.value("anchor"), result.viewportAnchor)
         && result.valid();
 }
@@ -597,6 +613,22 @@ bool ViewNavigationSession::visit(const Location& location)
                                 location.accountId)
         : -1;
     chooseTab(target);
+    return true;
+}
+
+bool ViewNavigationSession::returnTo(const Location& location)
+{
+    if (!location.valid() || !allowsAccount(location.accountId))
+        return false;
+    if (_current.sameDestination(location))
+        return true;
+    if (!_back.isEmpty() && _back.last().sameDestination(location))
+        return goBack().has_value();
+    pushHistory(_forward, _current);
+    _current = location;
+    chooseTab(location.isChat()
+        ? _tabs.findDestination(location.channelId, location.rootId, location.accountId) : -1);
+    emit historyChanged();
     return true;
 }
 

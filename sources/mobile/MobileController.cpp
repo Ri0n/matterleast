@@ -229,6 +229,9 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
+    connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::historyChanged);
+    connect(this, &MobileController::accountChanged, this, &MobileController::historyChanged);
+    connect(this, &MobileController::draftChanged, this, &MobileController::historyChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, [this] {
         if (_account && !_account->record())
             bindAccount(nullptr);
@@ -252,6 +255,7 @@ void MobileController::restoreWorkspaceSelection()
     // ApplicationStartup owns connection restoration. Binding the view must
     // not issue a second explicit restore or override the saved active view.
     bindAccount(_manager.account(_manager.selectedAccountId()));
+    recordHistoryLocation();
 }
 
 void MobileController::openWorkspace(const QString& viewId, const QString& accountId)
@@ -1140,6 +1144,7 @@ void MobileController::selectAccount(const QString& id)
     if (!_manager.selectAccount(id))
         return;
     bindAccount(_manager.account(id));
+    recordHistoryLocation();
     if (_account && !_account->backend())
         _manager.restoreAccount(id);
 }
@@ -1668,6 +1673,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         if (root)
             rootLease = _account->posts().leasePost(*root);
     }
+    saveHistoryLocation();
     closeChannel();
     _channel = channel;
     _rootId = rootId;
@@ -1678,6 +1684,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     location.accountId = accountId();
     location.channelId = id;
     location.rootId = _rootId;
+    location.teamContextId = channel->team ? channel->team->id : _composerTeamContext;
     if (view) {
         const auto snapshot = view->snapshot();
         if (snapshot.current.sameDestination(location)) {
@@ -1693,7 +1700,10 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         location.viewportAnchor = bookmark;
         if (bookmark)
             location.postId = bookmark->postId;
-        view->recordVisit(location);
+        if (!_replayingHistory) {
+            view->recordVisit(location);
+            emit historyChanged();
+        }
     }
     _channelContext = new QObject(this);
     if (channel->team)
@@ -1987,11 +1997,13 @@ void MobileController::openPinnedPosts()
     if (!_account || !_channel || !_rootId.isEmpty())
         return;
     const QPointer<BackendChannel> channel(_channel);
+    saveHistoryLocation();
     closeChannel();
     cancelQueueNavigation();
     closeCollection();
     if (_account && channel)
         _collection.openPinned(*_account, *channel);
+    recordHistoryLocation();
     setStatus({});
 }
 
@@ -2005,10 +2017,12 @@ void MobileController::openCollection(int mode)
 {
     if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
         return;
+    saveHistoryLocation();
     closeChannel();
     cancelQueueNavigation();
     closeCollection();
     _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode));
+    recordHistoryLocation();
     setStatus({});
 }
 
@@ -2077,6 +2091,8 @@ void MobileController::setQueueMode(int mode)
         return;
     cancelQueueNavigation();
     _queueMode = mode;
+    if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)
+        saveHistoryLocation();
     if (_queueMode)
         _queueSources.refreshThreads();
     refreshQueue();
@@ -2161,25 +2177,6 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
         });
 }
 
-void MobileController::back()
-{
-    cancelReferenceNavigation();
-    cancelQueueNavigation();
-    setStatus({});
-    if (_channel && !_recoveryId.isEmpty())
-        closeChannel();
-    else if (_channel && !_rootId.isEmpty())
-        openChannel(channelId());
-    else if (_channelContext)
-        closeChannel();
-    else if (_collection.mode() != MobileCollectionModel::None) {
-        const auto returnChannel = _collection.pinnedChannelId();
-        closeCollection();
-        if (!returnChannel.isEmpty())
-            openChannel(returnChannel);
-    } else
-        bindAccount(nullptr);
-}
 
 QString MobileController::composerContext() const
 {
