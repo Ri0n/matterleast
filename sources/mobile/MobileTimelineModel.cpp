@@ -456,6 +456,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             previews.append(QVariantMap{{QStringLiteral("id"), preview.postId},
                 {QStringLiteral("title"), title}, {QStringLiteral("text"), excerpt}});
         }
+        text = textWithPermalinkPreview(text, post->embeds);
     }
     QVariantList reactions;
     if (!post->isDeleted && !post->hidden) {

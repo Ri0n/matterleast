@@ -433,8 +433,10 @@ void MobileController::bindAccount(Account* account)
                 const bool collectionRequest = !_collectionTarget.isEmpty() && post == _collectionTarget
                     && _collection.mode() != MobileCollectionModel::None;
                 const bool queueRequest = !_queueTargetChannel.isEmpty() && channel == _queueTargetChannel;
-                if (!collectionRequest && !queueRequest)
+                const bool referenceRequest = !_referenceTarget.isEmpty() && post == _referenceTarget;
+                if (!collectionRequest && !queueRequest && !referenceRequest)
                     return;
+                _referenceTarget.clear();
                 const auto draftRoot = collectionRequest ? _collectionDraftRoot : QString();
                 const auto recoveredKey = collectionRequest ? _collectionRecoveredKey : QString();
                 _collectionTarget.clear();
@@ -742,12 +744,14 @@ void MobileController::activateSidebar(const QModelIndex& index)
 
 void MobileController::openChannel(const QString& id)
 {
+    cancelReferenceNavigation();
     cancelQueueNavigation();
     openConversation(id, {});
 }
 
 void MobileController::openThread(const QString& rootId)
 {
+    cancelReferenceNavigation();
     if (_channel && _rootId.isEmpty() && !rootId.isEmpty())
         openConversation(channelId(), rootId);
 }
@@ -814,7 +818,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { _timeline.contentChanged(); });
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
     _timeline.setSource(source, &_account->posts(), _account->storage()->loginUser
-        ? _account->storage()->loginUser->id : QString());
+        ? _account->storage()->loginUser->id : QString(), _account->storage());
     if (source) {
         auto* authoritative = source->authoritativeSource();
         connect(authoritative, &AbstractPostSource::typingChanged, _channelContext,
@@ -996,6 +1000,7 @@ void MobileController::flushReadCheckpoint()
 
 void MobileController::closeChannel(bool flush)
 {
+    cancelReferenceNavigation();
     cancelVoice();
     if (flush)
         saveViewportBookmark();
@@ -1051,6 +1056,7 @@ void MobileController::closeCollection()
 
 void MobileController::activateCollectionEntry(const QString& key)
 {
+    cancelReferenceNavigation();
     if (!_account || _collection.mode() == MobileCollectionModel::None)
         return;
     const auto row = _collection.entry(key);
@@ -1147,6 +1153,7 @@ void MobileController::cancelQueueNavigation()
 
 void MobileController::activateQueueEntry(const QString& account, const QString& channel, const QString& thread)
 {
+    cancelReferenceNavigation();
     if (!_visibleAccountIds.contains(account) || !_queueMode || channel.isEmpty())
         return;
     bool present = false;
@@ -1186,6 +1193,7 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
 
 void MobileController::back()
 {
+    cancelReferenceNavigation();
     cancelQueueNavigation();
     setStatus({});
     if (_channel && !_recoveryId.isEmpty())
@@ -1973,6 +1981,46 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return false;
     }
     return true;
+}
+
+void MobileController::cancelReferenceNavigation()
+{
+    if (_account && !_referenceTarget.isEmpty())
+        _account->navigation().cancelPendingNavigation();
+    _referenceTarget.clear();
+}
+
+void MobileController::openPostReference(const QString& key, const QString& target)
+{
+    if (!_account || target.isEmpty())
+        return;
+    // Revalidate the target against the current authoritative row, not an
+    // arbitrary URL/ID supplied by a recycled QML delegate.
+    QVariantMap row;
+    if (_channel) {
+        const auto* post = actionablePost(key);
+        if (!post)
+            return;
+        row = MobileTimelineModel::postPayload(*post, {}, _account->storage());
+    } else if (_collection.mode() != MobileCollectionModel::None) {
+        row = _collection.entry(key);
+    }
+    bool allowed = row.value(QStringLiteral("quote")).toMap().value(QStringLiteral("id")).toString() == target;
+    for (const auto& preview : row.value(QStringLiteral("previews")).toList())
+        allowed = allowed || preview.toMap().value(QStringLiteral("id")).toString() == target;
+    if (!allowed)
+        return;
+    if (!_account->posts().online()) {
+        setStatus(tr("Reconnect to open the referenced message."));
+        return;
+    }
+    cancelReferenceNavigation();
+    cancelQueueNavigation();
+    _collectionTarget.clear();
+    _collectionDraftRoot.clear();
+    _collectionRecoveredKey.clear();
+    _referenceTarget = target;
+    _account->navigation().openPost(target);
 }
 
 void MobileController::retryPost(const QString& key)

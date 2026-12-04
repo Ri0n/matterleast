@@ -11,6 +11,10 @@ Item {
     property string author: ""
     property var media: []
     property var attachments: []
+    property var quote: ({})
+    property var previews: []
+    property string forwarded: ""
+    signal referenceActivated(string id)
     signal fileActivated(var file)
     property var attachmentService: null
     property var reactions: []
@@ -71,6 +75,7 @@ Item {
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.reactions.length > 0 ? Math.min(240, 110 * root.reactions.length) + 2 * inset : 0,
+                                 root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + 2 * inset
@@ -107,6 +112,21 @@ Item {
                 color: MobileTheme.senderText
             }
             Text {
+                width: parent.width
+                visible: root.forwarded.length > 0
+                text: root.forwarded
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.italic: true
+                color: MobileTheme.secondaryText
+            }
+            ReferencePreview {
+                width: parent.width
+                visible: !!root.quote.id
+                reference: root.quote
+                onActivated: root.referenceActivated(String(root.quote.id))
+            }
+            Text {
                 id: body
                 objectName: "messageBody"
                 visible: root.message.length > 0
@@ -118,6 +138,15 @@ Item {
                 color: MobileTheme.primaryText
                 clip: true
                 onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+            }
+            Repeater {
+                model: root.previews
+                delegate: ReferencePreview {
+                    required property var modelData
+                    width: content.width
+                    reference: modelData
+                    onActivated: root.referenceActivated(String(modelData.id))
+                }
             }
             MessageImageGrid {
                 objectName: "messageImageGrid"

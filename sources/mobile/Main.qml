@@ -932,6 +932,10 @@ ApplicationWindow {
                         message: rowData.message
                         media: rowData.media || []
                         attachments: rowData.attachments || []
+                        quote: rowData.quote || ({})
+                        previews: rowData.previews || []
+                        forwarded: rowData.forwarded || ""
+                        onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
                         attachmentService: window.controller.attachmentService
                         onFileActivated: function(file) {
                             if (file.audio)

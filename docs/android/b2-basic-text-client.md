@@ -87,3 +87,5 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 - Audio/video Save uses the already downloaded source rather than a second request. Native dialog returns and export completion are fenced to the original file and owner. The existing mixed-media test now expects an actual file row, not the old attachment placeholder.
 
 - Shared structured post projection: parse only a quote fallback matching the reply property, and share authorizedPermalinkPreviews between Widgets and Quick. Withheld server embeds are not fetched. The Quick payload carries quote, forwarded-copy label and authorized preview snapshots. Delegate activation follows in the next slice.
+
+- Structured reply and server permalink previews now render as clickable bounded cards in the real timeline and collections. Forwarded-copy labels use local account author data. Navigation revalidates the originating row, retains account scope and cancels on conversation changes. Full interactive embedded attachment previews, cold quote body refresh and device acceptance remain pending.

@@ -82,6 +82,10 @@ Item {
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []
                     attachments: result.rowData.attachments || []
+                    quote: result.rowData.quote || ({})
+                    previews: result.rowData.previews || []
+                    forwarded: result.rowData.forwarded || ""
+                    onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
                     onFileActivated: function(file) { page.fileRequested(file) }
                     reactions: result.rowData.reactions || []
                     emojiController: page.controller

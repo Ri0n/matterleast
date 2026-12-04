@@ -148,6 +148,7 @@ public:
     Q_INVOKABLE void saveDraft(const QString& message, const QString& context);
     Q_INVOKABLE bool send(const QString& message, const QString& context);
     Q_INVOKABLE void retryPost(const QString& key);
+    Q_INVOKABLE void openPostReference(const QString& key, const QString& target);
     Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
     Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
                                        const QString& action, const QString& value = {});
@@ -181,6 +182,7 @@ private:
     void scheduleQueueRefresh();
     void refreshQueue();
     void cancelQueueNavigation();
+    void cancelReferenceNavigation();
     void closeChannel(bool flush = true);
     void scheduleChannels();
     void refreshChannels();
@@ -217,6 +219,7 @@ private:
     QString _queueTargetChannel;
     quint64 _queueGeneration = 0;
     QString _collectionTarget;
+    QString _referenceTarget;
     QString _collectionDraftRoot;
     QString _collectionRecoveredKey;
     QPointer<Account> _account;
