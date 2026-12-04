@@ -21,7 +21,8 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | Server interactive dialogs | Static fields and confirmation; dynamic data sources unsupported |
 | Transient server notices | Only current exact account/channel/root; no persistent cache |
 | DM/GM hide, team leave | Implemented; preserves existing category placement and membership reconciliation, device acceptance pending |
-| Advanced settings, user groups, message priority | Outstanding |
+| Message priority (new root composer) | Implemented, shared wire metadata/outbox; authenticated device acceptance pending |
+| Advanced settings, user groups | Outstanding |
 | Native Android notifications/push | Separate B5 gate, not implemented here |
 | Calls / bundled native provider | Feasibility and separate integration still outstanding |
 | ACP/MCP/spellcheck and other optional capabilities | Deferred until explicit feasibility/priority |
@@ -55,3 +56,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Channels filter moved into the toolbar: search icon beside the hamburger, empty focused text field with explicit IME show, close icon replacing Back, and system Back closes/reset search before parent navigation. While searching the toolbar hides the other actions and history/team gestures; leaving Channels resets the filter. Android IME-only dismissal is handled while the filter owns focus. Quick smoke covers open/focus, Back with keyboard visible, close button, reopening and leaving Channels. Also fixed directory fixture parsing of &page (not per_page) and deferred TreeView root synchronization after proxy row removals. Previous APK build succeeded, Quick smoke and desktop pagination test failed at 791eaf7a; rerun pending.
 
 - Combined-view Direct Messages long press now opens the existing sort popup with alphabetical/recent choices. Writes the active View's persisted WorkspaceLayout via AccountManager, not team/server category preferences; stale View IDs and manual sorting rejected. Quick smoke checks account-qualified merged tree, scope and selected sorting. No local SDK; CI pending.
+
+- Message priority: reuse desktop wire metadata via shared QtCore PostPriority helper and PendingPostService. Quick chat hamburger opens a modal Standard/Important/Urgent selector with acknowledgement and urgent persistent notifications; nonstandard priority highlights the send control. Root-only, explicit composer generation scope, reset on accepted enqueue or context change, not persisted in ordinary drafts (same transient policy as desktop). Tests cover canonical metadata, outbox snapshot and offline admission. Incoming acknowledgement/display remains outside this composer scope. CI/device acceptance pending.

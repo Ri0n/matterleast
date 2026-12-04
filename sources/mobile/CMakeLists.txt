@@ -12,7 +12,7 @@ qt_add_qml_module(matterleast-mobile
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml MessagePriorityPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
@@ -28,7 +28,7 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/pin.svg" "${_sidebar_icon_dir}/unread.svg"
           "${_sidebar_icon_dir}/trash.svg"
           "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
-          "${_sidebar_icon_dir}/message-balloon.svg"
+          "${_sidebar_icon_dir}/message-balloon.svg" "${_sidebar_icon_dir}/message-priority.svg"
           "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
           "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")
 target_link_libraries(matterleast-mobile PRIVATE

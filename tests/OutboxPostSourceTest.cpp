@@ -14,6 +14,7 @@
 
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostPriority.h"
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/Storage.h"
@@ -154,6 +155,22 @@ private slots:
             QStringLiteral("Uploading attachment…"));
     }
 
+    void priorityMetadataIsCanonical()
+    {
+        QVERIFY(PostPriority{}.metadata().isEmpty());
+        QVERIFY((PostPriority{QStringLiteral("invalid"), true, true}.metadata().isEmpty()));
+        const auto important = PostPriority{QStringLiteral("important"), true, true}
+            .metadata().value(QStringLiteral("priority")).toObject();
+        QCOMPARE(important.value(QStringLiteral("priority")).toString(), QStringLiteral("important"));
+        QVERIFY(important.value(QStringLiteral("requested_ack")).toBool());
+        QVERIFY(!important.contains(QStringLiteral("persistent_notifications")));
+        const auto urgent = PostPriority{QStringLiteral("urgent"), false, true}
+            .metadata().value(QStringLiteral("priority")).toObject();
+        QCOMPARE(urgent.value(QStringLiteral("priority")).toString(), QStringLiteral("urgent"));
+        QVERIFY(!urgent.value(QStringLiteral("requested_ack")).toBool());
+        QVERIFY(urgent.value(QStringLiteral("persistent_notifications")).toBool());
+    }
+
     void messageSubmissionSnapshotsQuoteAndMetadata()
     {
         Backend backend;
@@ -167,8 +184,7 @@ private slots:
         drafts.setBackend(&backend);
         PendingPostService outbox(backend.getStorage(), drafts);
         outbox.setBackend(&backend);
-        QJsonObject metadata{{QStringLiteral("priority"), QJsonObject{
-            {QStringLiteral("priority"), QStringLiteral("important")}}}};
+        auto metadata = PostPriority{QStringLiteral("important"), true, false}.metadata();
         const QString id = QStringLiteral("pending-quoted-metadata");
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("reply"), {}, {},
                                       quoted->id, id, metadata), id);

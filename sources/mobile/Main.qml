@@ -153,6 +153,11 @@ ApplicationWindow {
             serverDialogPopup.showDialog(token, presentation)
         }
     }
+    MessagePriorityPopup {
+        id: priorityPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
     NewPollPopup {
         id: newPollPopup
         parent: Overlay.overlay
@@ -439,6 +444,18 @@ ApplicationWindow {
                             color: parent.highlighted || parent.down
                                 ? MobileTheme.headerBackground : "transparent"
                         }
+                    }
+                    MenuItem {
+                        objectName: "messagePriorityAction"
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        text: qsTr("Message priority")
+                        icon.source: "qrc:/sidebar-icons/message-priority.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        enabled: window.controller.canSend && !window.controller.voiceBusy
+                            && !window.controller.importingFiles
+                        onTriggered: priorityPopup.showEditor()
                     }
                     MenuItem {
                         height: 48
@@ -1946,8 +1963,16 @@ ApplicationWindow {
                         || (conversation.draftState.attachments || []).length > 0
                     icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg")
                         : "qrc:/sidebar-icons/voice-microphone.svg"
-                    Accessible.name: window.controller.voiceRecording ? qsTr("Send recording")
-                                    : hasContent ? qsTr("Send") : qsTr("Record voice message")
+                    readonly property string priority: String(window.controller.composerPriority.value || "")
+                    // No extra composer row: highlight the send/record affordance
+                    // while a nonstandard priority is staged.
+                    icon.color: !enabled ? MobileTheme.placeholderText
+                        : priority === "urgent" ? MobileTheme.accent
+                        : priority === "important" ? MobileTheme.accent : MobileTheme.primaryText
+                    Accessible.name: (window.controller.voiceRecording ? qsTr("Send recording")
+                                    : hasContent ? qsTr("Send") : qsTr("Record voice message"))
+                        + (priority === "urgent" ? " · " + qsTr("Urgent")
+                            : priority === "important" ? " · " + qsTr("Important") : "")
                     enabled: window.controller.voiceRecording || (window.controller.canSend
                              && !window.controller.importingFiles && !window.controller.voiceBusy)
                     onClicked: {

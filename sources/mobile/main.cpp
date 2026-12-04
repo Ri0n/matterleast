@@ -905,6 +905,15 @@ int main(int argc, char** argv)
                     return;
                 }
                 const auto firstContext = controller.composerDraft().value("context").toString();
+                auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
+                auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
+                if (!priorityAction || !priorityPopup || priorityAction->property("enabled").toBool()
+                    || controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true)
+                    || !controller.composerPriority().value("value").toString().isEmpty()) {
+                    qWarning("Priority smoke: offline composer must not accept priority mutation");
+                    app.exit(1);
+                    return;
+                }
                 if (!verifyEditor(QStringLiteral("smoke-one"), {})
                     || !editor()->setProperty("text", QStringLiteral("first draft"))
                     || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {

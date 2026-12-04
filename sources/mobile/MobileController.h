@@ -15,6 +15,7 @@
 #include "navigation/ViewNavigationSession.h"
 #include "backend/PostResidencyLease.h"
 #include "backend/PostCreateService.h"
+#include "backend/PostPriority.h"
 #include "notifications/NotificationTarget.h"
 
 #include "MobileTimelineModel.h"
@@ -87,6 +88,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
+    Q_PROPERTY(QVariantMap composerPriority READ composerPriority NOTIFY composerPriorityChanged)
     Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
     Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceChanged)
     Q_PROPERTY(bool voiceRecording READ voiceRecording NOTIFY voiceChanged)
@@ -171,6 +173,9 @@ public:
     bool busy() const { return _busy; }
     bool canSend() const;
     QVariantMap composerDraft() const;
+    QVariantMap composerPriority() const;
+    Q_INVOKABLE bool setComposerPriority(const QString& context, const QString& priority,
+                                         bool requestedAck, bool persistentNotifications);
     bool importingFiles() const { return _importThread != nullptr; }
     Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
     Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
@@ -288,6 +293,7 @@ signals:
     void notificationChanged();
     void loginSucceeded();
     void draftChanged();
+    void composerPriorityChanged();
     void composerCompletionsChanged();
     void importingFilesChanged();
     void voiceChanged();
@@ -359,6 +365,7 @@ private:
     const BackendPost* actionablePost(const QString& key) const;
     QString postActionContext() const;
     QString composerContext() const;
+    void resetComposerPriority();
     DraftEntry currentDraft() const;
     void updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
@@ -419,6 +426,7 @@ private:
     QString _quoteLoadId;
     PostResidencyLease _quoteLease;
     quint64 _composerRevision = 0;
+    PostPriority _composerPriority;
     QThread* _importThread = nullptr;
     VoiceMessageRecorder* _voice = nullptr;
     QString _voiceContext;

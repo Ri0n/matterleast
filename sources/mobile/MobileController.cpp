@@ -2223,6 +2223,7 @@ void MobileController::closeChannel(bool flush)
     _emptyDraftQuote.clear();
     _recoveryId.clear();
     ++_composerRevision;
+    resetComposerPriority();
     _timeline.setSource(nullptr);
     _channel.clear();
     _rootId.clear();
@@ -2445,6 +2446,36 @@ DraftEntry MobileController::currentDraft() const
     return entry;
 }
 
+QVariantMap MobileController::composerPriority() const
+{
+    return {{"value", _composerPriority.value}, {"requestedAck", _composerPriority.requestedAck},
+            {"persistentNotifications", _composerPriority.persistentNotifications}};
+}
+
+bool MobileController::setComposerPriority(const QString& context, const QString& priority,
+                                            bool requestedAck, bool persistentNotifications)
+{
+    if (!canSend() || !_rootId.isEmpty() || context != composerContext()
+        || voiceBusy() || importingFiles() || !PostPriority::valid(priority))
+        return false;
+    const PostPriority next{priority, !priority.isEmpty() && requestedAck,
+                            priority == QLatin1String("urgent") && persistentNotifications};
+    if (next.value != _composerPriority.value || next.requestedAck != _composerPriority.requestedAck
+        || next.persistentNotifications != _composerPriority.persistentNotifications) {
+        _composerPriority = next;
+        emit composerPriorityChanged();
+    }
+    return true;
+}
+
+void MobileController::resetComposerPriority()
+{
+    if (_composerPriority.value.isEmpty())
+        return;
+    _composerPriority = {};
+    emit composerPriorityChanged();
+}
+
 QVariantMap MobileController::composerDraft() const
 {
     const auto entry = currentDraft();
@@ -2510,6 +2541,7 @@ void MobileController::activateRecoveredDraft(const QString& key)
     _recoveryId = entry.recoveryId;
     _emptyDraftQuote.clear();
     ++_composerRevision;
+    resetComposerPriority();
     _quoteLoadId.clear();
     refreshComposerQuote();
     emit draftChanged();
@@ -2527,6 +2559,7 @@ void MobileController::finishRecoveredDraft(const QString& context)
     _recoveryId.clear();
     _emptyDraftQuote.clear();
     ++_composerRevision;
+    resetComposerPriority();
     _quoteLoadId.clear();
     refreshComposerQuote();
     emit draftChanged();
@@ -2903,10 +2936,12 @@ bool MobileController::send(const QString& message, const QString& context)
     }
     auto& outbox = _account->outbox();
     if (outbox.enqueueMessage(*_channel, message, attachments, _rootId,
-            entry.replyToPostId, outbox.newPendingPostId()).isEmpty()) {
+            entry.replyToPostId, outbox.newPendingPostId(),
+            _rootId.isEmpty() ? _composerPriority.metadata() : QJsonObject{}).isEmpty()) {
         setStatus(tr("Message could not be queued. Draft retained."));
         return false;
     }
+    resetComposerPriority();
     _emptyDraftQuote.clear();
     if (entry.isRecovered()) {
         _account->drafts().removeDraftByKey(entry.key());
