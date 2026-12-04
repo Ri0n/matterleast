@@ -50,7 +50,6 @@
 #include "backend/AttachmentUploadService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
-#include "backend/ServerDialogSubmission.h"
 #include "backend/types/BackendPoll.h"
 
 int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runtime,
@@ -153,10 +152,6 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     if (!Mattermost::isPollManagementActionAllowed(samplePoll, QStringLiteral("endPoll"))
         || Mattermost::pollCard(samplePoll, true).value("options").toList().size() != 3
         || Mattermost::pollCard(samplePoll, false).value("options").toList().size() != 1) return 1;
-    if (Mattermost::serverDialogFieldError(QJsonValue(), QStringLiteral("Field"), false, 0, 0).isEmpty()
-        || !Mattermost::serverDialogFieldError(QJsonValue(false), QStringLiteral("Field"), false, 0, 0).isEmpty()
-        || Mattermost::serverDialogFieldError(QJsonValue(QStringLiteral("a")), QStringLiteral("Field"), false, 2, 0).isEmpty())
-        return 1;
     const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
     if (tiles.size() != media.size())
         return 1;

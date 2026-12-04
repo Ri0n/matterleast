@@ -332,3 +332,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Desktop edit attachment identity and retry preservation addressed in [B6](android/b6-feature-parity.md); current CI pending.
 
 - Attachment ownership handoff and obsolete attachment-list getter cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: review duplicate tests, draft persistence errors and remaining application ownership boundaries.
+
+- Removed duplicated direct dialog validation from Quick smoke and retained required-field/length coverage in the existing shared-dialog scenario; see [B6](android/b6-feature-parity.md). Other smoke checks exercise frontend adapters or currently unique behavior. Broader overlap audit not complete.

@@ -661,6 +661,9 @@ private slots:
         QVERIFY(!submission.contains("optional"));
 
         auto bad = values;
+        bad[0] = QString();
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        bad = values;
         bad[2] = QVariantList{QStringLiteral("unknown")};
         QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
         bad = values;
@@ -668,6 +671,8 @@ private slots:
         QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
         definition.insert("elements", QJsonArray{optional, optional});
         QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QString(), QString()}, submission).isEmpty());
+        definition.insert("elements", QJsonArray{QJsonObject{{"name", "text"}, {"type", "text"}, {"min_length", 2}}});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QStringLiteral("a")}, submission).isEmpty());
         auto dynamic = choice;
         dynamic.insert("data_source", "users");
         definition.insert("elements", QJsonArray{dynamic});
