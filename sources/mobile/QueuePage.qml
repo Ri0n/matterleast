@@ -53,6 +53,8 @@ ColumnLayout {
                 anchors.fill: parent
                 leftPadding: 16
                 rightPadding: 16
+                // Suppress the default pressed/hover fill while flicking.
+                background: null
                 contentItem: RowLayout {
                     spacing: 12
                     Item {

@@ -1026,8 +1026,9 @@ ApplicationWindow {
                         bottomPadding: 6
                         enabled: true
                         background: Rectangle {
-                            color: sectionControl.down ? MobileTheme.divider
-                                 : entry.section ? MobileTheme.surface : "transparent"
+                            // Touch scrolling begins as a press; keep the
+                            // background independent of the transient press.
+                            color: entry.section ? MobileTheme.surface : "transparent"
                             radius: entry.section ? 12 : 0
                         }
                         contentItem: RowLayout {
