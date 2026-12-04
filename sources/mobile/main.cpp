@@ -682,13 +682,15 @@ int main(int argc, char** argv)
                     return;
                 }
                 controller.setQueueMode(0);
-                // Channel actions share the chat header's hamburger, while
-                // the conversation filter remains in the Channels page.
+                // Channel actions and the on-demand filter share the header.
                 auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
                 auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
                 auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
                 auto* channelPage = loader->property("item").value<QObject*>();
-                auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
+                auto* filter = window->findChild<QQuickItem*>(QStringLiteral("conversationSearch"));
+                auto* filterButton = window->findChild<QQuickItem*>(QStringLiteral("channelSearchButton"));
+                auto* backButton = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
+                auto* navigationTitle = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationTitle"));
                 auto* channelTree = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
                 if (!channelTree || channelTree->property("maximumFlickVelocity").toReal() != 6000
                     || channelTree->property("flickDeceleration").toReal() != 1500) {
@@ -697,7 +699,49 @@ int main(int argc, char** argv)
                     return;
                 }
                 if (!headerActions || !headerActions->isVisible() || !channelMenu
-                    || channelMenu->property("count").toInt() != 5 || !searchAction || !filter || !filter->isVisible()
+                    || channelMenu->property("count").toInt() != 5 || !searchAction
+                    || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
+                    || !backButton || !navigationTitle || !navigationTitle->isVisible()
+                    || !QMetaObject::invokeMethod(filterButton, "clicked")
+                    || !waitFor([&] { return filter->hasActiveFocus(); })
+                    || !filter->isVisible() || navigationTitle->isVisible()
+                    || filterButton->isVisible() || headerActions->isVisible()
+                    || !filter->property("text").toString().isEmpty()
+                    || !QQmlProperty::read(backButton, QStringLiteral("icon.source")).toUrl().path().endsWith("/close.svg")
+                    || !filter->setProperty("text", QStringLiteral("first"))) {
+                    qWarning("Channel filter smoke: open empty with focus and close affordance");
+                    app.exit(1);
+                    return;
+                }
+                window->setProperty("keyboardVisible", true);
+                if (!pressBack() || filter->isVisible() || !filter->property("text").toString().isEmpty()
+                    || !navigationTitle->isVisible() || controller.accountId() != QStringLiteral("b")
+                    || !headerActions->isVisible() || !filterButton->isVisible()) {
+                    qWarning("Channel filter smoke: Back must close search before navigation or IME");
+                    app.exit(1);
+                    return;
+                }
+                window->setProperty("keyboardVisible", false);
+                if (!QMetaObject::invokeMethod(filterButton, "clicked")
+                    || !filter->setProperty("text", QStringLiteral("second"))
+                    || !QMetaObject::invokeMethod(backButton, "clicked")
+                    || filter->isVisible() || !filter->property("text").toString().isEmpty()
+                    || controller.accountId() != QStringLiteral("b")
+                    || !QMetaObject::invokeMethod(filterButton, "clicked")
+                    || !filter->setProperty("text", QStringLiteral("third"))) {
+                    qWarning("Channel filter smoke: close button and reopen");
+                    app.exit(1);
+                    return;
+                }
+                controller.setQueueMode(1);
+                if (filter->isVisible() || !filter->property("text").toString().isEmpty()
+                    || filterButton->isVisible()) {
+                    qWarning("Channel filter smoke: leaving Channels must reset search");
+                    app.exit(1);
+                    return;
+                }
+                controller.setQueueMode(0);
+                if (!headerActions->isVisible() || !filterButton->isVisible()
                     || !QMetaObject::invokeMethod(searchAction, "triggered")
                     || controller.collection()->property("mode").toInt() != 4
                     || headerActions->isVisible()) {
@@ -1104,9 +1148,11 @@ int main(int argc, char** argv)
                     app.exit(1);
                     return;
                 }
-                auto* teamTree = window->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree"));
-                if (!teamTree || !waitFor([&] {
-                    return teamTree->property("rootIndex").value<QModelIndex>()
+                if (!waitFor([&] {
+                    auto* currentPage = loader->property("item").value<QObject*>();
+                    auto* teamTree = currentPage
+                        ? currentPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
+                    return teamTree && teamTree->property("rootIndex").value<QModelIndex>()
                         == controller.sidebarTeamRootIndex();
                 })) {
                     qWarning("Single-account sidebar smoke: tree root did not follow team selection");

@@ -367,9 +367,10 @@ private slots:
         const auto done = [&](QJsonArray rows) { result = std::move(rows); ++completed; };
         const auto error = [&] { ++failed; };
         backend.retrieveJoinableTeams(done, error);
-        QTRY_COMPARE(completed, 1);
-        QCOMPARE(failed, 0);
+        QTRY_VERIFY(completed || failed);
         QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+        QCOMPARE(completed, 1);
+        QCOMPARE(failed, 0);
         QCOMPARE(result.size(), 201);
         QCOMPARE(result.last().toObject().value("id").toString(), QStringLiteral("team-200"));
 

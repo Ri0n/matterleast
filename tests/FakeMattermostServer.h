@@ -242,7 +242,7 @@ public:
                         if (!secondPage)
                             ++pageZeroResponses;
                     } else if (teamDirectoryFixture && requestLine.startsWith("GET /api/v4/teams?per_page=200&page=")) {
-                        const int page = requestLine.mid(requestLine.indexOf("page=") + 5).split(' ').first().toInt();
+                        const int page = requestLine.mid(requestLine.indexOf("&page=") + 6).split(' ').first().toInt();
                         teamDirectoryPages.append(page);
                         if (page == rejectedTeamDirectoryPage) {
                             status = QByteArrayLiteral("503 Service Unavailable");

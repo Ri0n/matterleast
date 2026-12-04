@@ -36,9 +36,34 @@ ApplicationWindow {
     readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
         && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
     readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0
+    property bool channelSearchActive: false
+    function openChannelSearch() {
+        if (!channelActionsVisible || channelSearchActive)
+            return
+        channelSearchActive = true
+        channelSearchField.clear()
+        controller.setConversationSearch("")
+        channelSearchField.forceActiveFocus(Qt.ShortcutFocusReason)
+        Qt.callLater(function() {
+            if (window.channelSearchActive && channelSearchField.activeFocus)
+                Qt.inputMethod.show()
+        })
+    }
+    function closeChannelSearch() {
+        if (!channelSearchActive)
+            return
+        channelSearchActive = false
+        channelSearchField.clear()
+        controller.setConversationSearch("")
+        channelSearchField.focus = false
+        Qt.inputMethod.hide()
+    }
     onChannelActionsVisibleChanged: {
-        if (!channelActionsVisible && channelActionsMenu && channelActionsMenu.visible)
-            channelActionsMenu.close()
+        if (!channelActionsVisible) {
+            closeChannelSearch()
+            if (channelActionsMenu && channelActionsMenu.visible)
+                channelActionsMenu.close()
+        }
     }
     onChatVisibleChanged: {
         if (!chatVisible && conversationMenu && conversationMenu.visible)
@@ -47,6 +72,14 @@ ApplicationWindow {
     readonly property var activeBackPopup: MobileBackNavigation.topSurface
     // Isolate the IME input for the offscreen navigation regression test.
     property bool keyboardVisible: Qt.inputMethod.visible
+    // Android may consume Back inside the IME before delivering a key event
+    // to Quick. A real keyboard dismissal while the filter owns focus also
+    // exits the filter; do not close it just because the app is backgrounded.
+    onKeyboardVisibleChanged: {
+        if (!keyboardVisible && channelSearchActive && channelSearchField.activeFocus
+            && activeBackPopup === null && Qt.application.state === Qt.ApplicationActive)
+            closeChannelSearch()
+    }
 
     // Keep the desktop's flat composer appearance without reducing touch targets.
     component ComposerActionButton: ToolButton {
@@ -67,6 +100,10 @@ ApplicationWindow {
         && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
     onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
+        if (channelSearchActive && activeBackPopup === null) {
+            closeChannelSearch()
+            return true
+        }
         if (keyboardVisible) {
             Qt.inputMethod.hide()
             return true
@@ -87,7 +124,9 @@ ApplicationWindow {
         return false
     }
     function goBack() {
-        if (showLogin)
+        if (channelSearchActive)
+            closeChannelSearch()
+        else if (showLogin)
             showLogin = false
         else
             controller.back()
@@ -96,7 +135,7 @@ ApplicationWindow {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
     readonly property bool historyGestureAvailable: catalogReady && !loginVisible
-        && !keyboardVisible && activeBackPopup === null && !controller.busy
+        && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
         && !controller.voiceBusy && !controller.importingFiles
     function moveHistory(forward) {
         if (!historyGestureAvailable)
@@ -231,17 +270,18 @@ ApplicationWindow {
             objectName: "mobileHeaderContent"
             ToolButton {
                 id: backButton
+                objectName: "headerBackButton"
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
                 visible: window.backAvailable()
                 enabled: !window.controller.busy
-                icon.source: Qt.resolvedUrl("icons/back.svg")
+                icon.source: Qt.resolvedUrl(window.channelSearchActive ? "icons/close.svg" : "icons/back.svg")
                 icon.width: 24
                 icon.height: 24
                 icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Back")
+                Accessible.name: window.channelSearchActive ? qsTr("Close search") : qsTr("Back")
                 onClicked: window.goBack()
             }
             ToolButton {
@@ -266,7 +306,7 @@ ApplicationWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
-                visible: window.chatVisible || window.channelActionsVisible
+                visible: window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive)
                 icon.source: "qrc:/sidebar-icons/burger_icon.svg"
                 icon.width: 24
                 icon.height: 24
@@ -452,12 +492,50 @@ ApplicationWindow {
                 Accessible.name: qsTr("Add server")
                 onClicked: window.showLogin = true
             }
+            ToolButton {
+                id: channelSearchButton
+                objectName: "channelSearchButton"
+                anchors.right: conversationMenuButton.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 40
+                height: 48
+                visible: window.channelActionsVisible && !window.channelSearchActive
+                icon.source: "qrc:/sidebar-icons/search.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Search conversations")
+                onClicked: window.openChannelSearch()
+            }
+            TextField {
+                id: channelSearchField
+                objectName: "conversationSearch"
+                anchors.left: backButton.right
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 4
+                anchors.rightMargin: 8
+                height: 44
+                visible: window.channelSearchActive
+                font.pixelSize: 16
+                leftPadding: 8
+                rightPadding: 8
+                verticalAlignment: TextInput.AlignVCenter
+                color: MobileTheme.headerText
+                placeholderTextColor: MobileTheme.headerText
+                placeholderText: qsTr("Search conversations")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                background: Rectangle { color: "transparent" }
+                onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
+            }
             Label {
                 objectName: "mobileNavigationTitle"
+                visible: !window.channelSearchActive
                 anchors.centerIn: parent
                 width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
                         + (forwardButton.visible ? forwardButton.width : 0),
-                        conversationMenuButton.visible ? conversationMenuButton.width : 0,
+                        (conversationMenuButton.visible ? conversationMenuButton.width : 0)
+                            + (channelSearchButton.visible ? channelSearchButton.width : 0),
                         addServerButton.visible ? addServerButton.width : 0) + 4))
                 font.pixelSize: 20
                 font.bold: true
@@ -945,36 +1023,6 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
             }
-            TextField {
-                id: conversationSearch
-                objectName: "conversationSearch"
-                visible: window.controller.queueMode === 0
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: 0
-                Layout.preferredHeight: 44
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                Layout.topMargin: 8
-                Layout.bottomMargin: 4
-                leftPadding: 14
-                rightPadding: 14
-                topPadding: 8
-                bottomPadding: 8
-                font.pixelSize: 16
-                verticalAlignment: TextInput.AlignVCenter
-                placeholderTextColor: MobileTheme.secondaryText
-                background: Rectangle {
-                    radius: 12
-                    color: MobileTheme.surface
-                    border.width: conversationSearch.activeFocus ? 1 : 0
-                    border.color: MobileTheme.accent
-                }
-                placeholderText: qsTr("Search conversations")
-                inputMethodHints: Qt.ImhNoPredictiveText
-                onTextEdited: window.controller.setConversationSearch(text)
-                Component.onDestruction: window.controller.setConversationSearch("")
-            }
             TreeView {
                 id: tree
                 objectName: "mobileChannelTree"
@@ -989,7 +1037,17 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
-                rootIndex: window.controller.sidebarTeamRootIndex
+                // A filtered-out root is invalidated by TreeView during the
+                // proxy's row removals. Apply the new root after those signals,
+                // even if the new proxy index has the same row number.
+                function synchronizeTeamRoot() {
+                    rootIndex = window.controller.sidebarTeamRootIndex
+                }
+                Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
+                Connections {
+                    target: window.controller
+                    function onSidebarTeamChanged() { Qt.callLater(tree.synchronizeTeamRoot) }
+                }
                 property string teamPage: window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
                     initializedTeams = ({})
@@ -1152,7 +1210,7 @@ ApplicationWindow {
                                 return
                             if (entry.section) {
                                 const next = !entry.expanded
-                                if (entry.kind === 2 && !conversationSearch.text.trim().length)
+                                if (entry.kind === 2 && !channelSearchField.text.trim().length)
                                     window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
                                 if (next)
                                     tree.expand(entry.row)
@@ -1174,7 +1232,7 @@ ApplicationWindow {
                                     tree.expand(row)
                             }
                         } else if (kind === 2) {
-                            const shouldExpand = conversationSearch.text.trim().length > 0
+                            const shouldExpand = channelSearchField.text.trim().length > 0
                                                  || !categoryCollapsed
                             if (shouldExpand !== expanded) {
                                 if (shouldExpand)
@@ -1194,7 +1252,7 @@ ApplicationWindow {
                     Component.onCompleted: scheduleBranchSynchronization()
                     TableView.onReused: scheduleBranchSynchronization()
                     Connections {
-                        target: conversationSearch
+                        target: channelSearchField
                         enabled: entry.section && entry.hasChildren
                         function onTextChanged() { entry.scheduleBranchSynchronization() }
                     }
