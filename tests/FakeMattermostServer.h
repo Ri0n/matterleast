@@ -231,6 +231,35 @@ public:
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
+                    } else if (directVisibilityFixture && requestLine.startsWith("PUT /api/v4/users/")
+                               && requestLine.contains("/preferences ")) {
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
+                        directPreferenceWrites.append(payload);
+                        if (rejectDirectVisibility) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"preference rejected"})");
+                        } else {
+                            for (const auto& entry : payload) {
+                                const auto pref = entry.toObject();
+                                for (int i = ownPreferences.size() - 1; i >= 0; --i) {
+                                    const auto existing = ownPreferences.at(i).toObject();
+                                    if (existing.value("category") == pref.value("category")
+                                        && existing.value("name") == pref.value("name"))
+                                        ownPreferences.removeAt(i);
+                                }
+                                ownPreferences.append(pref);
+                            }
+                            body = QByteArrayLiteral("{}");
+                        }
+                    } else if (teamLeaveFixture && requestLine.startsWith("DELETE /api/v4/teams/")
+                               && requestLine.contains("/members/")) {
+                        teamLeaveRequests.append(requestLine);
+                        if (rejectTeamLeave) {
+                            status = QByteArrayLiteral("403 Forbidden");
+                            body = QByteArrayLiteral(R"({"message":"team leave rejected"})");
+                        } else {
+                            body = QByteArrayLiteral("{}");
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/users/")
                                && requestLine.contains("/preferences ")) {
                         ++preferencesRequests;
@@ -239,7 +268,7 @@ public:
                             status = QByteArrayLiteral("401 Unauthorized");
                             body = QByteArrayLiteral(R"({"message":"unauthorized"})");
                         } else {
-                            body = QByteArrayLiteral("[]");
+                            body = QJsonDocument(ownPreferences).toJson(QJsonDocument::Compact);
                         }
                     } else if (cacheableAvatar) {
                         ++avatarCacheRequests;
@@ -363,6 +392,13 @@ public:
     int transientIdentityResponses = 0;
     QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
     bool rejectPreferences = false;
+    bool directVisibilityFixture = false;
+    bool rejectDirectVisibility = false;
+    QJsonArray ownPreferences;
+    QList<QJsonArray> directPreferenceWrites;
+    bool teamLeaveFixture = false;
+    bool rejectTeamLeave = false;
+    QList<QByteArray> teamLeaveRequests;
     bool separateIdentitiesByToken = false;
     bool holdSecondUserPage = false;
     int userPageRequests = 0;

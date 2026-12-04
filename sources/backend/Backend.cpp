@@ -2422,11 +2422,25 @@ void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)
 	}));
 }
 
-void Backend::removeUserFromTeam (const BackendTeam& team, const QString& userID)
+void Backend::removeUserFromTeam(const BackendTeam& team, const QString& userID,
+                                 StatusUpdateResult completed)
 {
-	NetworkRequest request (_networkSession, "teams/" + team.id + "/members/" + userID);
-
-	httpConnector.del (request);
+    if (_sessionEndingNotified || _networkSession.retired() || team.id.isEmpty()
+        || userID.isEmpty() || team.delete_at || storage.getTeamById(team.id) != &team) {
+        if (completed) completed(false, tr("Team member is unavailable."));
+        return;
+    }
+    NetworkRequest request(_networkSession, QStringLiteral("teams/") + team.id
+        + QStringLiteral("/members/") + userID);
+    // Membership events and catalog reconciliation still own Storage changes.
+    httpConnector.del(request, QByteArrayCreator(QByteArray()), HttpResponseCallback(
+        [completed = std::move(completed)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (!completed) return;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+            const auto error = doc.object().value(QStringLiteral("message")).toString();
+            completed(success, success ? QString() : error.isEmpty() ? reply.errorString() : error);
+        }));
 }
 
 

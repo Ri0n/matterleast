@@ -1318,9 +1318,13 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
         return {};
     const auto channel = kind == SidebarItem::Channel
         ? row->data(SidebarItem::ChannelIdRole).toString() : QString();
-    if (kind == SidebarItem::Channel && !owner->storage()->getChannelById(channel))
+    const auto* conversation = owner->storage()->getChannelById(channel);
+    if (kind == SidebarItem::Channel && !conversation)
         return {};
     return {{"account", account}, {"team", team}, {"channel", channel},
+        {"canHide", conversation && owner->conversations().canHideDirectConversation(*conversation)},
+        {"canLeaveTeam", kind == SidebarItem::Team && owner->storage()->loginUser
+            && owner->storage()->getTeamById(team)},
         {"category", category ? category->id : QString()},
         {"label", row->data(Qt::DisplayRole).toString()},
         {"custom", category && category->isCustom()}, {"muted", category && category->muted},
@@ -1382,23 +1386,42 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     auto* session = owner ? owner->backend() : nullptr;
     auto* teamObject = owner ? owner->storage()->getTeamById(team) : nullptr;
     const auto* state = owner ? owner->conversations().teamState(team) : nullptr;
-    if (!owner || !session || owner->state() != AccountConnectionState::Connected
-        || _manager.isRetiring(session) || !teamObject || teamObject->delete_at || !state) {
-        emit sidebarCategoryActionFinished(request, false, tr("Team is no longer available."));
+    if (!_visibleAccountIds.contains(account) || !owner || !session
+        || owner->state() != AccountConnectionState::Connected || _manager.isRetiring(session)
+        || (action != QLatin1String("hide") && (!teamObject || teamObject->delete_at
+            || (action != QLatin1String("leaveTeam") && !state)))) {
+        emit sidebarCategoryActionFinished(request, false, tr("Conversation or team is no longer available."));
         return;
     }
     const QPointer<MobileController> guard(this);
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> sessionGuard(session);
     const auto view = _manager.activeViewId();
-    const auto done = [guard, accountGuard, sessionGuard, account, view, request](bool success) {
+    const auto finish = [guard, accountGuard, sessionGuard, account, view, request]
+        (bool success, const QString& error) {
         if (guard && accountGuard && sessionGuard && guard->_manager.activeViewId() == view
             && guard->_sidebar.account(account) == accountGuard.data()
             && accountGuard->backend() == sessionGuard.data())
             emit guard->sidebarCategoryActionFinished(request, success,
-                success ? QString() : guard->tr("Category operation failed."));
+                success ? QString() : error.isEmpty() ? guard->tr("Sidebar operation failed.") : error);
     };
+    const auto done = [finish](bool success) { finish(success, {}); };
     auto& conversations = owner->conversations();
+    if (action == QLatin1String("hide")) {
+        auto* target = owner->storage()->getChannelById(channel);
+        if (target)
+            conversations.hideDirectConversation(*target, done);
+        else
+            done(false);
+        return;
+    }
+    if (action == QLatin1String("leaveTeam")) {
+        if (channel.isEmpty() && category.isEmpty() && owner->storage()->loginUser)
+            session->removeUserFromTeam(*teamObject, owner->storage()->loginUser->id, finish);
+        else
+            done(false);
+        return;
+    }
     const auto* selected = state->category(category);
     if (action == QLatin1String("create") && !value.trimmed().isEmpty()) {
         conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },

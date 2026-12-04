@@ -20,7 +20,8 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | Matterpoll create/vote/results/management | Implemented via shared backend and server UI service; authenticated acceptance pending |
 | Server interactive dialogs | Static fields and confirmation; dynamic data sources unsupported |
 | Transient server notices | Only current exact account/channel/root; no persistent cache |
-| Advanced settings, team/DM hide-removal, user groups, message priority | Outstanding |
+| DM/GM hide, team leave | Implemented; preserves existing category placement and membership reconciliation, device acceptance pending |
+| Advanced settings, user groups, message priority | Outstanding |
 | Native Android notifications/push | Separate B5 gate, not implemented here |
 | Calls / bundled native provider | Feasibility and separate integration still outstanding |
 | ACP/MCP/spellcheck and other optional capabilities | Deferred until explicit feasibility/priority |
@@ -40,3 +41,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Qt 5 CI exposed a transport-order assumption in the loopback test: do not wait for a later PUT response while retaining the first. Assert that the newer optimistic state survives the obsolete rejection at callback time, then await the newer acceptance. Qt 6 and Android passed on 2e071b4a; Qt 5 rerun required.
 
 - Conversation list scroll feedback: set a common vertical flick policy (6000 px/s maximum, 1500 px/s² deceleration) for Channels/Unread/Attention; only expandable rows schedule branch synchronization, and hidden queue icons/avatars do not request new images. Keep account-bound avatar provider synchronous for Storage thread safety. Smoke checks policy on both views; physical scroll feel, frame timings and cold avatar cost remain unmeasured.
+
+- Added confirmed account-wide DM/GM hide (not removal from membership/history), using the existing shared preference and visibility projection. New activity supersedes an in-flight hide; corrected normalized DM peer identity on resurface. Unread/Favorites/custom placement keep existing visibility policy. Team leave uses the existing Backend member DELETE with explicit HTTP result; canonical membership remains owned by WebSocket/catalog reconciliation. Quick sidebar confirmation supports merged DMs without choosing a team. Added loopback rejection/acceptance/resurface and team DELETE tests; latest CI and device acceptance pending.

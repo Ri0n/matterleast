@@ -235,6 +235,98 @@ private slots:
         QCOMPARE(conversations.teamState(teamId)->order, accepted);
     }
 
+    void directVisibilityUsesNormalizedPeerAndConfirmedPreference()
+    {
+        FakeMattermostServer server("visibility-user");
+        server.directVisibilityFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("visibility-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("visibility-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        auto& conversations = fixture.account.conversations();
+        bool preferencesReady = false;
+        conversations.retrieveChannelPreferences([&] { preferencesReady = true; });
+        QTRY_VERIFY(preferencesReady);
+        auto* storage = fixture.account.storage();
+        auto* direct = storage->addDirectChannel(QJsonObject{{"id", "visibility-dm"}, {"type", "D"},
+            {"name", "visibility-user__visibility-peer"}});
+        auto* group = storage->addGroupChannel(QJsonObject{{"id", "visibility-gm"}, {"type", "G"}, {"name", "group"}});
+        QVERIFY(direct && group);
+        QCOMPARE(direct->name, QStringLiteral("visibility-peer"));
+        for (auto* channel : {direct, group}) {
+            QVERIFY(conversations.canHideDirectConversation(*channel));
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            int completions = 0;
+            bool accepted = false;
+            server.rejectDirectVisibility = true;
+            conversations.hideDirectConversation(*channel, [&](bool ok) { accepted = ok; ++completions; });
+            QTRY_COMPARE(completions, 1);
+            QVERIFY(!accepted);
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            server.rejectDirectVisibility = false;
+            conversations.hideDirectConversation(*channel, [&](bool ok) { accepted = ok; ++completions; });
+            QTRY_COMPARE(completions, 2);
+            QVERIFY(accepted);
+            QVERIFY(!conversations.visibleDirectConversationIds().contains(channel->id));
+            QCOMPARE(storage->getChannelById(channel->id), channel);
+            const auto hide = server.directPreferenceWrites.last().first().toObject();
+            const bool isDirect = channel == direct;
+            QCOMPARE(hide.value("name").toString(), isDirect ? direct->name : group->id);
+            QCOMPARE(hide.value("category").toString(), isDirect
+                ? QStringLiteral("direct_channel_show") : QStringLiteral("group_channel_show"));
+            QCOMPARE(hide.value("value").toString(), QStringLiteral("false"));
+            const auto writes = server.directPreferenceWrites.size();
+            conversations.resurfaceDirectConversation(*channel, 1000);
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            QTRY_VERIFY(server.directPreferenceWrites.size() > writes);
+            QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+        }
+        // A post arriving after the hide was admitted must win over its reply.
+        int completions = 0;
+        const auto writes = server.directPreferenceWrites.size();
+        conversations.hideDirectConversation(*direct, [&](bool ok) { if (ok) ++completions; });
+        conversations.resurfaceDirectConversation(*direct, 2000);
+        QTRY_COMPARE(completions, 1);
+        QTRY_VERIFY(server.directPreferenceWrites.size() >= writes + 2);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
+        QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+    }
+
+    void teamRemovalReportsServerResultWithoutErasingCatalog()
+    {
+        FakeMattermostServer server("leave-user");
+        server.teamLeaveFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("leave-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        auto* team = storage.addTeam(QJsonObject{{"id", "leave-team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        int completions = 0;
+        bool accepted = false;
+        QString error;
+        auto done = [&](bool ok, const QString& message) { accepted = ok; error = message; ++completions; };
+        server.rejectTeamLeave = true;
+        backend.removeUserFromTeam(*team, "leave-user", done);
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(error, QStringLiteral("team leave rejected"));
+        QCOMPARE(storage.getTeamById("leave-team"), team);
+        server.rejectTeamLeave = false;
+        backend.removeUserFromTeam(*team, "leave-user", done);
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(accepted);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(server.teamLeaveRequests.size(), 2);
+        QVERIFY(server.teamLeaveRequests.last().startsWith("DELETE /api/v4/teams/leave-team/members/leave-user "));
+        QCOMPARE(storage.getTeamById("leave-team"), team);
+    }
+
     void postActionFailureDoesNotAdmitServerDialog()
     {
         FakeMattermostServer server("action-user");

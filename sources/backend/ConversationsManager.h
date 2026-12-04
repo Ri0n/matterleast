@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QJsonArray>
@@ -116,6 +117,9 @@ public:
     void refreshAccountSnapshot();
     /** Mirror webapp loadNewDM/GMIfNeeded for confirmed message activity. */
     void resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt);
+    bool canHideDirectConversation(const BackendChannel& channel) const;
+    // Hide the global DM/GM preference, not the membership or category placement.
+    void hideDirectConversation(BackendChannel& channel, std::function<void(bool)> callback = {});
     void admitStoredConversation(BackendChannel& channel, bool refreshExisting = false);
 
     void retrieveChannelMemberships(std::function<void()> callback = {});
@@ -207,6 +211,9 @@ private:
 
     QMap<QString, bool> directChannelVisibility;
     QMap<QString, bool> groupChannelVisibility;
+    // One outstanding hide per conversation; true means activity arrived
+    // while the request was pending and must supersede the hide.
+    QHash<QString, std::shared_ptr<bool>> pendingDirectHides;
     int visibleDirectMessagesLimit = 40;
 
     QVector<std::function<void()>> membershipWaiters;

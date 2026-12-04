@@ -319,7 +319,8 @@ public:
 	void addUserToTeam (const BackendTeam& team, const QString& userID);
 
 	//remove a user from a team (/teams/{team_id}/members/{user_id})
-	void removeUserFromTeam (const BackendTeam& team, const QString& userID);
+	void removeUserFromTeam (const BackendTeam& team, const QString& userID,
+                             StatusUpdateResult completed = {});
 
 	//send a submit dialog response. In most cases, dialogs are handled by the UI
 	void sendSubmitDialog (const QJsonDocument& json, StatusUpdateResult callback = {});

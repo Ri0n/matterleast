@@ -49,7 +49,7 @@ Popup {
             ? controller.sidebarCategoryOptions(target.account, team, target.channel) : []
     }
     function submit(action, value) {
-        if (busy || !team.length)
+        if (busy || (!team.length && action !== "hide"))
             return
         busy = true
         error = ""
@@ -110,14 +110,28 @@ Popup {
                     popup.refreshCategories()
                 }
             }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.canHide && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Hide from Direct Messages")
+                onClicked: popup.mode = "hide"
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: !!popup.target.canLeaveTeam && popup.mode === ""
+                enabled: !popup.busy
+                text: qsTr("Leave team…")
+                onClicked: popup.mode = "leaveTeam"
+            }
             Label {
                 Layout.fillWidth: true
-                visible: !!popup.target.channel
+                visible: !!popup.target.channel && popup.mode === ""
                 text: qsTr("Move to category")
                 color: MobileTheme.secondaryText
             }
             Repeater {
-                model: popup.categories
+                model: popup.mode === "" ? popup.categories : []
                 ItemDelegate {
                     required property var modelData
                     Layout.fillWidth: true
@@ -211,15 +225,18 @@ Popup {
             }
             Label {
                 Layout.fillWidth: true
-                visible: popup.mode === "delete" || popup.mode === "read"
+                visible: ["delete", "read", "hide", "leaveTeam"].indexOf(popup.mode) >= 0
                 text: popup.mode === "delete" ? qsTr("Delete this category? Conversations return to their default categories.")
+                    : popup.mode === "hide" ? qsTr("Hide this conversation from Direct Messages? Unread and favorite conversations remain visible. New messages can bring it back.")
+                    : popup.mode === "leaveTeam" ? qsTr("Leave this team and its channels?")
                     : qsTr("Mark every conversation in this category as read?")
                 wrapMode: Text.Wrap
             }
             Button {
                 Layout.fillWidth: true
                 visible: popup.mode.length > 0 && popup.mode !== "sort"
-                enabled: !popup.busy && (popup.mode === "delete" || popup.mode === "read" || nameField.text.trim().length > 0)
+                enabled: !popup.busy && (["delete", "read", "hide", "leaveTeam"].indexOf(popup.mode) >= 0
+                    || nameField.text.trim().length > 0)
                 text: qsTr("Confirm")
                 onClicked: popup.submit(popup.mode, nameField.text)
             }
