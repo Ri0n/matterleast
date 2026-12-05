@@ -15,7 +15,7 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
     let muted = false;
     let error = "";
     function reportError(message) {
-        if (closed) return;
+        if (closed || error) return;
         error = message;
         if (notify) notify("error", message);
     }
@@ -25,7 +25,9 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
         if (notify) notify("candidate", candidate);
         else outgoing.push(candidate);
     };
-    channel.onopen = () => { if (!closed && notify) notify("connected", null); };
+    channel.onopen = () => { if (!closed && !error && notify) notify("connected", null); };
+    channel.onclose = () => reportError("WebRTC data channel closed");
+    channel.onerror = () => reportError("WebRTC data channel failed");
     pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed") reportError("WebRTC connection failed");
     };
@@ -62,6 +64,8 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
             }
             stream = captured;
             const track = stream.getAudioTracks()[0];
+            if (!track || track.readyState !== "live") throw new Error("No live microphone track");
+            track.addEventListener("ended", () => reportError("Microphone capture ended"), {once: true});
             track.enabled = !muted;
             const transceiver = pc.addTransceiver(track, {streams: [stream]});
             const opus = RTCRtpSender.getCapabilities("audio").codecs
