@@ -359,3 +359,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Settings: desktop fonts migrated to generic Form preview/discard and Widgets renderer; Quick chat typography consumer and validation pending.
 
 - B6 settings: portable font editor and per-field preview/discard on both frontends. Mobile chat typography implemented; full interface scaling, code-family override and Android SAF default export remain open. Final CI and device acceptance pending.
+
+- B6: sidebar DnD now animates the actual row preview and opens a structural gap without changing TreeView layout during the drag. Reuse AnyKeep's interaction design, independently authored MIT implementation (AnyKeep source is GPLv3); see B6 checkpoint. CI/device acceptance pending.

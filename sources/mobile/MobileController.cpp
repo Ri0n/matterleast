@@ -1158,6 +1158,10 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     const auto* dragCategory = conversation && state ? state->categoryForChannel(channel) : category;
     return {{"account", account}, {"team", team}, {"channel", channel},
         {"dragCategory", dragCategory ? dragCategory->id : QString()},
+        {"dragCategoryType", dragCategory ? dragCategory->type : QString()},
+        {"dragManualAllowed", dragCategory && dragCategory->supportsManualSort()},
+        {"direct", conversation && (conversation->type == BackendChannel::directChannel
+            || conversation->type == BackendChannel::groupChannel)},
         {"canHide", conversation && owner->conversations().canHideDirectConversation(*conversation)},
         {"canLeaveTeam", kind == SidebarItem::Team && owner->storage()->loginUser
             && owner->storage()->getTeamById(team)},
