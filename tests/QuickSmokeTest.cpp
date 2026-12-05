@@ -5,6 +5,7 @@
 #include <QFont>
 #include "settings-form/SettingsForm.h"
 #include "options/MLOptions.h"
+#include "options/ApplicationSettings.h"
 #include "Settings.h"
 #include <QTimer>
 #include <QJSValue>
@@ -50,6 +51,19 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                       QQuickWindow* mainWindow, bool& qmlWarnings)
 {
     auto* window = static_cast<QObject*>(mainWindow);
+    // SAF's directory grant is platform-owned; the portable settings form
+    // must expose the common ask preference without a fake local path.
+    {
+        Mattermost::ApplicationSettingsFeatures features;
+        features.androidDownloads = true;
+        std::unique_ptr<SettingsForm::Form> form(Mattermost::createApplicationSettings(nullptr, features));
+        const auto values = form->values();
+        if (!values.contains(QString::fromLatin1(DOWNLOAD_ASK))
+            || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))) {
+            qWarning("Settings smoke: Android download descriptors are inconsistent");
+            return 1;
+        }
+    }
     auto* sidebarIcons = static_cast<QQuickImageProvider*>(engine.imageProvider(QStringLiteral("sidebar-icons")));
     // Verify the resource aliases and shared glyphs before exercising QML.
     for (const auto* name : {"group", "private", "member", "thread",
@@ -189,7 +203,12 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     if (previousNotice.isEmpty() || previousNotice == currentNotice
         || controller.notification().value("actionable").toBool()) return 1;
     controller.dismissNotification(previousNotice);
-    if (controller.notification().value("token").toString() != currentNotice) return 1;
+    controller.activateNotification(previousNotice);
+    // An invalid or stale native target must not change the active view.
+    const auto originalView = runtime.accounts().activeViewId();
+    controller.openNotificationTarget({});
+    if (runtime.accounts().activeViewId() != originalView
+        || controller.notification().value("token").toString() != currentNotice) return 1;
     controller.setApplicationActive(false);
     if (!controller.notification().isEmpty()) return 1;
     controller.receiveNotification(QStringLiteral("Inactive"), QStringLiteral("Message"), {});

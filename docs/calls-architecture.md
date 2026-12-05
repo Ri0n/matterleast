@@ -172,3 +172,13 @@ The drawing widget should depend only on an interface such as
 connection state); a WebRTC DataChannel transport can be added later if
 Calls/RTCD explicitly supports routing those messages to all participants.
 Do not label server-relayed whiteboards as end-to-end encrypted.
+
+## Android frontend port — implementation gates
+
+Code audit (2026-12-05): `CallsHostInterface` and `CallsProviderInterface` already carry account-qualified transport and QtCore snapshots. `GstAudioEngine` uses QtGui QImage frames and a private GLib context; its media pipeline is separate from Widgets. However, `CallsPlugin.cpp` directly constructs `CallsWindow`, sends participant camera/speaking/hand/share states and video frames straight to it, and wires device controls directly to the engine. `CallsSnapshot` exposes neither these states nor video frames. The current provider target links Widgets and the top-level option explicitly rejects non-Linux builds. Enabling the existing module unchanged on Android is therefore not viable.
+
+Next implementation sequence:
+1. Move provider-owned participant/media state and controls behind a presentation-neutral capability; retain existing Widgets behavior and fake-provider lifecycle checks. No independent Quick transport or participant truth. Preserve CallsProvider/2.0 ABI or introduce a separately versioned media capability rather than silently adding virtual methods.
+2. Cross-build against the pinned official GStreamer Android SDK (official [binary downloads](https://gstreamer.freedesktop.org/download/), [Android development documentation](https://gstreamer.freedesktop.org/documentation/installing/for-android-development.html)). Verify NDK compatibility and SDK plugin registration, libnice/ICE, DTLS, SCTP, RTP, Opus, VP8, Android audio and camera source availability on the actual arm64 package. Do not use host pkg-config paths or merely link Qt Multimedia's playback backend. Keep optional Calls-off APK working; determine packaged plugin registration/loading compatible with existing trust policy.
+3. Expose current account-qualified Calls snapshot and controls in Quick, then device selection, camera/video frames and incoming invitations. Ask Android microphone/camera permissions only for explicit call/media actions; verify audio focus/routing and call teardown on disconnect. No background call guarantee or foreground service before the platform lifecycle policy is settled.
+4. Add device acceptance for two real peers, mute/unmute, leave, permissions denied, camera on/off, switching accounts and pause/resume; preserve desktop Calls packaging test. No Android SDK/media execution has yet been verified.

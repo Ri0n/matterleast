@@ -54,6 +54,8 @@ set_target_properties(matterleast-mobile PROPERTIES
     QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
 
 if(ANDROID)
+    target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
+        AndroidDownloadFolder.cpp AndroidDownloadFolder.h)
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
     set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
@@ -70,4 +72,5 @@ if(ANDROID)
         "${CMAKE_CURRENT_SOURCE_DIR}/android")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
     qt_add_android_permission(matterleast-mobile NAME android.permission.RECORD_AUDIO)
+    qt_add_android_permission(matterleast-mobile NAME android.permission.POST_NOTIFICATIONS)
 endif()

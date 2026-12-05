@@ -28,6 +28,13 @@ Popup {
         open()
     }
     onClosed: { saveDialog.close(); file = ({}); service = null }
+    function saveAs() {
+        saveDialog.originalId = transfer.fileId
+        saveDialog.originalSource = String(transfer.source)
+        saveDialog.originalOwner = popup.service
+        saveDialog.selectedFile = transfer.suggestedSaveUrl()
+        saveDialog.open()
+    }
     contentItem: ColumnLayout {
         spacing: 10
         MobileFileSource {
@@ -73,16 +80,20 @@ Popup {
                 enabled: String(transfer.source).length > 0 && !transfer.loading
                 onClicked: if (!transfer.openExternal()) popup.feedback = qsTr("No application could open this attachment.")
             }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            enabled: String(transfer.source).length > 0 && !transfer.loading && !transfer.saving
             Button {
+                Layout.fillWidth: true
+                visible: transfer.defaultSaveAvailable
                 text: transfer.saving ? qsTr("Saving…") : qsTr("Save")
-                enabled: String(transfer.source).length > 0 && !transfer.loading && !transfer.saving
-                onClicked: {
-                    saveDialog.originalId = transfer.fileId
-                    saveDialog.originalSource = String(transfer.source)
-                    saveDialog.originalOwner = popup.service
-                    saveDialog.selectedFile = transfer.suggestedSaveUrl()
-                    saveDialog.open()
-                }
+                onClicked: if (!transfer.saveDefault()) popup.saveAs()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: transfer.saving ? qsTr("Saving…") : qsTr("Save as…")
+                onClicked: popup.saveAs()
             }
         }
         FileDialog {

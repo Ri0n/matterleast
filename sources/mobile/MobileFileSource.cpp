@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "MobileFileSource.h"
 #include "chat-area/post/attachments/AttachmentSavePaths.h"
+#ifdef Q_OS_ANDROID
+#include "AndroidDownloadFolder.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
+#endif
 
 #include <QDesktopServices>
 #include <QFile>
@@ -150,11 +155,38 @@ bool MobileFileSource::openExternal()
         && QDesktopServices::openUrl(_source);
 }
 
+bool MobileFileSource::defaultSaveAvailable() const
+{
+#ifdef Q_OS_ANDROID
+    return !MLOptions::instance()->value<bool>(DOWNLOAD_ASK, DOWNLOAD_ASK_DEFAULT)
+        && !AndroidDownloadFolder::selectedFolder().isEmpty();
+#else
+    return false;
+#endif
+}
+
+bool MobileFileSource::saveDefault()
+{
+#ifdef Q_OS_ANDROID
+    if (!defaultSaveAvailable())
+        return false;
+    const auto folder = AndroidDownloadFolder::selectedFolder();
+    return !folder.isEmpty() && startSave({}, folder);
+#else
+    return false;
+#endif
+}
+
 bool MobileFileSource::saveAs(const QUrl& destination)
+{
+    return startSave(destination, {});
+}
+
+bool MobileFileSource::startSave(const QUrl& destination, const QString& folder)
 {
     if (_saving || !_service || !_source.isLocalFile())
         return false;
-    const bool provider = destination.scheme() == QLatin1String("content");
+    const bool provider = destination.scheme() == QLatin1String("content") || !folder.isEmpty();
     if (!destination.isLocalFile() && !provider)
         return false;
 #ifndef Q_OS_ANDROID
@@ -162,7 +194,7 @@ bool MobileFileSource::saveAs(const QUrl& destination)
         return false;
 #endif
     const QString targetPath = provider ? destination.toString(QUrl::FullyEncoded) : destination.toLocalFile();
-    if (targetPath.isEmpty())
+    if (targetPath.isEmpty() && folder.isEmpty())
         return false;
     const QString sourcePath = _source.toLocalFile();
     const auto generation = _service->dataGeneration();
@@ -171,9 +203,16 @@ bool MobileFileSource::saveAs(const QUrl& destination)
     const QPointer<AttachmentService> owner(_service);
     const auto directory = _directory; // Retain the private source through the explicit export.
     auto error = std::make_shared<QString>();
+    const auto name = AttachmentSavePaths::safeName(_name);
     _saving = true;
-    emit changed();
-    auto* worker = QThread::create([sourcePath, targetPath, provider, directory, error] {
+    auto* worker = QThread::create([sourcePath, targetPath, provider, folder, name, directory, error] {
+#ifdef Q_OS_ANDROID
+        if (!folder.isEmpty()) {
+            if (!AndroidDownloadFolder::exportFile(folder, sourcePath, name))
+                *error = tr("Cannot save to the download folder. Use Save as or choose the folder again.");
+            return;
+        }
+#endif
         if (!provider) {
             *error = AttachmentSavePaths::copyFileAtomically(sourcePath, targetPath);
             return;
@@ -208,6 +247,7 @@ bool MobileFileSource::saveAs(const QUrl& destination)
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();
+    emit changed();
     return true;
 }
 }

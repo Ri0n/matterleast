@@ -361,3 +361,11 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6 settings: portable font editor and per-field preview/discard on both frontends. Mobile chat typography implemented; full interface scaling, code-family override and Android SAF default export remain open. Final CI and device acceptance pending.
 
 - B6: sidebar DnD now animates the actual row preview and opens a structural gap without changing TreeView layout during the drag. Reuse AnyKeep's interaction design, independently authored MIT implementation (AnyKeep source is GPLv3); see B6 checkpoint. CI/device acceptance pending.
+
+- B3/B7 follow-up: remove full timeline refresh from the relative-thread clock timer; reuse resident row reconciliation with the changed timestamp only. Native local notification adapter (B5.2) remains next independent capability; FCM/operator setup and real-device performance measurements remain open.
+
+- B5.2: Android-only local system notifications for existing live WebSocket events; shared policy and authenticated tap route, user-controlled OS permission, bounded process-local tokens, session retirement invalidation. Foreground in-app banner unchanged. Process suspension/death still prevents guaranteed delivery; FCM/operator decision and device validation remain open. See B5 detailed plan.
+
+- B6: Android download destination implemented via SAF persisted document-tree permission, with common ask-location option and explicit Save as fallback. Platform grant separate from portable filesystem path; no storage permission, no provider URI in account cache. Device/CI verification pending.
+
+- Calls port audit: Widgets coupling is in CallsPlugin presentation calls, not the shared authenticated host or GLib media engine. The existing Linux-only CMake target cannot simply be enabled on Android. Added ordered capability extraction, Android SDK/package verification and Quick UI/device gates to docs/calls-architecture.md; implementation remains open.

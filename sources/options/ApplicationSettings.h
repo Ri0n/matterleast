@@ -8,6 +8,7 @@ struct ApplicationSettingsFeatures {
     bool desktop = false;
     bool ai = false;
     QString updateChannelDefault;
+    bool androidDownloads = false;
 };
 SettingsForm::Form* createApplicationSettings(QObject* parent,
     const ApplicationSettingsFeatures& features = {});

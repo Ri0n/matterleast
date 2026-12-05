@@ -25,6 +25,10 @@
 #include <QVariant>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
+#ifdef Q_OS_ANDROID
+#include "AndroidNotifications.h"
+#include "AndroidDownloadFolder.h"
+#endif
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
 #include "notifications/AccountNotifications.h"
@@ -263,6 +267,10 @@ int main(int argc, char** argv)
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
+#ifdef Q_OS_ANDROID
+    Mattermost::AndroidNotifications nativeNotifications(controller);
+    Mattermost::AndroidDownloadFolder nativeDownloads;
+#endif
     Mattermost::AccountNotifications notifications(runtime.plugins(),
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
             return controller.notificationDestinationVisible(session, channel, root);
@@ -274,26 +282,47 @@ int main(int argc, char** argv)
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountUnregistered, &notifications,
         [&notifications](Mattermost::Backend* session) { notifications.unwatch(session); });
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
-        [&controller](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
+        [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
+#ifdef Q_OS_ANDROID
+            if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+                nativeNotifications.deliver(title, body, target);
+                return;
+            }
+#endif
             controller.receiveNotification(title, body, target);
         });
     QObject::connect(&notifications, &Mattermost::AccountNotifications::sessionCleared, &controller,
         &Mattermost::MobileController::clearSessionNotification);
+#ifdef Q_OS_ANDROID
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::sessionCleared,
+                     &nativeNotifications, &Mattermost::AndroidNotifications::clearSession);
+#endif
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &controller,
         [&controller](Qt::ApplicationState state) {
             controller.setApplicationActive(state == Qt::ApplicationActive);
         });
-    auto* settingsForm = Mattermost::createApplicationSettings(&app);
+    Mattermost::ApplicationSettingsFeatures settingsFeatures;
+#ifdef Q_OS_ANDROID
+    settingsFeatures.androidDownloads = true;
+#endif
+    auto* settingsForm = Mattermost::createApplicationSettings(&app, settingsFeatures);
     SettingsForm::FontCodec fontCodec;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
     engine.addImageProvider(QStringLiteral("reaction-glyphs"), new MobileReactionGlyphProvider);
     engine.addImageProvider(QStringLiteral("sidebar-icons"), new MobileSidebarIconProvider);
-    engine.setInitialProperties({
+    QVariantMap initialProperties{
         {QStringLiteral("controller"), QVariant::fromValue(&controller)},
         {QStringLiteral("settingsForm"), QVariant::fromValue(static_cast<QObject*>(settingsForm))},
         {QStringLiteral("fontCodec"), QVariant::fromValue(static_cast<QObject*>(&fontCodec))}
-    });
+    };
+#ifdef Q_OS_ANDROID
+    initialProperties.insert(QStringLiteral("nativeNotifications"),
+                             QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
+    initialProperties.insert(QStringLiteral("nativeDownloads"),
+                             QVariant::fromValue(static_cast<QObject*>(&nativeDownloads)));
+#endif
+    engine.setInitialProperties(initialProperties);
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
     bool qmlWarnings = false;
     const bool smokeTest = app.arguments().contains(QStringLiteral("--qml-smoke-test"));

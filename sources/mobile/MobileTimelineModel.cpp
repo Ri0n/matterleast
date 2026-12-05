@@ -28,14 +28,15 @@ namespace Mattermost {
 MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent)
 {
     _timestampRefresh.setSingleShot(true);
-    connect(&_timestampRefresh, &QTimer::timeout, this, [this] { scheduleRefresh(); });
+    const auto refreshTime = [this] {
+        auto next = _rows;
+        updateTimestamps(next);
+        reconcile(next);
+    };
+    connect(&_timestampRefresh, &QTimer::timeout, this, refreshTime);
     auto* option = MLOptions::instance()->optionObject<bool>(
         THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
-    connect(option, &MLOptionObject::changed, this, [this] {
-        _timestampRefresh.stop();
-        if (_source)
-            scheduleRefresh();
-    });
+    connect(option, &MLOptionObject::changed, this, refreshTime);
 }
 
 bool MobileTimelineModel::relativeThreadTimestamps() const
@@ -593,6 +594,34 @@ void MobileTimelineModel::finishDemand(int first, int last)
     scheduleRefresh();
 }
 
+void MobileTimelineModel::updateTimestamps(QVector<Row>& rows)
+{
+    _timestampRefresh.stop();
+    if (!_source || !qobject_cast<const ThreadPostSource*>(_source->authoritativeSource()))
+        return;
+
+    const bool relative = relativeThreadTimestamps();
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    int refreshInterval = 0;
+    for (auto& row : rows) {
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
+        if (!body)
+            continue;
+        const auto created = static_cast<qint64>(body->create_at);
+        const auto timestamp = relative
+            ? PostTimestampPresentation::threadRelativeTime(created, now)
+            : PostTimestampPresentation::absoluteTime(created);
+        if (row.payload.value(QStringLiteral("timestamp")).toString() != timestamp)
+            row.payload.insert(QStringLiteral("timestamp"), timestamp);
+        if (relative) {
+            const int interval = PostTimestampPresentation::threadRefreshIntervalMs(created, now);
+            refreshInterval = refreshInterval ? qMin(refreshInterval, interval) : interval;
+        }
+    }
+    if (refreshInterval)
+        _timestampRefresh.start(refreshInterval);
+}
+
 void MobileTimelineModel::refresh()
 {
     _timestampRefresh.stop();
@@ -626,19 +655,11 @@ void MobileTimelineModel::refresh()
     // Keep only bodies represented by resident delegates leased. This lets
     // the shared cache evict cold history and revalidate visible bodies.
     QSet<QString> resident;
-    int refreshInterval = 0;
-    const bool relative = relativeThreadTimestamps();
-    const auto now = QDateTime::currentMSecsSinceEpoch();
     for (const auto& row : next) {
         resident.insert(row.key);
-        const auto* body = _source->postAt(_source->indexOfPost(row.key));
-        if (relative && body) {
-            const int interval = PostTimestampPresentation::threadRefreshIntervalMs(
-                static_cast<qint64>(body->create_at), now);
-            refreshInterval = refreshInterval ? qMin(refreshInterval, interval) : interval;
-        }
         if (!_repository)
             continue;
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
         if (!body)
             continue;
         auto lease = _leases.find(row.key);
@@ -651,8 +672,7 @@ void MobileTimelineModel::refresh()
         else
             ++it;
     }
-    if (refreshInterval)
-        _timestampRefresh.start(refreshInterval);
+    updateTimestamps(next);
     reconcile(next);
     if (availabilityChanged)
         _geometry.invalidateViewportSync();

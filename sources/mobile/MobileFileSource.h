@@ -25,6 +25,7 @@ class MobileFileSource : public QObject
     Q_PROPERTY(qreal progress READ progress NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool saving READ saving NOTIFY changed)
+    Q_PROPERTY(bool defaultSaveAvailable READ defaultSaveAvailable NOTIFY changed)
 public:
     using QObject::QObject;
     ~MobileFileSource() override;
@@ -43,6 +44,8 @@ public:
     bool saving() const { return _saving; }
     Q_INVOKABLE void retry();
     Q_INVOKABLE QUrl suggestedSaveUrl() const;
+    bool defaultSaveAvailable() const;
+    Q_INVOKABLE bool saveDefault();
     Q_INVOKABLE bool saveAs(const QUrl& destination);
     Q_INVOKABLE bool openExternal();
 signals:
@@ -53,6 +56,7 @@ signals:
 private:
     void reset();
     void schedule();
+    bool startSave(const QUrl& destination, const QString& folder);
     QPointer<AttachmentService> _service;
     QPointer<QNetworkReply> _reply;
     std::shared_ptr<QTemporaryDir> _directory;

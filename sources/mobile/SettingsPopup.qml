@@ -8,6 +8,10 @@ Popup {
     objectName: "applicationSettingsPopup"
     required property var form
     required property var fontCodec
+    property var nativeNotifications: null
+    property var nativeDownloads: null
+    readonly property bool downloadPage: currentPage === "attachments" && !!nativeDownloads
+    readonly property bool notificationPage: currentPage === "notifications"
     property BackLayer backLayer: BackLayer { surface: popup }
     property string error: ""
     property string currentPage: ""
@@ -20,10 +24,12 @@ Popup {
     anchors.centerIn: parent
     width: Math.min(parent.width - 24, 440)
     height: Math.min(Math.max(0, parent.height - 24),
-        heading.implicitHeight + notificationHint.implicitHeight + pageSelector.implicitHeight
-        + settingsView.implicitHeight + footer.implicitHeight
-        + (errorLabel.visible ? errorLabel.implicitHeight + content.spacing : 0)
-        + 4 * content.spacing + topPadding + bottomPadding)
+        heading.implicitHeight + pageSelector.implicitHeight + settingsView.implicitHeight
+        + footer.implicitHeight + 3 * content.spacing + topPadding + bottomPadding
+        + (notificationHint.visible ? notificationHint.implicitHeight + content.spacing : 0)
+        + (notificationPermission.visible ? notificationPermission.implicitHeight + content.spacing : 0)
+        + (downloadFolder.visible ? downloadFolder.implicitHeight + content.spacing : 0)
+        + (errorLabel.visible ? errorLabel.implicitHeight + content.spacing : 0))
     modal: true
     focus: true
     padding: 12
@@ -43,8 +49,49 @@ Popup {
         Label {
             id: notificationHint
             Layout.fillWidth: true
-            text: qsTr("Notification policy currently applies to in-app notifications only.")
+            visible: popup.notificationPage
+            text: popup.nativeNotifications
+                ? qsTr("System notifications can arrive while the app is running in the background. Delivery after Android suspends or stops the app is not guaranteed.")
+                : qsTr("Notification policy currently applies to in-app notifications only.")
             wrapMode: Text.WordWrap
+        }
+        Button {
+            id: notificationPermission
+            Layout.fillWidth: true
+            visible: popup.notificationPage && !!popup.nativeNotifications
+            text: qsTr("Android notification settings")
+            onClicked: popup.nativeNotifications.requestPermission()
+        }
+        ColumnLayout {
+            id: downloadFolder
+            Layout.fillWidth: true
+            visible: popup.downloadPage
+            Label {
+                Layout.fillWidth: true
+                text: popup.nativeDownloads && popup.nativeDownloads.label.length
+                    ? popup.nativeDownloads.label : qsTr("No download folder selected")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Choose folder…")
+                    onClicked: popup.nativeDownloads.choose()
+                }
+                Button {
+                    text: qsTr("Forget")
+                    enabled: !!popup.nativeDownloads && popup.nativeDownloads.label.length > 0
+                    onClicked: popup.nativeDownloads.clear()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Folder access is granted by Android and takes effect immediately. Save as remains available.")
+                wrapMode: Text.WordWrap
+                color: MobileTheme.secondaryText
+            }
         }
         BackComboBox {
             id: pageSelector
