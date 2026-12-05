@@ -488,13 +488,41 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             if (!settingsAction || !settingsPopup || !form
                 || !QMetaObject::invokeMethod(settingsAction, "triggered")
                 || !waitFor([&] { return topBackLayer() == settingsPopup; })
-                || !settingsPopup->setProperty("currentPage", QStringLiteral("appearance"))
-                || !waitFor([&] { return settingsPopup->findChild<QObject*>(QStringLiteral("chatFontButton")); })
-                || !form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
-                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()
-                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })
-                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != originalFont) {
-                qWarning("Settings smoke: menu routing or Back handling failed");
+                || !settingsPopup->setProperty("currentPage", QStringLiteral("appearance"))) {
+                qWarning("Settings smoke: menu routing or appearance selection failed");
+                app.exit(1);
+                return;
+            }
+            // Loader/Repeater delegates need not be QObject children of the
+            // Popup. Search its actual visual content tree instead.
+            const std::function<QQuickItem*(QQuickItem*)> fontButton = [&](QQuickItem* item) -> QQuickItem* {
+                if (!item)
+                    return nullptr;
+                if (item->objectName() == QStringLiteral("chatFontButton"))
+                    return item;
+                for (auto* child : item->childItems())
+                    if (auto* found = fontButton(child))
+                        return found;
+                return nullptr;
+            };
+            if (!waitFor([&] {
+                    return fontButton(settingsPopup->property("contentItem").value<QQuickItem*>());
+                })) {
+                qWarning("Settings smoke: appearance font control missing");
+                app.exit(1);
+                return;
+            }
+            if (!form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
+                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
+                qWarning("Settings smoke: font preview not persisted");
+                app.exit(1);
+                return;
+            }
+            if (!pressBack() || !waitFor([&] {
+                    return topBackLayer() != settingsPopup
+                        && Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) == originalFont;
+                })) {
+                qWarning("Settings smoke: Back did not restore font preview");
                 app.exit(1);
                 return;
             }

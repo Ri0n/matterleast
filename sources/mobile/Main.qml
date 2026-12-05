@@ -1384,14 +1384,24 @@ ApplicationWindow {
                         }
                     }
                     implicitWidth: tree.width
-                    implicitHeight: section ? (kind === 1 ? 56 : 52) : 48
+                    implicitHeight: section && kind === 1 ? 56 : 48
+                    // The section surface spans both independent hit targets.
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        anchors.topMargin: 3
+                        anchors.bottomMargin: 3
+                        visible: entry.section
+                        radius: 10
+                        color: MobileTheme.sidebarSection
+                    }
                     // Model roles belong to an Item, not to the control:
                     // AbstractButton has its own FINAL display property.
                     Control {
                         id: sectionControl
                         anchors.fill: parent
-                        // Inset the entire control, not only its background.
-                        // Section text, chevron and surface share one center.
+                        // Align the content with the shared section surface.
                         anchors.topMargin: entry.section ? 3 : 0
                         anchors.bottomMargin: entry.section ? 3 : 0
                         anchors.leftMargin: entry.section ? 8 : 0
@@ -1401,12 +1411,7 @@ ApplicationWindow {
                         topPadding: 6
                         bottomPadding: 6
                         enabled: true
-                        background: Rectangle {
-                            // Touch scrolling begins as a press; keep the
-                            // background independent of the transient press.
-                            color: entry.section ? MobileTheme.surface : "transparent"
-                            radius: entry.section ? 12 : 0
-                        }
+                        background: null
                         contentItem: RowLayout {
                             spacing: 12
                             Item {
@@ -1495,7 +1500,7 @@ ApplicationWindow {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         width: 56
-                        height: parent.height
+                        height: entry.section ? parent.height - 6 : parent.height
                         visible: entry.contextActionVisible
                         enabled: !tree.dragSource.account
                         text: "⋮"
@@ -1509,10 +1514,9 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
-                        background: Rectangle {
-                            color: entry.section ? MobileTheme.surface : "transparent"
-                            radius: entry.section ? 12 : 0
-                        }
+                        // Keep the background flat even during the initial press
+                        // of a scrolling gesture.
+                        background: null
                         onClicked: entry.showContext()
                     }
                     Rectangle {
