@@ -25,6 +25,7 @@
 #include <QVariant>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
+#include "options/ApplicationSettings.h"
 #include "notifications/AccountNotifications.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
@@ -281,12 +282,14 @@ int main(int argc, char** argv)
         [&controller](Qt::ApplicationState state) {
             controller.setApplicationActive(state == Qt::ApplicationActive);
         });
+    auto* settingsForm = Mattermost::createApplicationSettings(&app);
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
     engine.addImageProvider(QStringLiteral("reaction-glyphs"), new MobileReactionGlyphProvider);
     engine.addImageProvider(QStringLiteral("sidebar-icons"), new MobileSidebarIconProvider);
     engine.setInitialProperties({
-        {QStringLiteral("controller"), QVariant::fromValue(&controller)}
+        {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+        {QStringLiteral("settingsForm"), QVariant::fromValue(static_cast<QObject*>(settingsForm))}
     });
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
     bool qmlWarnings = false;

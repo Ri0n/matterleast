@@ -12,6 +12,7 @@ if(MATTERLEAST_QUICK_SMOKE_TEST)
     target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_QUICK_SMOKE_TEST)
 endif()
 set_source_files_properties(MobileTheme.qml MobileBackNavigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(../settings-form/SettingsFormView.qml PROPERTIES QT_RESOURCE_ALIAS SettingsFormView.qml)
 qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
@@ -20,7 +21,7 @@ qt_add_qml_module(matterleast-mobile
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
     RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.

@@ -70,7 +70,10 @@ void LongListCore::reset(int count, int height, bool preserveSeek)
 {
     count = std::max(0, count);
     height = boundedHeight(height);
-    values.fill(height, count);
+    // QList in Qt 6 can retain front slack after removals at the beginning.
+    // Resize first so growth handles that slack; overwrite only live elements.
+    values.resize(count);
+    std::fill(values.begin(), values.end(), height);
     measured.fill(false, count);
     available.fill(false, count);
     pendingRequest.fill(false, count);
@@ -157,7 +160,8 @@ void LongListCore::add(int index, qint64 delta)
 
 void LongListCore::rebuildFenwick()
 {
-    fenwick.fill(0, values.size() + 1);
+    fenwick.resize(values.size() + 1);
+    std::fill(fenwick.begin(), fenwick.end(), qint64(0));
     // Each node contributes its completed sum once to its parent.
     // Structural changes rebuild in O(n), rather than n point updates.
     for (int pos = 1; pos <= size(); ++pos) {

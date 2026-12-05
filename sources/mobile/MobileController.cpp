@@ -1155,7 +1155,9 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     const auto* conversation = owner->storage()->getChannelById(channel);
     if (kind == SidebarItem::Channel && !conversation)
         return {};
+    const auto* dragCategory = conversation && state ? state->categoryForChannel(channel) : category;
     return {{"account", account}, {"team", team}, {"channel", channel},
+        {"dragCategory", dragCategory ? dragCategory->id : QString()},
         {"canHide", conversation && owner->conversations().canHideDirectConversation(*conversation)},
         {"canLeaveTeam", kind == SidebarItem::Team && owner->storage()->loginUser
             && owner->storage()->getTeamById(team)},
@@ -1308,6 +1310,46 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         return;
     }
     const auto* selected = state->category(category);
+    if (action == QLatin1String("dropBefore") || action == QLatin1String("dropAfter")
+        || action == QLatin1String("dropInto")) {
+        const bool into = action == QLatin1String("dropInto");
+        const bool after = action == QLatin1String("dropAfter");
+        if (!_conversationSearch.isEmpty() || !selected || value.isEmpty()) {
+            done(false);
+            return;
+        }
+        if (channel.isEmpty()) {
+            if (into || !conversations.moveCategoryRelative(team, category, value, after, done))
+                done(false);
+            return;
+        }
+        const auto* conversation = owner->storage()->getChannelById(channel);
+        if (!conversation || state->categoryForChannel(channel) != selected
+            || (conversation->team && conversation->team->id != team)) {
+            done(false);
+            return;
+        }
+        const auto* target = into ? state->category(value) : state->categoryForChannel(value);
+        const bool direct = conversation->type == BackendChannel::directChannel
+            || conversation->type == BackendChannel::groupChannel;
+        if (!target || target->teamId != team
+            || (target->type == QLatin1String("channels") && direct)
+            || (target->type == QLatin1String("direct_messages") && !direct)) {
+            done(false);
+            return;
+        }
+        if (into) {
+            if (target == selected)
+                done(true);
+            else
+                conversations.moveChannelToCategory(team, channel, target->id, done);
+        } else if (!target->supportsManualSort()
+            || !conversations.moveChannelRelative(team, category, target->id, channel, value,
+                after, true, owner == _account ? channelId() : QString(), done)) {
+            done(false);
+        }
+        return;
+    }
     if (action == QLatin1String("create") && !value.trimmed().isEmpty()) {
         conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },
                                      category, [done] { done(false); });
@@ -2543,6 +2585,12 @@ void MobileController::publishTyping()
 {
     if (_applicationActive && canSend())
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
+}
+
+int MobileController::defaultEmojiSkinTone() const
+{
+    return qBound(0, MLOptions::instance()->value<int>(EMOJI_DEFAULT_SKIN_TONE,
+        EMOJI_DEFAULT_SKIN_TONE_DEFAULT), static_cast<int>(EmojiSkinTone::COUNT) - 1);
 }
 
 QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)

@@ -19,10 +19,31 @@
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
 #include "chat-area/OutboxPostSource.h"
+#include "chat-area/ThreadPostSource.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
 
 namespace Mattermost {
 
-MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent) {}
+MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent)
+{
+    _timestampRefresh.setSingleShot(true);
+    connect(&_timestampRefresh, &QTimer::timeout, this, [this] { scheduleRefresh(); });
+    auto* option = MLOptions::instance()->optionObject<bool>(
+        THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
+    connect(option, &MLOptionObject::changed, this, [this] {
+        _timestampRefresh.stop();
+        if (_source)
+            scheduleRefresh();
+    });
+}
+
+bool MobileTimelineModel::relativeThreadTimestamps() const
+{
+    return _source && qobject_cast<const ThreadPostSource*>(_source->authoritativeSource())
+        && MLOptions::instance()->value<bool>(
+            THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
+}
 
 MobileTimelineModel::~MobileTimelineModel()
 {
@@ -45,6 +66,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
         }
         return;
     }
+    _timestampRefresh.stop();
     _leases.clear();
     if (_source) {
         disconnect(_source, nullptr, this, nullptr);
@@ -496,7 +518,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("authorId"), post->user_id},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
             {QStringLiteral("outgoing"), post->isOwnPost()},
-            {QStringLiteral("timestamp"), post->getCreationTime().toLocalTime().toString(QStringLiteral("HH:mm"))},
+            {QStringLiteral("timestamp"), PostTimestampPresentation::absoluteTime(static_cast<qint64>(post->create_at))},
             {QStringLiteral("fullTimestamp"), PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post->create_at))},
 
             {QStringLiteral("edited"), post->edit_at != 0}};
@@ -508,6 +530,9 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     if (!post)
         return {};
     auto result = postPayload(*post, _loginUserId, _storage);
+    if (relativeThreadTimestamps())
+        result.insert(QStringLiteral("timestamp"),
+            PostTimestampPresentation::threadRelativeTime(static_cast<qint64>(post->create_at)));
     QString delivery;
     bool failed = false;
     if (const auto* outbox = qobject_cast<const OutboxPostSource*>(_source.data())) {
@@ -570,6 +595,7 @@ void MobileTimelineModel::finishDemand(int first, int last)
 
 void MobileTimelineModel::refresh()
 {
+    _timestampRefresh.stop();
     if (!_source || !_height || !_width) {
         _leases.clear();
         reconcile({});
@@ -600,11 +626,19 @@ void MobileTimelineModel::refresh()
     // Keep only bodies represented by resident delegates leased. This lets
     // the shared cache evict cold history and revalidate visible bodies.
     QSet<QString> resident;
+    int refreshInterval = 0;
+    const bool relative = relativeThreadTimestamps();
+    const auto now = QDateTime::currentMSecsSinceEpoch();
     for (const auto& row : next) {
         resident.insert(row.key);
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
+        if (relative && body) {
+            const int interval = PostTimestampPresentation::threadRefreshIntervalMs(
+                static_cast<qint64>(body->create_at), now);
+            refreshInterval = refreshInterval ? qMin(refreshInterval, interval) : interval;
+        }
         if (!_repository)
             continue;
-        const auto* body = _source->postAt(_source->indexOfPost(row.key));
         if (!body)
             continue;
         auto lease = _leases.find(row.key);
@@ -617,6 +651,8 @@ void MobileTimelineModel::refresh()
         else
             ++it;
     }
+    if (refreshInterval)
+        _timestampRefresh.start(refreshInterval);
     reconcile(next);
     if (availabilityChanged)
         _geometry.invalidateViewportSync();

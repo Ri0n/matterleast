@@ -1,0 +1,163 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#include "SettingsForm.h"
+
+#include <QMetaType>
+#include <QSet>
+#include <QUrl>
+#include <QtGlobal>
+#include <utility>
+
+namespace SettingsForm {
+
+Form::Form(QVariantList fields, Read read, Commit commit, bool immediate, QObject* parent)
+    : QObject(parent), fields_(std::move(fields)), read_(std::move(read)),
+      commit_(std::move(commit)), immediate_(immediate)
+{
+    reload();
+}
+
+QVariantList Form::pages() const
+{
+    QVariantList result;
+    QSet<QString> seen;
+    for (const auto& entry : fields_) {
+        const auto descriptor = entry.toMap();
+        const auto id = descriptor.value("page").toString();
+        if (seen.contains(id))
+            continue;
+        seen.insert(id);
+        result.append(QVariantMap{{"id", id}, {"title", descriptor.value("pageTitle", id)}});
+    }
+    return result;
+}
+
+bool Form::enabled(const QString& key) const
+{
+    const auto descriptor = field(key);
+    const auto dependency = descriptor.value("enabledKey").toString();
+    return !descriptor.isEmpty() && (dependency.isEmpty() || values_.value(dependency).toBool());
+}
+
+QVariantMap Form::field(const QString& key) const
+{
+    for (const auto& entry : fields_) {
+        const auto descriptor = entry.toMap();
+        if (descriptor.value("key").toString() == key)
+            return descriptor;
+    }
+    return {};
+}
+
+QVariant Form::normalize(const QVariantMap& descriptor, const QVariant& value) const
+{
+    const auto type = descriptor.value("type").toString();
+    if (type == QLatin1String("boolean")) {
+        if (value.userType() == QMetaType::Bool)
+            return value;
+        const auto text = value.toString();
+        if (text == QLatin1String("true") || text == QLatin1String("1"))
+            return true;
+        if (text == QLatin1String("false") || text == QLatin1String("0"))
+            return false;
+    } else if (type == QLatin1String("integer")) {
+        bool ok = false;
+        const auto number = value.toDouble(&ok);
+        const int min = descriptor.value("minimum").toInt();
+        const int max = descriptor.value("maximum").toInt();
+        if (ok && number >= min && number <= max && number == static_cast<int>(number))
+            return static_cast<int>(number);
+    } else if (type == QLatin1String("string")) {
+        if (value.userType() == QMetaType::QString)
+            return value;
+        if (descriptor.contains("browse") && value.userType() == QMetaType::QUrl
+            && value.toUrl().isLocalFile())
+            return value.toUrl().toLocalFile();
+    } else if (type == QLatin1String("choice")) {
+        for (const auto& entry : descriptor.value("choices").toList()) {
+            const auto choice = entry.toMap().value("value");
+            // Return the descriptor's typed value, never the JS/INI representation.
+            if (choice == value || choice.toString() == value.toString())
+                return choice;
+        }
+    }
+    return {};
+}
+
+void Form::constrain(QVariantMap& values) const
+{
+    for (const auto& entry : fields_) {
+        const auto descriptor = entry.toMap();
+        const auto bound = descriptor.value("maximumKey").toString();
+        const auto key = descriptor.value("key").toString();
+        if (bound.isEmpty() || !values.contains(bound) || !values.contains(key))
+            continue;
+        const int maximum = qMax(descriptor.value("minimum").toInt(),
+            qMin(descriptor.value("maximum").toInt(), values.value(bound).toInt()));
+        if (values.value(key).toInt() > maximum)
+            values[key] = maximum;
+    }
+}
+
+int Form::maximum(const QString& key) const
+{
+    const auto descriptor = field(key);
+    const auto bound = descriptor.value("maximumKey").toString();
+    const int maximum = descriptor.value("maximum").toInt();
+    return bound.isEmpty() ? maximum : qMax(descriptor.value("minimum").toInt(),
+        qMin(maximum, values_.value(bound).toInt()));
+}
+
+void Form::reload()
+{
+    values_.clear();
+    for (const auto& entry : fields_) {
+        const auto descriptor = entry.toMap();
+        const auto key = descriptor.value("key").toString();
+        const auto fallback = normalize(descriptor, descriptor.value("default"));
+        if (key.isEmpty() || !fallback.isValid())
+            continue;
+        const auto stored = normalize(descriptor, read_ ? read_(descriptor) : descriptor.value("value"));
+        values_.insert(key, stored.isValid() ? stored : fallback);
+    }
+    initial_ = values_;
+    constrain(values_);
+    emit valuesChanged();
+}
+
+bool Form::setValue(const QString& key, const QVariant& value)
+{
+    const auto normalized = normalize(field(key), value);
+    if (!values_.contains(key) || !normalized.isValid() || !enabled(key))
+        return false;
+    const auto previous = values_;
+    values_[key] = normalized;
+    constrain(values_);
+    if (previous == values_)
+        return true;
+    if (immediate_ && !apply()) {
+        values_ = previous;
+        emit valuesChanged();
+        return false;
+    }
+    if (!immediate_)
+        emit valuesChanged();
+    return true;
+}
+
+bool Form::apply()
+{
+    QVariantMap changes;
+    for (auto it = values_.cbegin(); it != values_.cend(); ++it) {
+        if (!initial_.contains(it.key()) || initial_.value(it.key()) != it.value())
+            changes.insert(it.key(), it.value());
+    }
+    if (!changes.isEmpty() && (!commit_ || !commit_(changes)))
+        return false;
+    initial_ = values_;
+    if (immediate_)
+        emit valuesChanged();
+    return true;
+}
+
+} // namespace SettingsForm

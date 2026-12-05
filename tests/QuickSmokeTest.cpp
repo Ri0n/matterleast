@@ -409,7 +409,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             if (!headerActions || !headerActions->isVisible() || !channelMenu
-                || channelMenu->property("count").toInt() != 6 || !searchAction
+                || channelMenu->property("count").toInt() != 8 || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
                 || !QMetaObject::invokeMethod(filterButton, "clicked")
@@ -475,6 +475,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            auto* settingsAction = window->findChild<QObject*>(QStringLiteral("applicationSettingsAction"));
+            auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
+            auto* reorderAction = window->findChild<QObject*>(QStringLiteral("sidebarReorderAction"));
+            if (!settingsAction || !settingsPopup || !reorderAction
+                || !QMetaObject::invokeMethod(settingsAction, "triggered")
+                || !waitFor([&] { return topBackLayer() == settingsPopup; })
+                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })
+                || !QMetaObject::invokeMethod(reorderAction, "triggered")
+                || !window->property("sidebarReorderMode").toBool()
+                || !pressBack() || window->property("sidebarReorderMode").toBool()) {
+                qWarning("Settings/reorder smoke: menu routing or Back handling failed");
+                app.exit(1);
+                return;
+            }
             // Real popup stack and actual Back events. Check a dropdown,
             // a modal nested above it, busy guards and a closing layer.
             auto* join = window->findChild<QObject*>(QStringLiteral("joinTeamPopup"));
@@ -516,16 +530,39 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            if (!QMetaObject::invokeMethod(category, "open")
+            QVariantList manyCategories;
+            for (int i = 0; i < 40; ++i)
+                manyCategories.append(QVariantMap{{"id", QString::number(i)},
+                    {"label", QStringLiteral("Category %1").arg(i)}, {"current", i == 0}});
+            auto* categoryScroll = category->findChild<QQuickItem*>(QStringLiteral("sidebarCategoryBodyScroll"));
+            auto* categoryFooter = category->findChild<QQuickItem*>(QStringLiteral("sidebarCategoryFooter"));
+            auto* moveCategory = category->findChild<QObject*>(QStringLiteral("sidebarMoveCategoryAction"));
+            if (!categoryScroll || !categoryFooter || !moveCategory
+                || !category->setProperty("target", QVariantMap{{"channel", "contact"}, {"label", "Contact"}})
+                || !category->setProperty("categories", manyCategories)
+                || !QMetaObject::invokeMethod(category, "open")
                 || !waitFor([&] { return topBackLayer() == category; })
+                || !QMetaObject::invokeMethod(moveCategory, "clicked")
+                || !waitFor([&] {
+                    return category->property("mode").toString() == QStringLiteral("move")
+                        && categoryScroll->height() > 0
+                        && categoryScroll->property("contentHeight").toReal() > categoryScroll->height()
+                        && category->property("height").toReal() <= mainWindow->height()
+                        && categoryFooter->isVisible()
+                        && categoryFooter->mapToScene(QPointF(0, categoryFooter->height())).y() <= mainWindow->height();
+                })
+                || !pressBack() || topBackLayer() != category
+                || !category->property("mode").toString().isEmpty()
                 || !category->setProperty("mode", QStringLiteral("rename"))
                 || !pressBack() || topBackLayer() != category
                 || !category->property("mode").toString().isEmpty()
                 || !pressBack() || !waitFor([&] { return topBackLayer() == join; })) {
-                qWarning("Back smoke: popup substep and underlying popup restoration failed");
+                qWarning("Back smoke: category overflow, substep or underlying popup restoration failed");
                 app.exit(1);
                 return;
             }
+            category->setProperty("target", QVariantMap{});
+            category->setProperty("categories", QVariantList{});
             if (!QMetaObject::invokeMethod(newPoll, "open")
                 || !waitFor([&] { return topBackLayer() == newPoll; })
                 || !newPoll->setProperty("busy", true)

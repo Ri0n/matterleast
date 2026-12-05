@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <QVector>
 #include <QHash>
+#include <QTimer>
 #include "chat-area/ManualUnreadVisibilityGate.h"
 #include <map>
 #include "navigation/NavigationTabsModel.h"
@@ -74,6 +75,8 @@ private:
     QVariantMap payloadAt(int index) const;
     bool lowerEdgeVisible(const QString& key, int index) const;
 
+    bool relativeThreadTimestamps() const;
+    QTimer _timestampRefresh;
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
     QString _loginUserId;

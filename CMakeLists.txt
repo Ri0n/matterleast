@@ -197,6 +197,7 @@ endif()
 foreach(subsystem IN ITEMS backend channel-tree migrations navigation long-list workspaces)
     add_subdirectory(sources/${subsystem})
 endforeach()
+add_subdirectory(sources/settings-form)
 add_subdirectory(sources/options)
 
 if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
