@@ -59,7 +59,11 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('sources/mobile/android/**') }}
+          # Java, manifest and asset changes do not invalidate downloaded Gradle
+          # artifacts. Gradle resolves exact dependencies from its own cache.
+          key: android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties') }}
+          restore-keys: |
+            android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-
       - name: Fetch locked Android TLS libraries
         run: |
           set -euo pipefail

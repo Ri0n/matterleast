@@ -413,6 +413,7 @@ ApplicationWindow {
                         onTriggered: applicationSettingsPopup.open()
                     }
                     ChannelActionItem {
+                        objectName: "rtcProbeAction"
                         visible: !!window.rtcProbe
                         text: qsTr("WebRTC diagnostic")
                         onTriggered: if (window.rtcProbe) window.rtcProbe.open()
