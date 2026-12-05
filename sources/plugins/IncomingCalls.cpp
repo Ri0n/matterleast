@@ -138,6 +138,66 @@ QString PluginManager::incomingCallForPost(const QString& accountId,
     return {};
 }
 
+QString PluginManager::callCardAction(const QString& accountId, const QString& channelId,
+                                      const QString& postId, bool ended) const
+{
+    auto* backend = backendForAccount(accountId);
+    if (!callsAvailable() || !backend || !backend->loggedIn() || postId.isEmpty()
+        || callsSnapshot().state != CallsState::Idle) return {};
+    const auto* channel = backend->getStorage().getChannelById(channelId);
+    if (!channel) return {};
+    if (ended) {
+        return channel->type == BackendChannel::directChannel || channel->type == BackendChannel::groupChannel
+            ? QStringLiteral("callback") : QString();
+    }
+    return incomingCallForPost(accountId, postId).isEmpty()
+        ? QStringLiteral("join") : QStringLiteral("accept");
+}
+
+bool PluginManager::activateCallCard(const QString& accountId, const QString& channelId,
+                                     const QString& postId, const QString& action,
+                                     QObject* context, std::function<bool()> stillWanted,
+                                     std::function<void(bool)> completed)
+{
+    auto* backend = backendForAccount(accountId);
+    if (!context || !backend || !backend->loggedIn() || !callsAvailable()) return false;
+    if (action == QLatin1String("accept") || action == QLatin1String("decline")) {
+        const auto callId = incomingCallForPost(accountId, postId);
+        if (callId.isEmpty() || (action == QLatin1String("accept")
+                                && callsSnapshot().state != CallsState::Idle)) return false;
+        answerIncomingCall(accountId, callId, action == QLatin1String("accept"));
+        if (completed) completed(true);
+        return true;
+    }
+    if (action != QLatin1String("join") && action != QLatin1String("callback")) return false;
+    if (callCardAction(accountId, channelId, postId, action == QLatin1String("callback")) != action)
+        return false;
+    const QPointer<Backend> owner(backend);
+    const QPointer<QObject> lifetime(context);
+    backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+        {}, context, [this, owner, lifetime, accountId, channelId, postId, action,
+                      stillWanted = std::move(stillWanted), completed = std::move(completed)]
+                     (int status, const QJsonObject& response) {
+        if (!lifetime || (stillWanted && !stillWanted())) return;
+        bool ok = false;
+        if (owner && backendForAccount(accountId) == owner.data() && callsAvailable()
+            && callsSnapshot().state == CallsState::Idle && status >= 200 && status < 300) {
+            const auto active = response.value(QStringLiteral("call")).toObject();
+            const auto id = active.value(QStringLiteral("id")).toString();
+            if (action == QLatin1String("join") && !id.isEmpty()
+                && active.value(QStringLiteral("post_id")).toString() == postId) {
+                joiningIncomingCallId_ = id;
+                ok = joinCall(accountId, channelId);
+                if (!ok) joiningIncomingCallId_.clear();
+            } else if (action == QLatin1String("callback") && id.isEmpty()) {
+                ok = startCall(accountId, channelId);
+            }
+        }
+        if (lifetime && completed) completed(ok);
+    });
+    return true;
+}
+
 void PluginManager::answerIncomingCall(const QString& accountId,
                                        const QString& callId, bool accept)
 {
