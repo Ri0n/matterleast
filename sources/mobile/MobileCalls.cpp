@@ -16,6 +16,9 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     : manager_(manager), session_(&session)
 {
     connect(&manager_, &PluginManager::callsSnapshotChanged, this, &MobileCalls::refresh);
+    connect(&manager_, &PluginManager::incomingCallStarted, this, &MobileCalls::changed);
+    connect(&manager_, &PluginManager::incomingCallClosed, this, &MobileCalls::changed);
+    connect(&manager_, &PluginManager::callsAvailabilityChanged, this, &MobileCalls::changed);
     connect(&session, &CallsSession::callOpened, this, &MobileCalls::showRequested);
     connect(&session, &CallsSession::participantSpeakingChanged, this,
             [this](const QString& id, bool) {
@@ -246,7 +249,41 @@ void MobileCalls::refresh()
     emit changed();
 }
 
+QString MobileCalls::cardAction(const QString& account, const QString& channel,
+                                const QString& post, bool ended) const
+{
+    if (pending_ || active()) return {};
+    const auto action = manager_.callCardAction(account, channel, post, ended);
+    if (incoming() && (action != QLatin1String("accept") || incoming_.postId != post
+        || incoming_.channelId != channel || !incoming_.accountSession)) return {};
+    return action;
+}
+
+void MobileCalls::activateCard(const QString& account, const QString& channel,
+                               const QString& title, const QString& post, const QString& action)
+{
+    if (post.isEmpty() || pending_ || active()) return;
+    if (action == QLatin1String("decline")) {
+        if (cardAction(account, channel, post, false) != QLatin1String("accept")) return;
+        manager_.activateCallCard(account, channel, post, action, this);
+        return;
+    }
+    if (cardAction(account, channel, post, action == QLatin1String("callback")) != action
+        || action.isEmpty()) return;
+    if (incoming()) {
+        if (action == QLatin1String("accept")) answerIncoming(true);
+        return;
+    }
+    requestJoin(account, channel, title, post, action);
+}
+
 void MobileCalls::join(const QString& account, const QString& channel, const QString& title)
+{
+    requestJoin(account, channel, title);
+}
+
+void MobileCalls::requestJoin(const QString& account, const QString& channel, const QString& title,
+                              const QString& post, const QString& action)
 {
     if (active() || pending_ || incoming()) {
         emit showRequested();
@@ -259,7 +296,7 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     localError_.clear();
     QMicrophonePermission permission;
     if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
-        beginJoin(account, channel);
+        beginJoin(account, channel, post, action);
         return;
     }
     pending_ = true;
@@ -267,11 +304,11 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     emit changed();
     emit showRequested();
     qGuiApp->requestPermission(permission, this,
-        [this, generation, account, channel](const QPermission& result) {
+        [this, generation, account, channel, post, action](const QPermission& result) {
         if (generation != requestGeneration_) return;
         pending_ = false;
         if (result.status() == Qt::PermissionStatus::Granted)
-            beginJoin(account, channel);
+            beginJoin(account, channel, post, action);
         else {
             localError_ = tr("Microphone permission was denied. Allow it in Android app settings.");
             emit changed();
@@ -279,11 +316,27 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     });
 }
 
-void MobileCalls::beginJoin(const QString& account, const QString& channel)
+void MobileCalls::beginJoin(const QString& account, const QString& channel,
+                            const QString& post, const QString& action)
 {
     if (qGuiApp->applicationState() == Qt::ApplicationSuspended
         || qGuiApp->applicationState() == Qt::ApplicationHidden) {
         localError_ = tr("Return to MatterLeast before starting a call.");
+    } else if (!post.isEmpty()) {
+        const auto generation = ++requestGeneration_;
+        pending_ = true;
+        if (!manager_.activateCallCard(account, channel, post, action, this,
+            [this, generation] { return generation == requestGeneration_
+                && qGuiApp->applicationState() == Qt::ApplicationActive; },
+            [this, generation](bool ok) {
+                if (generation != requestGeneration_) return;
+                pending_ = false;
+                if (!ok) localError_ = tr("This call is no longer available.");
+                emit changed();
+            })) {
+            pending_ = false;
+            localError_ = tr("This call is no longer available.");
+        }
     } else if (!manager_.joinCall(account, channel) && !active()) {
         localError_ = tr("Could not join this call. Check the server connection.");
     }
