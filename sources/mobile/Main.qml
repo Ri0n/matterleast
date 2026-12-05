@@ -1818,6 +1818,15 @@ ApplicationWindow {
                         previews: rowData.previews || []
                         structured: rowData.structured || []
                         poll: rowData.poll || ({})
+                        callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
+                            && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
+                            ? window.mobileCalls.cardAction(window.controller.accountId,
+                                window.controller.channelId, rowKey, rowData.call.ended) : ""
+                        onCallActionRequested: function(action) {
+                            if (window.mobileCalls)
+                                window.mobileCalls.activateCard(window.controller.accountId,
+                                    window.controller.channelId, window.controller.channelTitle, rowKey, action)
+                        }
                         onPollRequested: pollPopup.showPoll(rowKey)
                         structuredInteractive: window.controller.canSend && !rowData.delivery
                             && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
