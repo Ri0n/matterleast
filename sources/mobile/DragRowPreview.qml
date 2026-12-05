@@ -55,7 +55,15 @@ Item {
             width: modelData.width
             height: modelData.height
             color: MobileTheme.windowBackground
-            opacity: 0.94
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 3
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                radius: 10
+                color: MobileTheme.sidebarDragBackground
+                border.color: MobileTheme.accent
+            }
             Image {
                 anchors.fill: parent
                 source: tile.modelData.image.url

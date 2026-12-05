@@ -1164,8 +1164,10 @@ ApplicationWindow {
                         if (delegate)
                             previewRows.push(delegate)
                     }
-                    dragPreview.capture(previewRows)
+                    // Arm the highlighted surface before the asynchronous
+                    // snapshot. Feedback starts at the hold, not at movement.
                     dragSource = source
+                    dragPreview.capture(previewRows)
                 }
                 function moveDrag(point) {
                     if (!dragSource.account)
@@ -1453,6 +1455,8 @@ ApplicationWindow {
                     implicitHeight: section && kind === 1 ? 56 : 48
                     property bool pooled: false
                     readonly property real reorderOffset: rowShift.y
+                    readonly property bool dragArmed: !pooled && !!tree.dragSource.account
+                        && row >= tree.dragFirst && row < tree.dragEnd
                     opacity: tree.isDraggedRow(row) ? 0 : 1
                     transform: Translate {
                         id: rowShift
@@ -1469,10 +1473,11 @@ ApplicationWindow {
                         anchors.rightMargin: 8
                         anchors.topMargin: 3
                         anchors.bottomMargin: 3
-                        visible: entry.section
+                        visible: entry.section || entry.dragArmed
                         radius: 10
-                        color: MobileTheme.sidebarSection
-                        border.width: tree.dragRow === entry.row && !!tree.dragSource.channel ? 1 : 0
+                        color: entry.dragArmed ? MobileTheme.sidebarDragBackground : MobileTheme.sidebarSection
+                        border.width: entry.dragArmed
+                            || (tree.dragRow === entry.row && !!tree.dragSource.channel) ? 1 : 0
                         border.color: MobileTheme.accent
                     }
                     // Model roles belong to an Item, not to the control:
