@@ -22,6 +22,7 @@ class AccountNotifications final : public QObject
 {
     Q_OBJECT
 public:
+    static constexpr int RingingDurationMs = 30000;
     using Visibility = std::function<bool(Backend&, const QString&, const QString&)>;
     explicit AccountNotifications(PluginManager& plugins,
                                   Visibility visible = {}, QObject* parent = nullptr);
