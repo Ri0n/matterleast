@@ -56,6 +56,11 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             {{"description", QCoreApplication::translate("ApplicationSettings", "When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.")}});
     }
 
+    if (features.androidDownloads) {
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
+        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
+            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+    }
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
     add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
         {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});

@@ -27,6 +27,7 @@
 #include "MobileController.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
+#include "AndroidDownloadFolder.h"
 #endif
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
@@ -268,6 +269,7 @@ int main(int argc, char** argv)
     Mattermost::MobileController controller(runtime.accounts());
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller);
+    Mattermost::AndroidDownloadFolder nativeDownloads;
 #endif
     Mattermost::AccountNotifications notifications(runtime.plugins(),
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
@@ -299,7 +301,11 @@ int main(int argc, char** argv)
         [&controller](Qt::ApplicationState state) {
             controller.setApplicationActive(state == Qt::ApplicationActive);
         });
-    auto* settingsForm = Mattermost::createApplicationSettings(&app);
+    Mattermost::ApplicationSettingsFeatures settingsFeatures;
+#ifdef Q_OS_ANDROID
+    settingsFeatures.androidDownloads = true;
+#endif
+    auto* settingsForm = Mattermost::createApplicationSettings(&app, settingsFeatures);
     SettingsForm::FontCodec fontCodec;
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
@@ -313,6 +319,8 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     initialProperties.insert(QStringLiteral("nativeNotifications"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
+    initialProperties.insert(QStringLiteral("nativeDownloads"),
+                             QVariant::fromValue(static_cast<QObject*>(&nativeDownloads)));
 #endif
     engine.setInitialProperties(initialProperties);
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST

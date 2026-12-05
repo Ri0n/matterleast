@@ -9,12 +9,20 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.ContentResolver;
+import android.content.UriPermission;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.provider.DocumentsContract;
+import android.webkit.MimeTypeMap;
+import java.io.FileInputStream;
+import java.io.OutputStream;
+import java.io.IOException;
+import java.util.Locale;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class MatterLeastActivity extends QtActivity {
@@ -103,6 +111,141 @@ public class MatterLeastActivity extends QtActivity {
         // allows the user to enable delivery in system settings.
         activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
+    }
+
+    private static final int DOWNLOAD_FOLDER_REQUEST = 411;
+    private static final String DOWNLOAD_PREFS = "download_folder";
+    private static final String DOWNLOAD_URI = "uri";
+
+    private static SharedPreferences downloadPreferences(Context context) {
+        return context.getSharedPreferences(DOWNLOAD_PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static String selectedDownloadFolder(Context context) {
+        if (context == null)
+            return "";
+        String stored = downloadPreferences(context).getString(DOWNLOAD_URI, "");
+        if (!stored.isEmpty()) {
+            for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
+                if (grant.isWritePermission() && grant.getUri().toString().equals(stored))
+                    return stored;
+            }
+        }
+        return "";
+    }
+
+    public static String downloadFolderLabel(String value) {
+        try {
+            return DocumentsContract.getTreeDocumentId(Uri.parse(value));
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
+    }
+
+    private static void releaseDownloadFolder(Context context, String value) {
+        if (value.isEmpty())
+            return;
+        try {
+            Uri uri = Uri.parse(value);
+            for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
+                if (!grant.getUri().equals(uri))
+                    continue;
+                int flags = (grant.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0)
+                          | (grant.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+                context.getContentResolver().releasePersistableUriPermission(uri, flags);
+                break;
+            }
+        } catch (SecurityException ignored) {
+            // Access may already have been revoked by Android.
+        }
+    }
+
+    public static void clearDownloadFolder(Context context) {
+        if (context == null)
+            return;
+        SharedPreferences prefs = downloadPreferences(context);
+        String previous = prefs.getString(DOWNLOAD_URI, "");
+        if (prefs.edit().remove(DOWNLOAD_URI).commit())
+            releaseDownloadFolder(context, previous);
+    }
+
+    public static void chooseDownloadFolder(Context context) {
+        if (!(context instanceof Activity))
+            return;
+        Intent choose = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        String selected = selectedDownloadFolder(context);
+        if (!selected.isEmpty())
+            choose.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(selected));
+        ((Activity) context).startActivityForResult(choose, DOWNLOAD_FOLDER_REQUEST);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != DOWNLOAD_FOLDER_REQUEST || result != RESULT_OK || data == null
+                || data.getData() == null)
+            return;
+        Uri tree = data.getData();
+        int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((flags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0 || !DocumentsContract.isTreeUri(tree))
+            return;
+        SharedPreferences prefs = downloadPreferences(this);
+        String previous = prefs.getString(DOWNLOAD_URI, "");
+        try {
+            getContentResolver().takePersistableUriPermission(tree, flags);
+            if (!prefs.edit().putString(DOWNLOAD_URI, tree.toString()).commit()) {
+                if (!previous.equals(tree.toString()))
+                    releaseDownloadFolder(this, tree.toString());
+                return;
+            }
+            if (!previous.equals(tree.toString()))
+                releaseDownloadFolder(this, previous);
+        } catch (SecurityException denied) {
+            // Keep the previous working destination.
+            android.util.Log.w("MatterLeast", "Download folder permission was not granted");
+        }
+    }
+
+    // The worker receives a previously selected tree, never a server URL.
+    // createDocument creates a new document rather than truncating a duplicate
+    // filename. The provider may disambiguate the display name.
+    public static boolean exportDownload(Context context, String folder, String path, String name) {
+        if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
+            return false;
+        ContentResolver resolver = context.getContentResolver();
+        Uri document = null;
+        try (FileInputStream input = new FileInputStream(path)) {
+            Uri tree = Uri.parse(folder);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            int dot = name.lastIndexOf('.');
+            String extension = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            document = DocumentsContract.createDocument(resolver, parent,
+                    mime == null ? "application/octet-stream" : mime, name);
+            if (document == null)
+                return false;
+            try (OutputStream output = resolver.openOutputStream(document, "w")) {
+                if (output == null)
+                    throw new IOException("No document stream");
+                byte[] buffer = new byte[256 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1)
+                    output.write(buffer, 0, count);
+            }
+            return true;
+        } catch (IOException | RuntimeException failed) {
+            if (document != null) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, document);
+                } catch (Exception ignored) {
+                    // A remote provider may refuse cleanup after losing access.
+                }
+            }
+            android.util.Log.w("MatterLeast", "Could not export attachment to selected download folder", failed);
+            return false;
+        }
     }
 
     @Override

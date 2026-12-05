@@ -34,9 +34,19 @@ Popup {
         pages.setCurrentIndex(index)
         open()
     }
+    function saveAs() {
+        if (!currentTransfer) {
+            saveRequested(files[pages.currentIndex])
+            return
+        }
+        saveDialog.transfer = currentTransfer
+        saveDialog.originalSource = String(currentTransfer.source)
+        saveDialog.selectedFile = currentTransfer.suggestedSaveUrl()
+        saveDialog.open()
+    }
     function previous() { if (pages.currentIndex > 0) pages.decrementCurrentIndex() }
     function next() { if (pages.currentIndex + 1 < files.length) pages.incrementCurrentIndex() }
-    onClosed: { saveDialog.close(); files = []; service = null; feedback = "" }
+    onClosed: { saveMenu.close(); saveDialog.close(); files = []; service = null; feedback = "" }
 
     contentItem: Item {
         Keys.onLeftPressed: gallery.previous()
@@ -183,14 +193,28 @@ Popup {
                 && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0
                     && !gallery.currentTransfer.loading && !gallery.currentTransfer.saving))
             onClicked: {
-                if (!gallery.currentTransfer) {
-                    gallery.saveRequested(gallery.files[pages.currentIndex])
-                    return
+                if (gallery.currentTransfer && gallery.currentTransfer.defaultSaveAvailable)
+                    saveMenu.open()
+                else
+                    gallery.saveAs()
+            }
+            Menu {
+                id: saveMenu
+                popupType: Popup.Item
+                property BackLayer backLayer: BackLayer { surface: saveMenu }
+                x: saveButton.width - width
+                y: saveButton.height
+                MenuItem {
+                    text: qsTr("Save to download folder")
+                    onTriggered: {
+                        if (!gallery.currentTransfer || !gallery.currentTransfer.saveDefault())
+                            gallery.saveAs()
+                    }
                 }
-                saveDialog.transfer = gallery.currentTransfer
-                saveDialog.originalSource = String(gallery.currentTransfer.source)
-                saveDialog.selectedFile = gallery.currentTransfer.suggestedSaveUrl()
-                saveDialog.open()
+                MenuItem {
+                    text: qsTr("Save as…")
+                    onTriggered: gallery.saveAs()
+                }
             }
         }
         ToolButton {

@@ -11,6 +11,7 @@ ApplicationWindow {
     required property var settingsForm
     required property var fontCodec
     property var nativeNotifications: null
+    property var nativeDownloads: null
     Binding {
         target: MobileTheme
         property: "chatFont"
@@ -203,6 +204,7 @@ ApplicationWindow {
         form: window.settingsForm
         fontCodec: window.fontCodec
         nativeNotifications: window.nativeNotifications
+        nativeDownloads: window.nativeDownloads
     }
     SidebarCategoryPopup {
         id: categoryPopup
