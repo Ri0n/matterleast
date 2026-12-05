@@ -52,6 +52,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
         self.audio_added = False
         self.audio_negotiated = False
         self.audio_bin = None
+        self.audio_sink = None
         self.dc_open = False
         self.remote_audio_buffers = 0
         # Count successfully decoded PCM *per independent incoming RTP pad*.
@@ -364,6 +365,13 @@ class RTCDWebRTCPoC(RTCDSignaling):
             return
         if self.pc.get_property("signaling-state") != GstWebRTC.WebRTCSignalingState.STABLE:
             return
+        # Gst streaming threads can signal negotiation-needed before the
+        # audio branch has delivered its RTP caps. Never create an initial
+        # SCTP-only offer in single-stage mode.
+        if SINGLE_STAGE and not self.audio_added:
+            return
+        if self.audio_added and not self.audio_sink.get_current_caps():
+            return
         self.offer_pending = True
         promise = Gst.Promise.new_with_change_func(self.on_offer, None, None)
         self.pc.emit("create-offer", None, promise)
@@ -427,6 +435,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
             src = self.audio_bin.get_static_pad("src")
             if sink is None or src is None or src.link(sink) != Gst.PadLinkReturn.OK:
                 raise RuntimeError("could not link Opus sender to webrtcbin")
+            self.audio_sink = sink
             self.audio_added = True
             if not self.audio_bin.sync_state_with_parent():
                 raise RuntimeError("could not start added Opus pipeline")
@@ -552,7 +561,8 @@ class RTCDWebRTCPoC(RTCDSignaling):
         # versions do not mistake the media track for a rejected section.
         self.pc.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_COMPAT)
         self.pipeline.add(self.pc)
-        self.pc.connect("on-negotiation-needed", self.on_negotiation_needed)
+        self.pc.connect("on-negotiation-needed",
+                        lambda pc: GLib.idle_add(self.on_negotiation_needed, pc))
         self.pc.connect("pad-added", self.on_remote_pad)
         self.pc.connect("on-ice-candidate", self.on_local_ice)
         for name in ("connection-state", "ice-connection-state", "signaling-state"):
@@ -572,10 +582,9 @@ class RTCDWebRTCPoC(RTCDSignaling):
             raise RuntimeError("webrtcbin cannot create calls-dc")
         self.dc.connect("on-open", self.on_data_channel_open)
         if SINGLE_STAGE:
-            # The mainloop has not started: no asynchronous renegotiation
-            # callback can race this setup. The initial SDP includes both
-            # independent m-lines (max-compat), with no RTP sent before its
-            # answer has been applied.
+            # Negotiation callbacks are marshalled onto the GLib loop.
+            # Prepare both m-lines before that loop starts; the initial
+            # offer waits for the audio sink's negotiated RTP caps.
             self.start_audio()
             if self.error is not None:
                 raise RuntimeError(self.error)
@@ -591,6 +600,10 @@ class RTCDWebRTCPoC(RTCDSignaling):
     def check(self):
         if self.error is not None:
             return GLib.SOURCE_REMOVE
+        if not self.offer_sent or (self.audio_added and not self.audio_negotiated):
+            # A negotiation-needed event may have preceded RTP caps. Retry
+            # on the existing check tick after the branch becomes ready.
+            self.on_negotiation_needed(self.pc)
         if CONFERENCE:
             # The original Alice↔Bob track must continue *after* Charlie's
             # arrival, not merely have produced enough buffers beforehand.
@@ -609,10 +622,6 @@ class RTCDWebRTCPoC(RTCDSignaling):
                     and self.pc.get_property("signaling-state")
                     == GstWebRTC.WebRTCSignalingState.STABLE):
                 self.start_audio()
-            if (self.audio_added and not self.audio_negotiated
-                    and not self.offer_pending and not self.responding_to_offer
-                    and not self.pending_server_offers):
-                self.on_negotiation_needed(self.pc)
             if ((STATE_DIR / (PARTICIPANT + "-finish")).exists()
                     and self.audio_negotiated and self.dc_open
                     and len(self.remote_audio_complete) >= 2
