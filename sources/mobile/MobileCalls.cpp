@@ -4,6 +4,7 @@
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <QDateTime>
 #include <QPermissions>
 #include <QSoundEffect>
 #include <QUrl>
@@ -32,6 +33,7 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
         }
         updateRingtone();
         if (state == Qt::ApplicationActive && incoming()) emit showRequested();
+        else if (state != Qt::ApplicationActive) publishBackgroundInvitation();
     });
     refresh();
 }
@@ -49,11 +51,13 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
         if (target.callId.isEmpty() || !target.isValid() || active() || pending_ || incoming()) return;
         incoming_ = target;
         incomingCaller_ = caller;
+        ringDeadlineMs_ = QDateTime::currentMSecsSinceEpoch() + AccountNotifications::RingingDurationMs;
         localError_.clear();
         answering_ = false;
         emit changed();
         updateRingtone();
         if (qGuiApp->applicationState() == Qt::ApplicationActive) emit showRequested();
+        else publishBackgroundInvitation();
     });
     connect(&notifications, &AccountNotifications::callClosed, this,
         [this](QObject& source, const QString& id) {
@@ -79,9 +83,18 @@ void MobileCalls::notificationAction(const NotificationTarget& target, const QSt
     else emit showRequested();
 }
 
+void MobileCalls::publishBackgroundInvitation()
+{
+    const qint64 remaining = ringDeadlineMs_ - QDateTime::currentMSecsSinceEpoch();
+    if (!incoming() || !ringing_ || answering_ || remaining <= 0) return;
+    emit backgroundInvitation(tr("Incoming audio call"), incomingCaller_, incoming_,
+                              int(qMin<qint64>(remaining, AccountNotifications::RingingDurationMs)));
+}
+
 void MobileCalls::updateRingtone()
 {
     const bool play = incoming() && ringing_ && !answering_
+        && QDateTime::currentMSecsSinceEpoch() < ringDeadlineMs_
         && qGuiApp->applicationState() == Qt::ApplicationActive;
     if (!play) {
         if (ringtone_) ringtone_->stop();
@@ -101,6 +114,7 @@ void MobileCalls::clearIncoming()
     if (incoming_.callId.isEmpty()) return;
     incoming_ = {};
     incomingCaller_.clear();
+    ringDeadlineMs_ = 0;
     answering_ = false;
     ++requestGeneration_;
     pending_ = false;
