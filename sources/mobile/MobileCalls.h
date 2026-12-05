@@ -33,6 +33,8 @@ class MobileCalls final : public QAbstractListModel
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
     void bindNotifications(AccountNotifications& notifications);
+    bool presentsIncoming(const NotificationTarget& target) const;
+    void notificationAction(const NotificationTarget& target, const QString& action);
     bool incoming() const { return incoming_.isValid(); }
     Q_INVOKABLE void answerIncoming(bool accept);
     int rowCount(const QModelIndex& parent = {}) const override;
