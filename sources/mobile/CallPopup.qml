@@ -39,7 +39,7 @@ Popup {
         function onShowRequested() { popup.open() }
         function onChanged() {
             popup.updateElapsed()
-            if (!popup.calls.active && !popup.calls.pending && !popup.calls.error.length)
+            if (!popup.calls.incoming && !popup.calls.active && !popup.calls.pending && !popup.calls.error.length)
                 popup.close()
         }
     }
@@ -84,8 +84,22 @@ Popup {
             horizontalAlignment: Text.AlignHCenter
             color: "#ef9a9a"
         }
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: !!popup.calls && popup.calls.incoming
+            Label {
+                anchors.centerIn: parent
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("Accept to join the audio call")
+                color: MobileTheme.secondaryText
+            }
+        }
         GridView {
             id: participants
+            visible: !popup.calls || !popup.calls.incoming
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -152,7 +166,24 @@ Popup {
             Layout.alignment: Qt.AlignHCenter
             spacing: 28
             ColumnLayout {
-                visible: !!popup.calls && popup.calls.active
+                visible: !!popup.calls && popup.calls.incoming
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 62
+                    implicitHeight: 62
+                    enabled: !!popup.calls && !popup.calls.pending
+                    icon.source: "qrc:/sidebar-icons/call-start.svg"
+                    icon.width: 28
+                    icon.height: 28
+                    icon.color: "white"
+                    background: Rectangle { radius: width / 2; color: "#24995d" }
+                    onClicked: popup.calls.answerIncoming(true)
+                }
+                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Accept") }
+            }
+            ColumnLayout {
+                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
                 spacing: 6
                 ToolButton {
                     Layout.alignment: Qt.AlignHCenter
@@ -192,7 +223,8 @@ Popup {
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter
-                    text: popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
+                    text: popup.calls && popup.calls.incoming ? qsTr("Decline")
+                        : popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
                 }
             }
         }
