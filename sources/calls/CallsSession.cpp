@@ -1,0 +1,580 @@
+#include "CallsSession.h"
+
+#include <utility>
+#include <QDebug>
+#include <QJsonArray>
+#include <QJsonDocument>
+
+#include "plugins/api/CallsHostInterface.h"
+
+namespace {
+constexpr auto CallsPrefix = "custom_com.mattermost.calls_";
+constexpr auto CallsHttpRoot = "plugins/com.mattermost.calls/";
+}
+
+CallsSession::CallsSession(CallsMediaFactory factory, QObject* parent)
+    : QObject(parent), factory_(std::move(factory))
+{}
+
+void CallsSession::setCallsHost(MatterLeast::PluginApi::CallsHostInterface* host)
+{
+    host_ = host;
+}
+
+bool CallsSession::enable()
+{
+    enabled_ = host_ != nullptr;
+    return enabled_;
+}
+
+bool CallsSession::disable()
+{
+    // Never unload callbacks, pad handlers, or a GLib worker still
+    // belonging to this native shared library.
+    if (snapshot_.state != MatterLeast::PluginApi::CallsState::Idle
+        || engine_) {
+        return false;
+    }
+    enabled_ = false;
+    return true;
+}
+
+MatterLeast::PluginApi::CallsSnapshot CallsSession::snapshot() const
+{
+    return snapshot_;
+}
+
+bool CallsSession::startCall(const QString& accountId, const QString& channelId)
+{ return joinCall(accountId, channelId); }
+
+bool CallsSession::joinCall(const QString& accountId, const QString& channelId)
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (!enabled_ || accountId.isEmpty() || !host_->authenticated(accountId)
+        || host_->connectionId(accountId).isEmpty()
+        || channelId.isEmpty() || snapshot_.state != CallsState::Idle) {
+        return false;
+    }
+
+    const QString unavailable = factory_.checkRuntime();
+    if (!unavailable.isEmpty()) {
+        // The optional package may be installed without a usable media
+        // device or required GStreamer registry plugin. Report the
+        // concrete failure in the same call window, not only in logs.
+        qWarning() << "MatterLeast Calls unavailable:" << unavailable;
+        snapshot_ = {};
+        snapshot_.state = CallsState::Failed;
+        snapshot_.accountId = accountId;
+        snapshot_.channelId = channelId;
+        snapshot_.errorMessage = unavailable;
+        changed();
+        emit callOpened();
+        return false;
+    }
+
+    const quint64 generation = ++generation_;
+    snapshot_ = {};
+    snapshot_.state = CallsState::Connecting;
+    snapshot_.accountId = accountId;
+    snapshot_.channelId = channelId;
+    videoAvailable_ = false;
+    videoUnavailableReason_ = tr("Checking video support on the Calls server…");
+    originalConnectionId_ = host_->connectionId(snapshot_.accountId);
+    changed();
+    emit callOpened();
+
+    // Official Calls configuration is served at /plugins/..., not at
+    // /api/v4/. Fetch it before joining so ICE servers are available.
+    host_->request(snapshot_.accountId, QStringLiteral("GET"),
+                   QLatin1String(CallsHttpRoot) + QStringLiteral("config"),
+                   {}, this,
+                   [this, generation](int status, const QJsonObject& response) {
+        if (generation != generation_ || !enabled_
+            || snapshot_.state != CallsState::Connecting) {
+            return; // User left or changed account while HTTP was pending.
+        }
+        if (status < 200 || status >= 300) {
+            if (status == 404) {
+                fail(tr("Mattermost Calls API not found (HTTP 404). "
+                        "Check that the Calls server plugin is enabled "
+                        "and the /plugins/ path is forwarded to Mattermost."));
+            } else if (status == 0) {
+                fail(tr("Could not request Mattermost Calls configuration: %1")
+                         .arg(response.value(QStringLiteral("error")).toString()));
+            } else {
+                fail(tr("Could not retrieve Mattermost Calls configuration "
+                        "(HTTP %1)").arg(status));
+            }
+            return;
+        }
+        iceConfig_ = response;
+        const bool serverAllowsVideo =
+            response.value(QStringLiteral("EnableVideo")).toBool();
+        const QString videoRuntimeError = serverAllowsVideo
+            ? factory_.checkVideoRuntime() : QString();
+        videoAvailable_ = serverAllowsVideo && videoRuntimeError.isEmpty();
+        if (!serverAllowsVideo) {
+            videoUnavailableReason_ = tr(
+                "Camera disabled by the Mattermost Calls server (EnableVideo)");
+        } else if (!videoRuntimeError.isEmpty()) {
+            videoUnavailableReason_ = tr("Camera unavailable: %1")
+                .arg(videoRuntimeError);
+        } else {
+            videoUnavailableReason_ = tr("Preparing camera media…");
+        }
+        emit cameraAvailableChanged(false, videoUnavailableReason_);
+        if (!host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("join"),
+                               {{QStringLiteral("channelID"), snapshot_.channelId}})) {
+            fail(QStringLiteral("Could not send Mattermost Calls join request"));
+        }
+    });
+    return true;
+}
+
+bool CallsSession::leaveCall()
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (!enabled_ || snapshot_.state == CallsState::Idle) return false;
+
+    ++generation_;
+    snapshot_.state = CallsState::Leaving;
+    changed();
+    // The Calls WS protocol has no leave acknowledgement. Always clean
+    // up locally, even when the backend connection is already offline.
+    host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("leave"), {});
+    engine_.reset(); // Blocks until the GLib thread and all RTP pads stop.
+    snapshot_ = {};
+    iceConfig_ = {};
+    videoAvailable_ = false;
+    videoUnavailableReason_.clear();
+    cameraEnabled_ = false;
+    cameraPending_ = false;
+    videoStreamId_.clear();
+    videoMidToSession_.clear();
+    emit cameraStateChanged(false);
+    emit cameraAvailableChanged(false, tr("No active call"));
+    originalConnectionId_.clear();
+    changed();
+    return true;
+}
+
+bool CallsSession::setMicrophoneMuted(bool muted)
+{
+    if (!engine_ ||
+        snapshot_.state != MatterLeast::PluginApi::CallsState::Connected) {
+        return false;
+    }
+    if (snapshot_.microphoneMuted == muted) return true;
+    const QString action = muted ? QStringLiteral("mute")
+                                 : QStringLiteral("unmute");
+    if (!host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + action, {})) {
+        return false;
+    }
+    engine_->setMicrophoneMuted(muted);
+    snapshot_.microphoneMuted = muted;
+    for (auto& participant : snapshot_.participants) {
+        if (participant.sessionId == originalConnectionId_) {
+            participant.microphoneMuted = muted;
+        }
+    }
+    changed();
+    return true;
+}
+
+void CallsSession::onServerEvent(const QString& accountId, const QString& name,
+                   const QJsonObject& data,
+                   const QJsonObject& broadcast)
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (!enabled_ || snapshot_.accountId != accountId
+        || snapshot_.state == CallsState::Idle
+        || !name.startsWith(QLatin1String(CallsPrefix))) {
+        return;
+    }
+    const QString channel = data.value(QStringLiteral("channelID")).toString();
+    const QString broadcastChannel =
+        broadcast.value(QStringLiteral("channel_id")).toString();
+    const QString eventConnection =
+        data.value(QStringLiteral("connID")).toString();
+    const bool isOurSession = !eventConnection.isEmpty()
+        && (eventConnection == originalConnectionId_
+            || eventConnection == host_->connectionId(snapshot_.accountId));
+    const bool isOurChannel = channel == snapshot_.channelId
+        || broadcastChannel == snapshot_.channelId
+        || data.value(QStringLiteral("channel_id")).toString() == snapshot_.channelId;
+
+    if (name == QLatin1String("custom_com.mattermost.calls_error")
+        && isOurSession) {
+        fail(data.value(QStringLiteral("data")).toString());
+        return;
+    }
+
+    if (name == QLatin1String("custom_com.mattermost.calls_join")
+        && isOurSession && snapshot_.state == CallsState::Connecting
+        && !engine_) {
+        beginMedia();
+        return;
+    }
+
+    if (name == QLatin1String("custom_com.mattermost.calls_signal")
+        && isOurSession && engine_) {
+        const QByteArray message = data.value(QStringLiteral("data"))
+                                       .toString().toUtf8();
+        const QJsonObject decoded = QJsonDocument::fromJson(message).object();
+        const QString type = decoded.value(QStringLiteral("type")).toString();
+        if (type == QLatin1String("offer") || type == QLatin1String("answer")) {
+            engine_->receiveDescription(decoded);
+        } else if (type == QLatin1String("candidate")) {
+            const QJsonValue candidate = decoded.value(QStringLiteral("candidate"));
+            if (candidate.isObject()) {
+                engine_->receiveCandidate(candidate.toObject());
+            } else if (candidate.isString()) {
+                engine_->receiveCandidate({
+                    {QStringLiteral("candidate"), candidate.toString()},
+                    {QStringLiteral("sdpMLineIndex"),
+                     decoded.value(QStringLiteral("sdpMLineIndex"))}
+                });
+            }
+        }
+        return;
+    }
+
+    // The join response is followed by an authoritative Calls state
+    // snapshot (call_state). A late joiner did not observe earlier
+    // user_joined events, so only the snapshot can enumerate users who
+    // were already in the conference before this client joined.
+    // The field is JSON serialized inside the Mattermost WS data object.
+    if (name == QLatin1String("custom_com.mattermost.calls_call_state")) {
+        if (data.value(QStringLiteral("channel_id")).toString()
+            != snapshot_.channelId) {
+            return;
+        }
+        QJsonParseError parseError;
+        const QJsonDocument parsed = QJsonDocument::fromJson(
+            data.value(QStringLiteral("call")).toString().toUtf8(),
+            &parseError);
+        if (parseError.error != QJsonParseError::NoError || !parsed.isObject()) {
+            return;
+        }
+        const QJsonObject call = parsed.object();
+        const QString id = call.value(QStringLiteral("id")).toString();
+        const QJsonValue sessions = call.value(QStringLiteral("sessions"));
+        if (id.isEmpty() || !sessions.isArray()) {
+            return;
+        }
+
+        QList<MatterLeast::PluginApi::CallsParticipant> participants;
+        for (const QJsonValue& entry : sessions.toArray()) {
+            const QJsonObject session = entry.toObject();
+            MatterLeast::PluginApi::CallsParticipant participant;
+            participant.userId = session.value(QStringLiteral("user_id")).toString();
+            participant.displayName = host_->userDisplayName(snapshot_.accountId,
+                                                             participant.userId);
+            participant.sessionId = session.value(QStringLiteral("session_id")).toString();
+            participant.microphoneMuted =
+                !session.value(QStringLiteral("unmuted")).toBool();
+            if (!participant.userId.isEmpty() && !participant.sessionId.isEmpty()) {
+                participants.append(participant);
+            }
+        }
+        snapshot_.callId = id;
+        snapshot_.participants = std::move(participants);
+        changed();
+        for (const auto& entry : sessions.toArray()) {
+            const QJsonObject session = entry.toObject();
+            const QString sessionId = session.value(QStringLiteral("session_id")).toString();
+            if (!sessionId.isEmpty()) {
+                emit participantCameraChanged(
+                    sessionId, session.value(QStringLiteral("video")).toBool());
+                emit participantHandChanged(
+                    sessionId, session.value(QStringLiteral("raised_hand"))
+                                   .toVariant().toLongLong() > 0);
+                const QString sharing = call.value(QStringLiteral("props"))
+                    .toObject().value(
+                        QStringLiteral("screen_sharing_session_id")).toString();
+                emit participantScreenChanged(sessionId, sessionId == sharing);
+            }
+        }
+        return;
+    }
+
+    if (!isOurChannel) return;
+    const QString sessionId = data.value(QStringLiteral("session_id")).toString();
+    if (sessionId.isEmpty()) return;
+
+    if (name == QLatin1String("custom_com.mattermost.calls_host_mute")) {
+        // A host_mute is addressed to the affected user. Acknowledge with
+        // our ordinary mute action, which broadcasts user_muted.
+        if (sessionId == originalConnectionId_ && engine_) {
+            if (snapshot_.state == CallsState::Connected) {
+                setMicrophoneMuted(true);
+            } else {
+                engine_->setMicrophoneMuted(true);
+                snapshot_.microphoneMuted = true;
+                changed();
+            }
+        }
+        return;
+    }
+
+    const bool videoOnEvent =
+        name == QLatin1String("custom_com.mattermost.calls_user_video_on");
+    const bool videoOffEvent =
+        name == QLatin1String("custom_com.mattermost.calls_user_video_off");
+    if (videoOnEvent || videoOffEvent) {
+        const QString userId = data.value(QStringLiteral("userID")).toString();
+        if (sessionId == originalConnectionId_
+            && userId == host_->localUserId(snapshot_.accountId)) {
+            if (videoOnEvent && cameraEnabled_ && cameraPending_) {
+                // RTCD has processed video_on before the server echoes
+                // the event. Only now allow the first video RTP packet;
+                // racing it against signaling can make SFU OnTrack skip
+                // the stream permanently.
+                cameraPending_ = false;
+                if (engine_) engine_->setCameraPublishing(true);
+            } else if (videoOffEvent) {
+                cameraPending_ = false;
+                if (cameraEnabled_ && engine_) engine_->setCameraEnabled(false);
+            }
+        }
+        for (const auto& participant : snapshot_.participants) {
+            if (participant.sessionId == sessionId
+                && (userId.isEmpty() || participant.userId == userId)) {
+                emit participantCameraChanged(sessionId, videoOnEvent);
+                break;
+            }
+        }
+        return;
+    }
+
+    const bool voiceOn =
+        name == QLatin1String("custom_com.mattermost.calls_user_voice_on");
+    const bool voiceOff =
+        name == QLatin1String("custom_com.mattermost.calls_user_voice_off");
+    const bool handRaised =
+        name == QLatin1String("custom_com.mattermost.calls_user_raise_hand");
+    const bool handLowered =
+        name == QLatin1String("custom_com.mattermost.calls_user_unraise_hand");
+    const bool screenOn =
+        name == QLatin1String("custom_com.mattermost.calls_user_screen_on");
+    const bool screenOff =
+        name == QLatin1String("custom_com.mattermost.calls_user_screen_off");
+    if (voiceOn || voiceOff || handRaised || handLowered || screenOn || screenOff) {
+        const QString userId = data.value(QStringLiteral("userID")).toString();
+        for (const auto& participant : snapshot_.participants) {
+            if (participant.sessionId != sessionId
+                || (!userId.isEmpty() && participant.userId != userId)) {
+                continue;
+            }
+            if (voiceOn || voiceOff) {
+                emit participantSpeakingChanged(sessionId, voiceOn);
+            } else if (handRaised || handLowered) {
+                emit participantHandChanged(sessionId, handRaised);
+            } else {
+                emit participantScreenChanged(sessionId, screenOn);
+            }
+            break;
+        }
+        return;
+    }
+
+    const bool mutedEvent =
+        name == QLatin1String("custom_com.mattermost.calls_user_muted");
+    const bool unmutedEvent =
+        name == QLatin1String("custom_com.mattermost.calls_user_unmuted");
+    if (mutedEvent || unmutedEvent) {
+        // Official Calls events use userID, unlike user_joined (user_id).
+        // Session ID is the stable key, even for multiple devices.
+        const QString userId = data.value(QStringLiteral("userID")).toString();
+        const bool muted = mutedEvent;
+        for (auto& participant : snapshot_.participants) {
+            if (participant.sessionId != sessionId
+                || (!userId.isEmpty() && participant.userId != userId)) {
+                continue;
+            }
+            if (participant.microphoneMuted != muted) {
+                participant.microphoneMuted = muted;
+                changed();
+            }
+            break;
+        }
+        if (sessionId == originalConnectionId_
+            && snapshot_.microphoneMuted != muted && engine_) {
+            snapshot_.microphoneMuted = muted;
+            engine_->setMicrophoneMuted(muted);
+            changed();
+        }
+        return;
+    }
+
+    const QString userId = data.value(QStringLiteral("user_id")).toString();
+    if (userId.isEmpty()) return;
+    if (name == QLatin1String("custom_com.mattermost.calls_user_joined")) {
+        for (const auto& participant : snapshot_.participants) {
+            if (participant.sessionId == sessionId) return;
+        }
+        MatterLeast::PluginApi::CallsParticipant participant;
+        participant.userId = userId;
+        participant.displayName = host_->userDisplayName(snapshot_.accountId, userId);
+        participant.sessionId = sessionId;
+        snapshot_.participants.append(participant);
+        changed();
+    } else if (name == QLatin1String("custom_com.mattermost.calls_user_left")) {
+        for (int i = snapshot_.participants.size() - 1; i >= 0; --i) {
+            if (snapshot_.participants[i].sessionId == sessionId) {
+                snapshot_.participants.removeAt(i);
+                changed();
+            }
+        }
+    }
+}
+
+void CallsSession::onConnectionChanged(const QString& accountId, bool connected)
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (!enabled_ || snapshot_.accountId != accountId
+        || snapshot_.state == CallsState::Idle) return;
+    if (!connected) {
+        // Preserve media/session state until the app's established
+        // WebSocket attempts its normal reconnect.
+        previousConnectionId_ = host_->connectionId(snapshot_.accountId);
+        snapshot_.state = CallsState::Connecting;
+        changed();
+        return;
+    }
+    if (!originalConnectionId_.isEmpty()) {
+        if (!host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix)
+                              + QStringLiteral("reconnect"), {
+                {QStringLiteral("channelID"), snapshot_.channelId},
+                {QStringLiteral("originalConnID"), originalConnectionId_},
+                {QStringLiteral("prevConnID"), previousConnectionId_}
+            })) {
+            fail(QStringLiteral("Failed to resume Mattermost Calls session"));
+        }
+    }
+}
+
+void CallsSession::beginMedia()
+{
+    engine_ = factory_.create(this, iceConfig_, videoAvailable_, {
+        [this](const QJsonObject& description) {
+            if (snapshot_.state == MatterLeast::PluginApi::CallsState::Connecting
+                || snapshot_.state == MatterLeast::PluginApi::CallsState::Connected) {
+                if (!host_->sendSdp(snapshot_.accountId, description)) {
+                    fail(QStringLiteral("Failed to send Calls SDP"));
+                }
+            }
+        },
+        [this](const QJsonObject& candidate) {
+            if (snapshot_.state == MatterLeast::PluginApi::CallsState::Connecting
+                || snapshot_.state == MatterLeast::PluginApi::CallsState::Connected) {
+                host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("ice"),
+                    {{QStringLiteral("data"), QString::fromUtf8(
+                        QJsonDocument(candidate).toJson(QJsonDocument::Compact))}});
+            }
+        },
+        [this](const QString& error) { fail(error); },
+        [this] {
+            if (snapshot_.state == MatterLeast::PluginApi::CallsState::Connecting) {
+                snapshot_.state = MatterLeast::PluginApi::CallsState::Connected;
+                changed();
+                // The server initializes Unmuted=false. Our microphone
+                // starts active, so publish that initial state once media
+                // is actually connected to the SFU.
+                if (!snapshot_.microphoneMuted
+                    && !host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix)
+                                          + QStringLiteral("unmute"), {})) {
+                    fail(QStringLiteral("Failed to publish microphone state"));
+                }
+            }
+        },
+        [this](const QList<CallsMediaDevice>& devices,
+               const QString& selectedMicrophone, const QString& selectedCamera) {
+            emit devicesChanged(devices, selectedMicrophone, selectedCamera);
+        },
+        [this](bool enabled, const QString& error) {
+            if (!error.isEmpty()) {
+                qWarning() << "MatterLeast Calls camera:" << error;
+            }
+            if (enabled) {
+                if (videoStreamId_.isEmpty() || !videoAvailable_
+                    || !host_->sendAction(snapshot_.accountId, 
+                        QLatin1String(CallsPrefix) + QStringLiteral("video_on"),
+                        {{QStringLiteral("data"),
+                          QString::fromUtf8(QJsonDocument(QJsonObject{
+                              {QStringLiteral("videoStreamID"), videoStreamId_}
+                          }).toJson(QJsonDocument::Compact))}})) {
+                    if (engine_) engine_->setCameraEnabled(false);
+                    return;
+                }
+                cameraEnabled_ = true;
+                cameraPending_ = true;
+            } else if (cameraEnabled_) {
+                cameraEnabled_ = false;
+                cameraPending_ = false;
+                host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix)
+                                  + QStringLiteral("video_off"), {});
+            }
+            emit cameraStateChanged(cameraEnabled_);
+            emit participantCameraChanged(originalConnectionId_, cameraEnabled_);
+        },
+        [this](const QString& mid, const QImage& frame) {
+            const QString sessionId = mid == QLatin1String("#local")
+                ? originalConnectionId_ : videoMidToSession_.value(mid);
+            if (!sessionId.isEmpty()) emit participantVideoChanged(sessionId, frame);
+        },
+        [this](const QHash<QString, QString>& mapping) {
+            for (auto it = mapping.cbegin(); it != mapping.cend(); ++it) {
+                videoMidToSession_.insert(it.key(), it.value());
+            }
+        },
+        [this](const QString& id) {
+            videoStreamId_ = id;
+            emit cameraAvailableChanged(
+                videoAvailable_ && !id.isEmpty(),
+                id.isEmpty() ? tr("Camera media could not be initialized")
+                             : videoUnavailableReason_);
+        }});
+    engine_->start();
+    engine_->requestDevices();
+    emit cameraAvailableChanged(false, videoUnavailableReason_);
+}
+
+void CallsSession::fail(const QString& error)
+{
+    snapshot_.state = MatterLeast::PluginApi::CallsState::Failed;
+    snapshot_.errorMessage = error;
+    qWarning() << "MatterLeast Calls:" << error;
+    changed();
+}
+
+void CallsSession::changed()
+{
+    emit snapshotChanged(snapshot_);
+    if (host_) host_->providerChanged();
+}
+
+void CallsSession::setAudioInputDevice(const QString& id)
+{
+    if (engine_) engine_->setAudioInputDevice(id);
+}
+
+void CallsSession::setVideoInputDevice(const QString& id)
+{
+    if (engine_) engine_->setVideoInputDevice(id);
+}
+
+void CallsSession::requestDevices()
+{
+    if (engine_) engine_->requestDevices();
+}
+
+bool CallsSession::setCameraEnabled(bool enabled)
+{
+    if (!engine_ || !videoAvailable_ || videoStreamId_.isEmpty()
+        || snapshot_.state != MatterLeast::PluginApi::CallsState::Connected) {
+        return false;
+    }
+    engine_->setCameraEnabled(enabled);
+    return true;
+}

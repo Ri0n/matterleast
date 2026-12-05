@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'plugins/calls-gstreamer/**'
+      - 'sources/calls/**'
       - 'plugins/api/CallsHostInterface.h'
       - 'sources/backend/CallsMessagePack.*'
       - 'sources/backend/WebSocketConnector.*'

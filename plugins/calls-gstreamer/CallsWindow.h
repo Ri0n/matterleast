@@ -12,7 +12,7 @@
 #include <QTimer>
 
 #include "plugins/api/CallsTypes.h"
-#include "CallsMediaDevice.h"
+#include "sources/calls/CallsMediaDevice.h"
 
 class QCloseEvent;
 class QEvent;
