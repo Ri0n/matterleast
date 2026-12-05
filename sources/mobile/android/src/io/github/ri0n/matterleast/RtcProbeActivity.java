@@ -69,7 +69,8 @@ public final class RtcProbeActivity extends Activity {
                         && url.getPort() == -1 && url.getQuery() == null) {
                     String path = url.getPath();
                     String asset = "/rtc-probe/index.html".equals(path) ? "index.html"
-                            : "/rtc-probe/rtc.js".equals(path) ? "rtc.js" : null;
+                            : "/rtc-probe/rtc.js".equals(path) ? "rtc.js"
+                            : "/rtc-probe/calls-media.js".equals(path) ? "calls-media.js" : null;
                     if (asset != null) {
                         try {
                             return new WebResourceResponse(

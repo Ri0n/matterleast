@@ -150,12 +150,13 @@ def main():
             participants.append(charlie)
             wait_for("Charlie DataChannel",
                      lambda: charlie.marker("dc-ready").exists(), participants)
-            # Both existing tracks trigger separate server offers. Wait for
-            # actual decoded audio on both before sending Charlie's own
-            # publisher offer; RTCD ignores colliding client offers.
-            wait_for("Charlie received both existing tracks before publishing",
-                     lambda: charlie.marker("remote-2").exists(), participants)
-            charlie.signal("publish")
+            # The mixed participant publishes in its initial offer, just
+            # like the default desktop peer. The legacy two-stage desktop
+            # mode must still drain both existing offers before publishing.
+            if not MIXED:
+                wait_for("Charlie received both existing tracks before publishing",
+                         lambda: charlie.marker("remote-2").exists(), participants)
+                charlie.signal("publish")
             wait_for("Charlie local audio negotiation",
                      lambda: charlie.marker("publishing").exists(), participants)
             wait_for("Charlie incoming Opus at RTCD",

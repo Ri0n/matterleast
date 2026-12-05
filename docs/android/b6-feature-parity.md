@@ -158,3 +158,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Calls B6.2: system Android WebView candidate instead of an Android GStreamer SDK; reuse existing RTCD conference scenarios with a WebView late joiner. The isolated local probe has compiled and launched but audio capture remains unverified. No production signaling/provider integration or Android Calls UI yet. See [Calls architecture](../calls-architecture.md).
 
 - Calls B6.2: mixed Android/GStreamer RTCD audio conference passed on d04a8a7; shared account-qualified session and media boundary extracted, desktop module adapted. Android production media adapter, application composition, call UI, video and device acceptance remain open. Native desktop regression CI pending.
+
+- B6.2: shared WebView audio engine is now a bundled JS asset exercised by the existing mixed conference, including initial Opus + SCTP offer. Native bridge, application composition and UI remain open.

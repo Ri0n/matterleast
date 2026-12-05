@@ -1,23 +1,38 @@
+// Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
-// Test-only WebView media adapter. RTCD wire signaling stays in Python.
-window.rtcdPeer = (() => {
-    const pc = new RTCPeerConnection({bundlePolicy: "max-compat", iceServers: []});
+"use strict";
+
+// One audio PeerConnection. Transport credentials and Mattermost signaling
+// are owned by the native Calls session; this object only handles media.
+// The first offer includes both Opus and SCTP, avoiding a second publisher
+// offer racing the SFU's existing-track offers on late join.
+function createCallsPeer(iceServers = [], silentPlayback = false) {
+    const pc = new RTCPeerConnection({bundlePolicy: "max-compat", iceServers});
     const channel = pc.createDataChannel("calls-dc");
     const outgoing = [], pendingIce = [], players = [];
     let stream = null;
+    let closed = false;
+    let muted = false;
     let error = "";
-    pc.onicecandidate = e => { if (e.candidate) outgoing.push(e.candidate.toJSON()); };
+    pc.onicecandidate = e => { if (!closed && e.candidate) outgoing.push(e.candidate.toJSON()); };
     pc.onconnectionstatechange = () => {
         if (pc.connectionState === "failed") error = "WebRTC connection failed";
     };
     pc.ontrack = e => {
+        if (closed) return;
         const player = document.createElement("audio");
         player.autoplay = true;
-        player.muted = true;
+        player.muted = silentPlayback;
         player.srcObject = new MediaStream([e.track]);
         document.body.appendChild(player);
         players.push(player);
-        player.play().catch(e => { error = String(e); });
+        player.play().catch(e => { if (!closed) error = String(e); });
+        e.track.addEventListener("ended", () => {
+            player.srcObject = null;
+            player.remove();
+            const index = players.indexOf(player);
+            if (index >= 0) players.splice(index, 1);
+        }, {once: true});
     };
 
     async function local(description) {
@@ -25,12 +40,18 @@ window.rtcdPeer = (() => {
         return pc.localDescription.toJSON();
     }
     return {
-        offer: async () => local(await pc.createOffer()),
-        publish: async () => {
-            stream = await navigator.mediaDevices.getUserMedia({
+        start: async () => {
+            if (stream || closed) throw new Error("Media peer already started or closed");
+            const captured = await navigator.mediaDevices.getUserMedia({
                 audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}
             });
+            if (closed) {
+                captured.getTracks().forEach(track => track.stop());
+                throw new Error("Media peer closed");
+            }
+            stream = captured;
             const track = stream.getAudioTracks()[0];
+            track.enabled = !muted;
             const transceiver = pc.addTransceiver(track, {streams: [stream]});
             const opus = RTCRtpSender.getCapabilities("audio").codecs
                 .filter(codec => codec.mimeType.toLowerCase() === "audio/opus");
@@ -48,6 +69,10 @@ window.rtcdPeer = (() => {
             if (pc.remoteDescription) await pc.addIceCandidate(candidate);
             else pendingIce.push(candidate);
         },
+        setMuted: value => {
+            muted = value;
+            if (stream) stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
+        },
         state: async () => {
             const stats = await pc.getStats();
             const tracks = [];
@@ -63,6 +88,7 @@ window.rtcdPeer = (() => {
                 candidates: outgoing.splice(0), tracks: [...new Set(tracks)], error};
         },
         close: () => {
+            closed = true;
             const tracks = stream ? stream.getTracks() : [];
             tracks.forEach(track => track.stop());
             for (const player of players) {
@@ -70,10 +96,10 @@ window.rtcdPeer = (() => {
                 player.srcObject = null;
                 player.remove();
             }
+            players.length = 0;
             pc.close();
-            window.__rtcdDone = tracks.every(track => track.readyState === "ended")
+            return tracks.every(track => track.readyState === "ended")
                 && pc.signalingState === "closed";
-            return window.__rtcdDone;
         }
     };
-})();
+}

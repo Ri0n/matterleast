@@ -2,7 +2,6 @@
 """Android late-join participant for the existing RTCD conference test."""
 import json
 import os
-from pathlib import Path
 import sys
 import time
 import urllib.request
@@ -19,7 +18,6 @@ class WebViewPeer(RTCDSignaling):
         self.next_id = 0
         self.marked = set()
         self.offering = False
-        self.publishing = False
         self.published = False
         self.server_offers = []
         self.server_answers = 0
@@ -73,7 +71,7 @@ class WebViewPeer(RTCDSignaling):
             elif data["type"] == "answer":
                 self.invoke("description", data)
                 self.offering = False
-                if self.publishing:
+                if not self.published:
                     self.published = True
                     self.mark("publishing")
             else:
@@ -88,10 +86,13 @@ class WebViewPeer(RTCDSignaling):
                         "https://appassets.androidplatform.net/rtc-probe/index.html")
             self.cdp = websocket.create_connection(page["webSocketDebuggerUrl"],
                                                    timeout=15, suppress_origin=True)
-            self.evaluate(Path(__file__).with_name("rtcd_webview_peer.js").read_text())
+            self.evaluate("window.rtcdPeer = createCallsPeer([], true); true")
+            # Capture and prepare the initial offer before joining RTCD:
+            # permission dialogs must not consume its join SDP deadline.
+            offer = self.invoke("start")
             self.connect_rtcd()
             self.ws.settimeout(0.1)
-            self.description(self.invoke("offer"))
+            self.description(offer)
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
                 try:
@@ -112,17 +113,11 @@ class WebViewPeer(RTCDSignaling):
                     self.send_rtc(1, candidate)
                 if state["dc"] == "open":
                     self.mark("dc-ready")
-                    if (self.requested("publish") and not self.publishing
-                            and not self.offering and not self.server_offers
-                            and state["state"] == "stable"):
-                        self.publishing = True
-                        self.log("publishing microphone after incoming-track negotiation")
-                        self.description(self.invoke("publish"))
                 for count in range(1, len(state["tracks"]) + 1):
                     self.mark("remote-%d" % count)
                 if (self.requested("finish") and self.published and self.server_answers
                         and state["dc"] == "open" and len(state["tracks"]) >= 2):
-                    if not self.invoke("close"):
+                    if not self.evaluate("window.__rtcdDone = rtcdPeer.close()"):
                         raise RuntimeError("WebView capture/peer cleanup failed")
                     self.log("PASS conference %s: 2 independent remote Opus tracks" % PARTICIPANT)
                     return 0
