@@ -111,7 +111,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     ringing_[source].insert(call.id, generation);
     if (!wasRinging) emit ringingChanged(true);
     QPointer<Backend> guard(source);
-    QTimer::singleShot(30000, this, [this, guard, id = call.id, generation] {
+    QTimer::singleShot(RingingDurationMs, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
     });
     emit notificationRequested(tr("Incoming audio call"), callerName,
