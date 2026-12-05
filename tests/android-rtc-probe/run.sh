@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 set -euo pipefail
-trap 'adb logcat -d > build-rtc/logcat.log || true' EXIT
+diagnostics() {
+    adb logcat -d > build-rtc/logcat.log || true
+    adb shell dumpsys media.audio_flinger > build-rtc/audio.log || true
+    grep -Ei 'MatterLeastRtcProbe|AudioRecord|AudioFlinger|AudioTrack|AudioPolicy|NotReadableError|chromium.*(audio|error)' build-rtc/logcat.log | tail -n 80 || true
+}
+trap diagnostics EXIT
 adb shell dumpsys webviewupdate | tee build-rtc/webview.log
 adb install -g build-rtc/probe.apk
 adb logcat -c

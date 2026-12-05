@@ -49,14 +49,26 @@ jobs:
             -alias test -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Temporary CI test'
           "$tools/apksigner" sign --ks build-rtc/test.p12 --ks-pass pass:android \
             --out build-rtc/probe.apk build-rtc/aligned.apk
+      - name: Provide virtual audio devices for emulator capture
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=rtc_test_audio
+          pactl set-default-sink rtc_test_audio
+          pactl set-default-source rtc_test_audio.monitor
+          pactl info
+          pactl list short sources
       - name: Run on an Android emulator
+        env:
+          QEMU_AUDIO_DRV: pa
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated -allow-host-audio
           disable-animations: true
           script: bash tests/android-rtc-probe/run.sh
       - uses: actions/upload-artifact@v4
