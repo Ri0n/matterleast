@@ -8,7 +8,11 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.Person;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.UriPermission;
 import android.content.Intent;
@@ -27,6 +31,7 @@ import org.qtproject.qt.android.bindings.QtActivity;
 
 public class MatterLeastActivity extends QtActivity {
     private static final String CHANNEL = "messages";
+    private static final String CALL_CHANNEL = "incoming_calls";
     private static final String ACTION_OPEN = "io.github.ri0n.matterleast.OPEN_NOTIFICATION";
     private static final int NOTIFICATION_ID = 1;
     private static native void nativeOpened(String token);
@@ -45,11 +50,52 @@ public class MatterLeastActivity extends QtActivity {
                 CHANNEL, "Messages", NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         notifications.createNotificationChannel(channel);
+        NotificationChannel calls = new NotificationChannel(CALL_CHANNEL, "Incoming calls",
+                NotificationManager.IMPORTANCE_HIGH);
+        calls.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+        notifications.createNotificationChannel(calls);
         // A new Qt process cannot authenticate an old in-memory target.
         notifications.cancelAll();
     }
 
-    public static boolean postNotification(Context context, String token, String title, String body) {
+    // A decline is a private broadcast, not a notification-to-Activity trampoline.
+    // Without the live Qt process the token has no authority.
+    public static final class DeclineReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!ACTION_OPEN.equals(intent.getAction()) || intent.getData() == null)
+                return;
+            String token = intent.getData().getSchemeSpecificPart();
+            if (token == null || !token.matches("[0-9a-fA-F-]{36}:decline"))
+                return;
+            cancelNotification(context, token.substring(0, 36));
+            try {
+                nativeOpened(token);
+            } catch (UnsatisfiedLinkError notReady) {
+                // Process-local token from a previous runtime; no server action.
+            }
+        }
+    }
+
+    private static PendingIntent notificationIntent(Context context, String token, String action) {
+        if ("decline".equals(action)) {
+            Intent reject = new Intent(context, DeclineReceiver.class)
+                    .setAction(ACTION_OPEN)
+                    .setData(Uri.parse("matterleast-notification:" + token + ":decline"));
+            return PendingIntent.getBroadcast(context, 0, reject,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        }
+        Intent open = new Intent(context, MatterLeastActivity.class)
+                .setAction(ACTION_OPEN)
+                .setData(Uri.parse("matterleast-notification:" + token + (action.isEmpty() ? "" : ":" + action)))
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+    }
+
+    public static boolean postNotification(Context context, String token, String title, String body, boolean call) {
         if (context == null)
             return false;
         NotificationManager notifications = manager(context);
@@ -59,26 +105,35 @@ public class MatterLeastActivity extends QtActivity {
                 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                    != PackageManager.PERMISSION_GRANTED)
             return false;
-        NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
+        String channelId = call ? CALL_CHANNEL : CHANNEL;
+        NotificationChannel channel = notifications.getNotificationChannel(channelId);
         if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE)
             return false;
 
-        Intent open = new Intent(context, MatterLeastActivity.class)
-                .setAction(ACTION_OPEN)
-                .setData(Uri.parse("matterleast-notification:" + token))
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent tap = PendingIntent.getActivity(context, 0, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
-        Notification notification = new Notification.Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+        PendingIntent tap = notificationIntent(context, token, "");
+        Notification.Builder builder = new Notification.Builder(context, channelId)
+                .setSmallIcon(call ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
                 .setContentText(body)
-                .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE)
                 .setContentIntent(tap)
-                .setAutoCancel(true)
-                .build();
+                .setAutoCancel(true);
+        if (call) {
+            PendingIntent decline = notificationIntent(context, token, "decline");
+            PendingIntent accept = notificationIntent(context, token, "accept");
+            builder.setTimeoutAfter(30000);
+            if (Build.VERSION.SDK_INT >= 31) {
+                Person caller = new Person.Builder().setName(body.isEmpty() ? title : body).build();
+                builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, accept));
+            } else {
+                builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
+                builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
+            }
+        } else {
+            builder.setStyle(new Notification.BigTextStyle().bigText(body));
+        }
+        Notification notification = builder.build();
         try {
             notifications.notify(token, NOTIFICATION_ID, notification);
             return true;
@@ -266,7 +321,7 @@ public class MatterLeastActivity extends QtActivity {
         String token = intent.getData().getSchemeSpecificPart();
         // No persisted navigation authority. A fresh process or unknown token
         // merely opens the app; it cannot open a server conversation.
-        if (token != null && token.length() == 36) {
+        if (token != null && token.matches("[0-9a-fA-F-]{36}(:accept)?")) {
             try {
                 nativeOpened(token);
             } catch (UnsatisfiedLinkError notReady) {

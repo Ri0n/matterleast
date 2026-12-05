@@ -11,6 +11,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QUuid>
+#include <QTimer>
 #include <jni.h>
 #include <utility>
 
@@ -79,26 +80,32 @@ AndroidNotifications::~AndroidNotifications()
 void AndroidNotifications::deliver(const QString& title, const QString& body,
                                    const NotificationTarget& target)
 {
-    if (!target.isValid() || !target.callId.isEmpty())
+    if (!target.isValid())
         return;
     // WebSocket replay must not create another notification for the same post.
     for (const auto& existing : std::as_const(targets_)) {
         if (existing.accountSession == target.accountSession
-            && existing.postId == target.postId)
+            && existing.postId == target.postId && existing.callId == target.callId)
             return;
     }
     const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
     const bool posted = QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Z",
         QNativeInterface::QAndroidApplication::context().object(),
         QJniObject::fromString(token).object<jstring>(),
         QJniObject::fromString(title.left(240)).object<jstring>(),
-        QJniObject::fromString(text.left(400)).object<jstring>());
+        QJniObject::fromString(text.left(400)).object<jstring>(),
+        jboolean(!target.callId.isEmpty()));
     if (!posted)
         return;
     targets_.insert(token, target);
     order_.append(token);
+    if (!target.callId.isEmpty()) {
+        QTimer::singleShot(30000, this, [this, token] {
+            if (targets_.contains(token)) remove(token);
+        });
+    }
     // Bound both the process-local navigation capabilities and OS entries.
     while (order_.size() > 32)
         remove(order_.front());
@@ -109,8 +116,10 @@ void AndroidNotifications::remove(const QString& token)
     const auto key = token; // May reference order_.front().
     targets_.remove(key);
     order_.removeAll(key);
-    if (pendingOpen_ == key)
+    if (pendingOpen_ == key) {
         pendingOpen_.clear();
+        pendingAction_.clear();
+    }
     cancelNotification(key);
 }
 
@@ -124,11 +133,33 @@ void AndroidNotifications::clearSession(const QObject& session)
     }
 }
 
-void AndroidNotifications::opened(const QString& token)
+void AndroidNotifications::clearCall(const QObject& session, const QString& callId)
 {
-    if (!targets_.contains(token))
+    const auto tokens = order_;
+    for (const auto& token : tokens) {
+        const auto target = targets_.value(token);
+        if (target.accountSession.data() == &session && target.callId == callId)
+            remove(token);
+    }
+}
+
+void AndroidNotifications::opened(const QString& value)
+{
+    const auto token = value.section(QLatin1Char(':'), 0, 0);
+    const auto action = value.section(QLatin1Char(':'), 1);
+    const auto target = targets_.value(token);
+    if (!target.isValid() || (!action.isEmpty()
+        && (target.callId.isEmpty() || (action != QLatin1String("accept")
+                                       && action != QLatin1String("decline")))))
         return;
+    if (action == QLatin1String("decline")) {
+        // Rejecting a call needs neither a visible Activity nor microphone permission.
+        remove(token);
+        emit callActionRequested(target, action);
+        return;
+    }
     pendingOpen_ = token;
+    pendingAction_ = action;
     // Do not navigate until Qt has resumed; reject stale/forged tokens.
     QMetaObject::invokeMethod(this, [this] { consumeOpen(); }, Qt::QueuedConnection);
 }
@@ -139,8 +170,11 @@ void AndroidNotifications::consumeOpen()
         return;
     const auto token = pendingOpen_;
     const auto target = targets_.value(token);
+    const auto action = pendingAction_;
     remove(token);
-    controller_.openNotificationTarget(target);
+    if (!target.isValid()) return;
+    if (!target.callId.isEmpty()) emit callActionRequested(target, action);
+    else controller_.openNotificationTarget(target);
 }
 
 void AndroidNotifications::requestPermission()

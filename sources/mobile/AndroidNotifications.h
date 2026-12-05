@@ -12,7 +12,7 @@ namespace Mattermost {
 
 class MobileController;
 
-// Process-local OS delivery only. Tokens never contain server identifiers,
+// Process-local OS delivery and bounded call actions. Tokens never contain server identifiers,
 // and cannot survive replacement of the originating authenticated session.
 class AndroidNotifications final : public QObject
 {
@@ -22,8 +22,12 @@ public:
     ~AndroidNotifications() override;
     void deliver(const QString& title, const QString& body, const NotificationTarget& target);
     void clearSession(const QObject& session);
+    void clearCall(const QObject& session, const QString& callId);
     Q_INVOKABLE void requestPermission();
     void opened(const QString& token);
+
+signals:
+    void callActionRequested(const NotificationTarget& target, const QString& action);
 
 private:
     void remove(const QString& token);
@@ -32,6 +36,7 @@ private:
     QMap<QString, NotificationTarget> targets_;
     QList<QString> order_;
     QString pendingOpen_;
+    QString pendingAction_;
 };
 
 } // namespace Mattermost
