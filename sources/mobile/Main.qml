@@ -704,7 +704,7 @@ ApplicationWindow {
         anchors.top: mobileHeader.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: !!window.mobileCalls && (window.mobileCalls.active || window.mobileCalls.pending)
+        visible: !!window.mobileCalls && (window.mobileCalls.incoming || window.mobileCalls.active || window.mobileCalls.pending)
         height: visible ? 42 : 0
         color: MobileTheme.headerBackground
         RowLayout {
@@ -713,7 +713,9 @@ ApplicationWindow {
             anchors.rightMargin: 8
             Label {
                 Layout.fillWidth: true
-                text: window.mobileCalls ? qsTr("Call · %1").arg(window.mobileCalls.title) : ""
+                text: !window.mobileCalls ? "" : window.mobileCalls.incoming
+                    ? qsTr("Incoming call · %1").arg(window.mobileCalls.title)
+                    : qsTr("Call · %1").arg(window.mobileCalls.title)
                 elide: Text.ElideRight
                 color: "#75d6a4"
                 TapHandler { onTapped: callPopup.open() }
