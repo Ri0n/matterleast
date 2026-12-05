@@ -2516,23 +2516,30 @@ bool MobileController::send(const QString& message, const QString& context)
     for (const auto& path : entry.attachmentPaths)
         attachments.append(PendingAttachment{{}, path, {}});
     auto& outbox = _account->outbox();
+    const QPointer<MobileController> guard(this);
     const auto submitted = _draftSession.submit(outbox, *_channel, entry, attachments,
         outbox.newPendingPostId(), _composerPriority.metadata());
+    if (!guard || context != composerContext())
+        return submitted.accepted();
     if (!submitted.accepted()) {
         setStatus(submitted.error);
         return false;
     }
-    if (context != composerContext())
-        return true;
     resetComposerPriority();
+    if (!guard || context != composerContext())
+        return true;
     if (entry.isRecovered()) {
         finishRecoveredDraft(context);
     } else {
         refreshComposerQuote();
-        emit draftChanged();
+        if (guard && context == composerContext())
+            emit draftChanged();
     }
-    _timeline.jumpToEnd();
-    setStatus({});
+    if (guard && context == composerContext()) {
+        _timeline.jumpToEnd();
+        if (guard && context == composerContext())
+            setStatus({});
+    }
     return true;
 }
 

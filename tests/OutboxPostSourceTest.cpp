@@ -275,6 +275,23 @@ private slots:
         disconnect(observer);
         QCOMPARE(session.snapshot().message, QStringLiteral("arrived during handoff"));
         QVERIFY(outbox.cancel(laterId));
+
+        // A direct observer can close the composer while the accepted post
+        // is being published. Its rollback guard must not touch freed memory.
+        auto closing = std::make_unique<ComposerDraftSession>();
+        closing->bind(drafts, channel.id, {});
+        const auto closingId = outbox.newPendingPostId();
+        const auto closeObserver = connect(&outbox, &PendingPostService::postAdded, &drafts,
+            [&](const QString&, const QString&, const QString& added) {
+                if (added == closingId)
+                    closing.reset();
+            });
+        QVERIFY(closing->submit(outbox, channel, closing->snapshot(), {}, closingId).accepted());
+        disconnect(closeObserver);
+        QVERIFY(!closing);
+        QVERIFY(outbox.pendingPost(closingId));
+        QCOMPARE(session.snapshot().message, QStringLiteral("arrived during handoff"));
+        QVERIFY(outbox.cancel(closingId));
         session.discard();
         drafts.removeDraft(channel.id, QStringLiteral("thread"));
     }
