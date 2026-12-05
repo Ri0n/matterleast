@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Three independent webrtcbin participants in one RTCD audio conference.
+"""Three independent WebRTC participants in one RTCD audio conference.
 
 Alice and Bob first establish a working two-party call. Charlie joins later,
 while both are sending and receiving Opus. After RTCD renegotiates, every
@@ -41,6 +41,7 @@ class Participant:
             "RTCD_CLIENT_ID": CLIENT_ID,
             "RTCD_PARTICIPANT": name,
             "RTCD_STATE_DIR": str(state_dir),
+            "RTCD_SESSION_SUFFIX": "-mixed" if MIXED else "",
         })
         script = ("rtcd_webview_poc.py" if MIXED and name == "charlie"
                   else "rtcd_webrtcbin_poc.py")
@@ -102,7 +103,7 @@ def sfu_has_track(name):
         text=True,
         check=True,
     )
-    session_id = "sessionID=matterleast-poc-session-" + name
+    session_id = "sessionID=matterleast-poc-session" + ("-mixed" if MIXED else "") + "-" + name
     return any(
         "new track received" in line and session_id in line
         for line in result.stdout.splitlines()

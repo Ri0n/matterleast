@@ -60,21 +60,6 @@ public final class RtcProbeTest extends Instrumentation {
         throw new AssertionError("Timed out waiting for " + prefix + ": " + status);
     }
 
-    private void checkCall(WebView web, String button, Bundle report) throws Exception {
-        evaluate(web, "document.getElementById('" + button + "').click()");
-        report.putString(button, waitStatus(web, "PASS:"));
-        report.putString(button + "_stats",
-                evaluate(web, "document.getElementById('stats').textContent"));
-        String stopped = evaluate(web,
-                "(() => {const s=current; const tracks=s.stream.getTracks();"
-                + "document.getElementById('stop').click();"
-                + "return current===null && tracks.every(t=>t.readyState==='ended')"
-                + " && s.a.signalingState==='closed' && s.b.signalingState==='closed';})()");
-        if (!"true".equals(stopped))
-            throw new AssertionError("Media resources still active after Stop");
-        report.putString(button + "_cleanup", "PASS");
-    }
-
     @Override
     public void onStart() {
         Bundle report = new Bundle();
@@ -90,9 +75,16 @@ public final class RtcProbeTest extends Instrumentation {
             WebView web = view.get();
             if (web == null)
                 throw new AssertionError("No system WebView");
+            // DevTools is available only in this test APK, never the app.
+            runOnMainSync(() -> WebView.setWebContentsDebuggingEnabled(true));
             waitStatus(web, "Ready:");
-            checkCall(web, "audio", report);
-            checkCall(web, "video", report);
+            android.util.Log.i("MatterLeastRtcProbe", "RTC_WEBVIEW_READY");
+            long deadline = SystemClock.elapsedRealtime() + 240000;
+            while (!"true".equals(evaluate(web, "window.__rtcdDone === true"))) {
+                if (SystemClock.elapsedRealtime() >= deadline)
+                    throw new AssertionError("Conference or capture cleanup timeout");
+                SystemClock.sleep(500);
+            }
             report.putString("result", "RTC_PROBE_PASS");
             result = Activity.RESULT_OK;
         } catch (Exception | AssertionError error) {

@@ -13,11 +13,12 @@ import websocket
 
 RTCD_URL = os.environ.get("RTCD_URL", "http://127.0.0.1:8045")
 CLIENT_ID = os.environ.get("RTCD_CLIENT_ID", "matterleast-ci-poc")
-CALL_ID = "matterleast-poc-call"
+SESSION_SUFFIX = os.environ.get("RTCD_SESSION_SUFFIX", "")
+CALL_ID = "matterleast-poc-call" + SESSION_SUFFIX
 PARTICIPANT = os.environ.get("RTCD_PARTICIPANT", "")
 CONFERENCE = bool(PARTICIPANT)
 STATE_DIR = Path(os.environ["RTCD_STATE_DIR"]) if CONFERENCE else None
-SESSION_ID = "matterleast-poc-session" + ("-" + PARTICIPANT if CONFERENCE else "")
+SESSION_ID = "matterleast-poc-session" + SESSION_SUFFIX + ("-" + PARTICIPANT if CONFERENCE else "")
 USER_ID = "matterleast-poc-user" + ("-" + PARTICIPANT if CONFERENCE else "")
 
 
