@@ -12,6 +12,7 @@ import android.app.Person;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.UriPermission;
 import android.content.Intent;
@@ -59,7 +60,33 @@ public class MatterLeastActivity extends QtActivity {
         notifications.cancelAll();
     }
 
+    // A decline is a private broadcast, not a notification-to-Activity trampoline.
+    // Without the live Qt process the token has no authority.
+    public static final class DeclineReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!ACTION_OPEN.equals(intent.getAction()) || intent.getData() == null)
+                return;
+            String token = intent.getData().getSchemeSpecificPart();
+            if (token == null || !token.matches("[0-9a-fA-F-]{36}:decline"))
+                return;
+            cancelNotification(context, token.substring(0, 36));
+            try {
+                nativeOpened(token);
+            } catch (UnsatisfiedLinkError notReady) {
+                // Process-local token from a previous runtime; no server action.
+            }
+        }
+    }
+
     private static PendingIntent notificationIntent(Context context, String token, String action) {
+        if ("decline".equals(action)) {
+            Intent reject = new Intent(context, DeclineReceiver.class)
+                    .setAction(ACTION_OPEN)
+                    .setData(Uri.parse("matterleast-notification:" + token + ":decline"));
+            return PendingIntent.getBroadcast(context, 0, reject,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        }
         Intent open = new Intent(context, MatterLeastActivity.class)
                 .setAction(ACTION_OPEN)
                 .setData(Uri.parse("matterleast-notification:" + token + (action.isEmpty() ? "" : ":" + action)))
@@ -294,7 +321,7 @@ public class MatterLeastActivity extends QtActivity {
         String token = intent.getData().getSchemeSpecificPart();
         // No persisted navigation authority. A fresh process or unknown token
         // merely opens the app; it cannot open a server conversation.
-        if (token != null && token.matches("[0-9a-fA-F-]{36}(:accept|:decline)?")) {
+        if (token != null && token.matches("[0-9a-fA-F-]{36}(:accept)?")) {
             try {
                 nativeOpened(token);
             } catch (UnsatisfiedLinkError notReady) {
