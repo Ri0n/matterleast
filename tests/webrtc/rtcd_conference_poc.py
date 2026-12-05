@@ -150,6 +150,11 @@ def main():
             participants.append(charlie)
             wait_for("Charlie DataChannel",
                      lambda: charlie.marker("dc-ready").exists(), participants)
+            # Both existing tracks trigger separate server offers. Wait for
+            # actual decoded audio on both before sending Charlie's own
+            # publisher offer; RTCD ignores colliding client offers.
+            wait_for("Charlie received both existing tracks before publishing",
+                     lambda: charlie.marker("remote-2").exists(), participants)
             charlie.signal("publish")
             wait_for("Charlie local audio negotiation",
                      lambda: charlie.marker("publishing").exists(), participants)

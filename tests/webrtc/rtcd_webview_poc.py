@@ -51,6 +51,7 @@ class WebViewPeer(RTCDSignaling):
                              ",".join(json.dumps(arg) for arg in arguments) + ")")
 
     def description(self, description):
+        self.log("sending SDP " + description["type"])
         self.send_rtc(2, description)
         self.offering = description["type"] == "offer"
 
@@ -115,6 +116,7 @@ class WebViewPeer(RTCDSignaling):
                             and not self.offering and not self.server_offers
                             and state["state"] == "stable"):
                         self.publishing = True
+                        self.log("publishing microphone after incoming-track negotiation")
                         self.description(self.invoke("publish"))
                 for count in range(1, len(state["tracks"]) + 1):
                     self.mark("remote-%d" % count)
