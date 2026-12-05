@@ -511,6 +511,9 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("reactionAvailable"), !post->isDeleted && !post->hidden},
             {QStringLiteral("structured"), post->isDeleted || post->hidden || post->poll ? QVariantList{}
                 : structuredPostCards(post->props.toObject())},
+            {QStringLiteral("call"), !post->isDeleted && !post->hidden && post->type == QLatin1String("custom_calls")
+                ? QVariantMap{{QStringLiteral("ended"), post->props.toObject().value(QStringLiteral("end_at")).toVariant().toLongLong() > 0}}
+                : QVariantMap{}},
             {QStringLiteral("poll"), !post->isDeleted && !post->hidden && post->poll
                 ? pollCard(*post->poll) : QVariantMap{}},
             {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
