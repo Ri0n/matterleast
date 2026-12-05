@@ -242,7 +242,9 @@ ApplicationWindow {
     }
     CallPopup {
         id: callPopup
-        parent: Overlay.overlay
+        // Use the ApplicationWindow content rectangle, not the full-screen
+        // overlay: the call controls must stay inside Android's safe area.
+        parent: window.contentItem
         calls: window.mobileCalls
         controller: window.controller
     }
