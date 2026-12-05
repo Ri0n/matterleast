@@ -4,6 +4,7 @@
 #include <QJsonObject>
 
 #include "backend/types/BackendPoll.h"
+#include "chat-area/outgoing-post/PollDraftPolicy.h"
 
 using namespace Mattermost;
 
@@ -12,10 +13,32 @@ class BackendPollTest : public QObject
     Q_OBJECT
 
 private slots:
+    void sharedPollDraftValidation();
     void metadataUsesFullOptionIndices();
     void metadataUsesCurrentAdminPermissionKey();
     void definitionRefreshPreservesMetadata();
 };
+
+void BackendPollTest::sharedPollDraftValidation()
+{
+    BackendNewPollData poll;
+    poll.options = normalizedPollOptions({"  one  ", "", "two", " "});
+    QCOMPARE(poll.options.size(), 2);
+    QCOMPARE(poll.options.first(), QStringLiteral("one"));
+    QVERIFY(!pollDraftError(poll).isEmpty());
+    poll.question = QStringLiteral("Question");
+    poll.maxVotes = 0;
+    QVERIFY(pollDraftError(poll).isEmpty());
+    poll.maxVotes = 2;
+    QVERIFY(pollDraftError(poll).isEmpty());
+    poll.maxVotes = 3;
+    QVERIFY(!pollDraftError(poll).isEmpty());
+    poll.maxVotes = -1;
+    QVERIFY(!pollDraftError(poll).isEmpty());
+    poll.maxVotes = 1;
+    poll.options.append(QStringLiteral(" one "));
+    QVERIFY(!pollDraftError(poll).isEmpty());
+}
 
 void BackendPollTest::metadataUsesFullOptionIndices()
 {

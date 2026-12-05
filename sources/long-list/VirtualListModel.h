@@ -18,6 +18,7 @@ class VirtualListModel : public QAbstractListModel
     Q_PROPERTY(qreal extent READ extent NOTIFY extentChanged)
     Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY offsetRequested)
     Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
+    Q_PROPERTY(bool thumbDragging READ thumbDragging NOTIFY edgeChanged)
 public:
     explicit VirtualListModel(QObject* parent = nullptr);
     enum Roles { KeyRole = Qt::UserRole + 1, TopRole, PayloadRole, RevisionRole };
@@ -27,6 +28,10 @@ public:
     qreal extent() const { return qreal(_geometry.totalHeight()); }
     qreal viewportOffset() const { return qreal(_offset); }
     bool atTail() const { return _tail; }
+    bool thumbDragging() const { return _thumbDragging; }
+    Q_INVOKABLE void beginThumbDrag();
+    Q_INVOKABLE void endThumbDrag(qreal offset);
+    Q_INVOKABLE void cancelSeek();
     Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
     // Trusted synchronous entry for native adapters/tests. Quick delegates
     // use the revision-fenced batched entry below.
@@ -49,6 +54,7 @@ protected:
     };
     static constexpr int EstimatedHeight = 82;
     static constexpr int DelegateBudget = 96;
+    static constexpr int SeekSeedCount = 20;
     virtual int logicalCount() const = 0;
     virtual int logicalIndex(const QString& key) const = 0;
     virtual void refresh() = 0;
@@ -56,7 +62,12 @@ protected:
     void scheduleRefresh();
     void reconcile(const QVector<Row>& next);
     void publishGeometry(const LongListCore::ViewAnchor& anchor);
-    void resetGeometry();
+    void resetGeometry(bool preserveSeek = false);
+    bool restoreSeekAnchor();
+    bool resolveSeekTarget(int index, quint64 generation);
+    bool seekTargetMeasured() const;
+    virtual void demandCoordinatesChanged() {}
+    virtual void seekStarted() {}
     void remapGeometry();
     void insertGeometry(int first, int count);
     void removeGeometry(int first, int count);
@@ -73,6 +84,7 @@ protected:
     int _height = 0;
     int _width = 0;
     bool _tail = true;
+    bool _thumbDragging = false;
     QHash<QString, int> _residentMeasurements;
 
 private:

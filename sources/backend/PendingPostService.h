@@ -124,6 +124,9 @@ public:
                              const QString& failureText,
                              int uploadPercent = -1);
 
+    // A view-bound draft session must not submit through another account.
+    bool ownsDrafts(const DraftService& drafts) const { return &drafts_ == &drafts; }
+
     // Generate the existing Mattermost user:milliseconds token centrally.
     QString newPendingPostId();
 

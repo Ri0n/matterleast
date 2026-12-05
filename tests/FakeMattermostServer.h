@@ -38,7 +38,23 @@ public:
                         || socket->property("replied").toBool())
                         return;
                     const QByteArray requestLine = incoming.left(incoming.indexOf("\r\n"));
-                    if (requestLine.startsWith("POST /api/v4/posts ")) {
+                    const bool categoryOrderWrite = categoryFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/channels/categories/order ");
+                    const bool categoryWrite = categoryFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/channels/categories/") && !categoryOrderWrite;
+                    const bool directPreferenceWrite = directVisibilityFixture
+                        && requestLine.startsWith("PUT /api/v4/users/")
+                        && requestLine.contains("/preferences ");
+                    const bool groupMutation = groupMutationFixture
+                        && (requestLine.startsWith("PUT /api/v4/groups/group/patch ")
+                            || requestLine.startsWith("POST /api/v4/groups/group/members ")
+                            || requestLine.startsWith("DELETE /api/v4/groups/group/members "));
+                    const bool dialogSubmit = dialogSubmitFixture
+                        && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
+                    if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -62,7 +78,61 @@ public:
                     const bool cacheableAvatar = !avatarCacheUserId.isEmpty()
                         && requestLine.startsWith("GET /api/v4/users/"
                             + avatarCacheUserId + "/image?_=1 ");
-                    if (requestLine.startsWith("POST /api/v4/users/logout ")) {
+                    const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
+                        && categoryOrderRequests == 0;
+                    if (dialogSubmit) {
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        dialogSubmissions.append(payload.object());
+                        body = rejectDialogSubmit
+                            ? QByteArrayLiteral(R"({"errors":{"message":"Invalid value"}})")
+                            : QByteArrayLiteral("{}");
+                    } else if (groupMutation) {
+                        groupMutationRequests.append(requestLine.split(' ').first());
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        groupMutationPayloads.append(payload.object());
+                        if (!payload.isObject() || (rejectGroupRemoval && requestLine.startsWith("DELETE "))) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"group mutation rejected"})");
+                        } else {
+                            body = requestLine.startsWith("PUT ")
+                                ? QByteArrayLiteral(R"({"id":"group","name":"group","source":"custom"})")
+                                : QByteArrayLiteral("[]");
+                        }
+                    } else if (categoryOrderWrite) {
+                        ++categoryOrderRequests;
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        if (holdRejectedOrder || rejectCategoryOrder || !payload.isArray()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"category order rejected"})");
+                        } else {
+                            categoryState.insert("order", payload.array());
+                            body = payload.toJson(QJsonDocument::Compact);
+                        }
+                    } else if (categoryWrite) {
+                        ++categoryWriteRequests;
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
+                        if (rejectCategoryWrite || !payload.isObject()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"category rejected"})");
+                        } else {
+                            auto categories = categoryState.value("categories").toArray();
+                            for (int i = 0; i < categories.size(); ++i) {
+                                if (categories.at(i).toObject().value("id") == payload.object().value("id"))
+                                    categories.replace(i, payload.object());
+                            }
+                            categoryState.insert("categories", categories);
+                            body = payload.toJson(QJsonDocument::Compact);
+                        }
+                    } else if (categoryFixture && requestLine.startsWith("GET /api/v4/users/")
+                               && requestLine.contains("/channels/categories ")) {
+                        ++categoryReads;
+                        body = QJsonDocument(categoryState).toJson(QJsonDocument::Compact);
+                    } else if (postActionFixture && requestLine.startsWith("POST /api/v4/posts/")
+                               && requestLine.contains("/actions/")) {
+                        ++postActionRequests;
+                        status = postActionStatus;
+                        body = QJsonDocument(postActionResponse).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/users/logout ")) {
                         ++logoutRequests;
                         body = QByteArrayLiteral("{}");
                     } else if (requestLine.startsWith("GET /api/v4/users/me ")) {
@@ -195,6 +265,28 @@ public:
                         }}).toJson(QJsonDocument::Compact);
                         if (!secondPage)
                             ++pageZeroResponses;
+                    } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/groups?q=")) {
+                        body = QJsonDocument(groupDirectoryRows).toJson(QJsonDocument::Compact);
+                    } else if (groupMemberFixture && requestLine.startsWith("GET /api/v4/users?in_group=")) {
+                        const int page = requestLine.mid(requestLine.indexOf("&page=") + 6).split('&').first().toInt();
+                        groupMemberPages.append(page);
+                        if (page == rejectedGroupMemberPage) {
+                            status = QByteArrayLiteral("503 Service Unavailable");
+                            body = QByteArrayLiteral("{}");
+                        } else {
+                            body = QJsonDocument(groupMemberRows.value(repeatGroupMemberPage ? 0 : page))
+                                .toJson(QJsonDocument::Compact);
+                        }
+                    } else if (teamDirectoryFixture && requestLine.startsWith("GET /api/v4/teams?per_page=200&page=")) {
+                        const int page = requestLine.mid(requestLine.indexOf("&page=") + 6).split(' ').first().toInt();
+                        teamDirectoryPages.append(page);
+                        if (page == rejectedTeamDirectoryPage) {
+                            status = QByteArrayLiteral("503 Service Unavailable");
+                            body = QByteArrayLiteral("{}");
+                        } else {
+                            const int index = repeatTeamDirectoryPage ? 0 : page;
+                            body = QJsonDocument(teamDirectoryRows.value(index)).toJson(QJsonDocument::Compact);
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/users/me/teams ")) {
                         body = QJsonDocument(ownTeams).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/me/channels ")) {
@@ -207,6 +299,34 @@ public:
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
+                    } else if (directPreferenceWrite) {
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
+                        directPreferenceWrites.append(payload);
+                        if (rejectDirectVisibility) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"preference rejected"})");
+                        } else {
+                            for (const auto& entry : payload) {
+                                const auto pref = entry.toObject();
+                                for (int i = ownPreferences.size() - 1; i >= 0; --i) {
+                                    const auto existing = ownPreferences.at(i).toObject();
+                                    if (existing.value("category") == pref.value("category")
+                                        && existing.value("name") == pref.value("name"))
+                                        ownPreferences.removeAt(i);
+                                }
+                                ownPreferences.append(pref);
+                            }
+                            body = QByteArrayLiteral("{}");
+                        }
+                    } else if (teamLeaveFixture && requestLine.startsWith("DELETE /api/v4/teams/")
+                               && requestLine.contains("/members/")) {
+                        teamLeaveRequests.append(requestLine);
+                        if (rejectTeamLeave) {
+                            status = QByteArrayLiteral("403 Forbidden");
+                            body = QByteArrayLiteral(R"({"message":"team leave rejected"})");
+                        } else {
+                            body = QByteArrayLiteral("{}");
+                        }
                     } else if (requestLine.startsWith("GET /api/v4/users/")
                                && requestLine.contains("/preferences ")) {
                         ++preferencesRequests;
@@ -215,7 +335,7 @@ public:
                             status = QByteArrayLiteral("401 Unauthorized");
                             body = QByteArrayLiteral(R"({"message":"unauthorized"})");
                         } else {
-                            body = QByteArrayLiteral("[]");
+                            body = QJsonDocument(ownPreferences).toJson(QJsonDocument::Compact);
                         }
                     } else if (cacheableAvatar) {
                         ++avatarCacheRequests;
@@ -267,6 +387,11 @@ public:
                                             "\r\nContent-Length: ")
                         + QByteArray::number(body.size())
                         + QByteArrayLiteral("\r\n\r\n") + body;
+                    if (holdRejectedOrder) {
+                        heldCategoryOrder = socket;
+                        heldCategoryOrderResponse = response;
+                        return;
+                    }
                     if (holdSecondUserPage
                         && requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=1 ")) {
                         heldSecondPages.append(qMakePair(QPointer<QTcpSocket>(socket), response));
@@ -297,8 +422,50 @@ public:
         }
     }
 
+    void releaseRejectedCategoryOrder()
+    {
+        if (heldCategoryOrder) {
+            heldCategoryOrder->write(heldCategoryOrderResponse);
+            heldCategoryOrder->disconnectFromHost();
+        }
+        heldCategoryOrder.clear();
+        heldCategoryOrderResponse.clear();
+    }
+
+    bool categoryFixture = false;
+    bool holdFirstCategoryOrder = false;
+    bool rejectCategoryOrder = false;
+    int categoryOrderRequests = 0;
+    int categoryReads = 0;
+    int categoryWriteRequests = 0;
+    bool rejectCategoryWrite = false;
+    QJsonObject categoryState;
+    QPointer<QTcpSocket> heldCategoryOrder;
+    QByteArray heldCategoryOrderResponse;
+    bool postActionFixture = false;
+    int postActionRequests = 0;
+    QByteArray postActionStatus = QByteArrayLiteral("200 OK");
+    QJsonObject postActionResponse;
     QByteArray id;
     QJsonArray ownTeams;
+    bool teamDirectoryFixture = false;
+    bool repeatTeamDirectoryPage = false;
+    int rejectedTeamDirectoryPage = -1;
+    QList<int> teamDirectoryPages;
+    QList<QJsonArray> teamDirectoryRows;
+    bool groupMemberFixture = false;
+    bool repeatGroupMemberPage = false;
+    int rejectedGroupMemberPage = -1;
+    QList<int> groupMemberPages;
+    QList<QJsonArray> groupMemberRows;
+    QJsonArray groupDirectoryRows;
+    bool dialogSubmitFixture = false;
+    bool rejectDialogSubmit = false;
+    QList<QJsonObject> dialogSubmissions;
+    bool groupMutationFixture = false;
+    bool rejectGroupRemoval = false;
+    QList<QByteArray> groupMutationRequests;
+    QList<QJsonObject> groupMutationPayloads;
     QJsonArray ownChannels;
     int ownChannelRequests = 0;
     QJsonArray ownMemberships;
@@ -312,6 +479,13 @@ public:
     int transientIdentityResponses = 0;
     QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
     bool rejectPreferences = false;
+    bool directVisibilityFixture = false;
+    bool rejectDirectVisibility = false;
+    QJsonArray ownPreferences;
+    QList<QJsonArray> directPreferenceWrites;
+    bool teamLeaveFixture = false;
+    bool rejectTeamLeave = false;
+    QList<QByteArray> teamLeaveRequests;
     bool separateIdentitiesByToken = false;
     bool holdSecondUserPage = false;
     int userPageRequests = 0;

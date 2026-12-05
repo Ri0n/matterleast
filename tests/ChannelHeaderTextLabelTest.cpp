@@ -8,6 +8,7 @@
 #include <QToolTip>
 #include <QLayout>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPropertyAnimation>
@@ -36,6 +37,17 @@ bool showPopover(ChannelHeaderTextLabel& label)
 bool hidePopover(ChannelHeaderTextLabel& label)
 {
     return QMetaObject::invokeMethod(&label, "hidePopover", Qt::DirectConnection);
+}
+
+// Exercise QLabel's actual anchor hit testing without moving the system
+// cursor: native mouse delivery depends on the active window and QPA.
+void hoverAt(ChannelHeaderTextLabel& label, const QPoint& point)
+{
+    QMouseEvent move(QEvent::MouseMove, QPointF(point),
+                     QPointF(label.mapTo(label.window(), point)),
+                     QPointF(label.mapToGlobal(point)),
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&label, &move);
 }
 
 } // namespace
@@ -410,8 +422,8 @@ void ChannelHeaderTextLabelTest::collapsedLabelShowsHoveredLinkTooltip()
     QTest::qWait(10);
 
     const QPoint linkPoint(18, label.height() / 2);
-    QTest::mouseMove(&label, linkPoint);
-    QTRY_COMPARE(label.toolTip(), url);
+    hoverAt(label, linkPoint);
+    QCOMPARE(label.toolTip(), url);
     QVERIFY(hoverSpy.count() >= 1);
 
     // Prove the actual widget tooltip path works, not just that the HTML
@@ -421,8 +433,8 @@ void ChannelHeaderTextLabelTest::collapsedLabelShowsHoveredLinkTooltip()
     QTRY_COMPARE(QToolTip::text(), url);
     QToolTip::hideText();
 
-    QTest::mouseMove(&label, QPoint(480, label.height() / 2));
-    QTRY_VERIFY(label.toolTip().isEmpty());
+    hoverAt(label, QPoint(480, label.height() / 2));
+    QVERIFY(label.toolTip().isEmpty());
 }
 
 void ChannelHeaderTextLabelTest::collapsedLabelClearsTooltipOnLeaveAndTextChange()
@@ -442,8 +454,8 @@ void ChannelHeaderTextLabelTest::collapsedLabelClearsTooltipOnLeaveAndTextChange
         "<a href=\"https://example.com/first\" "
         "title=\"https://example.com/first\">Link</a>"));
     const QPoint linkPoint(12, label.height() / 2);
-    QTest::mouseMove(&label, linkPoint);
-    QTRY_COMPARE(label.toolTip(), url);
+    hoverAt(label, linkPoint);
+    QCOMPARE(label.toolTip(), url);
 
     QEvent leave(QEvent::Leave);
     QApplication::sendEvent(&label, &leave);
@@ -451,11 +463,12 @@ void ChannelHeaderTextLabelTest::collapsedLabelClearsTooltipOnLeaveAndTextChange
 
     // Re-enter directly over the same link, without first moving across
     // non-link text. A real window system sends Enter before MouseMove.
-    // QTest::mouseMove() alone does not synthesize Enter on every QPA.
+    // Deliver Enter explicitly because the local mouse event does not move
+    // the native pointer.
     QEnterEvent enter(linkPoint, linkPoint, label.mapToGlobal(linkPoint));
     QApplication::sendEvent(&label, &enter);
-    QTest::mouseMove(&label, linkPoint);
-    QTRY_COMPARE(label.toolTip(), url);
+    hoverAt(label, linkPoint);
+    QCOMPARE(label.toolTip(), url);
     QHelpEvent help(QEvent::ToolTip, linkPoint, label.mapToGlobal(linkPoint));
     QApplication::sendEvent(&label, &help);
     QTRY_COMPARE(QToolTip::text(), url);

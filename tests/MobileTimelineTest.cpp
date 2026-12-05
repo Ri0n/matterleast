@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <memory>
 #include <vector>
+#include <cmath>
 
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
@@ -41,12 +42,27 @@ public:
         const int index = id.toInt(&ok);
         return ok && index >= 0 && index < itemCount() ? index : -1;
     }
-    void requestRange(int first, int last, RequestReason, quint64) override
+    struct Request {
+        int first, last;
+        RequestReason reason;
+        quint64 generation;
+    };
+    QVector<Request> held;
+    bool holdRequests = false;
+    void requestRange(int first, int last, RequestReason reason, quint64 generation) override
     {
         ++requests;
         requestedFirst = first;
         requestedLast = last;
-        if (respond_) {
+        if (holdRequests) {
+            held.append({first, last, reason, generation});
+            return;
+        }
+        finish(first, last, respond_);
+    }
+    void finish(int first, int last, bool available)
+    {
+        if (available) {
             for (int index = first; index <= last; ++index) {
                 if (!isAvailable(index))
                     bodies_[index] = std::make_shared<BackendPost>(QJsonObject{
@@ -63,6 +79,14 @@ public:
         const int old = itemCount();
         bodies_.push_back(nullptr);
         emit itemsInserted(old, 1);
+    }
+    bool earlierAvailable = false;
+    int earlierRequests = 0;
+    bool canRequestBeforeFirst() const override { return earlierAvailable; }
+    void requestBeforeFirst(RequestReason, quint64) override
+    {
+        ++earlierRequests;
+        emit beforeFirstRequestFinished();
     }
     QJsonObject metadata;
     int requests = 0;
@@ -182,6 +206,65 @@ private slots:
         const auto files = payload.value("attachments").toList();
         QCOMPARE(files.size(), 1);
         QCOMPARE(files.first().toMap().value("id").toString(), QStringLiteral("other"));
+    }
+
+    void randomThumbSeekSupersedesOutstandingDemand()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 10000);
+        source->holdRequests = true;
+        model.setSource(source);
+        model.setViewport(0, 400, 360);
+        QTRY_COMPARE(source->held.size(), 1);
+        const auto tail = source->held.takeFirst();
+        QCOMPARE(tail.reason, AbstractPostSource::RequestReason::Scroll);
+
+        model.beginThumbDrag();
+        model.setViewport(2000 * 82, 400, 360);
+        QCoreApplication::processEvents();
+        QCOMPARE(source->held.size(), 0);
+        model.endThumbDrag(2000 * 82);
+        QTRY_COMPARE(source->held.size(), 1);
+        const auto first = source->held.takeFirst();
+        QCOMPARE(first.reason, AbstractPostSource::RequestReason::Seek);
+        QVERIFY(first.generation > 0);
+
+        model.beginThumbDrag();
+        model.setViewport(7000 * 82, 400, 360);
+        model.endThumbDrag(7000 * 82);
+        QTRY_COMPARE(source->held.size(), 1);
+        const auto second = source->held.takeFirst();
+        QCOMPARE(second.reason, AbstractPostSource::RequestReason::Seek);
+        QVERIFY(second.generation > first.generation);
+        const auto currentOffset = model.viewportOffset();
+        emit source->seekTargetResolved(100, first.generation);
+        QCOMPARE(model.viewportOffset(), currentOffset);
+        source->finish(tail.first, tail.last, true);
+        source->finish(first.first, first.last, true);
+        QCoreApplication::processEvents();
+        QCOMPARE(model.viewportOffset(), currentOffset);
+
+        // A current source resolution can move the estimated target; reflow
+        // then keeps that target centered rather than the old pixel offset.
+        const int resolved = (second.first + second.last) / 2;
+        emit source->seekTargetResolved(resolved, second.generation);
+        source->finish(second.first, second.last, true);
+        const auto targetResident = [&model, resolved] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QString::number(resolved))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(targetResident());
+        QTRY_VERIFY(std::abs(model.viewportOffset() - (resolved * 82 + 41 - 200)) <= 1);
+        model.measure(QString::number(resolved), 182, 360);
+        QCOMPARE(model.viewportOffset(), qreal(resolved * 82 + 91 - 200));
+        model.cancelSeek();
+        const auto afterCancel = model.viewportOffset();
+        emit source->seekTargetResolved(100, second.generation);
+        QCOMPARE(model.viewportOffset(), afterCancel);
+        QVERIFY(model.rowCount() <= 96);
     }
 
     void boundedTailAndStickyMeasurement()
@@ -358,6 +441,25 @@ private slots:
         const auto ordinaryOffset = model.viewportOffset();
         model.measure(QStringLiteral("500"), 300, 360);
         QCOMPARE(model.viewportOffset(), ordinaryOffset);
+    }
+
+    void compatibilityEarlierRequestsDoNotStickAfterCompletion()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 100);
+        source->earlierAvailable = true;
+        model.setSource(source);
+        model.setViewport(0, 400, 360);
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 1);
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 2);
+        source->earlierAvailable = false;
+        emit source->beforeFirstRequestFinished();
+        QVERIFY(!model.canLoadEarlier());
+        model.loadEarlier();
+        QCOMPARE(source->earlierRequests, 2);
     }
 
     void failedDemandDoesNotSpin()

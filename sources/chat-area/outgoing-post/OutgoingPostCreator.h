@@ -31,6 +31,7 @@
 
 #include "MessageTextEditWidget.h"
 #include "backend/PostResidencyLease.h"
+#include "application/ComposerDraftSession.h"
 #include "fwd.h"
 
 class QDragEnterEvent;
@@ -161,7 +162,7 @@ private:
     void schedulePersistentDraftSave();
     void savePersistentDraftNow();
     void discardPersistentDraft();
-    void failAttachmentUpload(const QString& statusText);
+    void failBeforeAdmission(const QString& statusText);
     void releaseComposerAttachmentUploads();
     void syncInlineImageAttachmentReferences(
         const QString& removedAttachmentId = QString());
@@ -193,7 +194,7 @@ private:
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;
     quint64 sessionGeneration_ = 0;
-    QPointer<DraftService>               draftService;
+    ComposerDraftSession                draftSession;
     QPointer<PostRepository>             repository_;
     QPointer<PendingPostService>         outbox_;
     QPointer<EmojiRegistry>             _emojiRegistry;
@@ -211,9 +212,6 @@ private:
 	bool								sendFailed = false;
 	QBoxLayout* 						attachmentParent = nullptr;
 	QString						root_id;
-    // Non-empty only while editing a local recovered-unsent draft. Ordinary
-    // Mattermost drafts remain keyed by (channel, root) as before.
-    QString                             activeRecoveredDraftKey;
     QTimer*                             draftSaveTimer = nullptr;
     QTimer*                             rankedEmojiHideTimer = nullptr;
     QTimer*                             rankedEmojiPickerDestroyTimer = nullptr;

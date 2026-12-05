@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+#include "ComposerDraftSession.h"
+#include <QFileInfo>
+#include <QScopedValueRollback>
+#include "backend/PendingPostService.h"
+#include "backend/types/BackendChannel.h"
+
+namespace Mattermost {
+
+void ComposerDraftSession::bind(DraftService& drafts, const QString& channel, const QString& root)
+{
+    if (_drafts != &drafts) {
+        clear();
+        _drafts = &drafts;
+    }
+    setConversation(channel, root);
+}
+
+void ComposerDraftSession::setConversation(const QString& channel, const QString& root)
+{
+    if (_channel == channel && _root == root)
+        return;
+    _channel = channel;
+    _root = root;
+    selectOrdinary();
+}
+
+void ComposerDraftSession::clear()
+{
+    _drafts.clear();
+    _channel.clear();
+    _root.clear();
+    selectOrdinary();
+}
+
+void ComposerDraftSession::selectOrdinary()
+{
+    _recovery.clear();
+    _emptyQuote.clear();
+}
+
+bool ComposerDraftSession::selectDraft(const QString& key, bool recoveredOnly)
+{
+    DraftEntry entry;
+    if (!active() || key.isEmpty() || !_drafts->findDraftByKey(key, entry)
+        || (recoveredOnly && !entry.isRecovered()) || entry.channelId != _channel || entry.rootId != _root)
+        return false;
+    _recovery = entry.recoveryId;
+    _emptyQuote.clear();
+    return true;
+}
+
+DraftEntry ComposerDraftSession::snapshot() const
+{
+    DraftEntry entry;
+    if (!active())
+        return entry;
+    entry.channelId = _channel;
+    entry.rootId = _root;
+    entry.recoveryId = _recovery;
+    if (recovered())
+        _drafts->findDraftByKey(entry.key(), entry);
+    else
+        _drafts->findDraft(_channel, _root, entry);
+    if (entry.message.isEmpty() && entry.attachmentPaths.isEmpty() && entry.replyToPostId.isEmpty())
+        entry.replyToPostId = _emptyQuote;
+    return entry;
+}
+
+bool ComposerDraftSession::matches(const DraftEntry& entry) const
+{
+    return active() && entry.channelId == _channel && entry.rootId == _root
+        && entry.recoveryId == _recovery;
+}
+
+bool ComposerDraftSession::update(const DraftEntry& entry)
+{
+    if (!matches(entry))
+        return false;
+    _emptyQuote = entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
+        ? entry.replyToPostId : QString();
+    const QScopedValueRollback<bool> updating(_updating, true);
+    if (!recovered()) {
+        _drafts->updateDraft(_channel, _root, entry.message, entry.replyToPostId, entry.attachmentPaths);
+        return true;
+    }
+    DraftEntry existing;
+    if (_drafts->findDraftByKey(entry.key(), existing)) {
+        _drafts->updateRecoveredDraft(entry.key(), entry.message, entry.replyToPostId, entry.attachmentPaths);
+        return true;
+    }
+    if (entry.message.isEmpty() && entry.attachmentPaths.isEmpty())
+        return true;
+    return !_drafts->addRecoveredDraft(_channel, _root, entry.message,
+        entry.replyToPostId, entry.attachmentPaths, _recovery).isEmpty();
+}
+
+void ComposerDraftSession::flush()
+{
+    if (active() && !recovered())
+        _drafts->flushDraft(_channel, _root);
+}
+
+void ComposerDraftSession::discard()
+{
+    if (!active())
+        return;
+    const auto entry = snapshot();
+    _emptyQuote.clear();
+    const QScopedValueRollback<bool> updating(_updating, true);
+    if (entry.isRecovered())
+        _drafts->removeDraftByKey(entry.key());
+    else
+        _drafts->removeDraft(_channel, _root);
+}
+
+ComposerDraftSession::Submission ComposerDraftSession::submit(
+    PendingPostService& outbox, BackendChannel& channel, const DraftEntry& entry,
+    const QList<PendingAttachment>& attachments, const QString& pendingId,
+    const QJsonObject& metadata)
+{
+    if (!matches(entry) || !outbox.ownsDrafts(*_drafts) || channel.id != entry.channelId)
+        return {{}, QObject::tr("The composer destination has changed.")};
+    if (entry.message.trimmed().isEmpty() && attachments.isEmpty())
+        return {{}, QObject::tr("Enter a message or attach a file.")};
+    for (const auto& attachment : attachments) {
+        // Desktop can supply a pre-staged upload or an already uploaded ID.
+        // Do not require a local file again once that ownership exists.
+        if (attachment.uploadId.isEmpty() && attachment.fileId.isEmpty()) {
+            const QFileInfo info(attachment.path);
+            if (!info.isFile() || !info.isReadable())
+                return {{}, QObject::tr("Attachment is no longer readable. Draft retained.")};
+        }
+    }
+
+    const QPointer<DraftService> drafts(_drafts);
+    const auto previous = snapshot();
+    if (previous.updateAt != entry.updateAt
+        && (previous.message != entry.message || previous.replyToPostId != entry.replyToPostId
+            || previous.attachmentPaths != entry.attachmentPaths))
+        return {{}, QObject::tr("The draft has changed. Draft retained.")};
+    const QScopedValueRollback<bool> updating(_updating, true);
+    const auto id = outbox.enqueueMessage(channel, entry.message, attachments, entry.rootId,
+        entry.replyToPostId, pendingId, entry.rootId.isEmpty() ? metadata : QJsonObject{});
+    if (id.isEmpty())
+        return {{}, QObject::tr("Message could not be queued. Draft retained.")};
+
+    // postAdded is synchronous. Do not remove a different draft if a listener
+    // changed the active conversation or updated the selected draft.
+    if (drafts && _drafts == drafts && matches(entry)) {
+        const auto current = snapshot();
+        if (current.updateAt == previous.updateAt && current.message == previous.message
+            && current.replyToPostId == previous.replyToPostId
+            && current.attachmentPaths == previous.attachmentPaths)
+            discard();
+    }
+    return {id, {}};
+}
+
+} // namespace Mattermost

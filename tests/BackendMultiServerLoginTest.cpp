@@ -23,7 +23,11 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
+#include "backend/MentionGroupService.h"
+#include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
+#include "backend/ServerDialogSubmission.h"
+#include "application/InteractiveDialogModel.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "AccountTestSession.h"
@@ -46,6 +50,7 @@
 #include "chat-area/post/PostPermalinkService.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
+#include "backend/types/BackendPost.h"
 #ifdef MATTERLEAST_ENABLE_AI
 #include "ai/AgentThreadSession.h"
 #include "ai/AiThreadMcpServer.h"
@@ -120,6 +125,636 @@ private slots:
         dialogs.addEvent(OpenDialogEvent(QString()));
         dialogs.addEvent(QString(), QStringLiteral("channel"), QStringLiteral("team"));
         QCOMPARE(requests.size(), 2);
+    }
+
+    void scopedDialogsPreserveOpaqueOriginInBothArrivalOrders()
+    {
+        Backend backend;
+        auto& dialogs = backend.getServerDialogsMap();
+        auto& ui = ServerUiService::instance(backend);
+        QSignalSpy legacy(&ui, &ServerUiService::interactiveDialogRequested);
+        QSignalSpy scoped(&ui, &ServerUiService::scopedInteractiveDialogRequested);
+        QVERIFY(scoped.isValid());
+        for (bool httpFirst : {true, false}) {
+            const auto trigger = httpFirst ? QStringLiteral("scoped-http") : QStringLiteral("scoped-ws");
+            const auto context = httpFirst ? QStringLiteral("42:1") : QStringLiteral("43:2");
+            OpenDialogEvent event(trigger);
+            event.url = QStringLiteral("https://example.test/dialog");
+            event.dialog = QJsonObject{{"title", trigger}};
+            const auto before = scoped.size();
+            if (httpFirst)
+                dialogs.addEvent(trigger, "same-channel", "team", context);
+            else
+                dialogs.addEvent(event);
+            QCOMPARE(scoped.size(), before);
+            if (httpFirst)
+                dialogs.addEvent(event);
+            else
+                dialogs.addEvent(trigger, "same-channel", "team", context);
+            QCOMPARE(scoped.size(), before + 1);
+            QCOMPARE(scoped.last().at(2).toString(), QStringLiteral("same-channel"));
+            QCOMPARE(scoped.last().at(4).toString(), context);
+            dialogs.addEvent(trigger, "same-channel", "team", "unrelated");
+            dialogs.addEvent(event);
+            QCOMPARE(scoped.size(), before + 1);
+        }
+        QCOMPARE(legacy.size(), 0);
+        OpenDialogEvent stale("stale-scoped");
+        dialogs.addEvent("stale-scoped", "same-channel", "team", "44:3");
+        dialogs.clear();
+        dialogs.addEvent(stale);
+        QCOMPARE(scoped.size(), 2);
+    }
+
+    void lateRejectedCategoryMoveDoesNotRollBackNewerAcceptedOrder()
+    {
+        FakeMattermostServer server("category-user");
+        server.categoryFixture = true;
+        server.holdFirstCategoryOrder = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("category-team");
+        const QStringList initial{"a", "b", "c"};
+        SidebarTeamState state;
+        QJsonArray categories;
+        for (const auto& id : initial) {
+            SidebarCategory category;
+            category.id = id;
+            category.teamId = teamId;
+            category.userId = QStringLiteral("category-user");
+            category.type = QStringLiteral("custom");
+            category.displayName = id;
+            categories.append(category.toJson());
+            state.categories.insert(id, category);
+        }
+        state.order = initial;
+        server.categoryState = QJsonObject{{"categories", categories}, {"order", QJsonArray::fromStringList(initial)}};
+
+        SingleAccountTestSession fixture(QStringLiteral("category-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("category-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        if (!fixture.account.storage()->getTeamById(teamId))
+            QVERIFY(fixture.account.storage()->addTeam(QJsonObject{{"id", teamId}, {"display_name", "Team"}}));
+        auto& conversations = fixture.account.conversations();
+        conversations.applyLocalTeamState(teamId, state);
+        int firstCompletions = 0, secondCompletions = 0;
+        bool firstSuccess = true, secondSuccess = false;
+        QStringList orderAtFirstCompletion;
+        QVERIFY(conversations.moveCategoryRelative(teamId, "a", "b", true,
+            [&](bool success) {
+                firstSuccess = success;
+                orderAtFirstCompletion = conversations.teamState(teamId)->order;
+                ++firstCompletions;
+            }));
+        QTRY_COMPARE(server.categoryOrderRequests, 1);
+        QVERIFY(server.heldCategoryOrder);
+        QCOMPARE(conversations.teamState(teamId)->order, (QStringList{"b", "a", "c"}));
+
+        const QStringList accepted{"c", "b", "a"};
+        QVERIFY(conversations.moveCategoryRelative(teamId, "c", "b", false,
+            [&](bool success) { secondSuccess = success; ++secondCompletions; }));
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+        // Qt 5 may serialize PUTs to the same endpoint. The newer semantic
+        // mutation is already installed locally, regardless of wire order.
+        // Release the obsolete rejection before waiting for either reply.
+        server.releaseRejectedCategoryOrder();
+        QTRY_COMPARE(firstCompletions, 1);
+        QVERIFY(!firstSuccess);
+        QCOMPARE(orderAtFirstCompletion, accepted);
+        QTRY_COMPARE(secondCompletions, 1);
+        QVERIFY(secondSuccess);
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+        QTRY_VERIFY(server.categoryReads > 0);
+
+        // A current (not superseded) rejection must roll back instead.
+        server.rejectCategoryOrder = true;
+        int rejected = 0;
+        bool rejectedSuccess = true;
+        QVERIFY(conversations.moveCategoryRelative(teamId, "a", "c", false,
+            [&](bool success) { rejectedSuccess = success; ++rejected; }));
+        QTRY_COMPARE(rejected, 1);
+        QVERIFY(!rejectedSuccess);
+        QCOMPARE(conversations.teamState(teamId)->order, accepted);
+    }
+
+    void channelRelativeMoveConfirmsAndRollsBack()
+    {
+        FakeMattermostServer server("channel-order-user");
+        server.categoryFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("channel-order-team");
+        const QString categoryId = QStringLiteral("manual-category");
+        SidebarCategory category;
+        category.id = categoryId;
+        category.teamId = teamId;
+        category.userId = QStringLiteral("channel-order-user");
+        category.type = QStringLiteral("custom");
+        category.sorting = QStringLiteral("manual");
+        category.channelIds = QStringList{"first", "unresolved", "second"};
+        SidebarTeamState state;
+        state.categories.insert(categoryId, category);
+        state.order = QStringList{categoryId};
+        server.categoryState = QJsonObject{{"categories", QJsonArray{category.toJson()}},
+            {"order", QJsonArray::fromStringList(state.order)}};
+
+        SingleAccountTestSession fixture(QStringLiteral("channel-order-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("channel-order-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        auto* storage = fixture.account.storage();
+        auto* team = storage->getTeamById(teamId);
+        if (!team) team = storage->addTeam(QJsonObject{{"id", teamId}, {"display_name", "Team"}});
+        QVERIFY(team);
+        for (const auto& id : {QStringLiteral("first"), QStringLiteral("second")})
+            QVERIFY(storage->addTeamChannel(*team, QJsonObject{{"id", id}, {"team_id", teamId},
+                {"type", "O"}, {"name", id}, {"display_name", id}}));
+        auto& conversations = fixture.account.conversations();
+        conversations.applyLocalTeamState(teamId, state);
+        int completions = 0;
+        bool accepted = false;
+        auto done = [&](bool ok) { accepted = ok; ++completions; };
+        const QStringList moved{"second", "first", "unresolved"};
+        QVERIFY(conversations.moveChannelRelative(teamId, categoryId, categoryId,
+            "second", "first", false, true, {}, done));
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds, moved);
+        QTRY_VERIFY(server.categoryReads > 0);
+        server.rejectCategoryWrite = true;
+        QVERIFY(conversations.moveChannelRelative(teamId, categoryId, categoryId,
+            "second", "first", true, true, {}, done));
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(!accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds, moved);
+        QCOMPARE(server.categoryWriteRequests, 2);
+
+        server.rejectCategoryWrite = false;
+        conversations.setCategorySorting(teamId, categoryId, "alpha", done);
+        QTRY_COMPARE(completions, 3);
+        QVERIFY(accepted);
+        conversations.setCategorySorting(teamId, categoryId, "manual", done);
+        QTRY_COMPARE(completions, 4);
+        QVERIFY(accepted);
+        QCOMPARE(conversations.teamState(teamId)->category(categoryId)->channelIds,
+                 (QStringList{"first", "second", "unresolved"}));
+        conversations.setCategorySorting(teamId, categoryId, "manual", done);
+        QCOMPARE(completions, 5);
+        QCOMPARE(server.categoryWriteRequests, 4);
+    }
+
+    void directVisibilityUsesNormalizedPeerAndConfirmedPreference()
+    {
+        FakeMattermostServer server("visibility-user");
+        server.directVisibilityFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("visibility-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("visibility-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        auto& conversations = fixture.account.conversations();
+        bool preferencesReady = false;
+        conversations.retrieveChannelPreferences([&] { preferencesReady = true; });
+        QTRY_VERIFY(preferencesReady);
+        auto* storage = fixture.account.storage();
+        auto* direct = storage->addDirectChannel(QJsonObject{{"id", "visibility-dm"}, {"type", "D"},
+            {"name", "visibility-user__visibility-peer"}});
+        auto* group = storage->addGroupChannel(QJsonObject{{"id", "visibility-gm"}, {"type", "G"}, {"name", "group"}});
+        QVERIFY(direct && group);
+        QCOMPARE(direct->name, QStringLiteral("visibility-peer"));
+        for (auto* channel : {direct, group}) {
+            QVERIFY(conversations.canHideDirectConversation(*channel));
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            int completions = 0;
+            bool accepted = false;
+            server.rejectDirectVisibility = true;
+            conversations.hideDirectConversation(*channel, [&](bool ok) { accepted = ok; ++completions; });
+            QTRY_COMPARE(completions, 1);
+            QVERIFY(!accepted);
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            server.rejectDirectVisibility = false;
+            conversations.hideDirectConversation(*channel, [&](bool ok) { accepted = ok; ++completions; });
+            QTRY_COMPARE(completions, 2);
+            QVERIFY(accepted);
+            QVERIFY(!conversations.visibleDirectConversationIds().contains(channel->id));
+            QCOMPARE(storage->getChannelById(channel->id), channel);
+            const auto hide = server.directPreferenceWrites.last().first().toObject();
+            const bool isDirect = channel == direct;
+            QCOMPARE(hide.value("name").toString(), isDirect ? direct->name : group->id);
+            QCOMPARE(hide.value("category").toString(), isDirect
+                ? QStringLiteral("direct_channel_show") : QStringLiteral("group_channel_show"));
+            QCOMPARE(hide.value("value").toString(), QStringLiteral("false"));
+            const auto writes = server.directPreferenceWrites.size();
+            conversations.resurfaceDirectConversation(*channel, 1000);
+            QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
+            QTRY_VERIFY(server.directPreferenceWrites.size() > writes);
+            QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+        }
+        // A post arriving after the hide was admitted must win over its reply.
+        int completions = 0;
+        const auto writes = server.directPreferenceWrites.size();
+        conversations.hideDirectConversation(*direct, [&](bool ok) { if (ok) ++completions; });
+        conversations.resurfaceDirectConversation(*direct, 2000);
+        QTRY_COMPARE(completions, 1);
+        QTRY_VERIFY(server.directPreferenceWrites.size() >= writes + 2);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
+        QCOMPARE(server.directPreferenceWrites.last().first().toObject().value("value").toString(), QStringLiteral("true"));
+    }
+
+    void sharedUserGroupModelOwnsStagedEditing()
+    {
+        FakeMattermostServer server("shared-group-user");
+        server.groupMemberFixture = true;
+        server.groupMutationFixture = true;
+        server.groupDirectoryRows = QJsonArray{
+            QJsonObject{{"id", "group"}, {"name", "group"}, {"display_name", "Custom"}, {"source", "custom"}},
+            QJsonObject{{"id", "ldap"}, {"name", "ldap"}, {"display_name", "Directory"}, {"source", "ldap"}}};
+        server.groupMemberRows = {QJsonArray{QJsonObject{{"id", "keep"}, {"username", "keep"}},
+                                           QJsonObject{{"id", "remove"}, {"username", "remove"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("shared-group-local"));
+        bool loggedIn = false;
+        fixture.backend.login(credentials(server, QStringLiteral("shared-group-token")),
+            [&loggedIn](const QString& token) { loggedIn = !token.isEmpty(); });
+        QTRY_VERIFY(loggedIn);
+        UserGroupsModel model;
+        QSignalSpy saved(&model, &UserGroupsModel::saved);
+        model.open(fixture.account);
+        QVERIFY(model.active());
+        QTRY_VERIFY(!model.busy());
+        QCOMPARE(model.groups().size(), 2);
+
+        server.rejectedGroupMemberPage = 0;
+        QVERIFY(model.openGroup(QStringLiteral("group")));
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(!model.membersReady());
+        QVERIFY(!model.canEdit());
+        QVERIFY(!model.error().isEmpty());
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QVERIFY(server.groupMutationRequests.isEmpty());
+
+        server.rejectedGroupMemberPage = -1;
+        model.loadMembers();
+        QTRY_VERIFY(model.membersReady());
+        QVERIFY(model.canEdit());
+        QCOMPARE(model.members().size(), 2);
+        model.toggleMember(QStringLiteral("unknown"));
+        QCOMPARE(model.members().size(), 2);
+        model.toggleMember(QStringLiteral("remove"));
+        QCOMPARE(model.members().size(), 1);
+        // Local staging alone must never mutate server membership.
+        QVERIFY(server.groupMutationRequests.isEmpty());
+
+        server.rejectGroupRemoval = true;
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(model.editing());
+        QCOMPARE(saved.size(), 0);
+        QCOMPARE(model.members().size(), 1);
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+
+        server.rejectGroupRemoval = false;
+        server.groupMutationRequests.clear();
+        model.save(QStringLiteral("Custom"), QStringLiteral("group"));
+        QTRY_COMPARE(saved.size(), 1);
+        QTRY_VERIFY(!model.busy());
+        QVERIFY(!model.editing());
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+
+        QVERIFY(model.openGroup(QStringLiteral("ldap")));
+        QTRY_VERIFY(model.membersReady());
+        QVERIFY(!model.canEdit());
+        const auto count = model.members().size();
+        model.toggleMember(QStringLiteral("keep"));
+        QCOMPARE(model.members().size(), count);
+        model.back();
+        model.clear();
+        QVERIFY(!model.active());
+        QVERIFY(!model.editing());
+        QVERIFY(model.groups().isEmpty());
+        QVERIFY(!model.createGroup());
+    }
+
+    void groupEditRetriesOnlyUnconfirmedMembershipChanges()
+    {
+        FakeMattermostServer server("group-editor-user");
+        server.groupMutationFixture = true;
+        server.rejectGroupRemoval = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("group-editor-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& service = MentionGroupService::instance(backend);
+        QSet<QString> confirmed{QStringLiteral("keep"), QStringLiteral("remove")};
+        const QSet<QString> desired{QStringLiteral("keep"), QStringLiteral("add")};
+        bool accepted = false;
+        int completed = 0;
+        const auto done = [&](MentionGroupMutationResult result, QSet<QString> members) {
+            accepted = result.ok;
+            confirmed = std::move(members);
+            ++completed;
+        };
+        service.updateCustomGroupAndMembers(QStringLiteral("group"), QStringLiteral("Group"),
+            QStringLiteral("group"), confirmed, desired, done);
+        QTRY_COMPARE(completed, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(confirmed, (QSet<QString>{QStringLiteral("keep"), QStringLiteral("remove"), QStringLiteral("add")}));
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "POST", "DELETE"}));
+        QCOMPARE(server.groupMutationPayloads.at(1).value("user_ids").toArray(), (QJsonArray{"add"}));
+        QCOMPARE(server.groupMutationPayloads.at(2).value("user_ids").toArray(), (QJsonArray{"remove"}));
+
+        server.rejectGroupRemoval = false;
+        server.groupMutationRequests.clear();
+        server.groupMutationPayloads.clear();
+        service.updateCustomGroupAndMembers(QStringLiteral("group"), QStringLiteral("Group"),
+            QStringLiteral("group"), confirmed, desired, done);
+        QTRY_COMPARE(completed, 2);
+        QVERIFY(accepted);
+        QCOMPARE(confirmed, desired);
+        QCOMPARE(server.groupMutationRequests, (QList<QByteArray>{"PUT", "DELETE"}));
+        QCOMPARE(server.groupMutationPayloads.at(1).value("user_ids").toArray(), (QJsonArray{"remove"}));
+    }
+
+    void groupMemberDirectoryRejectsIncompleteMembership()
+    {
+        FakeMattermostServer server("mention-group-user");
+        server.groupMemberFixture = true;
+        QJsonArray first;
+        for (int i = 0; i < 100; ++i)
+            first.append(QJsonObject{{"id", QStringLiteral("member-%1").arg(i)}});
+        server.groupMemberRows = {first, QJsonArray{QJsonObject{{"id", "member-99"}},
+                                                   QJsonObject{{"id", "member-100"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("mention-group-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        int completed = 0, failed = 0;
+        QVector<MentionGroupMember> members;
+        const auto done = [&](QVector<MentionGroupMember> rows) { members = std::move(rows); ++completed; };
+        const auto error = [&](const QString&) { ++failed; };
+        auto& service = MentionGroupService::instance(backend);
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(completed || failed);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
+        QCOMPARE(completed, 1);
+        QCOMPARE(failed, 0);
+        QCOMPARE(members.size(), 101);
+
+        server.groupMemberPages.clear();
+        server.rejectedGroupMemberPage = 1;
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(failed || completed > 1);
+        QCOMPARE(failed, 1);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
+
+        server.groupMemberPages.clear();
+        server.rejectedGroupMemberPage = -1;
+        server.repeatGroupMemberPage = true;
+        service.retrieveMembers(QStringLiteral("group"), done, error);
+        QTRY_VERIFY(failed > 1 || completed > 1);
+        QCOMPARE(failed, 2);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.groupMemberPages, (QList<int>{0, 1}));
+    }
+
+    void joinableTeamsPaginateAndReportIncompleteDirectory()
+    {
+        FakeMattermostServer server("team-directory-user");
+        server.teamDirectoryFixture = true;
+        QJsonArray first;
+        for (int i = 0; i < 200; ++i)
+            first.append(QJsonObject{{"id", QStringLiteral("team-%1").arg(i)}});
+        server.teamDirectoryRows = {first, QJsonArray{QJsonObject{{"id", "team-199"}},
+                                                      QJsonObject{{"id", "team-200"}}}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("team-directory-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        int completed = 0, failed = 0;
+        QJsonArray result;
+        const auto done = [&](QJsonArray rows) { result = std::move(rows); ++completed; };
+        const auto error = [&] { ++failed; };
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_VERIFY(completed || failed);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+        QCOMPARE(completed, 1);
+        QCOMPARE(failed, 0);
+        QCOMPARE(result.size(), 201);
+        QCOMPARE(result.last().toObject().value("id").toString(), QStringLiteral("team-200"));
+
+        server.teamDirectoryPages.clear();
+        server.rejectedTeamDirectoryPage = 1;
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_COMPARE(failed, 1);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+
+        server.teamDirectoryPages.clear();
+        server.rejectedTeamDirectoryPage = -1;
+        server.repeatTeamDirectoryPage = true;
+        backend.retrieveJoinableTeams(done, error);
+        QTRY_COMPARE(failed, 2);
+        QCOMPARE(completed, 1);
+        QCOMPARE(server.teamDirectoryPages, (QList<int>{0, 1}));
+    }
+
+    void teamRemovalReportsServerResultWithoutErasingCatalog()
+    {
+        FakeMattermostServer server("leave-user");
+        server.teamLeaveFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("leave-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        auto* team = storage.addTeam(QJsonObject{{"id", "leave-team"}, {"display_name", "Team"}});
+        QVERIFY(team);
+        int completions = 0;
+        bool accepted = false;
+        QString error;
+        auto done = [&](bool ok, const QString& message) { accepted = ok; error = message; ++completions; };
+        server.rejectTeamLeave = true;
+        backend.removeUserFromTeam(*team, "leave-user", done);
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(error, QStringLiteral("team leave rejected"));
+        QCOMPARE(storage.getTeamById("leave-team"), team);
+        server.rejectTeamLeave = false;
+        backend.removeUserFromTeam(*team, "leave-user", done);
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(accepted);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(server.teamLeaveRequests.size(), 2);
+        QVERIFY(server.teamLeaveRequests.last().startsWith("DELETE /api/v4/teams/leave-team/members/leave-user "));
+        QCOMPARE(storage.getTeamById("leave-team"), team);
+    }
+
+    void postActionFailureDoesNotAdmitServerDialog()
+    {
+        FakeMattermostServer server("action-user");
+        server.postActionFixture = true;
+        server.postActionResponse = QJsonObject{{"status", "OK"}, {"trigger_id", "action-trigger"}};
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("action-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        BackendPost post(QJsonObject{{"id", "action-post"}, {"channel_id", "action-channel"},
+            {"user_id", "action-user"}, {"message", "Action"}}, backend.getStorage());
+        QSignalSpy scoped(&ServerUiService::instance(backend), &ServerUiService::scopedInteractiveDialogRequested);
+        OpenDialogEvent event("action-trigger");
+        event.dialog = QJsonObject{{"title", "Confirm"}};
+        event.url = QStringLiteral("https://example.test/dialog");
+        backend.getServerDialogsMap().addEvent(event);
+        server.postActionStatus = QByteArrayLiteral("400 Bad Request");
+        int completions = 0;
+        bool accepted = true;
+        backend.sendPostAction(post, "button", "action-team",
+            [&](bool success, const QString&) { accepted = success; ++completions; }, "old-context");
+        QTRY_COMPARE(completions, 1);
+        QVERIFY(!accepted);
+        QCOMPARE(scoped.size(), 0);
+        server.postActionStatus = QByteArrayLiteral("200 OK");
+        server.postActionResponse = QJsonObject{{"status", "OK"}, {"trigger_id", "second-trigger"}};
+        OpenDialogEvent second("second-trigger");
+        second.dialog = event.dialog;
+        second.url = event.url;
+        backend.getServerDialogsMap().addEvent(second);
+        backend.sendPostAction(post, "button", "action-team",
+            [&](bool success, const QString&) { accepted = success; ++completions; }, "new-context");
+        QTRY_COMPARE(completions, 2);
+        QVERIFY(accepted);
+        QCOMPARE(scoped.size(), 1);
+        QCOMPARE(scoped.first().at(4).toString(), QStringLiteral("new-context"));
+        QCOMPARE(server.postActionRequests, 2);
+    }
+
+    void sharedDialogValidationRejectsInvalidAndDuplicateFields()
+    {
+        const QJsonObject count{{"name", "count"}, {"type", "text"}, {"subtype", "number"}};
+        const QJsonObject flag{{"name", "flag"}, {"type", "bool"}};
+        const QJsonObject choice{{"name", "choice"}, {"type", "select"}, {"multiselect", true},
+            {"options", QJsonArray{QJsonObject{{"value", "one"}}, QJsonObject{{"value", "two"}}}}};
+        const QJsonObject date{{"name", "date"}, {"type", "date"}};
+        const QJsonObject optional{{"name", "optional"}, {"type", "text"}, {"optional", true}};
+        QJsonObject definition{{"elements", QJsonArray{count, flag, choice, date, optional}}};
+        QJsonObject submission;
+        const QVariantList values{QStringLiteral("0"), false, QVariantList{QStringLiteral("two")},
+            QStringLiteral("2030-01-02"), QString()};
+        QVERIFY(InteractiveDialogModel::collectSubmission(definition, values, submission).isEmpty());
+        QCOMPARE(submission.value("count").toInt(-1), 0);
+        QVERIFY(submission.contains("flag"));
+        QVERIFY(!submission.value("flag").toBool());
+        QCOMPARE(submission.value("choice").toArray(), (QJsonArray{"two"}));
+        QVERIFY(!submission.contains("optional"));
+
+        auto bad = values;
+        bad[0] = QString();
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        bad = values;
+        bad[2] = QVariantList{QStringLiteral("unknown")};
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        bad = values;
+        bad[3] = QStringLiteral("2030-02-31");
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, bad, submission).isEmpty());
+        definition.insert("elements", QJsonArray{optional, optional});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QString(), QString()}, submission).isEmpty());
+        definition.insert("elements", QJsonArray{QJsonObject{{"name", "text"}, {"type", "text"}, {"min_length", 2}}});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QStringLiteral("a")}, submission).isEmpty());
+        auto dynamic = choice;
+        dynamic.insert("data_source", "users");
+        definition.insert("elements", QJsonArray{dynamic});
+        QVERIFY(!InteractiveDialogModel::collectSubmission(definition, {QVariantList{}}, submission).isEmpty());
+    }
+
+    void sharedDialogRetainsFormUntilConfirmedAndFencesStaleTokens()
+    {
+        FakeMattermostServer server("dialog-user");
+        server.dialogSubmitFixture = true;
+        server.rejectDialogSubmit = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("dialog-token")),
+            [&ready](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        InteractiveDialogModel model;
+        QSignalSpy failed(&model, &InteractiveDialogModel::failed);
+        QSignalSpy closed(&model, &InteractiveDialogModel::closed);
+        const QJsonObject definition{{"callback_id", "callback"}, {"notify_on_cancel", true},
+            {"elements", QJsonArray{QJsonObject{{"name", "message"}, {"type", "text"}}}}};
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "channel", "team"));
+        const auto token = model.token();
+        QVERIFY(model.supported());
+        model.submit(token, {QString()});
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(server.dialogSubmissions.isEmpty());
+        model.submit(token, {QStringLiteral("first")});
+        QVERIFY(model.busy());
+        model.submit(token, {QStringLiteral("duplicate")});
+        QTRY_COMPARE(failed.size(), 2);
+        QVERIFY(model.active());
+        QVERIFY(!model.busy());
+        QCOMPARE(closed.size(), 0);
+        QCOMPARE(server.dialogSubmissions.size(), 1);
+        QCOMPARE(server.dialogSubmissions.first().value("channel_id").toString(), QStringLiteral("channel"));
+        QCOMPARE(server.dialogSubmissions.first().value("submission").toObject().value("message").toString(),
+            QStringLiteral("first"));
+
+        server.rejectDialogSubmit = false;
+        model.submit(token, {QStringLiteral("corrected")});
+        QTRY_COMPARE(closed.size(), 1);
+        QVERIFY(closed.last().at(1).toBool());
+        QVERIFY(!model.active());
+        QCOMPARE(server.dialogSubmissions.size(), 2);
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "other", "team"));
+        const auto next = model.token();
+        QVERIFY(next != token);
+        model.submit(token, {QStringLiteral("stale")});
+        model.cancel(token);
+        QVERIFY(model.active());
+        QCOMPARE(server.dialogSubmissions.size(), 2);
+        model.cancel(next);
+        QTRY_COMPARE(server.dialogSubmissions.size(), 3);
+        QVERIFY(server.dialogSubmissions.last().value("cancelled").toBool());
+        QCOMPARE(closed.size(), 2);
+        QVERIFY(!closed.last().at(1).toBool());
+        QVERIFY(model.open(backend, definition, "https://example.test/dialog", "channel", "team"));
+        model.clear();
+        QCOMPARE(closed.size(), 3);
+        QCOMPARE(server.dialogSubmissions.size(), 3);
+    }
+
+    void dialogDefaultsRetainZeroAndUnsetRadio()
+    {
+        QCOMPARE(serverDialogDefaultText(QJsonValue(0)), QStringLiteral("0"));
+        QVERIFY(!serverDialogDefaultBool(QJsonValue(false)));
+        QVERIFY(serverDialogDefaultBool(QJsonValue(QStringLiteral(" YES "))));
+        QCOMPARE(serverDialogTextValue(QStringLiteral("0"), QStringLiteral("number")).toInt(-1), 0);
+        QJsonObject field{{"type", "radio"}, {"options", QJsonArray{
+            QJsonObject{{"value", "first"}}, QJsonObject{{"value", 0}}}}};
+        QCOMPARE(serverDialogInitialChoice(field), -1);
+        field.insert("default", 0);
+        QCOMPARE(serverDialogInitialChoice(field), 1);
+        field.remove("default");
+        field.insert("type", "select");
+        QCOMPARE(serverDialogInitialChoice(field), 0);
+        field.insert("optional", true);
+        QCOMPARE(serverDialogInitialChoice(field), -1);
+        field.insert("default", "0,unknown,0");
+        QCOMPARE(serverDialogMultiDefaults(field), QStringList{QStringLiteral("0")});
     }
 
     void savedTokenVerificationClassifiesGatewayAndServerOutages()

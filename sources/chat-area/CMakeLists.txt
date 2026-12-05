@@ -10,7 +10,8 @@ target_sources(matterleast-core PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/QuotedReplyFormat.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/MentionAutocomplete.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/post/PostForwardPolicy.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/post/PostPermalinkService.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/post/PostPermalinkService.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/post/PostStructuredProjection.cpp")
 
 if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE

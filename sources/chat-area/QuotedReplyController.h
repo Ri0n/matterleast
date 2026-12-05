@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QString>
 
-#include "backend/PostResidencyLease.h"
+#include "application/ComposerQuoteModel.h"
 
 class QEvent;
 class QToolButton;
@@ -39,6 +39,7 @@ private:
     void ensureUi();
     void syncVisibility();
     void restoreReply(const QString& postId);
+    void presentReply();
 
     ChatArea& area;
     QWidget* wrapper = nullptr;
@@ -46,9 +47,8 @@ private:
     QuotedPostPreview* preview = nullptr;
     QToolButton* cancelButton = nullptr;
     OutgoingPostCreator* editor = nullptr;
-    PostResidencyLease replyResidencyLease;
+    ComposerQuoteModel quoteModel;
     Mode mode = Mode::None;
-    QString pendingReplyPostId;
 };
 
 } // namespace Mattermost

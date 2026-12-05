@@ -12,6 +12,7 @@ Flickable {
     required property Component rowDelegate
     signal viewportActivity()
     signal userScrollStarted()
+    signal thumbDragFinished()
     property bool initialized: false
     clip: true
     contentWidth: width
@@ -24,7 +25,12 @@ Flickable {
         listModel.setViewport(contentY, height, width)
         viewportActivity()
     }
-    onMovementStarted: userScrollStarted()
+    onMovementStarted: {
+        if (!thumb.pressed) {
+            listModel.cancelSeek()
+            userScrollStarted()
+        }
+    }
     onMovementEnded: viewportActivity()
     onVisibleChanged: viewportActivity()
     onContentYChanged: syncViewport()
@@ -53,6 +59,16 @@ Flickable {
         delegate: viewport.rowDelegate
     }
     ScrollBar.vertical: ScrollBar {
-        onPressedChanged: if (pressed) viewport.userScrollStarted()
+        id: thumb
+        onPressedChanged: {
+            if (pressed) {
+                viewport.userScrollStarted()
+                viewport.listModel.beginThumbDrag()
+            } else {
+                viewport.listModel.endThumbDrag(viewport.contentY)
+                viewport.thumbDragFinished()
+                viewport.viewportActivity()
+            }
+        }
     }
 }

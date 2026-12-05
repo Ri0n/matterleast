@@ -6,6 +6,10 @@ import QtMultimedia
 
 Popup {
     id: gallery
+    popupType: Popup.Item
+    property BackLayer backLayer: BackLayer {
+        surface: gallery
+    }
     objectName: "attachmentMediaGallery"
     property var service: null
     signal saveRequested(var file)
@@ -201,6 +205,7 @@ Popup {
         }
         FileDialog {
             id: saveDialog
+            property BackLayer backLayer: BackLayer { surface: saveDialog; visibilityOnly: true }
             title: qsTr("Save attachment")
             fileMode: FileDialog.SaveFile
             property var transfer: null

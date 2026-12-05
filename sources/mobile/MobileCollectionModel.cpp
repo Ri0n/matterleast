@@ -92,11 +92,13 @@ void MobileCollectionModel::clear()
     emit changed();
 }
 
-void MobileCollectionModel::open(Account& account, Mode mode)
+void MobileCollectionModel::open(Account& account, Mode mode, const QString& terms)
 {
     clear();
     _account = &account;
     _mode = mode;
+    if (mode == Search)
+        _terms = terms.trimmed();
     _connections = std::make_unique<QObject>();
     if (mode != Drafts) {
         _pager = std::make_unique<PostCollectionPager>(account);

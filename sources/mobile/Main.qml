@@ -35,15 +35,53 @@ ApplicationWindow {
                                               && controller.collection.mode > 0
     readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
         && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
+    readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0
+    property bool channelSearchActive: false
+    function openChannelSearch() {
+        if (!channelActionsVisible || channelSearchActive)
+            return
+        channelSearchActive = true
+        channelSearchField.clear()
+        controller.setConversationSearch("")
+        channelSearchField.forceActiveFocus(Qt.ShortcutFocusReason)
+        Qt.callLater(function() {
+            if (window.channelSearchActive && channelSearchField.activeFocus)
+                Qt.inputMethod.show()
+        })
+    }
+    function closeChannelSearch() {
+        if (!channelSearchActive)
+            return
+        channelSearchActive = false
+        channelSearchField.clear()
+        controller.setConversationSearch("")
+        channelSearchField.focus = false
+        Qt.inputMethod.hide()
+    }
     onChannelActionsVisibleChanged: {
-        if (!channelActionsVisible && channelActionsMenu && channelActionsMenu.visible)
-            channelActionsMenu.close()
+        if (!channelActionsVisible) {
+            closeChannelSearch()
+            if (userGroupsPopup && userGroupsPopup.visible)
+                userGroupsPopup.close()
+            if (channelActionsMenu && channelActionsMenu.visible)
+                channelActionsMenu.close()
+        }
     }
     onChatVisibleChanged: {
         if (!chatVisible && conversationMenu && conversationMenu.visible)
             conversationMenu.close()
     }
-    property var activeBackPopup: null
+    readonly property var activeBackPopup: MobileBackNavigation.topSurface
+    // Isolate the IME input for the offscreen navigation regression test.
+    property bool keyboardVisible: Qt.inputMethod.visible
+    // Android may consume Back inside the IME before delivering a key event
+    // to Quick. A real keyboard dismissal while the filter owns focus also
+    // exits the filter; do not close it just because the app is backgrounded.
+    onKeyboardVisibleChanged: {
+        if (!keyboardVisible && channelSearchActive && channelSearchField.activeFocus
+            && activeBackPopup === null && Qt.application.state === Qt.ApplicationActive)
+            closeChannelSearch()
+    }
 
     // Keep the desktop's flat composer appearance without reducing touch targets.
     component ComposerActionButton: ToolButton {
@@ -64,16 +102,33 @@ ApplicationWindow {
         && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
     onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
-        if (Qt.inputMethod.visible) {
-            Qt.inputMethod.hide()
-        } else if (activeBackPopup && activeBackPopup.opened) {
-            activeBackPopup.close()
-        } else if (!controller.busy && backAvailable()) {
-            goBack()
+        if (channelSearchActive && activeBackPopup === null) {
+            closeChannelSearch()
+            return true
         }
+        if (keyboardVisible) {
+            Qt.inputMethod.hide()
+            return true
+        }
+        if (MobileBackNavigation.dismissTop())
+            return true
+        if (controller.busy || controller.voiceBusy || controller.importingFiles)
+            return true
+        const currentPage = pageLoader.item
+        if (currentPage && typeof currentPage.handlePageBack === "function"
+            && currentPage.handlePageBack())
+            return true
+        if (backAvailable()) {
+            goBack()
+            return true
+        }
+        // Qt 6.12+ may background the task at the root, without quitting.
+        return false
     }
     function goBack() {
-        if (showLogin)
+        if (channelSearchActive)
+            closeChannelSearch()
+        else if (showLogin)
             showLogin = false
         else
             controller.back()
@@ -81,12 +136,69 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
+    readonly property bool historyGestureAvailable: catalogReady && !loginVisible
+        && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
+        && !controller.voiceBusy && !controller.importingFiles
+    function moveHistory(forward) {
+        if (!historyGestureAvailable)
+            return false
+        return forward ? controller.historyForward() : controller.historyBack()
+    }
+    InteractiveDialogPopup {
+        id: serverDialogPopup
+        parent: Overlay.overlay
+        dialogModel: window.controller.interactiveDialog
+    }
+    Connections {
+        target: window.controller.interactiveDialog
+        function onOpened(token, presentation) {
+            serverDialogPopup.showDialog(token, presentation)
+        }
+    }
+    MessagePriorityPopup {
+        id: priorityPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    NewPollPopup {
+        id: newPollPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    PollPopup {
+        id: pollPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    UserGroupsPopup {
+        id: userGroupsPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    JoinTeamPopup {
+        id: joinTeamPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    SidebarCategoryPopup {
+        id: categoryPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    UserProfilePopup {
+        id: profilePopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = directoryPopup
-        onClosed: if (window.activeBackPopup === directoryPopup) window.activeBackPopup = null
+        onProfileRequested: function(userId) {
+            const owner = window.controller.accountId
+            directoryPopup.close()
+            profilePopup.showProfile(owner, userId)
+        }
         onAddMembersRequested: {
             window.controller.openInvitePicker()
             if (window.controller.userPicker.active) {
@@ -99,15 +211,11 @@ ApplicationWindow {
         id: userPickerPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = userPickerPopup
-        onClosed: if (window.activeBackPopup === userPickerPopup) window.activeBackPopup = null
     }
     ChannelDetailsPopup {
         id: channelDetailsPopup
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = channelDetailsPopup
-        onClosed: if (window.activeBackPopup === channelDetailsPopup) window.activeBackPopup = null
     }
     MediaGallery {
         id: gallery
@@ -117,8 +225,6 @@ ApplicationWindow {
             gallery.close()
             filePopup.showFile(owner, file)
         }
-        onOpened: window.activeBackPopup = gallery
-        onClosed: if (window.activeBackPopup === gallery) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (gallery.visible) gallery.close() }
@@ -131,8 +237,6 @@ ApplicationWindow {
     AttachmentFilePopup {
         id: filePopup
         parent: Overlay.overlay
-        onOpened: window.activeBackPopup = filePopup
-        onClosed: if (window.activeBackPopup === filePopup) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() { if (filePopup.opened) filePopup.close() }
@@ -146,8 +250,6 @@ ApplicationWindow {
         id: postActions
         parent: Overlay.overlay
         controller: window.controller
-        onOpened: window.activeBackPopup = postActions
-        onClosed: if (window.activeBackPopup === postActions) window.activeBackPopup = null
         Connections {
             target: window.controller
             function onChannelChanged() {
@@ -180,18 +282,34 @@ ApplicationWindow {
             objectName: "mobileHeaderContent"
             ToolButton {
                 id: backButton
+                objectName: "headerBackButton"
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
                 visible: window.backAvailable()
                 enabled: !window.controller.busy
-                icon.source: Qt.resolvedUrl("icons/back.svg")
+                icon.source: Qt.resolvedUrl(window.channelSearchActive ? "icons/close.svg" : "icons/back.svg")
                 icon.width: 24
                 icon.height: 24
                 icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Back")
+                Accessible.name: window.channelSearchActive ? qsTr("Close search") : qsTr("Back")
                 onClicked: window.goBack()
+            }
+            ToolButton {
+                id: forwardButton
+                objectName: "historyForwardButton"
+                anchors.left: backButton.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 40
+                height: 48
+                visible: window.historyGestureAvailable && window.controller.canHistoryForward
+                icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Forward in history")
+                onClicked: window.moveHistory(true)
             }
             ToolButton {
                 id: conversationMenuButton
@@ -200,7 +318,7 @@ ApplicationWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 48
                 height: 48
-                visible: window.chatVisible || window.channelActionsVisible
+                visible: window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive)
                 icon.source: "qrc:/sidebar-icons/burger_icon.svg"
                 icon.width: 24
                 icon.height: 24
@@ -214,6 +332,7 @@ ApplicationWindow {
                 }
                 Menu {
                     id: channelActionsMenu
+                    property BackLayer backLayer: BackLayer { surface: channelActionsMenu }
                     objectName: "channelActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -227,8 +346,6 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    onOpened: window.activeBackPopup = channelActionsMenu
-                    onClosed: if (window.activeBackPopup === channelActionsMenu) window.activeBackPopup = null
                     component ChannelActionItem: MenuItem {
                         height: 48
                         leftPadding: 12
@@ -253,9 +370,25 @@ ApplicationWindow {
                         text: qsTr("Browse public channels")
                         onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
                     }
+                    ChannelActionItem {
+                        text: qsTr("Add another team")
+                        onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
+                    }
+                    ChannelActionItem {
+                        objectName: "userGroupsAction"
+                        text: qsTr("User groups")
+                        onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
+                    }
+                    ChannelActionItem {
+                        text: qsTr("My profile")
+                        enabled: window.controller.accountId.length > 0
+                        onTriggered: if (window.channelActionsVisible)
+                            profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
+                    }
                 }
                 Menu {
                     id: conversationMenu
+                    property BackLayer backLayer: BackLayer { surface: conversationMenu }
                     objectName: "conversationActionsMenu"
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
@@ -268,11 +401,6 @@ ApplicationWindow {
                         color: MobileTheme.surface
                         border.color: MobileTheme.divider
                         border.width: 1
-                    }
-                    onOpened: window.activeBackPopup = conversationMenu
-                    onClosed: {
-                        if (window.activeBackPopup === conversationMenu)
-                            window.activeBackPopup = null
                     }
                     MenuItem {
                         height: 48
@@ -330,6 +458,24 @@ ApplicationWindow {
                         }
                     }
                     MenuItem {
+                        objectName: "messagePriorityAction"
+                        visible: !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        text: qsTr("Message priority")
+                        icon.source: "qrc:/sidebar-icons/message-priority.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        enabled: window.controller.canSend && !window.controller.voiceBusy
+                            && !window.controller.importingFiles
+                        onTriggered: priorityPopup.showEditor()
+                    }
+                    MenuItem {
+                        height: 48
+                        text: qsTr("Create poll")
+                        enabled: window.controller.canSend
+                        onTriggered: newPollPopup.showEditor()
+                    }
+                    MenuItem {
                         visible: !window.controller.rootId.length
                         height: visible ? 48 : 0
                         text: qsTr("Channel information")
@@ -375,10 +521,50 @@ ApplicationWindow {
                 Accessible.name: qsTr("Add server")
                 onClicked: window.showLogin = true
             }
+            ToolButton {
+                id: channelSearchButton
+                objectName: "channelSearchButton"
+                anchors.right: conversationMenuButton.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 40
+                height: 48
+                visible: window.channelActionsVisible && !window.channelSearchActive
+                icon.source: "qrc:/sidebar-icons/search.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: MobileTheme.headerText
+                Accessible.name: qsTr("Search conversations")
+                onClicked: window.openChannelSearch()
+            }
+            TextField {
+                id: channelSearchField
+                objectName: "conversationSearch"
+                anchors.left: backButton.right
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 4
+                anchors.rightMargin: 8
+                height: 44
+                visible: window.channelSearchActive
+                font.pixelSize: 16
+                leftPadding: 8
+                rightPadding: 8
+                verticalAlignment: TextInput.AlignVCenter
+                color: MobileTheme.headerText
+                placeholderTextColor: MobileTheme.headerText
+                placeholderText: qsTr("Search conversations")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                background: Rectangle { color: "transparent" }
+                onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
+            }
             Label {
+                objectName: "mobileNavigationTitle"
+                visible: !window.channelSearchActive
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
-                        conversationMenuButton.visible ? conversationMenuButton.width : 0,
+                width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
+                        + (forwardButton.visible ? forwardButton.width : 0),
+                        (conversationMenuButton.visible ? conversationMenuButton.width : 0)
+                            + (channelSearchButton.visible ? channelSearchButton.width : 0),
                         addServerButton.visible ? addServerButton.width : 0) + 4))
                 font.pixelSize: 20
                 font.bold: true
@@ -390,38 +576,68 @@ ApplicationWindow {
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
+                    : window.teamTitleVisible ? window.controller.sidebarTeamTitle
+                        + (window.controller.sidebarTeamCount > 1
+                            ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
+                // Use the title rather than screen edges or the timeline:
+                // Android reserves edge swipes for system Back, and the media
+                // viewer already uses horizontal gestures for file navigation.
+                DragHandler {
+                    id: historySwipe
+                    objectName: "historySwipe"
+                    enabled: window.historyGestureAvailable
+                        && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                            : window.controller.canHistoryBack || window.controller.canHistoryForward)
+                    target: null
+                    xAxis.enabled: true
+                    yAxis.enabled: false
+                    property real distance: 0
+                    onActiveTranslationChanged: if (active) distance = activeTranslation.x
+                    onActiveChanged: if (active) distance = activeTranslation.x
+                    onGrabChanged: function(transition, point) {
+                        if (transition === PointerDevice.UngrabExclusive) {
+                            const delta = distance
+                            distance = 0
+                            if (Math.abs(delta) >= 64) {
+                                if (window.teamTitleVisible)
+                                    window.controller.switchSidebarTeam(delta < 0)
+                                else
+                                    window.moveHistory(delta < 0)
+                            }
+                        } else if (transition === PointerDevice.CancelGrabExclusive) {
+                            distance = 0
+                        }
+                    }
+                }
+                TapHandler {
+                    enabled: window.teamTitleVisible && window.historyGestureAvailable
+                    gesturePolicy: TapHandler.DragThreshold
+                    onLongPressed: {
+                        const target = window.controller.sidebarTeamTarget()
+                        if (target.account)
+                            categoryPopup.showTarget(target)
+                    }
+                }
+                TapHandler {
+                    enabled: window.chatVisible && window.controller.channelProfileId.length > 0
+                    onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
+                }
             }
         }
     }
-    Shortcut {
-        objectName: "navigationBackShortcut"
-        // Qt 6.12 no longer sends a close event for Android system Back.
-        // Do not use StandardKey.Back: it also matches keyboard Backspace.
-        sequences: ["Back", "Escape"]
-        context: Qt.WindowShortcut
-        autoRepeat: false
-        enabled: window.backAvailable() || window.controller.busy
-                 || (window.activeBackPopup !== null && window.activeBackPopup.opened)
-                 || Qt.inputMethod.visible
-        onActivated: window.handleBack()
-    }
     onClosing: function(close) {
-        if (window.activeBackPopup && window.activeBackPopup.opened) {
+        // Compatibility with Qt/Android versions that deliver Back as
+        // a window close. Desktop root window close remains intentional.
+        if (window.handleBack() || Qt.platform.os === "android")
             close.accepted = false
-            window.activeBackPopup.close()
-        } else if (window.controller.busy) {
-            close.accepted = false
-        } else if (window.backAvailable()) {
-            close.accepted = false
-            window.goBack()
-        }
     }
     Connections {
         target: window.controller
         function onLoginSucceeded() { window.showLogin = false }
     }
     Loader {
+        id: pageLoader
         objectName: "mobilePageLoader"
         anchors.top: mobileHeader.bottom
         anchors.bottom: parent.bottom
@@ -658,6 +874,9 @@ ApplicationWindow {
             }
             Dialog {
                 id: serverSettings
+                popupType: Popup.Item
+                objectName: "serverSettings"
+                property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 32, 400)
@@ -693,11 +912,6 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         color: MobileTheme.secondaryText
                     }
-                }
-                onOpened: window.activeBackPopup = serverSettings
-                onClosed: {
-                    if (window.activeBackPopup === serverSettings)
-                        window.activeBackPopup = null
                 }
                 onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
             }
@@ -793,6 +1007,7 @@ ApplicationWindow {
                     visible: text.length > 0
                     wrapMode: Text.WordWrap
                     text: window.controller.status
+                    textFormat: Text.PlainText
                 }
             }
         }
@@ -834,40 +1049,16 @@ ApplicationWindow {
                 Layout.margins: 8
                 visible: text.length > 0
                 text: window.controller.status
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
-            }
-            TextField {
-                id: conversationSearch
-                objectName: "conversationSearch"
-                visible: window.controller.queueMode === 0
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: 0
-                Layout.preferredHeight: 44
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                Layout.topMargin: 8
-                Layout.bottomMargin: 4
-                leftPadding: 14
-                rightPadding: 14
-                topPadding: 8
-                bottomPadding: 8
-                font.pixelSize: 16
-                verticalAlignment: TextInput.AlignVCenter
-                placeholderTextColor: MobileTheme.secondaryText
-                background: Rectangle {
-                    radius: 12
-                    color: MobileTheme.surface
-                    border.width: conversationSearch.activeFocus ? 1 : 0
-                    border.color: MobileTheme.accent
-                }
-                placeholderText: qsTr("Search conversations")
-                inputMethodHints: Qt.ImhNoPredictiveText
-                onTextEdited: window.controller.setConversationSearch(text)
-                Component.onDestruction: window.controller.setConversationSearch("")
             }
             TreeView {
                 id: tree
+                objectName: "mobileChannelTree"
+                // Keep touch scrolling responsive in long conversation lists.
+                maximumFlickVelocity: 6000
+                flickDeceleration: 1500
+                flickableDirection: Flickable.VerticalFlick
                 visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -875,6 +1066,22 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
+                // A filtered-out root is invalidated by TreeView during the
+                // proxy's row removals. Apply the new root after those signals,
+                // even if the new proxy index has the same row number.
+                function synchronizeTeamRoot() {
+                    rootIndex = window.controller.sidebarTeamRootIndex
+                }
+                Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
+                Connections {
+                    target: window.controller
+                    function onSidebarTeamChanged() { Qt.callLater(tree.synchronizeTeamRoot) }
+                }
+                property string teamPage: window.controller.sidebarTeamIdentity
+                onTeamPageChanged: {
+                    initializedTeams = ({})
+                    contentY = originY
+                }
                 delegate: Item {
                     id: entry
                     required property int row
@@ -936,8 +1143,9 @@ ApplicationWindow {
                         bottomPadding: 6
                         enabled: true
                         background: Rectangle {
-                            color: sectionControl.down ? MobileTheme.divider
-                                 : entry.section ? MobileTheme.surface : "transparent"
+                            // Touch scrolling begins as a press; keep the
+                            // background independent of the transient press.
+                            color: entry.section ? MobileTheme.surface : "transparent"
                             radius: entry.section ? 12 : 0
                         }
                         contentItem: RowLayout {
@@ -1021,10 +1229,17 @@ ApplicationWindow {
                                 Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
+                        onPressAndHold: {
+                            const target = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
+                            if (target.account)
+                                categoryPopup.showTarget(target)
+                        }
                         onClicked: {
+                            if (categoryPopup.visible)
+                                return
                             if (entry.section) {
                                 const next = !entry.expanded
-                                if (entry.kind === 2 && !conversationSearch.text.trim().length)
+                                if (entry.kind === 2 && !channelSearchField.text.trim().length)
                                     window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
                                 if (next)
                                     tree.expand(entry.row)
@@ -1042,10 +1257,11 @@ ApplicationWindow {
                             const key = JSON.stringify([kind, accountId || "", teamId || ""])
                             if (!tree.initializedTeams[key]) {
                                 tree.initializedTeams[key] = true
-                                tree.expand(row)
+                                if (!expanded)
+                                    tree.expand(row)
                             }
                         } else if (kind === 2) {
-                            const shouldExpand = conversationSearch.text.trim().length > 0
+                            const shouldExpand = channelSearchField.text.trim().length > 0
                                                  || !categoryCollapsed
                             if (shouldExpand !== expanded) {
                                 if (shouldExpand)
@@ -1055,13 +1271,19 @@ ApplicationWindow {
                             }
                         }
                     }
-                    onHasChildrenChanged: Qt.callLater(synchronizeBranch)
-                    onCategoryCollapsedChanged: Qt.callLater(synchronizeBranch)
-                    Component.onCompleted: Qt.callLater(synchronizeBranch)
-                    TableView.onReused: Qt.callLater(synchronizeBranch)
+                    function scheduleBranchSynchronization() {
+                        // Only expandable branches need deferred tree work.
+                        if (section && hasChildren)
+                            Qt.callLater(synchronizeBranch)
+                    }
+                    onHasChildrenChanged: scheduleBranchSynchronization()
+                    onCategoryCollapsedChanged: scheduleBranchSynchronization()
+                    Component.onCompleted: scheduleBranchSynchronization()
+                    TableView.onReused: scheduleBranchSynchronization()
                     Connections {
-                        target: conversationSearch
-                        function onTextChanged() { Qt.callLater(entry.synchronizeBranch) }
+                        target: channelSearchField
+                        enabled: entry.section && entry.hasChildren
+                        function onTextChanged() { entry.scheduleBranchSynchronization() }
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
@@ -1089,10 +1311,6 @@ ApplicationWindow {
             onMediaRequested: function(media, index) {
                 gallery.showMedia(window.controller.attachmentService, media, index)
             }
-            onPopupOpened: function(popup) { window.activeBackPopup = popup }
-            onPopupClosed: function(popup) {
-                if (window.activeBackPopup === popup) window.activeBackPopup = null
-            }
         }
     }
     Component {
@@ -1101,6 +1319,19 @@ ApplicationWindow {
             id: conversation
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
+            function handlePageBack() {
+                if (previewVisible) {
+                    previewVisible = false
+                    return true
+                }
+                // Do not discard a draft or leave the chat to dismiss
+                // autocomplete; the IME has already been handled.
+                if (completionList.visible) {
+                    editor.dismissCompletion()
+                    return true
+                }
+                return false
+            }
             spacing: 0
             Item {
                 Layout.fillWidth: true
@@ -1120,12 +1351,14 @@ ApplicationWindow {
                     onViewportActivity: if (observeReads) readTimer.restart()
                     onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
                         listModel.loadEarlier()
+                    onThumbDragFinished: if (atYBeginning && listModel.canLoadEarlier)
+                        listModel.loadEarlier()
                     onUserScrollStarted: window.controller.cancelViewportRestore()
                     Timer {
                         id: readTimer
                         interval: 120
                         onTriggered: history.listModel.observeVisibleEdges(history.observeReads
-                            && history.visible && !history.moving)
+                            && history.visible && !history.moving && !history.listModel.thumbDragging)
                     }
                     rowDelegate: MessageBubble {
                         id: messageBubble
@@ -1141,6 +1374,14 @@ ApplicationWindow {
                         attachments: rowData.attachments || []
                         quote: rowData.quote || ({})
                         previews: rowData.previews || []
+                        structured: rowData.structured || []
+                        poll: rowData.poll || ({})
+                        onPollRequested: pollPopup.showPoll(rowKey)
+                        structuredInteractive: window.controller.canSend && !rowData.delivery
+                            && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
+                        onStructuredActionRequested: function(action) {
+                            window.controller.invokeStructuredAction(rowKey, action)
+                        }
                         forwarded: rowData.forwarded || ""
                         onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
                         attachmentService: window.controller.attachmentService
@@ -1152,17 +1393,22 @@ ApplicationWindow {
                         }
                         reactions: rowData.reactions || []
                         emojiController: window.controller
-                        reactionInteractive: window.controller.canSend
+                        reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
                         onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                        onAddReactionRequested: postActions.openFor(rowKey, "react")
                         onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)
                         onActionsRequested: postActions.openFor(rowKey)
                         author: rowData.author
+                        profileInteractive: !!rowData.authorId
+                        onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
                         timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
+                        fullTimestamp: rowData.fullTimestamp ? rowData.fullTimestamp
+                            + (rowData.edited ? " · " + qsTr("edited") : "") : ""
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
@@ -1256,6 +1502,15 @@ ApplicationWindow {
                 visible: window.controller.status.length > 0
                 wrapMode: Text.WordWrap
                 text: window.controller.status
+                textFormat: Text.PlainText
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: window.controller.conversationNotice.length > 0
+                text: window.controller.conversationNotice
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -1376,6 +1631,9 @@ ApplicationWindow {
             }
             Popup {
                 id: composerLinkPopup
+                popupType: Popup.Item
+                objectName: "composerLinkPopup"
+                property BackLayer backLayer: BackLayer { surface: composerLinkPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1396,8 +1654,6 @@ ApplicationWindow {
                     open()
                     linkUrl.forceActiveFocus()
                 }
-                onOpened: window.activeBackPopup = composerLinkPopup
-                onClosed: if (window.activeBackPopup === composerLinkPopup) window.activeBackPopup = null
                 contentItem: ColumnLayout {
                     Label { text: qsTr("Link"); font.bold: true }
                     TextField { id: linkLabel; Layout.fillWidth: true; placeholderText: qsTr("Text") }
@@ -1429,6 +1685,9 @@ ApplicationWindow {
             }
             Popup {
                 id: composerEmojiPopup
+                popupType: Popup.Item
+                objectName: "composerEmojiPopup"
+                property BackLayer backLayer: BackLayer { surface: composerEmojiPopup }
                 parent: Overlay.overlay
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 24, 440)
@@ -1446,8 +1705,6 @@ ApplicationWindow {
                     end = editor.selectionEnd
                     open()
                 }
-                onOpened: window.activeBackPopup = composerEmojiPopup
-                onClosed: if (window.activeBackPopup === composerEmojiPopup) window.activeBackPopup = null
                 contentItem: MobileEmojiPicker {
                     controller: window.controller
                     active: composerEmojiPopup.opened
@@ -1468,6 +1725,8 @@ ApplicationWindow {
             }
             Flickable {
                 objectName: "composerFormattingToolbar"
+                property bool keyboardVisible: Qt.inputMethod.visible
+                visible: editor.activeFocus && keyboardVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 enabled: !window.controller.voiceBusy
@@ -1542,6 +1801,7 @@ ApplicationWindow {
             }
             FileDialog {
                 id: attachmentPicker
+                property BackLayer backLayer: BackLayer { surface: attachmentPicker; visibilityOnly: true }
                 title: qsTr("Attach files")
                 fileMode: FileDialog.OpenFiles
                 property string destination: ""
@@ -1576,7 +1836,16 @@ ApplicationWindow {
                         property bool savingDraft: false
                         property string loadedDestination: ""
                         property var completionState: ({})
+                        property bool completionDismissed: false
+                        function dismissCompletion() {
+                            completionTimer.stop()
+                            completionDismissed = true
+                            completionState = ({})
+                            window.controller.cancelComposerCompletion(loadedDestination)
+                        }
                         function refreshCompletion() {
+                            if (completionDismissed)
+                                return
                             if (!initialized || !activeFocus || inputMethodComposing || selectionStart !== selectionEnd) {
                                 completionState = ({})
                                 window.controller.cancelComposerCompletion(loadedDestination)
@@ -1608,10 +1877,10 @@ ApplicationWindow {
                             interval: 100
                             onTriggered: editor.refreshCompletion()
                         }
-                        onCursorPositionChanged: scheduleCompletion()
+                        onCursorPositionChanged: { completionDismissed = false; scheduleCompletion() }
                         onSelectionStartChanged: scheduleCompletion()
                         onSelectionEndChanged: scheduleCompletion()
-                        onActiveFocusChanged: scheduleCompletion()
+                        onActiveFocusChanged: { completionDismissed = false; scheduleCompletion() }
                         onInputMethodComposingChanged: scheduleCompletion()
                         function formatMarkdown(command) {
                             if (!initialized || inputMethodComposing)
@@ -1640,6 +1909,7 @@ ApplicationWindow {
                                 && text === state.message)
                                 return
                             initialized = false
+                            completionDismissed = false
                             completionState = ({})
                             loadedDestination = state.context
                             text = state.message || ""
@@ -1668,6 +1938,7 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         Component.onCompleted: reloadDraft()
                         onTextChanged: {
+                            completionDismissed = false
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
@@ -1704,8 +1975,15 @@ ApplicationWindow {
                         || (conversation.draftState.attachments || []).length > 0
                     icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg")
                         : "qrc:/sidebar-icons/voice-microphone.svg"
-                    Accessible.name: window.controller.voiceRecording ? qsTr("Send recording")
-                                    : hasContent ? qsTr("Send") : qsTr("Record voice message")
+                    readonly property string priority: String(window.controller.composerPriority.value || "")
+                    // No extra composer row: highlight the send/record affordance
+                    // while a nonstandard priority is staged.
+                    icon.color: !enabled ? MobileTheme.placeholderText
+                        : priority.length ? MobileTheme.accent : MobileTheme.primaryText
+                    Accessible.name: (window.controller.voiceRecording ? qsTr("Send recording")
+                                    : hasContent ? qsTr("Send") : qsTr("Record voice message"))
+                        + (priority === "urgent" ? " · " + qsTr("Urgent")
+                            : priority === "important" ? " · " + qsTr("Important") : "")
                     enabled: window.controller.voiceRecording || (window.controller.canSend
                              && !window.controller.importingFiles && !window.controller.voiceBusy)
                     onClicked: {

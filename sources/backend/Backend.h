@@ -142,10 +142,11 @@ public:
 	void retrieveAllPublicTeams ();
 
     // Retrieve public teams suitable for the sidebar's "Add team" action.
-    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback);
+    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback,
+                               std::function<void()> failed = {});
 
     // Join an existing server team as the logged-in user.
-    void joinTeam(const QString& teamId);
+    void joinTeam(const QString& teamId, StatusUpdateResult callback = {});
 
 	//get a team (/teams/teamID)
 	void retrieveTeam (QString teamID);
@@ -201,7 +202,7 @@ public:
 	void retrieveChannelMember (BackendChannel& channel, const BackendUser& user);
 
 	//get poll metadata (/plugins/com.github.matterpoll.matterpoll/api/v1/polls/{poll_id}/metadata)
-	void retrievePollMetadata (BackendPoll& poll);
+	void retrievePollMetadata (BackendPoll& poll, StatusUpdateResult callback = {});
 
 	//mark the channel as viewed (/channels/members/me/view), so that the server knows that the channel is viewed
 	void markChannelAsViewed (BackendChannel& channel);
@@ -242,7 +243,8 @@ public:
     void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
 
 	//send a post action (/posts/{post_id}/actions/{action})
-	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});
+	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
+                         StatusUpdateResult callback = {}, const QString& requestContext = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(
@@ -317,10 +319,11 @@ public:
 	void addUserToTeam (const BackendTeam& team, const QString& userID);
 
 	//remove a user from a team (/teams/{team_id}/members/{user_id})
-	void removeUserFromTeam (const BackendTeam& team, const QString& userID);
+	void removeUserFromTeam (const BackendTeam& team, const QString& userID,
+                             StatusUpdateResult completed = {});
 
 	//send a submit dialog response. In most cases, dialogs are handled by the UI
-	void sendSubmitDialog (const QJsonDocument& json);
+	void sendSubmitDialog (const QJsonDocument& json, StatusUpdateResult callback = {});
 
 	const BackendUser& getLoginUser () const;
 
@@ -462,9 +465,13 @@ signals:
     void serverEphemeralPost(const QJsonObject& post);
     void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
                                  const QString& channelId, const QString& teamId);
+    void serverScopedInteractiveDialog(const QJsonObject& dialog, const QString& url,
+                                      const QString& channelId, const QString& teamId, const QString& requestContext);
     void serverCustomEvent(const QString& eventName, const QJsonObject& data,
                            const QJsonObject& broadcast);
 private:
+    void retrieveJoinableTeamsPage(int page, QJsonArray accumulated, QSet<QString> seen,
+                                   std::function<void(QJsonArray)> callback, std::function<void()> failed);
     void resetSession(bool clearStorage);
     void recoverCatalogSnapshot(quint64 generation, int attempt);
     void failGapRecovery();

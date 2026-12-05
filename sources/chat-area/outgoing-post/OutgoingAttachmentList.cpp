@@ -125,17 +125,6 @@ QSize OutgoingAttachmentList::sizeHint () const
 	return size;
 }
 
-QList<QString> OutgoingAttachmentList::getAllFiles() const
-{
-	QList<QString> ret;
-
-	for (int i = 0; i < topLevelItemCount(); ++i) {
-		ret.push_back(topLevelItem(i)->data(0, Qt::UserRole).toString());
-	}
-
-	return ret;
-}
-
 QList<OutgoingAttachmentItem> OutgoingAttachmentList::attachments() const
 {
     QList<OutgoingAttachmentItem> result;

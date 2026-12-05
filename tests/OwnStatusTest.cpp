@@ -25,6 +25,7 @@
 #include "AvatarTestData.h"
 #include "backend/HTTPConnector.h"
 #include "backend/CustomStatusValidation.h"
+#include "backend/CustomStatusPresets.h"
 #include "backend/NetworkRequest.h"
 #include "backend/NetworkSessionContext.h"
 #include "backend/Storage.h"
@@ -53,6 +54,17 @@ private slots:
                                          QStringLiteral("Working")));
         QVERIFY(!isEmojiOnlyCustomStatus(QString(), QStringLiteral("Working")));
         QVERIFY(!isEmojiOnlyCustomStatus(QStringLiteral("  "), QString()));
+    }
+
+    void presetHistoryDeduplicationIsByText()
+    {
+        const auto presets = customStatusPresets();
+        QCOMPARE(presets.size(), 5);
+        auto recent = presets.first().status;
+        recent.emoji = QStringLiteral("different-emoji");
+        recent.duration = QStringLiteral("today");
+        QVERIFY(isRecentCustomStatusPreset(presets.first().status, {recent}));
+        QVERIFY(!isRecentCustomStatusPreset(presets.at(1).status, {recent}));
     }
 
     void cachedCustomStatusEmojiAndExpiration()

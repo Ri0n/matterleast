@@ -37,9 +37,86 @@ QHash<int, QByteArray> VirtualListModel::roleNames() const
 }
 
 
-void VirtualListModel::resetGeometry()
+void VirtualListModel::resetGeometry(bool preserveSeek)
 {
-    _geometry.reset(logicalCount(), EstimatedHeight);
+    _geometry.reset(logicalCount(), EstimatedHeight, preserveSeek);
+    demandCoordinatesChanged();
+}
+
+void VirtualListModel::beginThumbDrag()
+{
+    cancelSeek();
+    _thumbDragging = true;
+    emit edgeChanged();
+}
+
+void VirtualListModel::endThumbDrag(qreal offset)
+{
+    if (!_thumbDragging)
+        return;
+    _thumbDragging = false;
+    setViewport(offset, _height, _width);
+    emit edgeChanged();
+    if (!_tail && _height > 0) {
+        const int target = _geometry.logicalTarget(_offset, _height);
+        if (target >= 0 && _geometry.hasMissingItems(_geometry.visibleRange(_offset, _height))
+            && _geometry.beginSeek(target)) {
+            demandCoordinatesChanged();
+            seekStarted();
+            restoreSeekAnchor();
+            return;
+        }
+    }
+    _geometry.invalidateViewportSync();
+    scheduleRefresh();
+}
+
+void VirtualListModel::cancelSeek()
+{
+    if (!_geometry.hasSeek())
+        return;
+    _geometry.clearSeek();
+    _geometry.clearPendingRequests();
+    _geometry.invalidateViewportSync();
+    demandCoordinatesChanged();
+    emit edgeChanged();
+    scheduleRefresh();
+}
+
+bool VirtualListModel::resolveSeekTarget(int index, quint64 generation)
+{
+    if (!_geometry.resolveSeek(index, generation))
+        return false;
+    _geometry.invalidateViewportSync();
+    restoreSeekAnchor();
+    return true;
+}
+
+bool VirtualListModel::seekTargetMeasured() const
+{
+    if (!_geometry.hasSeek())
+        return true;
+    const int target = _geometry.seekTarget();
+    if (!_geometry.isAvailable(target) || !_geometry.isMeasured(target))
+        return false;
+    const auto top = _geometry.prefixHeight(target);
+    for (const auto& row : _rows) {
+        if (row.top == top && logicalIndex(row.key) == target
+            && _residentMeasurements.value(row.key) == _geometry.value(target))
+            return true;
+    }
+    return false;
+}
+
+bool VirtualListModel::restoreSeekAnchor()
+{
+    if (!_geometry.hasSeek() || !_height || _thumbDragging)
+        return false;
+    _tail = false;
+    _offset = qBound<qint64>(0, _geometry.seekOffset(_geometry.seekTarget(), _height),
+                            _geometry.maximumOffset(_height));
+    publishGeometry(_geometry.captureAnchor(_offset, false));
+    return true;
 }
 
 
@@ -73,14 +150,25 @@ void VirtualListModel::remapGeometry()
     }
     // The source has already published its final coordinates. Preserve the
     // semantic anchor and the measurements of surviving materialized rows.
+    QString seekIdentity;
+    const auto seekTop = _geometry.hasSeek() ? _geometry.prefixHeight(_geometry.seekTarget()) : -1;
     QVector<QPair<QString, int>> measured;
     for (const auto& row : _rows) {
+        if (row.top == seekTop)
+            seekIdentity = row.key;
         const int oldIndex = _geometry.indexAtPixel(row.top);
         if (oldIndex >= 0 && _geometry.isMeasured(oldIndex))
             measured.append({row.key, _geometry.value(oldIndex)});
     }
-    resetGeometry();
+    resetGeometry(true);
     if (_geometry.size()) {
+        if (_geometry.hasSeek() && !seekIdentity.isEmpty()) {
+            const int index = logicalIndex(seekIdentity);
+            if (index >= 0)
+                _geometry.remapSeek(index);
+            else
+                cancelSeek();
+        }
         for (const auto& entry : measured) {
             const int index = logicalIndex(entry.first);
             if (index >= 0)
@@ -95,7 +183,7 @@ void VirtualListModel::remapGeometry()
             }
         }
     }
-    if (!restoreSpecialAnchor())
+    if (!restoreSpecialAnchor() && !restoreSeekAnchor())
         publishGeometry(anchor);
 }
 
@@ -132,12 +220,12 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
                 row.revision = nextRevision();
             if (!_rows.isEmpty())
                 emit dataChanged(index(0), index(int(_rows.size()) - 1), {RevisionRole});
-            resetGeometry();
+            resetGeometry(true);
         }
         _height = nextHeight;
         _width = nextWidth;
         _geometry.invalidateViewportSync();
-        if (!restoreSpecialAnchor())
+        if (!restoreSpecialAnchor() && !restoreSeekAnchor())
             publishGeometry(anchor);
         return;
     }
@@ -221,7 +309,7 @@ void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& meas
     }
     // Commit the whole batch against one anchor. Same-height delegate
     // reports are not viewport/demand transactions.
-    if ((geometryChanged || residentChanged) && restoreSpecialAnchor()) {
+    if ((geometryChanged || residentChanged) && (restoreSpecialAnchor() || restoreSeekAnchor())) {
         // Explicit semantic navigation owns the resulting offset.
     } else if (geometryChanged) {
         publishGeometry(anchor);
@@ -232,7 +320,10 @@ void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& meas
 
 LongListCore::Range VirtualListModel::desiredRange() const
 {
-    const auto desired = _geometry.desiredRange(_offset, _height, 1);
+    const auto desired = _geometry.hasSeek()
+        ? _geometry.seekRange(_geometry.seekTarget(), SeekSeedCount,
+                             _geometry.isMeasured(_geometry.seekTarget()), _offset, _height, 1)
+        : _geometry.desiredRange(_offset, _height, 1);
     return _geometry.planSync(desired, DelegateBudget).desired;
 }
 
@@ -254,7 +345,8 @@ QVector<int> VirtualListModel::materializationIndices(const LongListCore::Range&
     for (int index : indices)
         ordered.append(index);
     std::sort(ordered.begin(), ordered.end());
-    for (int index : LongListCore::evictionPlan(ordered, desired, desired.center(), DelegateBudget))
+    const int center = _geometry.hasSeek() ? _geometry.seekTarget() : desired.center();
+    for (int index : LongListCore::evictionPlan(ordered, desired, center, DelegateBudget))
         indices.remove(index);
     ordered.erase(std::remove_if(ordered.begin(), ordered.end(),
         [&indices](int index) { return !indices.contains(index); }), ordered.end());
@@ -326,8 +418,10 @@ void VirtualListModel::insertGeometry(int first, int count)
 {
     const auto anchor = _geometry.anchorForInsert(_offset, atEnd(),
         _geometry.maximumOffset(_height) > 0, first, count, true);
+    _geometry.shiftNavigationForInsert(first, count);
     _geometry.insert(first, count, EstimatedHeight);
-    if (!restoreSpecialAnchor())
+    demandCoordinatesChanged();
+    if (!restoreSpecialAnchor() && !restoreSeekAnchor())
         publishGeometry(anchor);
 }
 
@@ -335,8 +429,10 @@ void VirtualListModel::removeGeometry(int first, int count)
 {
     const auto anchor = _geometry.anchorForRemoval(_offset, atEnd(),
         _geometry.maximumOffset(_height) > 0, first, count);
+    _geometry.shiftNavigationForRemoval(first, count);
     _geometry.remove(first, count);
-    if (!restoreSpecialAnchor())
+    demandCoordinatesChanged();
+    if (!restoreSpecialAnchor() && !restoreSeekAnchor())
         publishGeometry(anchor);
 }
 

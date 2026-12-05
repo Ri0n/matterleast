@@ -69,7 +69,7 @@ void ServerDialogsMap::addEvent(const OpenDialogEvent& event)
 }
 
 void ServerDialogsMap::addEvent(const QString& triggerID, const QString& channelId,
-                                const QString& teamId)
+                                const QString& teamId, const QString& requestContext)
 {
     if (triggerID.isEmpty() || channelId.isEmpty())
         return;
@@ -78,6 +78,7 @@ void ServerDialogsMap::addEvent(const QString& triggerID, const QString& channel
         return;
     entry.channelId = channelId;
     entry.teamId = teamId;
+    entry.requestContext = requestContext;
     complete(entry);
 }
 
@@ -91,12 +92,16 @@ void ServerDialogsMap::complete(Pending& entry)
     const auto event = *entry.event;
     const auto channelId = entry.channelId;
     const auto teamId = entry.teamId;
+    const auto requestContext = entry.requestContext;
     entry.completed = true;
     entry.event.reset();
     entry.channelId.clear();
     entry.teamId.clear();
-    emit backend.serverInteractiveDialog(
-        event.dialog, event.url, channelId, teamId);
+    entry.requestContext.clear();
+    if (requestContext.isEmpty())
+        emit backend.serverInteractiveDialog(event.dialog, event.url, channelId, teamId);
+    else
+        emit backend.serverScopedInteractiveDialog(event.dialog, event.url, channelId, teamId, requestContext);
 }
 
 } /* namespace Mattermost */

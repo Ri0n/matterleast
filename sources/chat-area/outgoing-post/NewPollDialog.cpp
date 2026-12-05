@@ -23,29 +23,12 @@
  */
 
 #include <QPushButton>
-#include <QSet>
 
 #include "NewPollDialog.h"
+#include "PollDraftPolicy.h"
 #include "ui_NewPollDialog.h"
 
 namespace Mattermost {
-namespace {
-
-QStringList pollOptionsFromText(const QString& text)
-{
-    QStringList options;
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString& line : lines) {
-        const QString option = line.trimmed();
-        if (!option.isEmpty()) {
-            options.push_back(option);
-        }
-    }
-    return options;
-}
-
-} // namespace
-
 NewPollDialog::NewPollDialog(QWidget* parent, BackendNewPollData initialPollData)
     : QDialog(parent)
     , ui(new Ui::NewPollDialog)
@@ -86,25 +69,11 @@ NewPollDialog::~NewPollDialog()
 
 void NewPollDialog::validateInput()
 {
-    const QStringList options = pollOptionsFromText(ui->optionsValue->toPlainText());
-    const int optionCount = static_cast<int>(options.size());
-    ui->maxVotesValue->setMaximum(qMax(2, optionCount));
-
-    if (ui->questionValue->text().trimmed().isEmpty()) {
-        return disableSendButton(tr("'Question' is empty"));
-    }
-
-    if (optionCount < 2) {
-        return disableSendButton(tr("At least two options are required"));
-    }
-
-    QSet<QString> uniqueOptions;
-    for (const QString& option : options) {
-        if (uniqueOptions.contains(option)) {
-            return disableSendButton(tr("Duplicate options are not allowed"));
-        }
-        uniqueOptions.insert(option);
-    }
+    const auto count = normalizedPollOptions(ui->optionsValue->toPlainText().split(QLatin1Char('\n'))).size();
+    ui->maxVotesValue->setMaximum(qMax(1, static_cast<int>(count)));
+    const auto error = pollDraftError(getData());
+    if (!error.isEmpty())
+        return disableSendButton(error);
 
     auto* okButton = ui->buttonBox->button(QDialogButtonBox::Ok);
     okButton->setEnabled(true);
@@ -123,11 +92,7 @@ BackendNewPollData NewPollDialog::getData()
     BackendNewPollData ret;
     ret.question = ui->questionValue->text().trimmed();
 
-    const QStringList options = pollOptionsFromText(ui->optionsValue->toPlainText());
-    ret.options.reserve(static_cast<int>(options.size()));
-    for (const QString& option : options) {
-        ret.options.push_back(option);
-    }
+    ret.options = normalizedPollOptions(ui->optionsValue->toPlainText().split(QLatin1Char('\n')));
 
     ret.rootId = rootId;
     ret.commandTeamId = commandTeamId;

@@ -14,6 +14,7 @@
 #include <QPushButton>
 
 #include "backend/Backend.h"
+#include "backend/PostPriority.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
@@ -27,23 +28,8 @@ bool OutgoingPostCreator::messagePriorityAvailable()
 
 QJsonObject OutgoingPostCreator::currentPostMetadata() const
 {
-    if (messagePriority.isEmpty()) {
-        return {};
-    }
-
-    QJsonObject priority {
-        {QStringLiteral("priority"), messagePriority},
-        {QStringLiteral("requested_ack"), priorityRequestedAck},
-    };
-    if (messagePriority == QStringLiteral("urgent")) {
-        priority.insert(
-            QStringLiteral("persistent_notifications"),
-            priorityPersistentNotifications);
-    }
-
-    return QJsonObject {
-        {QStringLiteral("priority"), priority},
-    };
+    return PostPriority{messagePriority, priorityRequestedAck,
+                        priorityPersistentNotifications}.metadata();
 }
 
 void OutgoingPostCreator::updateMessagePriorityButtonState()

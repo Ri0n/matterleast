@@ -171,6 +171,7 @@ void ConversationsManager::detachBackend(Backend& session)
     ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
     sidebarMutationGeneration.clear();
+    pendingDirectHides.clear();
     delete sessionConnections.data();
     if (httpConnector) {
         httpConnector->reset();
@@ -225,6 +226,7 @@ void ConversationsManager::clear()
     recentReadCheckpointIds_.clear();
     directChannelVisibility.clear();
     groupChannelVisibility.clear();
+    pendingDirectHides.clear();
     visibleDirectMessagesLimit = defaultVisibleDirectMessages;
     membershipWaiters.clear();
     preferenceWaiters.clear();

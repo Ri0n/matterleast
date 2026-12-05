@@ -30,6 +30,11 @@ ColumnLayout {
     }
     ListView {
         id: queueView
+        objectName: "mobileQueueList"
+        // Match the conversation tree's touch scrolling.
+        maximumFlickVelocity: 6000
+        flickDeceleration: 1500
+        flickableDirection: Flickable.VerticalFlick
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
@@ -53,6 +58,8 @@ ColumnLayout {
                 anchors.fill: parent
                 leftPadding: 16
                 rightPadding: 16
+                // Suppress the default pressed/hover fill while flicking.
+                background: null
                 contentItem: RowLayout {
                     spacing: 12
                     Item {
@@ -73,7 +80,7 @@ ColumnLayout {
                                 id: queueAvatar
                                 anchors.fill: parent
                                 sourceSize: Qt.size(96, 96)
-                                source: queueRow.userId ? page.controller.accountAvatarSource(
+                                source: queueRow.userId && queueRow.visible ? page.controller.accountAvatarSource(
                                     String(queueRow.accountId), String(queueRow.userId), page.controller.avatarRevision) : ""
                             }
                         }
@@ -83,8 +90,8 @@ ColumnLayout {
                             width: 24
                             height: 24
                             sourceSize: Qt.size(72, 72)
-                            source: "image://sidebar-icons/" + (queueRow.threadId ? "thread"
-                                : queueRow.channelType === 2 ? "private" : "group") + "/b7ced9"
+                            source: visible ? "image://sidebar-icons/" + (queueRow.threadId ? "thread"
+                                : queueRow.channelType === 2 ? "private" : "group") + "/b7ced9" : ""
                         }
                     }
                     Label {

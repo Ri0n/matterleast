@@ -24,6 +24,7 @@
 #include <QPointer>
 
 #include "fwd.h"
+#include "application/UserProfileModel.h"
 
 class QEvent;
 
@@ -62,17 +63,13 @@ protected:
 private:
     UserProfileDialog(Account* account, const BackendUser& user, QWidget* parent);
     static UserProfileDialog* showTransient(UserProfileDialog* dialog);
-    void refreshSharedAvatar();
-    void refreshStoredCustomStatus();
+    void refreshProfile();
+    void renderProfile(const BackendUser& user);
     void refreshCustomStatus(const BackendUser& user);
     void startDirectMessage();
 
     Ui::UserProfileDialog* ui;
-    QPointer<Backend> backend;
-    QMetaObject::Connection profileResolvedConnection;
-    QMetaObject::Connection sessionEndingConnection;
-    QPointer<Account> account_;
-    QString userId;
+    UserProfileModel model;
 };
 
 } /* namespace Mattermost */

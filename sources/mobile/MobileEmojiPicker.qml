@@ -25,7 +25,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        ComboBox {
+        BackComboBox {
             id: category
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -33,7 +33,7 @@ ColumnLayout {
                     qsTr("Travel"), qsTr("Activities"), qsTr("Objects"), qsTr("Symbols"), qsTr("Flags"), qsTr("Custom")]
             onActivated: if (picker.active) debounce.restart()
         }
-        ComboBox {
+        BackComboBox {
             id: skin
             visible: category.currentIndex === 1 || search.text.length > 0
             Layout.preferredWidth: 76

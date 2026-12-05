@@ -254,14 +254,11 @@ private:
 struct OutgoingPostData {
 	const BackendPost* postToEdit = nullptr;
 	std::unique_ptr<BackendNewPollData> pollData;
-	QString message;
-	QString replyToPostId;
+    DraftEntry draft;
 	QString pendingPostId;
-    QString rootId;
     QJsonObject metadata;
     QList<PendingAttachment> attachments;
-    // Freeze the wire fallback when the edit is submitted, not on retry.
-    QString editWireMessage;
+    PostCreateService::EditRequest edit;
 };
 
 OutgoingPostCreator::OutgoingPostCreator(QWidget* parent)
@@ -367,7 +364,7 @@ void OutgoingPostCreator::init(Account& account,
                                QPushButton& addEmojiButtonInstance,
                                QPushButton& sendButtonInstance)
 {
-    draftService = &account.drafts();
+    draftSession.bind(account.drafts(), channelInstance.id, root_id);
     repository_ = &account.posts();
     outbox_ = &account.outbox();
     channel = &channelInstance;
@@ -697,7 +694,7 @@ void OutgoingPostCreator::sendPostButtonAction()
 	}
 
 	const QString message = toPlainText();
-	if (message.isEmpty() && !attachmentList) {
+	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
 		return;
 	}
 
@@ -753,14 +750,13 @@ void OutgoingPostCreator::sendPostButtonAction()
     }
 
 	outgoingPostData = std::make_unique<OutgoingPostData>();
-	outgoingPostData->message = message;
+    outgoingPostData->draft = draftSession.snapshot();
+    outgoingPostData->draft.message = message;
 	outgoingPostData->postToEdit = postToEdit;
-    outgoingPostData->rootId = root_id;
     if (outgoingPostData->postToEdit) {
-        outgoingPostData->editWireMessage =
-            QuotedReplyFormat::fallbackPrefix(postToEdit->message) + message;
+        outgoingPostData->edit = PostCreateService::captureEdit(*postToEdit, message);
     } else {
-        outgoingPostData->replyToPostId = replyToPostId;
+        outgoingPostData->draft.replyToPostId = replyToPostId;
         if (root_id.isEmpty())
             outgoingPostData->metadata = currentPostMetadata();
         outgoingPostData->pendingPostId = outbox_ ? outbox_->newPendingPostId() : QString();
@@ -848,7 +844,7 @@ void OutgoingPostCreator::prepareAndSendPost()
                 return;
             guard->outgoingPostData->attachments = std::move(attachments);
             if (!error.isEmpty()) {
-                guard->failAttachmentUpload(guard->tr("Attachment upload failed: %1 · click Send to retry").arg(error));
+                guard->failBeforeAdmission(guard->tr("Attachment upload failed: %1 · click Send to retry").arg(error));
                 return;
             }
             guard->setSendActivityText();
@@ -867,11 +863,16 @@ void OutgoingPostCreator::sendPost()
     QPointer<OutgoingPostCreator> guard(this);
     const auto generation = sessionGeneration_;
     if (outgoingPostData->postToEdit) {
-        QList<QString> fileIds;
+        auto request = outgoingPostData->edit;
+        QList<QString> added;
         for (const auto& attachment : outgoingPostData->attachments)
-            fileIds.push_back(attachment.fileId);
-        backend->postCreator().editPost(outgoingPostData->postToEdit->id,
-            outgoingPostData->editWireMessage, fileIds, [guard, generation](BackendPost* post) {
+            added.push_back(attachment.fileId);
+        QString error;
+        if (!request.appendFiles(added, error)) {
+            failBeforeAdmission(error);
+            return;
+        }
+        backend->postCreator().editPost(request, [guard, generation](BackendPost* post) {
                 if (!guard || guard->sessionGeneration_ != generation)
                     return;
                 if (post)
@@ -890,18 +891,23 @@ void OutgoingPostCreator::sendPost()
                     guard->failSend();
             });
     } else {
-        const QString pendingPostId = outbox_ ? outbox_->enqueueMessage(
-            *channel, outgoingPostData->message, outgoingPostData->attachments,
-            outgoingPostData->rootId, outgoingPostData->replyToPostId,
-            outgoingPostData->pendingPostId, outgoingPostData->metadata) : QString();
-        if (pendingPostId.isEmpty()) {
-            failSend();
+        if (!outbox_) {
+            failBeforeAdmission(tr("Message could not be queued. Draft retained."));
+            return;
+        }
+        const auto* sending = outgoingPostData.get();
+        const auto submitted = draftSession.submit(*outbox_, *channel, sending->draft,
+            sending->attachments, sending->pendingPostId, sending->metadata);
+        if (!guard || outgoingPostData.get() != sending)
+            return;
+        if (!submitted.accepted()) {
+            failBeforeAdmission(submitted.error);
             return;
         }
         // The durable outbox owns upload/retry/correlation after admission.
-        if (outgoingPostData->rootId.isEmpty())
+        if (outgoingPostData->draft.rootId.isEmpty())
             resetMessagePriority();
-        finishSend(pendingPostId);
+        finishSend(submitted.pendingId);
     }
 }
 
@@ -941,6 +947,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 
 	const bool wasEdit = outgoingPostData->postToEdit != nullptr;
 	const bool wasPoll = outgoingPostData->pollData != nullptr;
+    const bool wasRecovered = draftSession.recovered();
 	if (wasEdit) {
 		emit postEditFinished();
 	}
@@ -959,8 +966,13 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	editResidencyLease.reset();
 	sendFailed = false;
 
-    if (!wasEdit && draftService && channel) {
+    if (wasPoll && draftSession.active() && channel) {
         discardPersistentDraft();
+    } else if (!wasEdit) {
+        // Ordinary messages consumed their exact draft during outbox admission.
+        if (draftSaveTimer)
+            draftSaveTimer->stop();
+        draftSession.selectOrdinary();
     }
 
     suppressDraftPersistence = true;
@@ -978,7 +990,10 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	setStatusLabelText(QString());
 	updateSendButtonState();
 
-    if (wasEdit) {
+    const auto remaining = draftSession.snapshot();
+    if (wasEdit || wasRecovered || !remaining.message.isEmpty()
+        || !remaining.attachmentPaths.isEmpty() || !remaining.replyToPostId.isEmpty()) {
+        // A synchronous outbox observer can have written a newer draft.
         restorePersistentDraft();
     }
 
@@ -987,15 +1002,14 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	}
 }
 
-void OutgoingPostCreator::failAttachmentUpload(const QString& statusText)
+void OutgoingPostCreator::failBeforeAdmission(const QString& statusText)
 {
     if (!outgoingPostData) {
         return;
     }
 
-    // Upload failure is not an ambiguous post mutation. Return to the editable
-    // draft instead of trapping the composer in retry-only mode. This also lets
-    // the user remove a file rejected by server policy before sending again.
+    // No ambiguous post mutation or durable handoff occurred. Keep the
+    // editor usable so stale snapshots and invalid attachments can be corrected.
     const BackendPost* editingPost = outgoingPostData->postToEdit;
     outgoingPostData.reset();
     postToEdit = editingPost;
@@ -1966,7 +1980,7 @@ bool OutgoingPostCreator::event(QEvent* event)
 
 void OutgoingPostCreator::schedulePersistentDraftSave()
 {
-    if (suppressDraftPersistence || !draftSaveTimer || !draftService || !channel
+    if (suppressDraftPersistence || !draftSaveTimer || !draftSession.active() || !channel
         || isEditingPost()) {
         return;
     }
@@ -1975,30 +1989,23 @@ void OutgoingPostCreator::schedulePersistentDraftSave()
 
 void OutgoingPostCreator::savePersistentDraftNow()
 {
-    if (suppressDraftPersistence || !draftService || !channel || isEditingPost()) {
+    if (suppressDraftPersistence || !draftSession.active() || !channel || isEditingPost()) {
         return;
     }
 
-    auto& drafts = *draftService;
-    const QString message = toPlainText();
-    const QString replyToPostId =
-        property(PostProps::ReplyToPostId).toString();
-    QStringList attachmentPaths;
-    for (const auto& item : previewAttachments()) {
-        attachmentPaths.push_back(item.path);
-    }
-    if (!activeRecoveredDraftKey.isEmpty()) {
-        drafts.updateRecoveredDraft(
-            activeRecoveredDraftKey, message, replyToPostId, attachmentPaths);
-    } else {
-        drafts.updateDraft(
-            channel->id, root_id, message, replyToPostId, attachmentPaths);
-    }
+    auto entry = draftSession.snapshot();
+    entry.message = toPlainText();
+    entry.replyToPostId = property(PostProps::ReplyToPostId).toString();
+    entry.attachmentPaths.clear();
+    for (const auto& item : previewAttachments())
+        entry.attachmentPaths.push_back(item.path);
+    if (!draftSession.update(entry))
+        setStatusLabelText(tr("Recovered draft could not be stored."));
 }
 
 void OutgoingPostCreator::flushPersistentDraft()
 {
-    if (!draftService || !channel || isEditingPost()) {
+    if (!draftSession.active() || !channel || isEditingPost()) {
         return;
     }
 
@@ -2007,9 +2014,7 @@ void OutgoingPostCreator::flushPersistentDraft()
         savePersistentDraftNow();
     }
 
-    if (activeRecoveredDraftKey.isEmpty()) {
-        draftService->flushDraft(channel->id, root_id);
-    }
+    draftSession.flush();
 }
 
 void OutgoingPostCreator::discardPersistentDraft()
@@ -2017,35 +2022,29 @@ void OutgoingPostCreator::discardPersistentDraft()
     if (draftSaveTimer) {
         draftSaveTimer->stop();
     }
-    if (draftService && channel) {
-        auto& drafts = *draftService;
-        if (!activeRecoveredDraftKey.isEmpty()) {
-            drafts.removeDraftByKey(activeRecoveredDraftKey);
-            activeRecoveredDraftKey.clear();
-        } else {
-            drafts.removeDraft(channel->id, root_id);
-        }
-    }
+    draftSession.discard();
+    draftSession.selectOrdinary();
 }
 
 void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 {
-    if (!draftService || !channel || isEditingPost() || outgoingPostData) {
+    if (!draftSession.active() || !channel || isEditingPost() || outgoingPostData) {
         return;
     }
 
     // Switching between the ordinary conversation draft and a recovered
     // outbox draft must not discard edits still waiting in the debounce timer.
     // flushPersistentDraft() writes through the identity that is active before
-    // we replace activeRecoveredDraftKey below.
+    // we replace the active draft identity below.
     flushPersistentDraft();
 
-    DraftEntry draft;
-    auto& drafts = *draftService;
-    const bool requestedRecovered = !draftKey.isEmpty();
-    const bool found = requestedRecovered
-        ? drafts.findDraftByKey(draftKey, draft)
-        : drafts.findDraft(channel->id, root_id, draft);
+    if (draftKey.isEmpty())
+        draftSession.selectOrdinary();
+    else if (!draftSession.selectDraft(draftKey))
+        return;
+    const auto draft = draftSession.snapshot();
+    const bool found = !draft.message.isEmpty() || !draft.attachmentPaths.isEmpty()
+        || !draft.replyToPostId.isEmpty();
 
     suppressDraftPersistence = true;
     releaseComposerAttachmentUploads();
@@ -2055,8 +2054,6 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
         attachmentList = nullptr;
     }
 
-    activeRecoveredDraftKey =
-        found && draft.isRecovered() ? draft.key() : QString();
     if (found) {
         QStringList attachmentIds;
         if (!draft.attachmentPaths.isEmpty()) {
@@ -2082,6 +2079,8 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
 void OutgoingPostCreator::setRootId(QString id)
 {
 	root_id = std::move(id);
+    if (channel)
+        draftSession.setConversation(channel->id, root_id);
 }
 
 } /* namespace Mattermost */

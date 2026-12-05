@@ -9,8 +9,6 @@ Item {
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
-    signal popupOpened(var popup)
-    signal popupClosed(var popup)
     ChatBackground { anchors.fill: parent }
     ColumnLayout {
         anchors.fill: parent
@@ -24,6 +22,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")
+                Component.onCompleted: text = page.collection.searchTerms
                 onAccepted: page.collection.search(text)
             }
             Item { Layout.fillWidth: true; visible: page.collection.mode !== 4 }
@@ -78,12 +77,15 @@ Item {
                     author: String(result.rowData.author || "")
                     showAuthor: true
                     timestamp: String(result.rowData.timestamp || "")
+                    fullTimestamp: String(result.rowData.fullTimestamp || "")
                     avatarSource: page.controller.avatarSource(String(result.rowData.authorId || ""),
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []
                     attachments: result.rowData.attachments || []
                     quote: result.rowData.quote || ({})
                     previews: result.rowData.previews || []
+                    structured: result.rowData.structured || []
+                    poll: result.rowData.poll || ({})
                     forwarded: result.rowData.forwarded || ""
                     onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
                     onFileActivated: function(file) { page.fileRequested(file) }
@@ -116,14 +118,15 @@ Item {
     }
     Menu {
         id: savedMenu
+        popupType: Popup.Item
         property string postKey: ""
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(300, parent.width - 24)
         padding: 6
         background: Rectangle { color: MobileTheme.surface; radius: 12 }
-        onOpened: page.popupOpened(savedMenu)
-        onClosed: page.popupClosed(savedMenu)
+        objectName: "savedMenu"
+        property BackLayer backLayer: BackLayer { surface: savedMenu }
         MenuItem {
             height: 48
             text: page.collection.mode === 5 ? qsTr("Unpin message") : qsTr("Remove from saved")

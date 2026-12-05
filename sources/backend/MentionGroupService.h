@@ -61,6 +61,8 @@ public:
     using GroupSearchCallback = std::function<void(QVector<MentionGroup>)>;
     using MembersCallback = std::function<void(QVector<MentionGroupMember>)>;
     using MutationCallback = std::function<void(MentionGroupMutationResult)>;
+    using ReadError = std::function<void(const QString&)>;
+    using MembershipUpdateCallback = std::function<void(MentionGroupMutationResult, QSet<QString>)>;
 
     static MentionGroupService& instance(Backend& backend);
 
@@ -77,7 +79,7 @@ public:
                                GroupSearchCallback callback);
     void searchGroups(const QString& query,
                       int limit,
-                      GroupSearchCallback callback);
+                      GroupSearchCallback callback, ReadError failed = {});
     void createCustomGroup(const QString& displayName,
                            const QString& mention,
                            const QStringList& userIds,
@@ -86,6 +88,11 @@ public:
                            const QString& displayName,
                            const QString& mention,
                            MutationCallback callback);
+    // Returns the confirmed membership even after a partial failure, so an
+    // editor can retry without repeating already accepted changes.
+    void updateCustomGroupAndMembers(const QString& groupId, const QString& displayName,
+        const QString& mention, QSet<QString> confirmed, const QSet<QString>& desired,
+        MembershipUpdateCallback callback);
     void addMembers(const QString& groupId,
                     const QStringList& userIds,
                     MutationCallback callback);
@@ -94,7 +101,7 @@ public:
                        MutationCallback callback);
     QHash<QString, QString> mentionIds(const QString& teamId) const;
     const MentionGroup* groupById(const QString& teamId, const QString& groupId) const;
-    void retrieveMembers(const QString& groupId, MembersCallback callback);
+    void retrieveMembers(const QString& groupId, MembersCallback callback, ReadError failed = {});
     void clear();
 
 signals:
@@ -103,6 +110,8 @@ signals:
 private:
     explicit MentionGroupService(Backend& backend);
     void finishTeamLoad(const QString& teamId);
+    void retrieveMembersPage(const QString& groupId, int page, QVector<MentionGroupMember> members,
+                             QSet<QString> seen, MembersCallback callback, ReadError failed);
     void invalidateCachesAfterMutation();
 
     Backend& backend;

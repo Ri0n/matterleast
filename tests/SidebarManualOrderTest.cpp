@@ -11,6 +11,22 @@ class SidebarManualOrderTest : public QObject
     Q_OBJECT
 
 private slots:
+    void sharedCategoryDefaultsAndRestrictions()
+    {
+        SidebarCategory direct;
+        direct.type = QStringLiteral("direct_messages");
+        QCOMPARE(direct.effectiveSorting(), QStringLiteral("recent"));
+        QVERIFY(!direct.supportsMute());
+        QVERIFY(!direct.supportsManualSort());
+        SidebarCategory custom;
+        custom.type = QStringLiteral("custom");
+        QCOMPARE(custom.effectiveSorting(), QStringLiteral("alpha"));
+        QVERIFY(custom.supportsMute());
+        QVERIFY(custom.supportsManualSort());
+        custom.sorting = QStringLiteral("manual");
+        QCOMPARE(custom.effectiveSorting(), QStringLiteral("manual"));
+    }
+
     void alphaToManualPreservesDisplayedOrder()
     {
         const QStringList stored {QStringLiteral("z"), QStringLiteral("a"),

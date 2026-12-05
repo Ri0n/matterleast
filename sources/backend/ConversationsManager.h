@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QJsonArray>
@@ -55,9 +56,11 @@ public:
     bool moveChannelRelative(const QString& teamId, const QString& sourceCategoryId,
                              const QString& targetCategoryId, const QString& channelId,
                              const QString& targetChannelId, bool afterTarget,
-                             bool explicitPosition, const QString& currentChannelId = {});
+                             bool explicitPosition, const QString& currentChannelId = {},
+                             std::function<void(bool)> callback = {});
     bool moveCategoryRelative(const QString& teamId, const QString& categoryId,
-                              const QString& targetCategoryId, bool afterTarget);
+                              const QString& targetCategoryId, bool afterTarget,
+                              std::function<void(bool)> callback = {});
     void removeChannelFromCustomCategory(const QString& teamId,
                                          const QString& channelId,
                                          std::function<void(bool)> callback = {});
@@ -115,6 +118,9 @@ public:
     void refreshAccountSnapshot();
     /** Mirror webapp loadNewDM/GMIfNeeded for confirmed message activity. */
     void resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt);
+    bool canHideDirectConversation(const BackendChannel& channel) const;
+    // Hide the global DM/GM preference, not the membership or category placement.
+    void hideDirectConversation(BackendChannel& channel, std::function<void(bool)> callback = {});
     void admitStoredConversation(BackendChannel& channel, bool refreshExisting = false);
 
     void retrieveChannelMemberships(std::function<void()> callback = {});
@@ -135,6 +141,8 @@ public:
                         std::function<void(const SidebarCategory&)> callback = {},
                         const QString& insertBeforeCategoryId = {},
                         std::function<void()> errorCallback = {});
+    void setCategorySorting(const QString& teamId, const QString& categoryId,
+                            const QString& sorting, std::function<void(bool)> callback = {});
     void deleteCategory(const QString& teamId, const QString& categoryId,
                         std::function<void(bool)> callback = {});
     void setCategoryCollapsed(const QString& teamId, const QString& categoryId, bool collapsed);
@@ -178,7 +186,8 @@ private:
                          std::function<void()> errorCallback, bool storeResponse);
     void rebuildMutedCategoryIndex();
     void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
-                           const SidebarTeamState& optimistic, const QStringList& changedCategories);
+                           const SidebarTeamState& optimistic, const QStringList& changedCategories,
+                           std::function<void(bool)> callback = {});
 
     Storage& storage_;
     QPointer<Backend> backend;
@@ -205,6 +214,9 @@ private:
 
     QMap<QString, bool> directChannelVisibility;
     QMap<QString, bool> groupChannelVisibility;
+    // One outstanding hide per conversation; true means activity arrived
+    // while the request was pending and must supersede the hide.
+    QHash<QString, std::shared_ptr<bool>> pendingDirectHides;
     int visibleDirectMessagesLimit = 40;
 
     QVector<std::function<void()>> membershipWaiters;

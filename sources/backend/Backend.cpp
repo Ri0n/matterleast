@@ -1674,21 +1674,22 @@ void Backend::retrieveChannelMember (BackendChannel& channel, const BackendUser&
 	}));
 }
 
-void Backend::retrievePollMetadata (BackendPoll& poll)
+void Backend::retrievePollMetadata(BackendPoll& poll, StatusUpdateResult callback)
 {
-	NetworkRequest request (_networkSession, NetworkRequest::matterpoll, "polls/" + poll.id + "/metadata");
-
-	LOG_DEBUG ("retrievePollMetadata request");
-
-	QPointer<BackendPoll> pollGuard(&poll);
-	httpConnector.get (request, HttpResponseCallback ([pollGuard](const QJsonDocument& doc) {
-		if (!pollGuard) {
-			return;
-		}
-
-		LOG_DEBUG ("retrievePollMetadata reply");
-		pollGuard->fillMetadata (doc.object());
-	}));
+    NetworkRequest request(_networkSession, NetworkRequest::matterpoll, "polls/" + poll.id + "/metadata");
+    const QPointer<BackendPoll> pollGuard(&poll);
+    const QPointer<Backend> session(this);
+    httpConnector.get(request, HttpResponseCallback([pollGuard, session, callback](
+        const QJsonDocument& doc, const QNetworkReply& reply) {
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool success = session && pollGuard && !session->_networkSession.retired()
+            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300 && doc.isObject();
+        if (success)
+            pollGuard->fillMetadata(doc.object());
+        if (callback)
+            callback(success, success || reply.error() == QNetworkReply::OperationCanceledError
+                ? QString() : reply.errorString());
+    }));
 }
 
 void Backend::markChannelAsViewed (BackendChannel& channel)
@@ -1848,29 +1849,38 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
     httpConnector.del(request);
 }
 
-void Backend::sendPostAction (const BackendPost& post, const QString& action,
-                              const QString& teamContextId)
+void Backend::sendPostAction(const BackendPost& post, const QString& action,
+                             const QString& teamContextId, StatusUpdateResult callback, const QString& requestContext)
 {
-    // Capture the action's semantic destination before HTTP/WS completion.
     const QString channelId = post.channel_id;
     const auto* channel = storage.getChannelById(channelId);
-    const QString teamId = channel && channel->team
-        ? channel->team->id : teamContextId;
-    NetworkRequest request (_networkSession, "posts/" + post.id + "/actions/" + action);
-
-    httpConnector.post (request, QByteArray(), HttpResponseCallback ([this, channelId, teamId](const QJsonDocument& doc) {
-
-#if 1
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "sendPostAction reply: " << jsonString.toStdString() << std::endl;
-
-		const QJsonObject& obj = doc.object();
-		if (obj.value("status").toString() == "OK") {
-			serverDialogsMap.addEvent(obj.value("trigger_id").toString(), channelId, teamId);
-		}
-#endif
-
-	}));
+    const QString teamId = channel && channel->team ? channel->team->id : teamContextId;
+    NetworkRequest request(_networkSession, "posts/" + post.id + "/actions/" + action);
+    const QPointer<Backend> session(this);
+    httpConnector.post(request, QByteArray(), HttpResponseCallback([session, channelId, teamId, callback, requestContext](
+        const QJsonDocument& doc, const QNetworkReply& reply) {
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto result = doc.object();
+        const auto outcome = result.value("status").toString();
+        const auto integrationError = result.value("error").toString();
+        const bool success = session && !session->_networkSession.retired()
+            && reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+            && integrationError.isEmpty() && (outcome.isEmpty() || outcome == QLatin1String("OK"));
+        if (success && outcome == QLatin1String("OK")) {
+            const auto trigger = doc.object().value("trigger_id").toString();
+            if (!trigger.isEmpty())
+                session->serverDialogsMap.addEvent(trigger, channelId, teamId, requestContext);
+        }
+        if (callback) {
+            QString error;
+            if (!success && reply.error() != QNetworkReply::OperationCanceledError) {
+                error = !integrationError.isEmpty() ? integrationError : result.value("message").toString();
+                if (error.isEmpty())
+                    error = reply.error() == QNetworkReply::NoError ? QObject::tr("Post action was rejected.") : reply.errorString();
+            }
+            callback(success, error);
+        }
+    }));
 }
 
 void Backend::uploadFile(
@@ -2412,25 +2422,50 @@ void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)
 	}));
 }
 
-void Backend::removeUserFromTeam (const BackendTeam& team, const QString& userID)
+void Backend::removeUserFromTeam(const BackendTeam& team, const QString& userID,
+                                 StatusUpdateResult completed)
 {
-	NetworkRequest request (_networkSession, "teams/" + team.id + "/members/" + userID);
-
-	httpConnector.del (request);
+    if (_sessionEndingNotified || _networkSession.retired() || team.id.isEmpty()
+        || userID.isEmpty() || team.delete_at || storage.getTeamById(team.id) != &team) {
+        if (completed) completed(false, tr("Team member is unavailable."));
+        return;
+    }
+    NetworkRequest request(_networkSession, QStringLiteral("teams/") + team.id
+        + QStringLiteral("/members/") + userID);
+    // Membership events and catalog reconciliation still own Storage changes.
+    httpConnector.del(request, QByteArrayCreator(QByteArray()), HttpResponseCallback(
+        [completed = std::move(completed)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (!completed) return;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+            const auto error = doc.object().value(QStringLiteral("message")).toString();
+            completed(success, success ? QString() : error.isEmpty() ? reply.errorString() : error);
+        }));
 }
 
 
-void Backend::sendSubmitDialog (const QJsonDocument& json)
+void Backend::sendSubmitDialog(const QJsonDocument& json, StatusUpdateResult callback)
 {
-	// The dialog submission may contain private data; do not log the payload.
-	NetworkRequest request (_networkSession, "actions/dialogs/submit");
-	httpConnector.post (request, json, HttpResponseCallback ([] (QVariant, QByteArray) {
-#if 0
-		QJsonDocument doc2 = QJsonDocument::fromJson(data);
-		QString jsonString = doc2.toJson(QJsonDocument::Indented);
-		qDebug() << "SendSubmitDialog reply: " << jsonString.toStdString().c_str();
-#endif
-	}));
+    // Submissions can contain private data. Never log them.
+    NetworkRequest request(_networkSession, "actions/dialogs/submit");
+    httpConnector.post(request, json, HttpResponseCallback([callback](const QJsonDocument& doc, const QNetworkReply& reply) {
+        if (!callback)
+            return;
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto object = doc.object();
+        const auto errors = object.value(QStringLiteral("errors")).toObject();
+        const auto message = object.value(QStringLiteral("error")).toString();
+        const bool success = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+            && errors.isEmpty() && message.isEmpty();
+        QString error;
+        if (!success && reply.error() != QNetworkReply::OperationCanceledError) {
+            error = !message.isEmpty() ? message : !errors.isEmpty()
+                ? errors.constBegin().value().toString() : reply.errorString();
+            if (error.isEmpty())
+                error = QObject::tr("Dialog submission failed.");
+        }
+        callback(success, error);
+    }));
 }
 
 const BackendUser& Backend::getLoginUser () const

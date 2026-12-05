@@ -2,47 +2,109 @@
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
 #include <QQuickItem>
-#include <QTimer>
-#include <QQmlError>
-#include <QJSValue>
 #include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
-#include <QQmlComponent>
-#include <QQmlProperty>
-#include <QFile>
 #include <QQuickWindow>
-#include <memory>
+#include <QKeyEvent>
+#include <QInputMethod>
+#include <QPointer>
 #include <QQuickImageProvider>
 #include <QPainter>
 #include <QPainterPath>
+#include <QImage>
+#include <QFontMetricsF>
+#include "ui/EmojiFont.h"
 #include <QThread>
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "graphics/AvatarImage.h"
 #include "channel-tree/ChannelIcons.h"
-#include "channel-tree/SidebarItem.h"
-#include <functional>
-#include <QJsonArray>
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
-#include <QJsonObject>
-#include <QUrl>
 #include "application/ApplicationRuntime.h"
 #include "MobileController.h"
 #include "notifications/AccountNotifications.h"
-#include "MobileMarkdown.h"
-#include "MobileImageLayout.h"
-#include <QTextDocument>
-#include <QTemporaryFile>
-#include <QDir>
-#include "backend/DraftService.h"
-#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "crypto/CryptoInitializer.h"
 #include "build-config.h"
 
+#ifdef MATTERLEAST_QUICK_SMOKE_TEST
+#include <QQmlError>
+int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runtime,
+                      Mattermost::MobileController& controller, QQmlApplicationEngine& engine,
+                      QQuickWindow* mainWindow, bool& qmlWarnings);
+#endif
+
 namespace {
+
+// Handle platform Back before Quick's focused control or shortcut dispatcher
+// can consume it. A native secondary window (file picker, permission dialog)
+// retains its own Back handling.
+class MobileBackFilter final : public QObject
+{
+public:
+    explicit MobileBackFilter(QQuickWindow* window) : _window(window) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (!_window || (event->type() != QEvent::ShortcutOverride
+            && event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease))
+            return false;
+        if (watched != _window.data()) {
+            const auto* item = qobject_cast<QQuickItem*>(watched);
+            if (!item || item->window() != _window.data())
+                return false;
+        }
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() != Qt::Key_Back && key->key() != Qt::Key_Escape)
+            return false;
+        key->accept();
+        if (event->type() == QEvent::ShortcutOverride || key->isAutoRepeat())
+            return true;
+        if (event->type() == QEvent::KeyPress) {
+            if (_pressedKey != key->key() || _pressDepth == 0) {
+                _pressedKey = key->key();
+                _pressDepth = 0;
+                _keyboardAtPress = false;
+            }
+            ++_pressDepth;
+            _keyboardAtPress |= QGuiApplication::inputMethod()->isVisible();
+            return true;
+        }
+        // Android predictive Back and a legacy hardware event can arrive
+        // as press, press, release, release. Navigate once on the final
+        // release, never twice, and consume unmatched release events.
+        if (_pressedKey != key->key() || _pressDepth == 0 || --_pressDepth != 0)
+            return true;
+        if (_keyboardAtPress) {
+            _keyboardAtPress = false;
+            QGuiApplication::inputMethod()->hide();
+            return true;
+        }
+        QVariant handled;
+        const bool invoked = QMetaObject::invokeMethod(_window.data(), "handleBack",
+            Qt::DirectConnection, Q_RETURN_ARG(QVariant, handled));
+        if (!invoked)
+            qWarning("Could not dispatch mobile Back navigation");
+#if defined(Q_OS_ANDROID) && QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        if (invoked && !handled.toBool() && key->key() == Qt::Key_Back) {
+            // Only a genuinely empty navigation stack permits the platform's
+            // moveTaskToBack. Older Qt may quit, so keep its root Back consumed.
+            key->ignore();
+            return false;
+        }
+#endif
+        return true;
+    }
+
+private:
+    QPointer<QQuickWindow> _window;
+    int _pressedKey = 0;
+    int _pressDepth = 0;
+    bool _keyboardAtPress = false;
+};
 
 class MobileAvatarProvider final : public QQuickImageProvider
 {
@@ -89,6 +151,45 @@ private:
 };
 
 // Reuse the desktop glyphs and SVG assets; only the tint belongs to QML.
+// Rasterize Unicode reactions on a premultiplied transparent surface.
+// This bypasses Quick's color-glyph atlas, which can exhibit an opaque
+// background on some Android renderers. Custom emoji keep their source pixels.
+class MobileReactionGlyphProvider final : public QQuickImageProvider
+{
+public:
+    MobileReactionGlyphProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override
+    {
+        if (id.isEmpty() || id.size() > 256 || id.size() % 2)
+            return {};
+        const auto bytes = QByteArray::fromHex(id.toLatin1());
+        if (bytes.toHex() != id.toLatin1().toLower())
+            return {};
+        const auto glyph = QString::fromUtf8(bytes);
+        if (glyph.isEmpty())
+            return {};
+        const int edge = qBound(24, requestedSize.isValid()
+            ? qMax(requestedSize.width(), requestedSize.height()) : 72, 128);
+        QImage image(edge, edge, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        auto font = Mattermost::EmojiFont::applySystemEmojiFamily(QGuiApplication::font());
+        font.setPixelSize(qMax(1, qRound(edge * 0.72)));
+        const auto advance = QFontMetricsF(font).horizontalAdvance(glyph);
+        if (advance > edge * 0.90)
+            font.setPixelSize(qMax(1, qRound(font.pixelSize() * edge * 0.90 / advance)));
+        painter.setFont(font);
+        painter.setPen(Qt::white);
+        painter.drawText(image.rect(), Qt::AlignCenter | Qt::TextSingleLine, glyph);
+        painter.end();
+        if (size)
+            *size = image.size();
+        return image;
+    }
+};
+
 class MobileSidebarIconProvider final : public QQuickImageProvider
 {
 public:
@@ -182,11 +283,12 @@ int main(int argc, char** argv)
         });
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("avatars"), new MobileAvatarProvider(runtime.accounts()));
-    auto* sidebarIcons = new MobileSidebarIconProvider;
-    engine.addImageProvider(QStringLiteral("sidebar-icons"), sidebarIcons);
+    engine.addImageProvider(QStringLiteral("reaction-glyphs"), new MobileReactionGlyphProvider);
+    engine.addImageProvider(QStringLiteral("sidebar-icons"), new MobileSidebarIconProvider);
     engine.setInitialProperties({
         {QStringLiteral("controller"), QVariant::fromValue(&controller)}
     });
+#ifdef MATTERLEAST_QUICK_SMOKE_TEST
     bool qmlWarnings = false;
     const bool smokeTest = app.arguments().contains(QStringLiteral("--qml-smoke-test"));
     if (smokeTest) {
@@ -196,10 +298,16 @@ int main(int argc, char** argv)
                     qmlWarnings = true;
             });
     }
+#endif
     engine.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())
         return 1;
     auto* window = engine.rootObjects().constFirst();
+    auto* mainWindow = qobject_cast<QQuickWindow*>(window);
+    if (!mainWindow)
+        return 1;
+    MobileBackFilter backFilter(mainWindow);
+    app.installEventFilter(&backFilter);
     QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, window,
         [window, &controller](bool valid) {
             if (valid)
@@ -207,452 +315,10 @@ int main(int argc, char** argv)
             window->setProperty("catalogReady", true);
         });
     runtime.startup().start();
-    if (smokeTest) {
-        // Verify the resource aliases and shared glyphs before exercising QML.
-        for (const auto* name : {"group", "private", "member", "thread",
-                                 "mentions", "saved", "drafts", "favorite"}) {
-            if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
-                                             nullptr, QSize(72, 72)).isNull())
-                return 1;
-        }
-        for (const auto* icon : {"paperclip.svg", "emoji.svg", "voice-microphone.svg",
-                                 "link.svg", "eye.svg", "format-bullet-list.svg", "format-numbered-list.svg"}) {
-            if (!QFile::exists(QStringLiteral(":/sidebar-icons/") + QString::fromLatin1(icon)))
-                return 1;
-        }
-        // Exercise the same adapter that renders live bubbles, including
-        // safe image fallback and rejection of unsafe URL schemes.
-        Mattermost::MobileMarkdown markdown;
-        const QString html = markdown.render(
-            QStringLiteral("**Bold** [Link](https://example.com)\n![Secret](file:///private.png)"),
-            app.font(), QColor(Qt::white), QColor(Qt::cyan));
-        QTextDocument rendered;
-        rendered.setHtml(html);
-        if (!rendered.toPlainText().contains(QStringLiteral("Bold Link"))
-            || html.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
-            || !html.contains(QStringLiteral("https://example.com"))
-            || markdown.openLink(QStringLiteral("file:///private.png")))
-            return 1;
-        Mattermost::MobileImageLayout imageLayout;
-        const QVariantList media {
-            QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
-            QVariantMap{{"id", "b"}, {"name", "Portrait"}, {"width", 600}, {"height", 800}, {"video", false}},
-            QVariantMap{{"id", "c"}, {"name", "Video"}, {"video", true}},
-            QVariantMap{{"id", "d"}, {"name", "Panorama"}, {"width", 1}, {"height", 1000}, {"video", false}}
-        };
-        const auto inlineProjection = markdown.project(QStringLiteral(
-            "Before **bold**\n![One](/api/v4/files/a)\nBetween\n"
-            "![Again](/api/v4/files/a)\n![Unknown](/api/v4/files/unknown)\n"
-            "![Video](/api/v4/files/c)\n![Local](file:///private.png)\n"
-            "`![Code](/api/v4/files/b)`\nAfter"), media, app.font(), QColor(Qt::white), QColor(Qt::cyan));
-        const auto parts = inlineProjection.value("parts").toList();
-        QString combined;
-        int inlineCount = 0;
-        for (const auto& value : parts) {
-            const auto part = value.toMap();
-            if (part.value("mediaIndex").toInt() >= 0) {
-                if (part.value("mediaIndex").toInt() != 0) return 1;
-                ++inlineCount;
-            } else {
-                const auto fragment = part.value("html").toString();
-                if (fragment.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) return 1;
-                rendered.setHtml(fragment);
-                combined += rendered.toPlainText();
-            }
-        }
-        if (inlineCount != 2 || !combined.contains(QStringLiteral("Before bold"))
-            || !combined.contains(QStringLiteral("Between")) || !combined.contains(QStringLiteral("Unknown"))
-            || !combined.contains(QStringLiteral("Local")) || !combined.contains(QStringLiteral("After"))
-            || inlineProjection.value("remaining").toList() != QVariantList{1, 2, 3})
-            return 1;
-        const auto tiles = imageLayout.calculate(media, 240).value("items").toList();
-        if (tiles.size() != media.size())
-            return 1;
-        for (const auto& item : tiles) {
-            const auto tile = item.toMap();
-            if (tile.value("tileWidth").toInt() < 96
-                || tile.value("tileHeight").toInt() < 96
-                || tile.value("x").toInt() + tile.value("tileWidth").toInt() > 240)
-                return 1;
-        }
-        auto* backShortcut = window->findChild<QObject*>(QStringLiteral("navigationBackShortcut"));
-        if (!backShortcut)
-            return 1;
-        // Notification presenter keeps only the latest foreground banner and
-        // rejects a delayed action from a replaced banner.
-        controller.setApplicationActive(true);
-        controller.receiveNotification(QStringLiteral("First"), QStringLiteral("<b>Plain</b>"), {});
-        const auto previousNotice = controller.notification().value("token").toString();
-        controller.receiveNotification(QStringLiteral("Second"), QStringLiteral("Message"), {});
-        const auto currentNotice = controller.notification().value("token").toString();
-        if (previousNotice.isEmpty() || previousNotice == currentNotice
-            || controller.notification().value("actionable").toBool()) return 1;
-        controller.dismissNotification(previousNotice);
-        if (controller.notification().value("token").toString() != currentNotice) return 1;
-        controller.setApplicationActive(false);
-        if (!controller.notification().isEmpty()) return 1;
-        controller.receiveNotification(QStringLiteral("Inactive"), QStringLiteral("Message"), {});
-        if (!controller.notification().isEmpty()) return 1;
-        controller.setApplicationActive(QGuiApplication::applicationState() == Qt::ApplicationActive);
-        // A fresh profile must open the login form without manual navigation.
-        if (controller.hasAccounts() || !window->property("loginVisible").toBool())
-            return 1;
-        auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
-        if (!loader || !loader->property("item").value<QObject*>())
-            return 1;
-        auto* header = window->findChild<QQuickItem*>(QStringLiteral("mobileHeader"));
-        auto* headerContent = window->findChild<QQuickItem*>(QStringLiteral("mobileHeaderContent"));
-        if (!header || !headerContent)
-            return 1;
-        auto* server = window->findChild<QQuickItem*>(QStringLiteral("loginServerField"));
-        auto* user = window->findChild<QQuickItem*>(QStringLiteral("loginUserField"));
-        if (!server || !user)
-            return 1;
-        // Keep the login page alive across rendered frames; vary the text
-        // and viewport height as when an Android keyboard opens/closes.
-        QTimer loginEdits;
-        int step = 0;
-        std::unique_ptr<QObject> smokeBubble;
-        QObject::connect(&loginEdits, &QTimer::timeout, &app, [&] {
-            if (step < 12) {
-                auto* field = step < 6 ? server : user;
-                field->forceActiveFocus();
-                field->setProperty("text", QString(step * 8 + 1, QLatin1Char('a')));
-                window->setProperty("height", step % 2 ? 420 : 800);
-                ++step;
-                return;
-            }
-            loginEdits.stop();
-            // The real content area must fit the touch target, with equal
-            // top and bottom padding after the window has settled.
-            if (headerContent->height() < 48
-                || qAbs(headerContent->y() - (header->height() - headerContent->y()
-                                             - headerContent->height())) > 0.5) {
-                app.exit(1);
-                return;
-            }
-            // Render the real delegate in the test only. No preview page or
-            // synthetic conversation is shipped in the QML application.
-            QQmlComponent component(&engine);
-            component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("MessageBubble"));
-            smokeBubble.reset(component.createWithInitialProperties({
-                {QStringLiteral("width"), 360},
-                {QStringLiteral("outgoing"), false},
-                {QStringLiteral("message"), QStringLiteral("**Bold** [Link](https://example.com)\n![Inline](/api/v4/files/a)\nAfter")},
-                {QStringLiteral("author"), QStringLiteral("Smoke test")},
-                {QStringLiteral("timestamp"), QStringLiteral("12:00")},
-                {QStringLiteral("threadAvailable"), true},
-                {QStringLiteral("replyCount"), 3},
-                {QStringLiteral("reactions"), QVariantList{
-                    QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
-                    QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
-                {QStringLiteral("media"), media}
-            }));
-            auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
-            auto* quickWindow = qobject_cast<QQuickWindow*>(window);
-            if (!bubble || !quickWindow) {
-                app.exit(1);
-                return;
-            }
-            bubble->setParentItem(quickWindow->contentItem());
-            QTimer::singleShot(250, &app, [&] {
-                // Use a credential-free catalog, with the second profile active.
-                // Exercise the real shared tree and startup selection, not mocks.
-                Mattermost::WorkspaceLayout layout;
-                layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A")},
-                                   {QStringLiteral("b"), QStringLiteral("Server B")}};
-                layout.profiles = {{QStringLiteral("pa"), QStringLiteral("Profile A"), {QStringLiteral("a")}},
-                                   {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}},
-                                   {QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
-                layout.views = {{QStringLiteral("va"), QStringLiteral("pa"), QStringLiteral("View A"), {QStringLiteral("a")}},
-                                {QStringLiteral("vb"), QStringLiteral("pb"), QStringLiteral("View B"), {QStringLiteral("b")}},
-                                {QStringLiteral("vab"), QStringLiteral("pab"), QStringLiteral("Combined"), {QStringLiteral("a"), QStringLiteral("b")}}};
-                layout.activeViewId = QStringLiteral("vb");
-                if (!runtime.accounts().load(layout.toJson())) {
-                    app.exit(1);
-                    return;
-                }
-                controller.restoreWorkspaceSelection();
-                if (controller.accountId() != QStringLiteral("b")) {
-                    app.exit(1);
-                    return;
-                }
-                if (!smokeBubble || smokeBubble->property("implicitHeight").toReal() <= 36) {
-                    app.exit(1);
-                    return;
-                }
-                auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
-                if (!reactionFlow || reactionFlow->implicitHeight() <= 0) {
-                    app.exit(1);
-                    return;
-                }
-                const auto galleryProperty = smokeBubble->property("galleryMedia");
-                const auto inlineMedia = galleryProperty.canConvert<QJSValue>()
-                    ? galleryProperty.value<QJSValue>().toVariant().toList() : galleryProperty.toList();
-                if (inlineMedia.size() != 3 || inlineMedia.first().toMap().value("id").toString() != QStringLiteral("b")) {
-                    qWarning("Inline media smoke: wrong bottom gallery");
-                    app.exit(1);
-                    return;
-                }
-                smokeBubble.reset();
-                // Exercise the actual conversation page and editor with two
-                // retained offline channels. No second fake controller or
-                // network credentials are needed to test draft routing.
-                auto* account = runtime.accounts().account(QStringLiteral("b"));
-                if (!account) {
-                    app.exit(1);
-                    return;
-                }
-                auto& storage = *account->storage();
-                storage.addUser(QJsonObject{{"id", "smoke-user"}, {"username", "smoke-user"}}, true);
-                storage.addGroupChannel(QJsonObject{{"id", "smoke-one"}, {"type", "G"},
-                    {"name", "one"}, {"display_name", "smoke-user, first"}});
-                storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},
-                    {"name", "two"}, {"display_name", "smoke-user, second"}});
-                controller.setQueueMode(1);
-                auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
-                if (!queue || !queue->isVisible()) {
-                    app.exit(1);
-                    return;
-                }
-                controller.setQueueMode(0);
-                // Channel actions share the chat header's hamburger, while
-                // the conversation filter remains in the Channels page.
-                auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
-                auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
-                auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
-                auto* channelPage = loader->property("item").value<QObject*>();
-                auto* filter = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("conversationSearch")) : nullptr;
-                if (!headerActions || !headerActions->isVisible() || !channelMenu
-                    || channelMenu->property("count").toInt() != 3 || !searchAction || !filter || !filter->isVisible()
-                    || !QMetaObject::invokeMethod(searchAction, "triggered")
-                    || controller.collection()->property("mode").toInt() != 4
-                    || headerActions->isVisible()) {
-                    qWarning("Channel header menu smoke: missing actions, filter or search routing");
-                    app.exit(1);
-                    return;
-                }
-                controller.back();
-                if (!headerActions->isVisible()) {
-                    app.exit(1);
-                    return;
-                }
-                const auto editor = [&]() -> QQuickItem* {
-                    // Loader disposes of the previous page via deferred deletion.
-                    // Never inspect an editor from an inactive page.
-                    auto* page = loader->property("item").value<QObject*>();
-                    return page ? page->findChild<QQuickItem*>(QStringLiteral("mobileComposerEditor")) : nullptr;
-                };
-                const auto verifyEditor = [&](const QString& channel, const QString& message) {
-                    auto* field = editor();
-                    const auto draft = controller.composerDraft();
-                    if (controller.channelId() == channel && field
-                        && field->property("text").toString() == message
-                        && field->property("loadedDestination").toString() == draft.value("context").toString()
-                        && draft.value("message").toString() == message)
-                        return true;
-                    qWarning() << "Composer smoke: expected" << channel << message
-                               << "actual" << controller.channelId() << draft
-                               << "editor" << (field ? field->property("text") : QVariant())
-                               << "editor context" << (field ? field->property("loadedDestination") : QVariant());
-                    return false;
-                };
-                controller.openChannel(QStringLiteral("smoke-one"));
-                auto* chatPage = loader->property("item").value<QObject*>();
-                const auto flatComposerAction = [chatPage](const char* name, const char* glyph) {
-                    auto* button = chatPage ? chatPage->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
-                    if (!button)
-                        return false;
-                    const auto color = QQmlProperty::read(button, QStringLiteral("background.color")).value<QColor>();
-                    const auto source = QQmlProperty::read(button, QStringLiteral("icon.source")).toUrl();
-                    return color.isValid() && color.alpha() == 0
-                        && (!glyph || source == QUrl(QStringLiteral("qrc:/sidebar-icons/") + QString::fromLatin1(glyph)));
-                };
-                auto* formattingToolbar = chatPage ? chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingToolbar")) : nullptr;
-                if (!formattingToolbar || !formattingToolbar->isVisible()
-                    || chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingButton"))
-                    || !flatComposerAction("composerAttachButton", "paperclip.svg")
-                    || !flatComposerAction("composerEmojiButton", "emoji.svg")
-                    || !flatComposerAction("composerSendButton", "voice-microphone.svg")) {
-                    qWarning("Composer smoke: persistent formatting toolbar or flat shared icons missing");
-                    app.exit(1);
-                    return;
-                }
-                const auto firstContext = controller.composerDraft().value("context").toString();
-                if (!verifyEditor(QStringLiteral("smoke-one"), {})
-                    || !editor()->setProperty("text", QStringLiteral("first draft"))
-                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
-                    app.exit(1);
-                    return;
-                }
-                controller.openChannel(QStringLiteral("smoke-two"));
-                controller.saveDraft(QStringLiteral("stale edit"), firstContext);
-                if (!verifyEditor(QStringLiteral("smoke-two"), {})
-                    || !editor()->setProperty("text", QStringLiteral("second draft"))
-                    || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
-                    app.exit(1);
-                    return;
-                }
-                controller.openChannel(QStringLiteral("smoke-one"));
-                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("first draft"))) {
-                    app.exit(1);
-                    return;
-                }
-                // Exercise the shared completion and Markdown commands in
-                // the actual Quick editor, without a mock data provider.
-                if (!editor()->setProperty("text", QStringLiteral("@ch"))
-                    || !editor()->setProperty("cursorPosition", 3)) {
-                    qWarning("Composer smoke: could not set completion prefix");
-                    app.exit(1);
-                    return;
-                }
-                const auto completion = controller.composerCompletion(QStringLiteral("@ch"), 3,
-                    controller.composerDraft().value("context").toString());
-                const auto rows = completion.value("rows").toList();
-                if (rows.isEmpty() || rows.first().toMap().value("token").toString() != QStringLiteral("channel")) {
-                    qWarning() << "Composer smoke: missing special mention" << completion;
-                    app.exit(1);
-                    return;
-                }
-                if (!QMetaObject::invokeMethod(editor(), "acceptCompletion", Q_ARG(QVariant, QVariant(QStringLiteral("channel"))))
-                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("@channel "))) {
-                    app.exit(1);
-                    return;
-                }
-                if (!editor()->setProperty("text", QStringLiteral("bold"))
-                    || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 0), Q_ARG(int, 4))
-                    || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("bold"))))
-                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
-                    qWarning("Composer smoke: Markdown formatting failed");
-                    app.exit(1);
-                    return;
-                }
-                QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));
-                if (!draftImage.open()) {
-                    app.exit(1);
-                    return;
-                }
-                const auto path = draftImage.fileName();
-                draftImage.close();
-                account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, QStringLiteral("**bold**"), {}, {path});
-                const auto context = controller.composerDraft().value("context").toString();
-                const auto edit = controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path, context);
-                const auto replacement = edit.value("replacement").toString();
-                const auto refs = Mattermost::LocalAttachmentMarkdown::imageReferences(replacement);
-                const auto localProjection = Mattermost::MobileMarkdown().projectDraft(
-                    replacement + QStringLiteral("\n![Forbidden](file:///private.png)"),
-                    QVariantList{true}, app.font(), QColor(Qt::white), QColor(Qt::cyan));
-                const auto localParts = localProjection.value("parts").toList();
-                if (localParts.isEmpty() || localParts.first().toMap().value("mediaIndex").toInt() != 0
-                    || controller.draftImageSource(0, path, context).toLocalFile() != path
-                    || !controller.draftImageSource(0, path + QStringLiteral(".png"), context).isEmpty()) {
-                    qWarning("Inline draft preview: unsafe or missing projection");
-                    app.exit(1);
-                    return;
-                }
-                if (refs.size() != 1 || refs.first().attachmentIndex != 0 || replacement.contains(path)
-                    || !controller.makeInlineAttachment(QStringLiteral("stale"), 0, 0, 0, path, context).isEmpty()
-                    || !controller.makeInlineAttachment(QStringLiteral("**bold**"), 8, 8, 0, path + QStringLiteral(".png"), context).isEmpty()
-                    || !QMetaObject::invokeMethod(editor(), "applyEdit", Q_ARG(QVariant, QVariant(edit)))
-                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**") + replacement)) {
-                    qWarning("Inline composer smoke: invalid edit or draft");
-                    app.exit(1);
-                    return;
-                }
-                controller.removeDraftFile(0, path, context);
-                if (!Mattermost::LocalAttachmentMarkdown::imageReferences(controller.composerDraft().value("message").toString()).isEmpty()
-                    || !controller.composerDraft().value("attachments").toStringList().isEmpty()
-                    || !editor()->setProperty("text", QStringLiteral("**bold**"))
-                    || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
-                    app.exit(1);
-                    return;
-                }
-                // Pinned collection must use the existing channel snapshot
-                // even offline and return to the owning conversation.
-                auto* pinnedChannel = storage.getChannelById(QStringLiteral("smoke-one"));
-                if (!pinnedChannel) {
-                    app.exit(1);
-                    return;
-                }
-                pinnedChannel->addPinnedPosts(QJsonArray{QStringLiteral("pin-smoke")}, QJsonObject{
-                    {"pin-smoke", QJsonObject{{"id", "pin-smoke"}, {"channel_id", "smoke-one"},
-                                              {"user_id", "smoke-user"}, {"message", "pinned"}}}});
-                controller.openPinnedPosts();
-                if (controller.collection()->rowCount() != 1 || !controller.channelId().isEmpty()) {
-                    qWarning("Pinned collection smoke: missing cached pin");
-                    app.exit(1);
-                    return;
-                }
-                controller.back();
-                if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
-                    qWarning("Pinned collection smoke: did not restore conversation draft");
-                    app.exit(1);
-                    return;
-                }
-                controller.back();
-                // Exercise the window-level Back shortcut wiring. Platform
-                // gesture delivery itself still requires an Android device.
-                controller.openCollection(4);
-                if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))) {
-                    app.exit(1);
-                    return;
-                }
-                controller.back();
-                if (controller.accountId() != QStringLiteral("b")
-                    || !backShortcut->property("enabled").toBool()
-                    || !QMetaObject::invokeMethod(backShortcut, "activated")
-                    || !controller.accountId().isEmpty()) {
-                    app.exit(1);
-                    return;
-                }
-                if (!window->findChild<QQuickItem*>(QStringLiteral("serversPage"))) {
-                    app.exit(1);
-                    return;
-                }
-                auto* other = runtime.accounts().account(QStringLiteral("a"));
-                if (!other) {
-                    app.exit(1);
-                    return;
-                }
-                other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
-                storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
-                controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
-                const auto* sidebar = controller.sidebar();
-                using namespace Mattermost::SidebarItem;
-                QModelIndex draftA;
-                int teams = 0;
-                std::function<void(const QModelIndex&)> inspect = [&](const QModelIndex& parent) {
-                    for (int i = 0; i < sidebar->rowCount(parent); ++i) {
-                        const auto index = sidebar->index(i, 0, parent);
-                        const auto kind = index.data(KindRole).toInt();
-                        if (kind == Team && index.data(TeamIdRole).toString() == QStringLiteral("same-team"))
-                            ++teams;
-                        if (kind == VirtualDestination && index.data(AccountIdRole).toString() == QStringLiteral("a")
-                            && index.data(DestinationRole).toInt() == DraftsDestination)
-                            draftA = index;
-                        inspect(index);
-                    }
-                };
-                inspect({});
-                if (teams != 2 || !draftA.isValid()) {
-                    qWarning() << "Merged sidebar smoke: missing account-qualified teams" << teams;
-                    app.exit(1);
-                    return;
-                }
-                controller.activateSidebar(draftA);
-                if (controller.accountId() != QStringLiteral("a")) {
-                    qWarning("Merged sidebar smoke: routed to wrong account");
-                    app.exit(1);
-                    return;
-                }
-                controller.back();
-                controller.back();
-                QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
-            });
-        });
-        loginEdits.start(50);
-        return app.exec();
-    }
+#ifdef MATTERLEAST_QUICK_SMOKE_TEST
+    if (smokeTest)
+        return runQuickSmokeTest(app, runtime, controller, engine, mainWindow, qmlWarnings);
+#endif
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, [&controller] {
         controller.checkpointForSuspend();
     });

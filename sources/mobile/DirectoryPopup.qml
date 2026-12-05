@@ -6,6 +6,21 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    popupType: Popup.Item
+    objectName: "directoryPopup"
+    property BackLayer backLayer: BackLayer {
+        surface: popup
+        dismiss: function() {
+            if (popup.directory.mutating)
+                return
+            if (popup.creating) {
+                if (!popup.directory.busy)
+                    popup.creating = false
+            } else {
+                popup.close()
+            }
+        }
+    }
     required property var controller
     readonly property var directory: controller.directory
     anchors.centerIn: parent
@@ -17,6 +32,7 @@ Popup {
     property var teams: []
     property bool creating: false
     signal addMembersRequested()
+    signal profileRequested(string userId)
     function chooseTeam() {
         teams = controller.directoryTeams()
         search.text = ""
@@ -44,7 +60,7 @@ Popup {
             font.bold: true
             elide: Text.ElideRight
         }
-        ComboBox {
+        BackComboBox {
             id: team
             Layout.fillWidth: true
             visible: popup.teams.length > 0 && !popup.creating
@@ -127,6 +143,11 @@ Popup {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 2
+                        TapHandler {
+                            enabled: popup.directory.mode === 2 && !!item.rowData.id
+                            gesturePolicy: TapHandler.DragThreshold
+                            onTapped: popup.profileRequested(String(item.rowData.id))
+                        }
                         Label {
                             Layout.fillWidth: true
                             text: String(item.rowData.title || "")

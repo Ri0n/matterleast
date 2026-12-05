@@ -1,8 +1,17 @@
 # SPDX-License-Identifier: MIT
 qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
+    MobileHistoryNavigation.cpp
     MobileTimelineModel.cpp MobileTimelineModel.h MobileCollectionModel.cpp MobileCollectionModel.h
     MobileDirectoryModel.cpp MobileDirectoryModel.h MobileUserPicker.cpp MobileUserPicker.h)
-set_source_files_properties(MobileTheme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+option(MATTERLEAST_QUICK_SMOKE_TEST "Include the host-only Quick smoke test" OFF)
+if(MATTERLEAST_QUICK_SMOKE_TEST)
+    if(ANDROID)
+        message(FATAL_ERROR "Quick smoke testing requires a host build")
+    endif()
+    target_sources(matterleast-mobile PRIVATE ../../tests/QuickSmokeTest.cpp)
+    target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_QUICK_SMOKE_TEST)
+endif()
+set_source_files_properties(MobileTheme.qml MobileBackNavigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
@@ -11,9 +20,9 @@ qt_add_qml_module(matterleast-mobile
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
-    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
+    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
 set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
 qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
@@ -21,12 +30,13 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
     BASE "${_sidebar_icon_dir}"
     FILES "${_sidebar_icon_dir}/bookmark.svg" "${_sidebar_icon_dir}/edit.svg"
           "${_sidebar_icon_dir}/heart-filled.svg" "${_sidebar_icon_dir}/burger_icon.svg"
-          "${_sidebar_icon_dir}/add.svg" "${_sidebar_icon_dir}/menu-power.svg"
+          "${_sidebar_icon_dir}/add.svg" "${_sidebar_icon_dir}/menu-power.svg" "${_sidebar_icon_dir}/search.svg"
           "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
           "${_sidebar_icon_dir}/bell.svg" "${_sidebar_icon_dir}/link.svg"
           "${_sidebar_icon_dir}/pin.svg" "${_sidebar_icon_dir}/unread.svg"
           "${_sidebar_icon_dir}/trash.svg"
           "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
+          "${_sidebar_icon_dir}/message-balloon.svg" "${_sidebar_icon_dir}/message-priority.svg"
           "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
           "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")
 target_link_libraries(matterleast-mobile PRIVATE
