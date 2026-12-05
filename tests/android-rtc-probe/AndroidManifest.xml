@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="io.github.ri0n.matterleast">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <application android:label="RTC probe test" android:debuggable="true"
+                 android:hardwareAccelerated="true">
+        <activity android:name=".RtcProbeActivity" android:exported="false"/>
+    </application>
+    <instrumentation android:name=".RtcProbeTest"
+                     android:targetPackage="io.github.ri0n.matterleast"/>
+</manifest>
