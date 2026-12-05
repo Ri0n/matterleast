@@ -361,3 +361,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6 settings: portable font editor and per-field preview/discard on both frontends. Mobile chat typography implemented; full interface scaling, code-family override and Android SAF default export remain open. Final CI and device acceptance pending.
 
 - B6: sidebar DnD now animates the actual row preview and opens a structural gap without changing TreeView layout during the drag. Reuse AnyKeep's interaction design, independently authored MIT implementation (AnyKeep source is GPLv3); see B6 checkpoint. CI/device acceptance pending.
+
+- B3/B7 follow-up: remove full timeline refresh from the relative-thread clock timer; reuse resident row reconciliation with the changed timestamp only. Native local notification adapter (B5.2) remains next independent capability; FCM/operator setup and real-device performance measurements remain open.

@@ -76,6 +76,7 @@ private:
     bool lowerEdgeVisible(const QString& key, int index) const;
 
     bool relativeThreadTimestamps() const;
+    void updateTimestamps(QVector<Row>& rows);
     QTimer _timestampRefresh;
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
