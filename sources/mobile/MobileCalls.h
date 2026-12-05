@@ -50,6 +50,10 @@ public:
     QString status() const;
     QString error() const;
     Q_INVOKABLE void join(const QString& account, const QString& channel, const QString& title);
+    Q_INVOKABLE QString cardAction(const QString& account, const QString& channel,
+                                   const QString& post, bool ended) const;
+    Q_INVOKABLE void activateCard(const QString& account, const QString& channel,
+                                  const QString& title, const QString& post, const QString& action);
     Q_INVOKABLE void leave();
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE int elapsedSeconds() const;
@@ -67,7 +71,10 @@ private:
     void publishBackgroundInvitation();
     void clearIncoming();
     void updateRingtone();
-    void beginJoin(const QString& account, const QString& channel);
+    void requestJoin(const QString& account, const QString& channel, const QString& title,
+                     const QString& post = {}, const QString& action = {});
+    void beginJoin(const QString& account, const QString& channel,
+                   const QString& post, const QString& action);
     enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
