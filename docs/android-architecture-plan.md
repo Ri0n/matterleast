@@ -351,3 +351,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6 settings: ordinary desktop pages now derive from the descriptor page list. Removed old Designer download controls and migrated compile-gated AI/update and desktop navigation/appearance options. Shared emoji default is applied in Quick; desktop font preview and mobile-specific missing consumers remain separate. See [B6](android/b6-feature-parity.md).
 
 - B6: viewport-owned touch reorder with edge autoscroll; Quick uses shared thread timestamp setting and formatter. Desktop CI regression fixed in generic combo binding. Android SAF and live font editor follow-up remain open.
+
+- B6 device feedback: explicit row action and native touch reorder capture; geometry reset avoids Qt QList sized-fill path after front removals. See B6 checklist.
