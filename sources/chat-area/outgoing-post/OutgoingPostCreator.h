@@ -161,7 +161,6 @@ private:
 	void failSend(const QString& statusText = QString());
     void schedulePersistentDraftSave();
     void savePersistentDraftNow();
-    void refreshDraftPersistenceWarning();
     void discardPersistentDraft();
     void failBeforeAdmission(const QString& statusText);
     void releaseComposerAttachmentUploads();
@@ -192,7 +191,6 @@ private:
 private:
 	QPointer<Backend>					backend;
     QMetaObject::Connection uploadConnection_;
-    QMetaObject::Connection draftPersistenceConnection_;
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;
     quint64 sessionGeneration_ = 0;

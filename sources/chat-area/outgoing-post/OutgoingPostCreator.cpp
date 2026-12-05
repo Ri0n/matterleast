@@ -397,9 +397,6 @@ void OutgoingPostCreator::init(Account& account,
 
 	attachmentParent = attachmentParentLayout;
 	statusLabel = &statusLabelInstance;
-    disconnect(draftPersistenceConnection_);
-    draftPersistenceConnection_ = connect(&account.drafts(), &DraftService::persistencePendingChanged,
-                                          this, &OutgoingPostCreator::refreshDraftPersistenceWarning);
 	attachButton = &attachButtonInstance;
     if (addEmojiButton) {
         addEmojiButton->removeEventFilter(this);
@@ -559,14 +556,6 @@ OutgoingPostCreator::~OutgoingPostCreator()
     flushPersistentDraft();
 }
 
-void OutgoingPostCreator::refreshDraftPersistenceWarning()
-{
-    if (!statusLabel || isEditingPost() || outgoingPostData)
-        return;
-    if (statusLabel->text().isEmpty() || statusLabel->property("draftPersistenceWarning").toBool())
-        setStatusLabelText({});
-}
-
 void OutgoingPostCreator::setStatusLabelText(const QString& string)
 {
 	// Transient send/upload state belongs in the fixed attach-action slot. This
@@ -585,9 +574,7 @@ void OutgoingPostCreator::setStatusLabelText(const QString& string)
 	}
 
 	if (statusLabel) {
-        const QString warning = string.isEmpty() && !isEditingPost() ? draftSession.persistenceWarning() : QString();
-        statusLabel->setProperty("draftPersistenceWarning", !warning.isEmpty());
-		statusLabel->setText(warning.isEmpty() ? string : warning);
+		statusLabel->setText(string);
 	}
 }
 
@@ -655,7 +642,6 @@ void OutgoingPostCreator::setEditingVisual(bool editing)
 		setStyleSheet(
 			QStringLiteral("QTextEdit { border: 2px solid %1; border-radius: 4px; padding: 2px; }")
 				.arg(accent.name()));
-        statusLabel->setProperty("draftPersistenceWarning", false);
 		statusLabel->setText(tr("Editing message · Esc to cancel"));
 		statusLabel->setStyleSheet(QStringLiteral("font-weight: 600;"));
 	} else {
@@ -663,7 +649,7 @@ void OutgoingPostCreator::setEditingVisual(bool editing)
 		setStyleSheet(QString());
 		statusLabel->setStyleSheet(QString());
 		if (!outgoingPostData) {
-            setStatusLabelText({});
+			statusLabel->clear();
 		}
 	}
 

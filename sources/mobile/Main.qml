@@ -1507,14 +1507,6 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 8
-                visible: text.length > 0
-                text: window.controller.draftPersistenceWarning
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-            }
-            Label {
-                Layout.fillWidth: true
-                Layout.margins: 8
                 visible: window.controller.conversationNotice.length > 0
                 text: window.controller.conversationNotice
                 textFormat: Text.PlainText

@@ -188,7 +188,7 @@ void DraftService::clear()
     identity.clear();
     storePath.clear();
     _loadedLocalDrafts = false;
-    setPersistencePending(false);
+    _persistencePending = false;
     remoteSyncDisabled = false;
     emit draftsChanged();
 }
@@ -215,7 +215,7 @@ void DraftService::ensureIdentity()
         ++syncGeneration;
         identity = nextIdentity;
         _loadedLocalDrafts = false;
-        setPersistencePending(false);
+        _persistencePending = false;
         storePath.clear();
         remoteSyncDisabled = false;
         pendingTeamSyncs = 0;
@@ -292,21 +292,6 @@ bool DraftService::findDraftByKey(const QString& key, DraftEntry& draft)
     return true;
 }
 
-QString DraftService::persistenceWarning() const
-{
-    return _persistencePending ? tr("Draft changes are not saved on this device.") : QString();
-}
-
-void DraftService::setPersistencePending(bool pending)
-{
-    if (_persistencePending == pending)
-        return;
-    _persistencePending = pending;
-    // Publish outside the enclosing mutation, including recovery rollback.
-    QMetaObject::invokeMethod(this, [this] { emit persistencePendingChanged(); },
-                              Qt::QueuedConnection);
-}
-
 bool DraftService::persist()
 {
     QVector<DraftEntry> stored;
@@ -314,8 +299,8 @@ bool DraftService::persist()
     for (const DraftEntry& entry : entries) {
         stored.push_back(entry);
     }
-    setPersistencePending(!_loadedLocalDrafts
-        || !DraftStore::save(storePath, stored, _encryptionKey));
+    _persistencePending = !_loadedLocalDrafts
+        || !DraftStore::save(storePath, stored, _encryptionKey);
     if (_persistencePending)
         qWarning() << "Failed to save draft store" << storePath;
     return !_persistencePending;
@@ -545,7 +530,6 @@ QString DraftService::addRecoveredDraft(
         previous = existing.value();
     }
 
-    const bool wasPending = _persistencePending;
     entries.insert(key, entry);
     if (!persist()) {
         // The caller uses an empty result as "do not consume the durable outbox
@@ -556,7 +540,6 @@ QString DraftService::addRecoveredDraft(
         } else {
             entries.remove(key);
         }
-        setPersistencePending(wasPending);
         return {};
     }
 
