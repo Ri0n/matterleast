@@ -160,3 +160,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Calls B6.2: mixed Android/GStreamer RTCD audio conference passed on d04a8a7; shared account-qualified session and media boundary extracted, desktop module adapted. Android production media adapter, application composition, call UI, video and device acceptance remain open. Native desktop regression CI pending.
 
 - B6.2: shared WebView audio engine is now a bundled JS asset exercised by the existing mixed conference, including initial Opus + SCTP offer. Native bridge, application composition and UI remain open.
+
+- B6.2: all four workflows passed at 5fac697, including the mixed conference using bundled calls-media.js. Native Android audio engine and private per-call WebView/serial bridge implemented; composition and UI pending, bridge CI not yet verified.

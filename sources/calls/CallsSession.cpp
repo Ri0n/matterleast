@@ -142,7 +142,7 @@ bool CallsSession::leaveCall()
     // The Calls WS protocol has no leave acknowledgement. Always clean
     // up locally, even when the backend connection is already offline.
     host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("leave"), {});
-    engine_.reset(); // Blocks until the GLib thread and all RTP pads stop.
+    engine_.reset(); // Stop the platform media engine and its callbacks.
     snapshot_ = {};
     iceConfig_ = {};
     videoAvailable_ = false;
@@ -545,6 +545,16 @@ void CallsSession::fail(const QString& error)
     snapshot_.state = MatterLeast::PluginApi::CallsState::Failed;
     snapshot_.errorMessage = error;
     qWarning() << "MatterLeast Calls:" << error;
+    // Media failures can arrive from inside an engine callback. Defer
+    // destruction until it returns; fence against a newer call generation.
+    if (engine_) {
+        const auto generation = generation_;
+        QMetaObject::invokeMethod(this, [this, generation] {
+            if (generation == generation_
+                && snapshot_.state == MatterLeast::PluginApi::CallsState::Failed)
+                engine_.reset();
+        }, Qt::QueuedConnection);
+    }
     changed();
 }
 

@@ -253,6 +253,12 @@ public class MatterLeastActivity extends QtActivity {
     }
 
     @Override
+    public void onDestroy() {
+        CallsWebView.activityDestroyed(this);
+        super.onDestroy();
+    }
+
+    @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (!ACTION_OPEN.equals(intent.getAction()) || intent.getData() == null)

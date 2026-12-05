@@ -6,7 +6,7 @@
 // are owned by the native Calls session; this object only handles media.
 // The first offer includes both Opus and SCTP, avoiding a second publisher
 // offer racing the SFU's existing-track offers on late join.
-function createCallsPeer(iceServers = [], silentPlayback = false) {
+function createCallsPeer(iceServers = [], silentPlayback = false, notify = null) {
     const pc = new RTCPeerConnection({bundlePolicy: "max-compat", iceServers});
     const channel = pc.createDataChannel("calls-dc");
     const outgoing = [], pendingIce = [], players = [];
@@ -14,9 +14,20 @@ function createCallsPeer(iceServers = [], silentPlayback = false) {
     let closed = false;
     let muted = false;
     let error = "";
-    pc.onicecandidate = e => { if (!closed && e.candidate) outgoing.push(e.candidate.toJSON()); };
+    function reportError(message) {
+        if (closed) return;
+        error = message;
+        if (notify) notify("error", message);
+    }
+    pc.onicecandidate = e => {
+        if (closed || !e.candidate) return;
+        const candidate = e.candidate.toJSON();
+        if (notify) notify("candidate", candidate);
+        else outgoing.push(candidate);
+    };
+    channel.onopen = () => { if (!closed && notify) notify("connected", null); };
     pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed") error = "WebRTC connection failed";
+        if (pc.connectionState === "failed") reportError("WebRTC connection failed");
     };
     pc.ontrack = e => {
         if (closed) return;
@@ -26,7 +37,7 @@ function createCallsPeer(iceServers = [], silentPlayback = false) {
         player.srcObject = new MediaStream([e.track]);
         document.body.appendChild(player);
         players.push(player);
-        player.play().catch(e => { if (!closed) error = String(e); });
+        player.play().catch(e => reportError(String(e)));
         e.track.addEventListener("ended", () => {
             player.srcObject = null;
             player.remove();

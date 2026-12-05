@@ -55,13 +55,13 @@ set_target_properties(matterleast-mobile PROPERTIES
 
 if(ANDROID)
     target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
-        AndroidDownloadFolder.cpp AndroidDownloadFolder.h)
+        AndroidDownloadFolder.cpp AndroidDownloadFolder.h
+        AndroidCallsMedia.cpp AndroidCallsMedia.h)
     option(MATTERLEAST_ANDROID_RTC_PROBE "Expose the experimental Android WebView RTC diagnostic" ON)
     if(MATTERLEAST_ANDROID_RTC_PROBE)
         target_sources(matterleast-mobile PRIVATE AndroidRtcProbe.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_RTC_PROBE)
         qt_add_android_permission(matterleast-mobile NAME android.permission.CAMERA)
-        qt_add_android_permission(matterleast-mobile NAME android.permission.MODIFY_AUDIO_SETTINGS)
     endif()
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
@@ -79,5 +79,6 @@ if(ANDROID)
         "${CMAKE_CURRENT_SOURCE_DIR}/android")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
     qt_add_android_permission(matterleast-mobile NAME android.permission.RECORD_AUDIO)
+    qt_add_android_permission(matterleast-mobile NAME android.permission.MODIFY_AUDIO_SETTINGS)
     qt_add_android_permission(matterleast-mobile NAME android.permission.POST_NOTIFICATIONS)
 endif()

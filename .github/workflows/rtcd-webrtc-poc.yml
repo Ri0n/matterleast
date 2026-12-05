@@ -7,6 +7,8 @@ on:
     branches: [feat/android-quick]
     paths:
       - 'sources/mobile/android/src/**/RtcProbeActivity.java'
+      - 'sources/mobile/android/src/**/RtcWebView.java'
+      - 'sources/mobile/android/src/**/CallsWebView.java'
       - 'sources/mobile/android/assets/rtc-probe/**'
       - 'tests/android-rtc-probe/**'
       - 'tests/webrtc/**'
@@ -157,6 +159,8 @@ jobs:
           # Use JDK 8 language/bootstrap APIs for lambdas; D8 desugars
           # them for Android. android.jar supplies the platform API stubs.
           javac --release 8 -classpath "$jarfile" -d build-rtc/classes \
+            sources/mobile/android/src/io/github/ri0n/matterleast/RtcWebView.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsWebView.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/RtcProbeActivity.java \
             tests/android-rtc-probe/RtcProbeTest.java
           jar cf build-rtc/classes.jar -C build-rtc/classes .
