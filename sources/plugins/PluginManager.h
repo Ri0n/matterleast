@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 #include <vector>
 
 #include <QHash>
@@ -86,6 +87,13 @@ public:
     bool joinCall(const QString& accountId, const QString& channelId);
     bool leaveCall(const QString& accountId);
     bool setCallMicrophoneMuted(bool muted);
+    // Card actions distinguish the server post lifecycle from a pending invitation.
+    QString callCardAction(const QString& accountId, const QString& channelId,
+                           const QString& postId, bool ended) const;
+    bool activateCallCard(const QString& accountId, const QString& channelId,
+                          const QString& postId, const QString& action,
+                          QObject* context, std::function<bool()> stillWanted = {},
+                          std::function<void(bool)> completed = {});
     QString incomingCallForPost(const QString& accountId,
                                 const QString& postId) const;
     void answerIncomingCall(const QString& accountId,
