@@ -8,6 +8,18 @@ import QtQuick.Dialogs
 ApplicationWindow {
     id: window
     required property var controller
+    required property var settingsForm
+    required property var fontCodec
+    Binding {
+        target: MobileTheme
+        property: "chatFont"
+        value: window.fontCodec.decode(String(window.settingsForm.values["font.chat"] || ""), false)
+    }
+    Binding {
+        target: MobileTheme
+        property: "customChatFont"
+        value: String(window.settingsForm.values["font.chat"] || "").length > 0
+    }
     width: 400
     height: 800
     visible: true
@@ -112,6 +124,9 @@ ApplicationWindow {
         }
         if (MobileBackNavigation.dismissTop())
             return true
+        const page = pageLoader.item
+        if (page && typeof page.cancelSidebarDrag === "function" && page.cancelSidebarDrag())
+            return true
         if (controller.busy || controller.voiceBusy || controller.importingFiles)
             return true
         const currentPage = pageLoader.item
@@ -139,6 +154,7 @@ ApplicationWindow {
     readonly property bool historyGestureAvailable: catalogReady && !loginVisible
         && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
         && !controller.voiceBusy && !controller.importingFiles
+        && !(pageLoader.item && pageLoader.item.sidebarDragActive === true)
     function moveHistory(forward) {
         if (!historyGestureAvailable)
             return false
@@ -179,6 +195,12 @@ ApplicationWindow {
         id: joinTeamPopup
         parent: Overlay.overlay
         controller: window.controller
+    }
+    SettingsPopup {
+        id: applicationSettingsPopup
+        parent: Overlay.overlay
+        form: window.settingsForm
+        fontCodec: window.fontCodec
     }
     SidebarCategoryPopup {
         id: categoryPopup
@@ -378,6 +400,12 @@ ApplicationWindow {
                         objectName: "userGroupsAction"
                         text: qsTr("User groups")
                         onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
+                    }
+                    ChannelActionItem {
+                        objectName: "applicationSettingsAction"
+                        text: qsTr("Settings")
+                        icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                        onTriggered: applicationSettingsPopup.open()
                     }
                     ChannelActionItem {
                         text: qsTr("My profile")
@@ -1015,6 +1043,13 @@ ApplicationWindow {
     Component {
         id: channelPage
         ColumnLayout {
+            readonly property bool sidebarDragActive: !!tree.dragSource.account
+            function cancelSidebarDrag() {
+                if (!sidebarDragActive)
+                    return false
+                tree.clearDrag()
+                return true
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.margins: 6
@@ -1064,8 +1099,248 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 clip: true
                 model: window.controller.sidebar
+                interactive: !dragSource.account
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
+                property var dragSource: ({})
+                property int dragRow: -1
+                property bool dragAfter: false
+                property int dragFirst: -1
+                property int dragEnd: -1
+                property int dragGap: -1
+                property real dragExtent: 0
+                readonly property bool dragVisualActive: !!dragSource.account && dragPreview.ready
+                function subtreeEnd(row) {
+                    const level = depth(row)
+                    let end = row + 1
+                    while (end < rows && depth(end) > level)
+                        ++end
+                    return end
+                }
+                function isDraggedRow(row) {
+                    return dragVisualActive && row >= dragFirst && row < dragEnd
+                }
+                function rowDisplacement(row) {
+                    if (!dragVisualActive || isDraggedRow(row))
+                        return 0
+                    const gap = dragGap < 0 ? dragFirst : dragGap
+                    // Fixed TreeView layout: close the original block and open
+                    // a same-size space at the selected logical boundary.
+                    return (row >= gap ? dragExtent : 0) - (row >= dragEnd ? dragExtent : 0)
+                }
+                property string dragError: ""
+                property string dragRequest: ""
+                property int dragSerial: 0
+                property point dragPoint: Qt.point(0, 0)
+                property point dragStart: Qt.point(0, 0)
+                property bool dragging: false
+                function rowAtPoint(point) {
+                    if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height)
+                        return null
+                    const cell = cellAtPosition(mapToItem(contentItem, point.x, point.y), true)
+                    return cell.y >= 0 ? itemAtCell(cell) : null
+                }
+                function beginDrag(point) {
+                    const item = rowAtPoint(point)
+                    if (window.channelSearchActive || moving || !item || !item.canDrag
+                        || item.isActionPoint(point) || dragRequest.length)
+                        return
+                    const source = window.controller.sidebarCategoryTarget(index(item.row, 0))
+                    if (!source.dragCategory)
+                        return
+                    dragError = ""
+                    cancelFlick()
+                    dragStart = point
+                    dragPoint = point
+                    dragFirst = item.row
+                    dragEnd = source.channel ? item.row + 1 : subtreeEnd(item.row)
+                    dragGap = dragFirst
+                    // All category descendants use the ordinary sidebar row
+                    // height, including those outside the materialized viewport.
+                    dragExtent = item.height * (dragEnd - dragFirst)
+                    const previewRows = []
+                    for (let row = Math.max(dragFirst, topRow); row < Math.min(dragEnd, bottomRow + 1); ++row) {
+                        const delegate = itemAtCell(Qt.point(0, row))
+                        if (delegate)
+                            previewRows.push(delegate)
+                    }
+                    // Arm the highlighted surface before the asynchronous
+                    // snapshot. Feedback starts at the hold, not at movement.
+                    dragSource = source
+                    dragPreview.capture(previewRows)
+                }
+                function moveDrag(point) {
+                    if (!dragSource.account)
+                        return
+                    if (!dragging && Math.abs(point.x - dragStart.x) + Math.abs(point.y - dragStart.y) >= 8) {
+                        dragging = true
+                        edgeScroll.start()
+                    }
+                    if (dragging)
+                        updateDrag(point)
+                }
+                function releaseDrag(point) {
+                    if (dragging)
+                        finishDrag(point)
+                    else
+                        clearDrag()
+                }
+                function clearDrag() {
+                    dragSource = ({})
+                    dragRow = -1
+                    dragFirst = -1
+                    dragEnd = -1
+                    dragGap = -1
+                    dragExtent = 0
+                    dragging = false
+                    edgeScroll.stop()
+                    dragPreview.clear()
+                }
+                function updateDrag(point) {
+                    dragPoint = point
+                    dragRow = -1
+                    dragGap = dragFirst
+                    if (!dragSource.account)
+                        return
+                    const item = rowAtPoint(point)
+                    if (!item || (item.row >= dragFirst && item.row < dragEnd))
+                        return
+                    let row = item.row
+                    // Category drags operate on complete branches, not on
+                    // individual children of the target branch.
+                    if (!dragSource.channel) {
+                        const sourceDepth = depth(dragFirst)
+                        while (row > 0 && depth(row) > sourceDepth)
+                            --row
+                        if (depth(row) !== sourceDepth)
+                            return
+                    }
+                    const target = window.controller.sidebarCategoryTarget(index(row, 0))
+                    if (!target.dragCategory || target.account !== dragSource.account
+                        || target.team !== dragSource.team
+                        || (!dragSource.channel && target.channel)
+                        || (dragSource.channel && dragSource.channel === target.channel)
+                        || (!dragSource.channel && dragSource.dragCategory === target.dragCategory))
+                        return
+                    if (dragSource.channel &&
+                        ((target.dragCategoryType === "channels" && dragSource.direct)
+                         || (target.dragCategoryType === "direct_messages" && !dragSource.direct)
+                         || (target.channel && !target.dragManualAllowed)))
+                        return
+                    dragRow = row
+                    // Displacement is paint-only. Recover the unshifted row
+                    // coordinate so a stationary finger cannot oscillate targets.
+                    dragAfter = item.row !== row
+                        || item.mapFromItem(tree, point.x, point.y).y + item.reorderOffset >= item.height / 2
+                    if (dragSource.channel && !target.channel) {
+                        // Highlight a category header for a direct move.
+                        // Expanded categories also open a gap below the header.
+                        if (isExpanded(row))
+                            dragGap = row + 1
+                    } else {
+                        dragGap = dragAfter ? (target.channel ? row + 1 : subtreeEnd(row)) : row
+                    }
+                }
+                function finishDrag(point) {
+                    updateDrag(point)
+                    const source = dragSource
+                    const target = dragRow < 0 ? ({}) :
+                        window.controller.sidebarCategoryTarget(index(dragRow, 0))
+                    const action = source.channel && !target.channel ? "dropInto"
+                        : dragAfter ? "dropAfter" : "dropBefore"
+                    clearDrag()
+                    if (!target.dragCategory || !source.dragCategory
+                        || window.channelSearchActive)
+                        return
+                    dragError = ""
+                    dragRequest = "drag:" + String(++dragSerial)
+                    window.controller.performSidebarCategoryAction(source.account, source.team,
+                        source.dragCategory, source.channel || "", action,
+                        target.channel || target.dragCategory, dragRequest)
+                }
+                // Passive handlers on the viewport keep the gesture independent
+                // of recycled delegates. Before the hold, Flickable owns scrolling.
+                Item {
+                    parent: tree
+                    anchors.fill: parent
+                    z: 4
+                    TapHandler {
+                        gesturePolicy: TapHandler.DragThreshold
+                        onLongPressed: {
+                            if (dragPointer.active && dragPointer.point.id === point.id)
+                                tree.beginDrag(point.position)
+                        }
+                        onTapped: function(eventPoint, button) {
+                            const pos = tree.mapFromItem(null, eventPoint.scenePosition.x, eventPoint.scenePosition.y)
+                            const item = tree.rowAtPoint(pos)
+                            if (item && !tree.dragSource.account && !item.isActionPoint(pos))
+                                item.activate()
+                        }
+                    }
+                    PointHandler {
+                        id: dragPointer
+                        target: null
+                        onPointChanged: {
+                            if (active && tree.dragSource.account)
+                                tree.moveDrag(point.position)
+                        }
+                        onGrabChanged: function(transition, eventPoint) {
+                            if (!tree.dragSource.account)
+                                return
+                            if (transition === PointerDevice.UngrabPassive) {
+                                tree.releaseDrag(tree.mapFromItem(null, eventPoint.scenePosition.x, eventPoint.scenePosition.y))
+                            } else if (transition === PointerDevice.CancelGrabPassive) {
+                                tree.clearDrag()
+                            }
+                        }
+                    }
+                }
+                DragRowPreview {
+                    id: dragPreview
+                    parent: tree
+                    anchors.fill: parent
+                    z: 5
+                    offsetY: tree.dragPoint.y - tree.dragStart.y
+                }
+                Timer {
+                    id: edgeScroll
+                    interval: 16
+                    repeat: true
+                    onTriggered: {
+                        if (!tree.dragSource.account) {
+                            stop()
+                            return
+                        }
+                        const edge = Math.min(64, tree.height / 3)
+                        if (edge <= 0)
+                            return
+                        const y = tree.dragPoint.y
+                        const x = tree.dragPoint.x
+                        if (x < 0 || x >= tree.width || y < -edge || y > tree.height + edge)
+                            return
+                        const speed = y < edge ? -Math.min(1, (edge - y) / edge)
+                            : y > tree.height - edge ? Math.min(1, (y - tree.height + edge) / edge) : 0
+                        if (!speed)
+                            return
+                        const minimum = tree.originY
+                        const maximum = minimum + Math.max(0, tree.contentHeight - tree.height)
+                        const next = Math.max(minimum, Math.min(maximum, tree.contentY + speed * 14))
+                        if (next !== tree.contentY) {
+                            tree.contentY = next
+                            tree.updateDrag(tree.dragPoint)
+                        }
+                    }
+                }
+                onVisibleChanged: if (!visible) clearDrag()
+                onRowsChanged: if (dragSource.account) clearDrag()
+                Connections {
+                    target: tree.model
+                    function onRowsAboutToBeInserted() { if (tree.dragSource.account) tree.clearDrag() }
+                    function onRowsAboutToBeRemoved() { if (tree.dragSource.account) tree.clearDrag() }
+                    function onRowsAboutToBeMoved() { if (tree.dragSource.account) tree.clearDrag() }
+                    function onLayoutAboutToBeChanged() { if (tree.dragSource.account) tree.clearDrag() }
+                    function onModelAboutToBeReset() { if (tree.dragSource.account) tree.clearDrag() }
+                }
                 // A filtered-out root is invalidated by TreeView during the
                 // proxy's row removals. Apply the new root after those signals,
                 // even if the new proxy index has the same row number.
@@ -1075,10 +1350,37 @@ ApplicationWindow {
                 Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
                 Connections {
                     target: window.controller
-                    function onSidebarTeamChanged() { Qt.callLater(tree.synchronizeTeamRoot) }
+                    function onSidebarTeamChanged() {
+                        tree.clearDrag()
+                        Qt.callLater(tree.synchronizeTeamRoot)
+                    }
+                    function onAccountChanged() {
+                        tree.clearDrag()
+                        tree.dragRequest = ""
+                    }
+                    function onSidebarCategoryActionFinished(request, success, error) {
+                        if (request === tree.dragRequest) {
+                            tree.dragRequest = ""
+                            tree.dragError = success ? "" : error
+                        }
+                    }
+                }
+                Connections {
+                    target: window
+                    function onChannelSearchActiveChanged() {
+                        tree.clearDrag()
+                        tree.dragError = ""
+                    }
+                    function onActiveChanged() {
+                        if (!window.active)
+                            tree.clearDrag()
+                    }
                 }
                 property string teamPage: window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
+                    clearDrag()
+                    dragRequest = ""
+                    dragError = ""
                     initializedTeams = ({})
                     contentY = originY
                 }
@@ -1103,6 +1405,31 @@ ApplicationWindow {
                     required property var channelType
                     readonly property bool section: kind === 1 || kind === 2 || kind === 6 || kind === 7
                     readonly property bool favorite: kind === 2 && categoryType === "favorites"
+                    readonly property bool contextActionVisible: kind === 2 || kind === 3 || kind === 7
+                    readonly property bool canDrag: !!teamId && (kind === 2 || kind === 3)
+                    function isActionPoint(point) {
+                        return contextActionVisible && point.x >= tree.width - rowAction.width
+                    }
+                    function activate() {
+                        if (categoryPopup.visible)
+                            return
+                        if (section) {
+                            const next = !expanded
+                            if (kind === 2 && !channelSearchField.text.trim().length)
+                                window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
+                            if (next)
+                                tree.expand(row)
+                            else
+                                tree.collapse(row)
+                        } else {
+                            window.controller.activateSidebar(tree.index(row, 0))
+                        }
+                    }
+                    function showContext() {
+                        const target = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
+                        if (target.account)
+                            categoryPopup.showTarget(target, rowAction)
+                    }
                     readonly property string symbol: {
                         if (section)
                             return favorite ? "favorite" : ""
@@ -1125,29 +1452,50 @@ ApplicationWindow {
                         }
                     }
                     implicitWidth: tree.width
-                    implicitHeight: section ? (kind === 1 ? 56 : 52) : 48
+                    implicitHeight: section && kind === 1 ? 56 : 48
+                    property bool pooled: false
+                    readonly property real reorderOffset: rowShift.y
+                    readonly property bool dragArmed: !pooled && !!tree.dragSource.account
+                        && row >= tree.dragFirst && row < tree.dragEnd
+                    opacity: tree.isDraggedRow(row) ? 0 : 1
+                    transform: Translate {
+                        id: rowShift
+                        y: entry.pooled ? 0 : tree.rowDisplacement(entry.row)
+                        Behavior on y {
+                            enabled: tree.dragVisualActive && !entry.pooled
+                            NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    // The section surface spans both independent hit targets.
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        anchors.topMargin: 3
+                        anchors.bottomMargin: 3
+                        visible: entry.section || entry.dragArmed
+                        radius: 10
+                        color: entry.dragArmed ? MobileTheme.sidebarDragBackground : MobileTheme.sidebarSection
+                        border.width: entry.dragArmed
+                            || (tree.dragRow === entry.row && !!tree.dragSource.channel) ? 1 : 0
+                        border.color: MobileTheme.accent
+                    }
                     // Model roles belong to an Item, not to the control:
                     // AbstractButton has its own FINAL display property.
-                    ItemDelegate {
+                    Control {
                         id: sectionControl
                         anchors.fill: parent
-                        // Inset the entire control, not only its background.
-                        // Section text, chevron and surface share one center.
+                        // Align the content with the shared section surface.
                         anchors.topMargin: entry.section ? 3 : 0
                         anchors.bottomMargin: entry.section ? 3 : 0
                         anchors.leftMargin: entry.section ? 8 : 0
-                        anchors.rightMargin: entry.section ? 8 : 0
+                        anchors.rightMargin: entry.contextActionVisible ? 56 : entry.section ? 8 : 0
                         leftPadding: entry.section ? 12 : 20
                         rightPadding: entry.section ? 12 : 16
                         topPadding: 6
                         bottomPadding: 6
                         enabled: true
-                        background: Rectangle {
-                            // Touch scrolling begins as a press; keep the
-                            // background independent of the transient press.
-                            color: entry.section ? MobileTheme.surface : "transparent"
-                            radius: entry.section ? 12 : 0
-                        }
+                        background: null
                         contentItem: RowLayout {
                             spacing: 12
                             Item {
@@ -1229,26 +1577,31 @@ ApplicationWindow {
                                 Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
-                        onPressAndHold: {
-                            const target = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
-                            if (target.account)
-                                categoryPopup.showTarget(target)
+                    }
+                    ToolButton {
+                        id: rowAction
+                        objectName: "sidebarRowAction"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 56
+                        height: entry.section ? parent.height - 6 : parent.height
+                        visible: entry.contextActionVisible
+                        enabled: !tree.dragSource.account
+                        text: "⋮"
+                        Accessible.name: qsTr("Conversation actions")
+                        font.pixelSize: 24
+                        opacity: 1
+                        contentItem: Label {
+                            text: parent.text
+                            font: parent.font
+                            color: MobileTheme.secondaryText
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
-                        onClicked: {
-                            if (categoryPopup.visible)
-                                return
-                            if (entry.section) {
-                                const next = !entry.expanded
-                                if (entry.kind === 2 && !channelSearchField.text.trim().length)
-                                    window.controller.setCategoryCollapsed(tree.index(entry.row, 0), !next)
-                                if (next)
-                                    tree.expand(entry.row)
-                                else
-                                    tree.collapse(entry.row)
-                            } else {
-                                window.controller.activateSidebar(tree.index(entry.row, 0))
-                            }
-                        }
+                        // Keep the background flat even during the initial press
+                        // of a scrolling gesture.
+                        background: null
+                        onClicked: entry.showContext()
                     }
                     function synchronizeBranch() {
                         if (!hasChildren)
@@ -1279,7 +1632,13 @@ ApplicationWindow {
                     onHasChildrenChanged: scheduleBranchSynchronization()
                     onCategoryCollapsedChanged: scheduleBranchSynchronization()
                     Component.onCompleted: scheduleBranchSynchronization()
-                    TableView.onReused: scheduleBranchSynchronization()
+                    TableView.onPooled: pooled = true
+                    TableView.onReused: {
+                        // Reset the transform while animation is disabled, so
+                        // a newly visible delegate never inherits the old offset.
+                        pooled = false
+                        scheduleBranchSynchronization()
+                    }
                     Connections {
                         target: channelSearchField
                         enabled: entry.section && entry.hasChildren
@@ -1287,6 +1646,20 @@ ApplicationWindow {
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
+                Label {
+                    parent: tree
+                    z: 5
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 16
+                    padding: 6
+                    visible: tree.dragError.length > 0
+                    text: tree.dragError
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: MobileTheme.primaryText
+                    background: Rectangle { color: MobileTheme.surface; radius: 8 }
+                }
             }
             QueuePage {
                 objectName: "mobileQueuePage"
@@ -1929,7 +2302,7 @@ ApplicationWindow {
                         readOnly: window.controller.voiceBusy
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
-                        font.pixelSize: 16
+                        font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
                         topPadding: 12
                         bottomPadding: 12
                         leftPadding: 12

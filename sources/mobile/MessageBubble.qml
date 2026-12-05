@@ -148,6 +148,7 @@ Item {
             Text {
                 id: body
                 objectName: "messageBody"
+                font: MobileTheme.chatFont
                 visible: root.message.length > 0 && root.markdownProjection.parts.length === 0
                 width: parent.width
                 text: root.markdownProjection.html

@@ -1,0 +1,25 @@
+# Settings form (MIT)
+
+The portable QtCore target owns an editing session, not the persistent store.
+The host supplies field descriptors, a read callback and a commit callback.
+The Widgets renderer and Quick SettingsFormView consume the same descriptors.
+Copy the MIT license notice from LICENSES/MIT.txt when redistributing this module.
+
+- Required: key, title, type, default. Optional: page, pageTitle, group,
+  description, objectName.
+- Types: boolean, integer (minimum, maximum, step, suffix, maximumKey),
+  choice (choices containing title/value), string (browse: file/directory),
+  font (QFont serialized string), fontFamily (family string, optional monospaced).
+- enabledKey references a boolean field. A preview field invokes the host commit
+  callback as it changes. Other edits remain staged until apply(); discard()
+  restores previewed values to the session snapshot and drops staged values.
+  Call discard before closing or reloading an unaccepted session. In immediate
+  mode every accepted edit commits and becomes the new snapshot.
+- Return false on a rejected commit; the host must avoid partial writes on
+  rejection. The form cannot impose transaction semantics on external storage.
+- QtCore alone is sufficient for Form and headless tests. The Widgets renderer
+  uses Qt Widgets; the Quick renderer uses Qt Quick Controls and Dialogs.
+  For font fields supply a FontCodec object (optional QtGui header with moc)
+  to SettingsFormView. The application owns its font consumers.
+- The form has no application, account, MLOptions, QML engine or plugin API
+  dependency. Keep application descriptors/adapters outside this directory.

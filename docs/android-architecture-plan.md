@@ -343,3 +343,21 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - [B6](android/b6-feature-parity.md): use shared sidebar model rows for manual channel order and one canonical category lookup; eliminate remaining menu-map roundtrip and duplicate sidebar scope checks. CI pending.
 - [B3](android/b3-quick-long-list.md) and [B6](android/b6-feature-parity.md): final scoped audit removes duplicated anchor arithmetic and stale smoke includes; shared core remains the geometry authority. CI pending, real device and performance acceptance still open.
 - Scoped controller/list/test audit conclusion recorded in [B6](android/b6-feature-parity.md). Remove unused QML exposure of native openChannel; do not add further abstractions solely for code size. Once #480 CI is green, integrate and proceed to authenticated device acceptance and remaining Android capabilities. Broader A9 and release/performance gates are not complete.
+
+- B6 settings and touch reorder checkpoint: see [B6](android/b6-feature-parity.md). Shared option objects and canonical sidebar move transactions reused; initial touch handle drops and global settings UI implemented. Edge autoscroll, additional frontend-specific settings, authenticated device acceptance and current CI remain open.
+
+- [B6](android/b6-feature-parity.md): shared MIT settings-form component, separate from MLOptions, replaces duplicated application settings UI and plugin-specific renderer. First migration covers shared forwarding/notification/network/cache settings. Remaining specialized and platform-specific controls, device acceptance and CI open.
+
+- B6 settings: ordinary desktop pages now derive from the descriptor page list. Removed old Designer download controls and migrated compile-gated AI/update and desktop navigation/appearance options. Shared emoji default is applied in Quick; desktop font preview and mobile-specific missing consumers remain separate. See [B6](android/b6-feature-parity.md).
+
+- B6: viewport-owned touch reorder with edge autoscroll; Quick uses shared thread timestamp setting and formatter. Desktop CI regression fixed in generic combo binding. Android SAF and live font editor follow-up remain open.
+
+- B6 device feedback: explicit row action and native touch reorder capture; geometry reset avoids Qt QList sized-fill path after front removals. See B6 checklist.
+
+- B6: replace reorder mode with long-press drag and separate row overflow actions. No additional C++ drag implementation or mode state.
+
+- Settings: desktop fonts migrated to generic Form preview/discard and Widgets renderer; Quick chat typography consumer and validation pending.
+
+- B6 settings: portable font editor and per-field preview/discard on both frontends. Mobile chat typography implemented; full interface scaling, code-family override and Android SAF default export remain open. Final CI and device acceptance pending.
+
+- B6: sidebar DnD now animates the actual row preview and opens a structural gap without changing TreeView layout during the drag. Reuse AnyKeep's interaction design, independently authored MIT implementation (AnyKeep source is GPLv3); see B6 checkpoint. CI/device acceptance pending.

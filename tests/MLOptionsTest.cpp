@@ -1,9 +1,12 @@
 #include <QtTest>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QUuid>
+#include <QUrl>
 
 #include "options/MLOptions.h"
+#include "settings-form/SettingsForm.h"
 
 using namespace Mattermost;
 
@@ -93,6 +96,48 @@ private slots:
         options->setValue(key, QVariant(QStringLiteral("updated")));
         QCOMPARE(observable->value().toString(), QStringLiteral("updated"));
         QCOMPARE(changed.count(), 1);
+    }
+
+    void declarativeEditingSession()
+    {
+        using SettingsForm::Form;
+        const QVariantList fields{
+            QVariantMap{{"key", "hard"}, {"type", "integer"}, {"default", 160},
+                        {"minimum", 64}, {"maximum", 1024}},
+            QVariantMap{{"key", "target"}, {"type", "integer"}, {"default", 128},
+                        {"minimum", 32}, {"maximum", 1024}, {"maximumKey", "hard"}},
+            QVariantMap{{"key", "enabled"}, {"type", "boolean"}, {"default", false},
+                        {"page", "options"}, {"pageTitle", "Options"}},
+            QVariantMap{{"key", "path"}, {"type", "string"}, {"default", QStringLiteral("old")},
+                        {"enabledKey", "enabled"}, {"browse", "file"}, {"page", "options"}}
+        };
+        QVariantMap committed;
+        Form form(fields, {}, [&](const QVariantMap& changes) {
+            committed = changes;
+            return true;
+        });
+        QCOMPARE(form.pages().size(), 2);
+        QVERIFY(!form.enabled("path"));
+        QVERIFY(!form.setValue("path", QStringLiteral("new")));
+        QVERIFY(form.setValue("enabled", true));
+        QVERIFY(form.enabled("path"));
+        const auto localFile = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("example")));
+        QVERIFY(form.setValue("path", localFile));
+        QCOMPARE(form.values().value("path").toString(), localFile.toLocalFile());
+        QVERIFY(form.setValue("hard", 80));
+        QCOMPARE(form.values().value("target").toInt(), 80);
+        QCOMPARE(form.maximum("target"), 80);
+        QVERIFY(!form.setValue("hard", 10));
+        QVERIFY(committed.isEmpty());
+        form.reload();
+        QCOMPARE(form.values().value("target").toInt(), 128);
+        QVERIFY(form.setValue("hard", 96));
+        QVERIFY(form.apply());
+        QCOMPARE(committed, (QVariantMap{{"hard", 96}, {"target", 96}}));
+
+        Form immediate(fields, {}, [](const QVariantMap&) { return false; }, true);
+        QVERIFY(!immediate.setValue("enabled", true));
+        QCOMPARE(immediate.values().value("enabled").toBool(), false);
     }
 
     void plainValueRoundTrip()

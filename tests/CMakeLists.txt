@@ -1,6 +1,6 @@
 add_executable(application-font-test
     ApplicationFontTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/ui/FontSettingsWidget.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/settings-form/WidgetsRenderer.cpp"
     "${CMAKE_SOURCE_DIR}/sources/ui/ApplicationFont.cpp")
 target_include_directories(application-font-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(application-font-test PRIVATE

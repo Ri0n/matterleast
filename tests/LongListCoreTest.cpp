@@ -49,6 +49,16 @@ private slots:
     {
         LongListCore core;
         std::vector<int> expected;
+        // Prepending/removing from the front can leave Qt 6 QList storage
+        // with free space before the data rather than after it.
+        core.reset(128, 20);
+        core.remove(0, 96);
+        core.reset(120, 30);
+        QCOMPARE(core.size(), 120);
+        QCOMPARE(core.value(0), 30);
+        QCOMPARE(core.value(119), 30);
+        QCOMPARE(core.totalHeight(), qint64(3600));
+        core.reset(0, 1);
         std::mt19937 rng(0x6A12026u);
         const auto random = [&rng](int max) { return int(rng() % unsigned(max)); };
         for (int step = 0; step < 400; ++step) {

@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "settings-form/SettingsForm.h"
+
+namespace Mattermost {
+// MatterLeast-specific adapter; the reusable form knows nothing about MLOptions.
+struct ApplicationSettingsFeatures {
+    bool desktop = false;
+    bool ai = false;
+    QString updateChannelDefault;
+};
+SettingsForm::Form* createApplicationSettings(QObject* parent,
+    const ApplicationSettingsFeatures& features = {});
+}

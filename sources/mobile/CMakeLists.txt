@@ -12,17 +12,19 @@ if(MATTERLEAST_QUICK_SMOKE_TEST)
     target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_QUICK_SMOKE_TEST)
 endif()
 set_source_files_properties(MobileTheme.qml MobileBackNavigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(../settings-form/SettingsFormView.qml PROPERTIES QT_RESOURCE_ALIAS SettingsFormView.qml)
 qt_add_qml_module(matterleast-mobile
     URI MatterLeast.Mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
-    SOURCES MobileMarkdown.h MobileMarkdown.cpp
+    SOURCES
+        ../settings-form/FontCodec.h MobileMarkdown.h MobileMarkdown.cpp
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml
-    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
+    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/up.svg icons/down.svg icons/send.svg icons/check.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
 set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
 qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
@@ -34,6 +36,8 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/menu-settings.svg" "${_sidebar_icon_dir}/copy.svg"
           "${_sidebar_icon_dir}/bell.svg" "${_sidebar_icon_dir}/link.svg"
           "${_sidebar_icon_dir}/pin.svg" "${_sidebar_icon_dir}/unread.svg"
+          "${_sidebar_icon_dir}/menu-folder.svg" "${_sidebar_icon_dir}/menu-logout.svg"
+          "${_sidebar_icon_dir}/refresh.svg" "${_sidebar_icon_dir}/text-check.svg"
           "${_sidebar_icon_dir}/trash.svg"
           "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
           "${_sidebar_icon_dir}/message-balloon.svg" "${_sidebar_icon_dir}/message-priority.svg"
