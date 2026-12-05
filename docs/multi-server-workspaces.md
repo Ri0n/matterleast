@@ -41,7 +41,9 @@ Servers                         Connected        Visible on Channels
 ```
 
 Selecting `Serv1` or `Serv2` underneath `Merged` activates the **Merged view**
-(not a third per-server view). Selecting `Serv3` activates its view, leaves Serv1 and
+(not a third per-server view). A server row passes both its View ID and account
+ID to AccountManager atomically; the account alone is ambiguous in overlapping
+views. Selecting `Serv3` activates its view, leaves Serv1 and
 Serv2 connected, and hides them. Selecting Serv4 or Serv5 switches exclusive profiles
 and disconnects the old profile first. Repeated selection of an already active view
 does not reconnect anything.

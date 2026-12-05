@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Sergei Ilinykh; SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WebRTC diagnostic</title>
+<style>
+body { font: 16px system-ui,sans-serif; background: #15212d; color: #f2f7fa; margin: 16px; }
+h2 { font-size: 19px; margin: 12px 0; }
+button { font: inherit; color: inherit; background: #203442; border: 1px solid #365163; border-radius: 8px; padding: 12px; margin: 4px 0; }
+button:disabled { opacity: .4; }
+video { width: 100%; max-height: 36vh; background: #101820; border-radius: 8px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: #b7ced9; }
+</style>
+<script defer src="calls-media.js"></script>
+<script defer src="rtc.js"></script>
+</head>
+<body>
+<h2>System WebRTC · local loopback</h2>
+<p>Two local peers, no Mattermost session, STUN/TURN or external server. Start explicitly to test capture and transport.</p>
+<button id="audio">Audio</button>
+<button id="video">Audio + camera</button>
+<button id="stop" disabled>Stop</button>
+<button id="mute" disabled>Mute microphone</button>
+<button id="listen" disabled>Listen (headphones)</button>
+<video id="remote" autoplay playsinline muted></video>
+<pre id="status">Checking WebRTC support…</pre>
+<pre id="stats"></pre>
+</body>
+</html>

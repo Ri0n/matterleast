@@ -28,6 +28,9 @@
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
 #include "AndroidDownloadFolder.h"
+#include "AndroidRtcProbe.h"
+#include "AndroidCallsMedia.h"
+#include "MobileCalls.h"
 #endif
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
@@ -258,6 +261,13 @@ int main(int argc, char** argv)
     app.setApplicationVersion(QStringLiteral(PROJECT_VER));
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
+#ifdef Q_OS_ANDROID
+    auto callsSession = std::make_unique<CallsSession>(androidCallsMediaFactory());
+    auto* callsSessionPtr = callsSession.get();
+    std::unique_ptr<Mattermost::MobileCalls> mobileCalls;
+    if (runtime.plugins().installBundledCallsProvider(std::move(callsSession)))
+        mobileCalls = std::make_unique<Mattermost::MobileCalls>(runtime.plugins(), *callsSessionPtr);
+#endif
     runtime.initialize();
     if (QNetworkInformation::loadDefaultBackend()) {
         QObject::connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
@@ -270,11 +280,17 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller);
     Mattermost::AndroidDownloadFolder nativeDownloads;
+#ifdef MATTERLEAST_ANDROID_RTC_PROBE
+    Mattermost::AndroidRtcProbe rtcProbe;
+#endif
 #endif
     Mattermost::AccountNotifications notifications(runtime.plugins(),
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
             return controller.notificationDestinationVisible(session, channel, root);
         });
+#ifdef Q_OS_ANDROID
+    if (mobileCalls) mobileCalls->bindNotifications(notifications);
+#endif
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountConnected, &notifications,
         [&notifications](Mattermost::Account* owner, Mattermost::Backend*) { if (owner) notifications.watch(*owner); });
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::sessionRetirementRequested, &notifications,
@@ -284,6 +300,7 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
+            if (mobileCalls && !target.callId.isEmpty()) return;
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
                 nativeNotifications.deliver(title, body, target);
                 return;
@@ -317,10 +334,16 @@ int main(int argc, char** argv)
         {QStringLiteral("fontCodec"), QVariant::fromValue(static_cast<QObject*>(&fontCodec))}
     };
 #ifdef Q_OS_ANDROID
+    initialProperties.insert(QStringLiteral("mobileCalls"),
+                             QVariant::fromValue(static_cast<QObject*>(mobileCalls.get())));
     initialProperties.insert(QStringLiteral("nativeNotifications"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
     initialProperties.insert(QStringLiteral("nativeDownloads"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeDownloads)));
+#ifdef MATTERLEAST_ANDROID_RTC_PROBE
+    initialProperties.insert(QStringLiteral("rtcProbe"),
+                             QVariant::fromValue(static_cast<QObject*>(&rtcProbe)));
+#endif
 #endif
     engine.setInitialProperties(initialProperties);
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST

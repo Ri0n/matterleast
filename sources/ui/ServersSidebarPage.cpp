@@ -764,13 +764,12 @@ void ServersSidebarPage::openSelected()
     const QModelIndex index = _tree->currentIndex();
     if (!index.isValid()) return;
     const int kind = index.data(WorkspaceTreeModel::NodeKindRole).toInt();
-    if (kind == WorkspaceTreeModel::AccountNode) {
-        const QString id = index.data(WorkspaceTreeModel::AccountIdRole).toString();
-        if (!id.isEmpty()) emit accountOpenRequested(id);
-    } else if (kind == WorkspaceTreeModel::ViewNode) {
-        const QString id = index.data(WorkspaceTreeModel::ViewIdRole).toString();
-        if (!id.isEmpty()) emit viewOpenRequested(id);
-    }
+    if (kind != WorkspaceTreeModel::AccountNode && kind != WorkspaceTreeModel::ViewNode)
+        return;
+    const QString viewId = index.data(WorkspaceTreeModel::ViewIdRole).toString();
+    const QString accountId = index.data(WorkspaceTreeModel::AccountIdRole).toString();
+    if (!viewId.isEmpty())
+        emit viewOpenRequested(viewId, accountId);
 }
 
 void ServersSidebarPage::editSelectedAccount()

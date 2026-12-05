@@ -62,7 +62,7 @@ public:
     bool selectAccount(const QString& id);
     // Activate a named view. Only a profile change can alter connection
     // lifetimes: switching views within a profile leaves every session alive.
-    bool activateView(const QString& viewId);
+    bool activateView(const QString& viewId, const QString& accountId = {});
     QString activeViewId() const { return _layout.activeViewId; }
     void persist() const;
     // Commit edited profile/view topology atomically. Connection identity and

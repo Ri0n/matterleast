@@ -263,9 +263,7 @@ void MobileController::openWorkspace(const QString& viewId, const QString& accou
     saveHistoryLocation();
     if (_channel && _channelViewId != viewId)
         closeChannel();
-    if (!_manager.activateView(viewId))
-        return;
-    if (!accountId.isEmpty() && !_manager.selectAccount(accountId))
+    if (!_manager.activateView(viewId, accountId))
         return;
     restoreWorkspaceSelection();
 }

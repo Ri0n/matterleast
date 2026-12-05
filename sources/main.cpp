@@ -338,8 +338,8 @@ void MattermostApplication::ensureMainWindow()
     connect(mainWindow.get(), &MainWindow::serverOpenRequested, this,
             [this](const QString& id) { selectAccount(id); });
     connect(mainWindow.get(), &MainWindow::viewOpenRequested, this,
-            [this](const QString& id) {
-        if (!runtime.accounts().activateView(id)) return;
+            [this](const QString& id, const QString& accountId) {
+        if (!runtime.accounts().activateView(id, accountId)) return;
         if (mainWindow->backendOrNull()) mainWindow->showChannelsSidebar();
         else mainWindow->showServersSidebar();
     });

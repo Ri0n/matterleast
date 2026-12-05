@@ -25,6 +25,8 @@
 #include "navigation/ConversationReference.h"
 #include "options/MLOptions.h"
 #include "plugins/api/CallsHostInterface.h"
+#include "plugins/api/CallsHostAccessor.h"
+#include "plugins/api/PluginInterface.h"
 #include "plugins/api/CallsProviderInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/ConversationMenuInterface.h"
@@ -365,6 +367,15 @@ PluginManager::~PluginManager()
 
 void PluginManager::shutdown()
 {
+    if (bundledCalls_) {
+        const auto state = callsSnapshot();
+        if (state.state != MatterLeast::PluginApi::CallsState::Idle)
+            leaveCall(state.accountId);
+        if (auto* lifecycle = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(bundledCalls_.get()))
+            lifecycle->disable();
+        bundledCalls_.reset();
+        emit callsAvailabilityChanged(callsAvailable());
+    }
     while (!plugins_.empty()) {
         plugins_.pop_back();
     }
@@ -493,8 +504,25 @@ bool PluginManager::loadPluginFile(const QString& filePath)
     return true;
 }
 
+bool PluginManager::installBundledCallsProvider(std::unique_ptr<QObject> object)
+{
+    if (!object || callsAvailable()) return false;
+    auto* provider = qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(object.get());
+    auto* accessor = qobject_cast<MatterLeast::PluginApi::CallsHostAccessor*>(object.get());
+    auto* lifecycle = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object.get());
+    if (!provider || !accessor || !lifecycle) return false;
+    accessor->setCallsHost(callsHost_.get());
+    if (!lifecycle->enable()) return false;
+    bundledCalls_ = std::move(object);
+    emit callsAvailabilityChanged(true);
+    emit callsSnapshotChanged();
+    return true;
+}
+
 MatterLeast::PluginApi::CallsProviderInterface* PluginManager::callsProvider() const
 {
+    if (bundledCalls_)
+        return qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(bundledCalls_.get());
     for (const auto& host : plugins_) {
         QObject* object = host && host->isEnabled() ? host->instance() : nullptr;
         auto* provider = object

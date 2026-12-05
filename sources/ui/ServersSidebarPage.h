@@ -18,8 +18,7 @@ public:
     explicit ServersSidebarPage(AccountManager& accounts, QWidget* parent = nullptr);
 
 signals:
-    void accountOpenRequested(const QString& accountId);
-    void viewOpenRequested(const QString& viewId);
+    void viewOpenRequested(const QString& viewId, const QString& accountId);
     void addServerRequested();
     void serverSettingsRequested(const QString& accountId);
     void disconnectRequested(const QString& accountId);

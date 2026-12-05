@@ -208,8 +208,11 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     const QStringList nextProfileAccounts = activeProfileAccountIds();
     const QSet<QString> newProfileIds(nextProfileAccounts.cbegin(),
                                      nextProfileAccounts.cend());
-    if (oldProfileIds != newProfileIds)
+    if (oldProfileIds != newProfileIds) {
+        qCInfo(accountRestoreLog) << "PROFILE_MEMBERSHIP_EDIT" << oldProfileAccounts
+            << "->" << nextProfileAccounts;
         reconcileActiveProfile();
+    }
     if (error) error->clear();
     return true;
 }
@@ -309,15 +312,16 @@ bool AccountManager::selectAccount(const QString& id)
     return applySelection(requested.activeViewId, id);
 }
 
-bool AccountManager::activateView(const QString& viewId)
+bool AccountManager::activateView(const QString& viewId, const QString& accountId)
 {
-    return applySelection(viewId, {});
+    return applySelection(viewId, accountId);
 }
 
 bool AccountManager::applySelection(const QString& viewId, const QString& requestedId)
 {
     const auto transition = _layout.transitionTo(viewId);
-    if (!transition || transition->visibleAccountIds.isEmpty())
+    if (!transition || transition->visibleAccountIds.isEmpty()
+        || (!requestedId.isEmpty() && !transition->visibleAccountIds.contains(requestedId)))
         return false;
 
     const bool viewChanged = _layout.activeViewId != viewId;
@@ -334,7 +338,7 @@ bool AccountManager::applySelection(const QString& viewId, const QString& reques
         && oldProfileId != transition->targetProfileId;
 
     QString selected = requestedId;
-    if (selected.isEmpty() || !transition->visibleAccountIds.contains(selected)) {
+    if (selected.isEmpty()) {
         const QString previous = _lastSelectedByView.value(viewId);
         if (!previous.isEmpty() && transition->visibleAccountIds.contains(previous))
             selected = previous;
@@ -368,8 +372,11 @@ bool AccountManager::applySelection(const QString& viewId, const QString& reques
     if (accountChanged)
         emit activeBackendChanged(activeBackend());
 
-    if (profileChanged)
+    if (profileChanged) {
+        qCInfo(accountRestoreLog) << "PROFILE_SWITCH" << oldProfileId
+            << "->" << transition->targetProfileId << "view=" << viewId;
         reconcileActiveProfile();
+    }
     return true;
 }
 
@@ -407,7 +414,8 @@ void AccountManager::reconcileActiveProfile()
             item->setState(AccountConnectionState::Disconnected);
     }
     qCInfo(accountRestoreLog) << "Reconciling profile:"
-                              << admittedIds.size() << "admitted accounts";
+                              << admittedIds.size() << "admitted accounts"
+                              << "view=" << _layout.activeViewId << "accounts=" << admittedIds;
 
     // First mark EVERY outgoing connection for suspension, before emitting
     // any signals: the presentation may synchronously acknowledge one of
@@ -436,10 +444,13 @@ void AccountManager::reconcileActiveProfile()
     // _suspendingProfileAccounts before any of those callbacks are delivered.
     for (Account* item : accounts) {
         // Connecting includes a queued intent that has no Backend yet.
-        if (!admitted.contains(item->id()) && item->loginInProgress())
+        if (!admitted.contains(item->id()) && item->loginInProgress()) {
+            qCInfo(accountRestoreLog) << "PROFILE_CANCEL_RESTORE" << item->id();
             item->cancelPending(AccountConnectionState::Disconnected);
+        }
     }
     for (const auto& entry : outgoing) {
+        qCInfo(accountRestoreLog) << "PROFILE_SUSPEND" << entry.first->id();
         entry.first->setState(AccountConnectionState::Disconnected);
         entry.second->prepareForLogout();
     }
@@ -448,14 +459,24 @@ void AccountManager::reconcileActiveProfile()
 
     // A profile is exclusive. Its new sessions may start only AFTER the
     // outgoing backend-dependent Widgets have been destroyed and acknowledged.
-    if (!_suspendingProfileAccounts.isEmpty())
+    if (!_suspendingProfileAccounts.isEmpty()) {
+        qCInfo(accountRestoreLog) << "PROFILE_WAIT_RETIREMENT" << _suspendingProfileAccounts;
         return;
+    }
 
     for (const QString& id : admittedIds) {
         Account* item = account(id);
         if (item && !item->_manuallyDisconnected && item->state() == AccountConnectionState::Disconnected
             && !item->backend() && !item->pendingBackend())
             restoreAccount(id);
+        else if (item)
+            qCInfo(accountRestoreLog) << "PROFILE_RESTORE_SKIP" << id
+                << "state=" << static_cast<int>(item->state())
+                << "manualPause=" << item->_manuallyDisconnected
+                << "backend=" << bool(item->backend())
+                << "pending=" << bool(item->pendingBackend());
+        else
+            qCInfo(accountRestoreLog) << "PROFILE_RESTORE_SKIP" << id << "missing-account";
     }
 }
 
@@ -512,6 +533,8 @@ bool AccountManager::requestLogout(Backend& backend, bool authenticationExpired)
     Account* item = accountForBackend(&backend);
     if (!item || item->backend() != &backend || _retirements.contains(item->id()))
         return false;
+    qCInfo(accountRestoreLog) << "ACCOUNT_LOGOUT" << item->id()
+        << "authenticationExpired=" << authenticationExpired;
     _retirements.insert(item->id(), RetirementPhase::Preparing);
     prepareStop(item, authenticationExpired);
     _retirements.insert(item->id(), authenticationExpired
@@ -553,6 +576,7 @@ void AccountManager::finishProfileSuspension(Account* item, Backend* backend)
         || item->backend() != backend)
         return;
 
+    qCInfo(accountRestoreLog) << "PROFILE_SUSPENSION_FINISH" << item->id();
     // The presentation has released its remaining transport-dependent views.
     // Retire only the network session; Account keeps the last authenticated data.
     item->cancelRetry();
@@ -616,8 +640,10 @@ Account* AccountManager::beginAccountEdit(const QString& accountId)
     auto* item = account(accountId);
     if (!item || !item->record() || _retirements.contains(accountId))
         return nullptr;
-    if (!item->backend())
+    if (!item->backend()) {
+        qCInfo(accountRestoreLog) << "ACCOUNT_EDIT_OFFLINE" << accountId;
         cancelPendingRestore(accountId, AccountConnectionState::AuthenticationRequired);
+    }
     return account(accountId);
 }
 
@@ -793,8 +819,16 @@ void AccountManager::restoreAccount(const QString& id)
     if (_invalidCatalog || !record || !record->hasConnectionIdentity()
         || !activeProfileAccountIds().contains(id)
         || !_suspendingProfileAccounts.isEmpty()
-        || item->backend() || item->pendingBackend())
+        || item->backend() || item->pendingBackend()) {
+        qCInfo(accountRestoreLog) << "RESTORE_REJECTED" << id
+            << "invalidCatalog=" << _invalidCatalog
+            << "hasIdentity=" << (record && record->hasConnectionIdentity())
+            << "admitted=" << activeProfileAccountIds().contains(id)
+            << "retirementPending=" << !_suspendingProfileAccounts.isEmpty()
+            << "backend=" << bool(item && item->backend())
+            << "pending=" << bool(item && item->pendingBackend());
         return;
+    }
 
     item->_manuallyDisconnected = false; // Explicit Connect overrides pause.
     item->cancelRetry(false);

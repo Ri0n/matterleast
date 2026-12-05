@@ -431,8 +431,16 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            if (!headerActions || !headerActions->isVisible() || !channelMenu
-                || channelMenu->property("count").toInt() != 7 || !searchAction
+            // Menu.count includes invisible MenuItems. Keep the diagnostic
+            // hidden in the host build, without treating it as a search failure.
+            auto* probeAction = window->findChild<QQuickItem*>(QStringLiteral("rtcProbeAction"));
+            if (!channelMenu || channelMenu->property("count").toInt() != 8
+                || !probeAction || probeAction->isVisible()) {
+                qWarning("Channels smoke: unexpected menu or diagnostic visibility");
+                app.exit(1);
+                return;
+            }
+            if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
                 || !QMetaObject::invokeMethod(filterButton, "clicked")

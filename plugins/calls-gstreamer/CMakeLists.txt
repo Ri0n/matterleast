@@ -13,6 +13,8 @@ pkg_check_modules(MATTERLEAST_GST REQUIRED IMPORTED_TARGET
 
 add_library(matterleast-calls-gstreamer MODULE
     CallsPlugin.cpp
+    "${CMAKE_SOURCE_DIR}/sources/calls/CallsSession.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/calls/CallsSession.h"
     CallsWindow.cpp
     GstAudioEngine.cpp
     CallsMediaMap.cpp
