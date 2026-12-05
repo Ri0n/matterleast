@@ -302,6 +302,20 @@ private slots:
         conversations.setCategorySorting(teamId, categoryId, "manual", done);
         QCOMPARE(completions, 5);
         QCOMPARE(server.categoryWriteRequests, 4);
+
+        // Menu projection is not an admission gate: reject invalid moves in
+        // the account service even when called without either frontend.
+        auto invalidState = *conversations.teamState(teamId);
+        auto wrongType = category;
+        wrongType.id = QStringLiteral("dm-only");
+        wrongType.type = QStringLiteral("direct_messages");
+        invalidState.categories.insert(wrongType.id, wrongType);
+        invalidState.order.append(wrongType.id);
+        conversations.applyLocalTeamState(teamId, invalidState);
+        conversations.moveChannelToCategory(teamId, "first", wrongType.id, done);
+        QCOMPARE(completions, 6);
+        QVERIFY(!accepted);
+        QCOMPARE(server.categoryWriteRequests, 4);
     }
 
     void directVisibilityUsesNormalizedPeerAndConfirmedPreference()

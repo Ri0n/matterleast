@@ -339,3 +339,4 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - [B6](android/b6-feature-parity.md): guard ComposerDraftSession lifetime across direct outbox/draft notifications; existing handoff regression now includes composer destruction. CI pending; persistence status UX remains open.
 
 - [B6](android/b6-feature-parity.md): close the draft persistence audit at the current reliability fixes. Additional GUI warnings and dedicated failure-test infrastructure are out of scope by maintainer decision. Resume controller simplification and duplication/dead-code audit.
+- [B6](android/b6-feature-parity.md): consolidate conversation callback checks and remove QML projection from ordinary category move/remove admission; retain presentation-specific positional ordering. CI pending.

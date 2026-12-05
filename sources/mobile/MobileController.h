@@ -214,7 +214,6 @@ public:
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
-    Q_INVOKABLE void selectAccount(const QString& id);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
@@ -315,6 +314,8 @@ private:
     void setStatus(const QString& status, bool busy = false);
     void clearNotification();
     void bindAccount(Account* account);
+    void selectAccount(const QString& id);
+    bool conversationRequestCurrent(const Backend* session, const QString& context) const;
     void bindServerUi();
     QString serverActionContext() const;
     void setConversationNotice(const QString& message);
