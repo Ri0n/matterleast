@@ -8,18 +8,13 @@ It is NOT the Mattermost client-side Calls signaling API.
 Checks: RTCD authentication, session creation, SDP audio/Opus and SCTP m-lines,
 trickle ICE, DTLS/SCTP DataChannel open, and continuing synthetic audio RTP.
 """
-import base64
 import faulthandler
 import json
 import os
-import secrets
 import sys
 import threading
 import time
-import urllib.request
-from pathlib import Path
 
-import msgpack
 import websocket
 
 import gi
@@ -30,41 +25,20 @@ gi.require_version("GstWebRTC", "1.0")
 from gi.repository import GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
 
-RTCD_URL = os.environ.get("RTCD_URL", "http://127.0.0.1:8045")
-CLIENT_ID = os.environ.get("RTCD_CLIENT_ID", "matterleast-ci-poc")
-CALL_ID = "matterleast-poc-call"
-PARTICIPANT = os.environ.get("RTCD_PARTICIPANT", "")
-CONFERENCE = bool(PARTICIPANT)
-# Default: offer Opus and SCTP together using max-compat BUNDLE, with both
-# m-lines having nonzero ports. Keep the two-stage negotiation for A/B tests.
+from rtcd_signaling import (
+    RTCDSignaling, RTCD_URL, PARTICIPANT, CONFERENCE, STATE_DIR,
+    decode_message,
+)
+
+# Default: offer Opus and SCTP together using max-compat BUNDLE.
 SINGLE_STAGE = os.environ.get("RTCD_SINGLE_STAGE", "1") == "1"
-STATE_DIR = Path(os.environ["RTCD_STATE_DIR"]) if CONFERENCE else None
-SESSION_ID = "matterleast-poc-session" + ("-" + PARTICIPANT if CONFERENCE else "")
-USER_ID = "matterleast-poc-user" + ("-" + PARTICIPANT if CONFERENCE else "")
 TIMEOUT_SECONDS = 90 if CONFERENCE else 45
 
 
-def encode_message(kind, payload):
-    # RTCD's Go ClientMessage.EncodeMsgpack uses EncodeMulti, not an array.
-    return msgpack.packb(kind, use_bin_type=True) + msgpack.packb(
-        payload, use_bin_type=True
-    )
-
-
-def decode_message(raw):
-    unpacker = msgpack.Unpacker(raw=False)
-    unpacker.feed(raw)
-    items = list(unpacker)
-    if len(items) != 2 or not isinstance(items[0], str):
-        raise ValueError("invalid RTCD WebSocket frame")
-    return items[0], items[1]
-
-
-class RTCDWebRTCPoC:
+class RTCDWebRTCPoC(RTCDSignaling):
     def __init__(self):
+        super().__init__()
         self.loop = GLib.MainLoop()
-        self.ws = None
-        self.ws_lock = threading.Lock()
         self.stop = threading.Event()
         self.pipeline = None
         self.pc = None
@@ -111,58 +85,6 @@ class RTCDWebRTCPoC:
             self.log("FAIL: " + self.error)
         self.loop.quit()
         return GLib.SOURCE_REMOVE
-
-    def send(self, kind, payload):
-        with self.ws_lock:
-            self.ws.send(encode_message(kind, payload), opcode=websocket.ABNF.OPCODE_BINARY)
-
-    def send_rtc(self, rtc_type, data):
-        self.send("rtc", {
-            "group_id": CLIENT_ID,
-            "call_id": CALL_ID,
-            "session_id": SESSION_ID,
-            "user_id": USER_ID,
-            "type": rtc_type,
-            "data": json.dumps(data, separators=(",", ":")).encode("utf-8"),
-        })
-
-    def connect_rtcd(self):
-        auth_key = os.environ.get("RTCD_AUTH_KEY")
-        if not auth_key:
-            auth_key = secrets.token_urlsafe(36)
-            request = urllib.request.Request(
-                RTCD_URL + "/register",
-                json.dumps({"clientID": CLIENT_ID, "authKey": auth_key}).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=10) as resp:
-                if resp.status != 201:
-                    raise RuntimeError("RTCD registration status: " + str(resp.status))
-            self.log("registered test client")
-        else:
-            self.log("using shared conference client credentials")
-
-        auth = base64.b64encode((CLIENT_ID + ":" + auth_key).encode()).decode()
-        self.ws = websocket.create_connection(
-            RTCD_URL.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
-            + "/ws",
-            timeout=10, header=["Authorization: Basic " + auth],
-            enable_multithread=True,
-        )
-        kind, payload = decode_message(self.ws.recv())
-        if kind != "hello" or payload.get("clientID") != CLIENT_ID:
-            raise RuntimeError("RTCD hello mismatch: " + repr((kind, payload)))
-        self.log("WebSocket authenticated, connID=" + payload.get("connID", "?"))
-        self.send("join", {
-            "callID": CALL_ID,
-            "userID": USER_ID,
-            "sessionID": SESSION_ID,
-            "channelID": "matterleast-ci",
-            "dcSignaling": False,
-            "av1Support": False,
-        })
-        self.log("created RTCD RTC session")
 
     def receive_ws(self):
         while not self.stop.is_set():

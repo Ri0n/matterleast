@@ -9,42 +9,25 @@ after Charlie joins, not just receive a third stream.
 
 This is deliberately RTCD's internal test API, not a public Calls plugin API.
 """
-import base64
-import json
 import os
 from pathlib import Path
-import secrets
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 
-from rtcd_webrtcbin_poc import RTCD_URL
+from rtcd_signaling import register
 
 
-CLIENT_ID = "matterleast-ci-conference"
+MIXED = bool(os.environ.get("RTCD_WEBVIEW_PORT"))
+CLIENT_ID = "matterleast-ci-conference" + ("-mixed" if MIXED else "")
 RTCD_CONTAINER = "matterleast-rtcd-poc"
 PHASE_TIMEOUT = 40
 
 
 def log(message):
     print("[conference] " + message, flush=True)
-
-
-def register_once():
-    key = secrets.token_urlsafe(36)
-    request = urllib.request.Request(
-        RTCD_URL + "/register",
-        data=json.dumps({"clientID": CLIENT_ID, "authKey": key}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        if response.status != 201:
-            raise RuntimeError("RTCD registration failed: " + str(response.status))
-    return key
 
 
 class Participant:
@@ -59,8 +42,10 @@ class Participant:
             "RTCD_PARTICIPANT": name,
             "RTCD_STATE_DIR": str(state_dir),
         })
+        script = ("rtcd_webview_poc.py" if MIXED and name == "charlie"
+                  else "rtcd_webrtcbin_poc.py")
         self.process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("rtcd_webrtcbin_poc.py"))],
+            [sys.executable, str(Path(__file__).with_name(script))],
             env=env,
             text=True,
             stdout=subprocess.PIPE,
@@ -129,7 +114,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="rtcd-conference-") as dirname:
             state_dir = Path(dirname)
-            key = register_once()
+            key = register(CLIENT_ID)
             log("registered one RTCD group; verifying 2-party audio before "
                 "a third participant joins late")
             alice = Participant("alice", key, state_dir)
@@ -205,7 +190,8 @@ def main():
                 if not any("2 independent remote Opus tracks" in line
                            for line in participant.output):
                     raise RuntimeError("Missing two independently decoded tracks for " + participant.name)
-            log("PASS: three independent webrtcbin peers each decoded two "
+            log("PASS: three independent " + ("GStreamer/WebView" if MIXED else "webrtcbin")
+                + " peers each decoded two "
                 "remote Opus tracks through RTCD SFU; Charlie joined after "
                 "two-way Alice/Bob audio and original tracks kept flowing")
             return 0
