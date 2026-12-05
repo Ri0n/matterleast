@@ -33,7 +33,6 @@ class MobileCalls final : public QAbstractListModel
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
     void bindNotifications(AccountNotifications& notifications);
-    bool presentsIncoming(const NotificationTarget& target) const;
     void notificationAction(const NotificationTarget& target, const QString& action);
     bool incoming() const { return incoming_.isValid(); }
     Q_INVOKABLE void answerIncoming(bool accept);
@@ -59,9 +58,13 @@ signals:
     void changed();
     void countChanged();
     void showRequested();
+    void backgroundInvitation(const QString& title, const QString& caller,
+                              const NotificationTarget& target, int remainingMs);
 
 private:
     void refresh();
+    bool presentsIncoming(const NotificationTarget& target) const;
+    void publishBackgroundInvitation();
     void clearIncoming();
     void updateRingtone();
     void beginJoin(const QString& account, const QString& channel);
@@ -71,6 +74,7 @@ private:
     QPointer<AccountNotifications> notifications_;
     NotificationTarget incoming_;
     QString incomingCaller_;
+    qint64 ringDeadlineMs_ = 0;
     QSoundEffect* ringtone_ = nullptr;
     bool ringing_ = false;
     bool answering_ = false;
