@@ -8,6 +8,8 @@ import QtQuick.Dialogs
 ColumnLayout {
     id: view
     required property var form
+    // Optional QtGui bridge, supplied only by hosts exposing font fields.
+    property var fontCodec: null
     property string page: ""
     readonly property var fields: form.fields.filter(field => !page.length || field.page === page)
     spacing: 8
@@ -45,7 +47,9 @@ ColumnLayout {
                 enabled: row.values ? view.form.enabled(row.field.key) : false
                 sourceComponent: row.field.type === "boolean" ? toggle
                     : row.field.type === "integer" ? numeric
-                    : row.field.type === "choice" ? choice : textField
+                    : row.field.type === "choice" ? choice
+                    : row.field.type === "font" || row.field.type === "fontFamily"
+                        ? fontField : textField
             }
             Component {
                 id: toggle
@@ -87,6 +91,31 @@ ColumnLayout {
                             onClicked: if (!view.form.setValue(row.field.key, modelData.value))
                                 checked = Qt.binding(function() { return row.currentValue === modelData.value })
                         }
+                    }
+                }
+            }
+            Component {
+                id: fontField
+                Button {
+                    id: fontButton
+                    objectName: String(row.field.objectName || row.field.key) + "FontButton"
+                    readonly property bool familyOnly: row.field.type === "fontFamily"
+                    readonly property font currentFont: view.fontCodec
+                        ? view.fontCodec.decode(String(row.currentValue || ""), familyOnly)
+                        : Qt.font({pointSize: 11})
+                    text: currentFont.family + (familyOnly ? "" : " · " + currentFont.pointSize + " pt")
+                    font.family: currentFont.family
+                    enabled: !!view.fontCodec
+                    onClicked: {
+                        fontDialog.selectedFont = currentFont
+                        fontDialog.open()
+                    }
+                    FontDialog {
+                        id: fontDialog
+                        title: row.field.title
+                        options: row.field.monospaced ? FontDialog.MonospacedFonts : 0
+                        onAccepted: view.form.setValue(row.field.key,
+                            view.fontCodec.encode(selectedFont, fontButton.familyOnly))
                     }
                 }
             }

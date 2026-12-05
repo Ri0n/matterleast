@@ -23,7 +23,7 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | DM/GM hide, team leave | Implemented; preserves existing category placement and membership reconciliation, device acceptance pending |
 | Message priority (new root composer) | Implemented, shared wire metadata/outbox; authenticated device acceptance pending |
 | User groups | Group directory, member details, custom create/edit with shared confirmed membership transaction; device acceptance pending |
-| Advanced settings | Outstanding |
+| Advanced settings | Shared form, desktop fonts and Quick chat font implemented; device verification and Android downloads pending |
 | Native Android notifications/push | Separate B5 gate, not implemented here |
 | Calls / bundled native provider | Feasibility and separate integration still outstanding |
 | ACP/MCP/spellcheck and other optional capabilities | Deferred until explicit feasibility/priority |
@@ -140,3 +140,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Device UX correction: remove explicit reorder mode, both menu entries for entering it, handle and associated Back state. Keep overflow actions only on the trailing button. Tap opens a conversation, early movement scrolls, holding a team-qualified row arms drag and freezes flicking; viewport TapHandler and passive PointHandler preserve the gesture through delegate recycling. Show a floating source label and drop marker, edge scroll, cancel on Back/context change. Team-less DM rows retain the category picker. CI/device verification pending.
 
 - Settings typography: desktop chat/interface/code font descriptors now share the generated settings renderer. Generic QtCore Form supports per-field preview writes and discard restoring the initial values; no QFont or MLOptions dependency in Form. Preserve persisted font strings and font family keys, imported size ranges and live preview. Remove FontSettingsWidget and bespoke SettingsWindow rollback. Mark deferred translation literals explicitly for lupdate. Existing font test uses the real generic renderer. Quick font consumer follows separately.
+
+- Quick font field uses the same serialized value and preview/discard transaction, with optional QtGui FontCodec in the frontend. Chat messages, draft preview and composer consume the selected chat font. Interface typography and code-family settings stay desktop-only until actual mobile consumers are available; no new QtGui dependency in the headless graph. Bound the settings body Flickable and keep Save/Cancel outside it. Existing Quick smoke opens appearance and verifies persisted preview and Back rollback. Previous DnD revision c0c52e5 passed all CI; new CI pending.

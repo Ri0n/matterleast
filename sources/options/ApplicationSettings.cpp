@@ -104,11 +104,11 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
+    add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
+        {{"objectName", "chat"}, {"preview", true},
+         {"description", QCoreApplication::translate("ApplicationSettings", "Font changes are previewed immediately. Cancel restores the previous fonts.")}});
     if (features.desktop) {
-        section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
-        add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
-            {{"objectName", "chat"}, {"preview", true},
-             {"description", QCoreApplication::translate("ApplicationSettings", "Font changes are previewed immediately. Cancel restores the previous fonts.")}});
         add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
             {{"objectName", "interface"}, {"preview", true}});
         section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"));

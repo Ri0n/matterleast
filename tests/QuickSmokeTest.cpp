@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
 #include <QQuickItem>
+#include <QFont>
+#include "settings-form/SettingsForm.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
 #include <QTimer>
 #include <QJSValue>
 #include <QQmlApplicationEngine>
@@ -477,10 +481,19 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             }
             auto* settingsAction = window->findChild<QObject*>(QStringLiteral("applicationSettingsAction"));
             auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
-            if (!settingsAction || !settingsPopup
+            auto* form = qobject_cast<SettingsForm::Form*>(window->property("settingsForm").value<QObject*>());
+            const auto originalFont = Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT);
+            auto previewFont = app.font();
+            previewFont.setPointSize(21);
+            if (!settingsAction || !settingsPopup || !form
                 || !QMetaObject::invokeMethod(settingsAction, "triggered")
                 || !waitFor([&] { return topBackLayer() == settingsPopup; })
-                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })) {
+                || !settingsPopup->setProperty("currentPage", QStringLiteral("appearance"))
+                || !waitFor([&] { return settingsPopup->findChild<QObject*>(QStringLiteral("chatFontButton")); })
+                || !form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
+                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()
+                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })
+                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != originalFont) {
                 qWarning("Settings smoke: menu routing or Back handling failed");
                 app.exit(1);
                 return;

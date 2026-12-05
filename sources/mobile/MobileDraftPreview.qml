@@ -23,6 +23,10 @@ ScrollView {
         if (visible) refresh.restart()
     }
     onSourceTextChanged: schedule()
+    Connections {
+        target: MobileTheme
+        function onChatFontChanged() { preview.schedule() }
+    }
     onDraftChanged: {
         // An ordinal can be reused after removal. Immediately discard stale
         // image delegates when the file list changes, not on timer expiry.
@@ -60,7 +64,7 @@ ScrollView {
             wrapMode: Text.Wrap
             textFormat: Text.RichText
             color: MobileTheme.primaryText
-            font.pixelSize: 16
+            font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
             text: preview.projection.html
         }
         Repeater {

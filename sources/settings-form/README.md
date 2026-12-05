@@ -1,24 +1,25 @@
-# SettingsForm (MIT)
+# Settings form (MIT)
 
-Portable QtCore editing-session model plus independent Widgets and Qt Quick renderers.
-No application storage, GUI theme, plugin API or settings key dependency.
+The portable QtCore target owns an editing session, not the persistent store.
+The host supplies field descriptors, a read callback and a commit callback.
+The Widgets renderer and Quick SettingsFormView consume the same descriptors.
+Copy the MIT license notice from LICENSES/MIT.txt when redistributing this module.
 
-Construct Form with a list of QVariantMap descriptors, a read callback and a
-commit callback accepting the changed values as a batch. The caller owns storage,
-lifetime, transaction semantics and error reporting. Call reload on opening,
-apply on confirmation; immediate mode calls the same commit callback on each edit
-and restores rejected changes. Read may be omitted for a descriptor's initial value.
-
-Fields: key, title, type (boolean, integer, choice, string), default; optional
-value, description, objectName, page, pageTitle, group. The form exposes the
-ordered distinct pages, and Quick can filter by page. enabledKey optionally
-requires another boolean field to be true. String fields may specify browse:
-"file" or "directory" to show a native picker (local paths only). Integer fields use
-minimum, maximum, optional step and suffix. maximumKey optionally constrains a
-field to another integer field (single-level bound, whose own minimum must not
-be below the dependent minimum). Choices are a list of maps with title and typed
-value. Keys must be unique; descriptors are trusted application metadata.
-
-Build settings-form against Qt Core, compile WidgetsRenderer.cpp with Qt Widgets
-if needed, or package SettingsFormView.qml in a Qt 6 Quick module. Renderers
-consume the same Form and have no persistence responsibilities.
+- Required: key, title, type, default. Optional: page, pageTitle, group,
+  description, objectName.
+- Types: boolean, integer (minimum, maximum, step, suffix, maximumKey),
+  choice (choices containing title/value), string (browse: file/directory),
+  font (QFont serialized string), fontFamily (family string, optional monospaced).
+- enabledKey references a boolean field. A preview field invokes the host commit
+  callback as it changes. Other edits remain staged until apply(); discard()
+  restores previewed values to the session snapshot and drops staged values.
+  Call discard before closing or reloading an unaccepted session. In immediate
+  mode every accepted edit commits and becomes the new snapshot.
+- Return false on a rejected commit; the host must avoid partial writes on
+  rejection. The form cannot impose transaction semantics on external storage.
+- QtCore alone is sufficient for Form and headless tests. The Widgets renderer
+  uses Qt Widgets; the Quick renderer uses Qt Quick Controls and Dialogs.
+  For font fields supply a FontCodec object (optional QtGui header with moc)
+  to SettingsFormView. The application owns its font consumers.
+- The form has no application, account, MLOptions, QML engine or plugin API
+  dependency. Keep application descriptors/adapters outside this directory.

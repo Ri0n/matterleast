@@ -9,6 +9,17 @@ ApplicationWindow {
     id: window
     required property var controller
     required property var settingsForm
+    required property var fontCodec
+    Binding {
+        target: MobileTheme
+        property: "chatFont"
+        value: window.fontCodec.decode(String(window.settingsForm.values["font.chat"] || ""), false)
+    }
+    Binding {
+        target: MobileTheme
+        property: "customChatFont"
+        value: String(window.settingsForm.values["font.chat"] || "").length > 0
+    }
     width: 400
     height: 800
     visible: true
@@ -189,6 +200,7 @@ ApplicationWindow {
         id: applicationSettingsPopup
         parent: Overlay.overlay
         form: window.settingsForm
+        fontCodec: window.fontCodec
     }
     SidebarCategoryPopup {
         id: categoryPopup
@@ -2205,7 +2217,7 @@ ApplicationWindow {
                         readOnly: window.controller.voiceBusy
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
-                        font.pixelSize: 16
+                        font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
                         topPadding: 12
                         bottomPadding: 12
                         leftPadding: 12

@@ -357,3 +357,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6: replace reorder mode with long-press drag and separate row overflow actions. No additional C++ drag implementation or mode state.
 
 - Settings: desktop fonts migrated to generic Form preview/discard and Widgets renderer; Quick chat typography consumer and validation pending.
+
+- B6 settings: portable font editor and per-field preview/discard on both frontends. Mobile chat typography implemented; full interface scaling, code-family override and Android SAF default export remain open. Final CI and device acceptance pending.
