@@ -88,7 +88,10 @@ private slots:
         QVERIFY(document.isObject());
         QCOMPARE(document.object().value(QStringLiteral("id")).toInt(), 1);
         QTRY_COMPARE(count, 2);
-        QVERIFY(bridge.waitForFinished(5000));
+        // QTRY_COMPARE processes events, so the bridge may already have exited.
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.state(), QProcess::NotRunning, 5000);
+        QCOMPARE(bridge.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(bridge.exitCode(), 0);
         QVERIFY(bridge.readAllStandardOutput().isEmpty());
     }
 };
