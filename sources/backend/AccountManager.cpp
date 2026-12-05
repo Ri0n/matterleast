@@ -312,15 +312,16 @@ bool AccountManager::selectAccount(const QString& id)
     return applySelection(requested.activeViewId, id);
 }
 
-bool AccountManager::activateView(const QString& viewId)
+bool AccountManager::activateView(const QString& viewId, const QString& accountId)
 {
-    return applySelection(viewId, {});
+    return applySelection(viewId, accountId);
 }
 
 bool AccountManager::applySelection(const QString& viewId, const QString& requestedId)
 {
     const auto transition = _layout.transitionTo(viewId);
-    if (!transition || transition->visibleAccountIds.isEmpty())
+    if (!transition || transition->visibleAccountIds.isEmpty()
+        || (!requestedId.isEmpty() && !transition->visibleAccountIds.contains(requestedId)))
         return false;
 
     const bool viewChanged = _layout.activeViewId != viewId;
@@ -337,7 +338,7 @@ bool AccountManager::applySelection(const QString& viewId, const QString& reques
         && oldProfileId != transition->targetProfileId;
 
     QString selected = requestedId;
-    if (selected.isEmpty() || !transition->visibleAccountIds.contains(selected)) {
+    if (selected.isEmpty()) {
         const QString previous = _lastSelectedByView.value(viewId);
         if (!previous.isEmpty() && transition->visibleAccountIds.contains(previous))
             selected = previous;

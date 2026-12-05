@@ -118,7 +118,7 @@ public:
 signals:
     void logoutRequested();
     void serverOpenRequested(const QString& accountId);
-    void viewOpenRequested(const QString& viewId);
+    void viewOpenRequested(const QString& viewId, const QString& accountId);
     void addServerRequested();
     void serverSettingsRequested(const QString& accountId);
     void serverDisconnectRequested(const QString& accountId);

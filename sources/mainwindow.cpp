@@ -535,8 +535,6 @@ void MainWindow::installServersSidebar(AccountManager& manager)
         style()->standardIcon(QStyle::SP_ComputerIcon), QString());
     channelTabs->setTabToolTip(index, tr("Servers and views"));
     channelTabs->setTabWhatsThis(index, tr("Edit server settings and workspace layout"));
-    connect(serversPage, &ServersSidebarPage::accountOpenRequested,
-            this, &MainWindow::serverOpenRequested);
     connect(serversPage, &ServersSidebarPage::viewOpenRequested,
             this, &MainWindow::viewOpenRequested);
     connect(serversPage, &ServersSidebarPage::addServerRequested,
