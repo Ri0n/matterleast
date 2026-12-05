@@ -218,7 +218,7 @@ public:
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
-    Q_INVOKABLE void openChannel(const QString& id);
+    void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void openCollection(int mode);
     Q_INVOKABLE void openPinnedPosts();
