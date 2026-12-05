@@ -104,7 +104,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, "Other channel unread counts", REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
         1, 86400, " s", {{"objectName", "fallbackActivitySeconds"}, {"description", tr("Only activity and membership counters are refreshed, without downloading message history.")}});
 
-    if (features.desktop) {
+    {
         section("appearance", "Appearance", "Chat");
         add(THREAD_RELATIVE_TIMESTAMPS, "Time in threads", "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
             {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{

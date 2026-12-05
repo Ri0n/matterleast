@@ -1098,11 +1098,14 @@ ApplicationWindow {
                 property string dragError: ""
                 property string dragRequest: ""
                 property int dragSerial: 0
+                property point dragPoint: Qt.point(0, 0)
                 function clearDrag() {
                     dragSource = ({})
                     dragRow = -1
+                    edgeScroll.stop()
                 }
                 function updateDrag(point) {
+                    dragPoint = point
                     dragRow = -1
                     if (!dragSource.account || point.x < 0 || point.x >= width
                         || point.y < 0 || point.y >= height)
@@ -1140,6 +1143,74 @@ ApplicationWindow {
                         source.dragCategory, source.channel || "", action,
                         target.channel || target.dragCategory, dragRequest)
                 }
+                // Keep the grab on the viewport, not on a pooled TreeView delegate.
+                MouseArea {
+                    id: reorderGrab
+                    parent: tree
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    width: 64
+                    z: 3
+                    enabled: window.sidebarReorderMode && tree.visible
+                    preventStealing: true
+                    onPressed: function(mouse) {
+                        const point = mapToItem(tree, mouse.x, mouse.y)
+                        const cell = tree.cellAtPosition(tree.mapToItem(tree.contentItem, point.x, point.y), true)
+                        const item = cell.y >= 0 ? tree.itemAtCell(cell) : null
+                        if (!item || !item.reorderHandleVisible || tree.dragRequest.length) {
+                            mouse.accepted = false
+                            return
+                        }
+                        const source = window.controller.sidebarCategoryTarget(tree.index(cell.y, 0))
+                        if (!source.dragCategory) {
+                            mouse.accepted = false
+                            return
+                        }
+                        tree.cancelFlick()
+                        tree.dragSource = source
+                        tree.updateDrag(point)
+                        edgeScroll.start()
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (pressed && tree.dragSource.account)
+                            tree.updateDrag(mapToItem(tree, mouse.x, mouse.y))
+                    }
+                    onReleased: function(mouse) {
+                        if (tree.dragSource.account)
+                            tree.finishDrag(mapToItem(tree, mouse.x, mouse.y))
+                    }
+                    onCanceled: tree.clearDrag()
+                }
+                Timer {
+                    id: edgeScroll
+                    interval: 16
+                    repeat: true
+                    onTriggered: {
+                        if (!tree.dragSource.account) {
+                            stop()
+                            return
+                        }
+                        const edge = Math.min(64, tree.height / 3)
+                        if (edge <= 0)
+                            return
+                        const y = tree.dragPoint.y
+                        const x = tree.dragPoint.x
+                        if (x < 0 || x >= tree.width || y < -edge || y > tree.height + edge)
+                            return
+                        const speed = y < edge ? -Math.min(1, (edge - y) / edge)
+                            : y > tree.height - edge ? Math.min(1, (y - tree.height + edge) / edge) : 0
+                        if (!speed)
+                            return
+                        const minimum = tree.originY
+                        const maximum = minimum + Math.max(0, tree.contentHeight - tree.height)
+                        const next = Math.max(minimum, Math.min(maximum, tree.contentY + speed * 14))
+                        if (next !== tree.contentY) {
+                            tree.contentY = next
+                            tree.updateDrag(tree.dragPoint)
+                        }
+                    }
+                }
                 onVisibleChanged: if (!visible) clearDrag()
                 // A filtered-out root is invalidated by TreeView during the
                 // proxy's row removals. Apply the new root after those signals,
@@ -1154,7 +1225,10 @@ ApplicationWindow {
                         tree.clearDrag()
                         Qt.callLater(tree.synchronizeTeamRoot)
                     }
-                    function onAccountChanged() { tree.clearDrag() }
+                    function onAccountChanged() {
+                        tree.clearDrag()
+                        tree.dragRequest = ""
+                    }
                     function onSidebarCategoryActionFinished(request, success, error) {
                         if (request === tree.dragRequest) {
                             tree.dragRequest = ""
@@ -1172,6 +1246,7 @@ ApplicationWindow {
                 property string teamPage: window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
                     clearDrag()
+                    dragRequest = ""
                     dragError = ""
                     initializedTeams = ({})
                     contentY = originY
@@ -1197,6 +1272,8 @@ ApplicationWindow {
                     required property var channelType
                     readonly property bool section: kind === 1 || kind === 2 || kind === 6 || kind === 7
                     readonly property bool favorite: kind === 2 && categoryType === "favorites"
+                    readonly property bool reorderHandleVisible: window.sidebarReorderMode && !!teamId
+                        && (kind === 2 || kind === 3)
                     readonly property string symbol: {
                         if (section)
                             return favorite ? "favorite" : ""
@@ -1313,36 +1390,6 @@ ApplicationWindow {
                                 radius: 4.5
                                 color: MobileTheme.senderText
                             }
-                            Item {
-                                Layout.preferredWidth: 44
-                                Layout.preferredHeight: 40
-                                visible: window.sidebarReorderMode && !!entry.teamId
-                                    && (entry.kind === 2 || entry.kind === 3)
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: "≡"
-                                    font.pixelSize: 24
-                                    color: MobileTheme.secondaryText
-                                }
-                                MouseArea {
-                                    id: dragHandle
-                                    anchors.fill: parent
-                                    preventStealing: true
-                                    onPressed: {
-                                        tree.dragSource = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
-                                        if (!tree.dragSource.dragCategory)
-                                            tree.clearDrag()
-                                    }
-                                    onPositionChanged: function(mouse) {
-                                        if (pressed)
-                                            tree.updateDrag(mapToItem(tree, mouse.x, mouse.y))
-                                    }
-                                    onReleased: function(mouse) {
-                                        tree.finishDrag(mapToItem(tree, mouse.x, mouse.y))
-                                    }
-                                    onCanceled: tree.clearDrag()
-                                }
-                            }
                             Image {
                                 visible: entry.section && entry.hasChildren
                                 Layout.preferredWidth: 20
@@ -1351,6 +1398,16 @@ ApplicationWindow {
                                 sourceSize: Qt.size(60, 60)
                                 rotation: entry.expanded ? 90 : 0
                                 Behavior on rotation { NumberAnimation { duration: 120 } }
+                            }
+                            Label {
+                                Layout.preferredWidth: 44
+                                Layout.preferredHeight: 40
+                                visible: entry.reorderHandleVisible
+                                text: "≡"
+                                font.pixelSize: 24
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: MobileTheme.secondaryText
                             }
                         }
                         onPressAndHold: {
@@ -1383,7 +1440,6 @@ ApplicationWindow {
                         visible: tree.dragRow === entry.row
                         z: 2
                     }
-                    TableView.onPooled: if (dragHandle.pressed) tree.clearDrag()
                     function synchronizeBranch() {
                         if (!hasChildren)
                             return

@@ -97,7 +97,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 edit->setCurrentIndex(edit->findData(form.values().value(key)));
             };
             QObject::connect(&form, &Form::valuesChanged, edit, sync);
-            QObject::connect(edit, qOverload<int>(&QComboBox::activated), edit, [&form, key, edit, sync](int) {
+            QObject::connect(edit, qOverload<int>(&QComboBox::currentIndexChanged), edit, [&form, key, edit, sync](int) {
                 if (!form.setValue(key, edit->currentData())) sync();
             });
             sync();
