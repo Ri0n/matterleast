@@ -65,6 +65,20 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
     });
 }
 
+bool MobileCalls::presentsIncoming(const NotificationTarget& target) const
+{
+    return incoming() && target.isValid() && incoming_.accountSession == target.accountSession
+        && incoming_.callId == target.callId;
+}
+
+void MobileCalls::notificationAction(const NotificationTarget& target, const QString& action)
+{
+    if (!presentsIncoming(target)) return;
+    if (action == QLatin1String("accept")) answerIncoming(true);
+    else if (action == QLatin1String("decline")) answerIncoming(false);
+    else emit showRequested();
+}
+
 void MobileCalls::updateRingtone()
 {
     const bool play = incoming() && ringing_ && !answering_
