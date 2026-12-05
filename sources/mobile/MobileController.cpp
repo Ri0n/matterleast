@@ -764,6 +764,8 @@ void MobileController::bindAccount(Account* account)
             });
         // Catalog synchronization and delayed keychain loading can emit
         // only draftsChanged(), without a per-conversation signal.
+        connect(&account->drafts(), &DraftService::persistencePendingChanged, _accountContext,
+                [this] { emit draftPersistenceChanged(); });
         connect(&account->drafts(), &DraftService::draftsChanged, _accountContext,
                 [this] {
                     if (_channel && !_draftSession.updating()) {
@@ -810,12 +812,14 @@ void MobileController::bindAccount(Account* account)
             refreshChannels();
             refreshQueue();
             emit accountChanged();
+            emit draftPersistenceChanged();
         });
     }
     bindServerUi();
     refreshChannels();
     refreshQueue();
     emit accountChanged();
+    emit draftPersistenceChanged();
     emit emojisChanged();
 }
 
@@ -2121,6 +2125,11 @@ void MobileController::resetComposerPriority()
         return;
     _composerPriority = {};
     emit composerPriorityChanged();
+}
+
+QString MobileController::draftPersistenceWarning() const
+{
+    return _account ? _account->drafts().persistenceWarning() : QString();
 }
 
 QVariantMap MobileController::composerDraft() const

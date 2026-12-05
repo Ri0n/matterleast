@@ -91,6 +91,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString conversationNotice READ conversationNotice NOTIFY conversationNoticeChanged)
+    Q_PROPERTY(QString draftPersistenceWarning READ draftPersistenceWarning NOTIFY draftPersistenceChanged)
     Q_PROPERTY(quint64 postActionRevision READ postActionRevision NOTIFY postActionsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
@@ -178,6 +179,7 @@ public:
     QString loginName() const;
     QString status() const { return _status; }
     QString conversationNotice() const { return _conversationNotice; }
+    QString draftPersistenceWarning() const;
     quint64 postActionRevision() const { return _postActionRevision; }
     Q_INVOKABLE bool postActionPending(const QString& key, quint64 revision) const;
     Q_INVOKABLE QVariantMap pollDefinition(const QString& key, const QString& context) const;
@@ -282,6 +284,7 @@ signals:
     void sidebarTeamChanged();
     void statusChanged();
     void conversationNoticeChanged();
+    void draftPersistenceChanged();
     void postActionsChanged();
     void pollDefinitionChanged();
     void pollActionFinished(const QString& key, const QString& context, const QString& request,

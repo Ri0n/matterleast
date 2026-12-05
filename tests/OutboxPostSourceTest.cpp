@@ -176,11 +176,18 @@ private slots:
         QCOMPARE(session.snapshot().replyToPostId, entry.replyToPostId);
         DraftEntry stored;
         QVERIFY(!drafts.findDraft(entry.channelId, entry.rootId, stored));
+        QVERIFY(!drafts.persistencePending());
         entry.message = QStringLiteral("ordinary");
         QVERIFY(session.update(entry));
         QVERIFY(drafts.findDraft(entry.channelId, entry.rootId, stored));
         QCOMPARE(stored.replyToPostId, entry.replyToPostId);
         QCOMPARE(stored.message, entry.message);
+        // The key request is asynchronous: before processing events this
+        // edit exists in memory only. Do not report a durable save.
+        QVERIFY(drafts.persistencePending());
+        QVERIFY(!session.persistenceWarning().isEmpty());
+        QVERIFY(session.update(entry));
+        QVERIFY(drafts.persistencePending());
         // A regular draft key is not a recovered-draft selection.
         QVERIFY(!session.selectDraft(stored.key(), true));
         QVERIFY(session.selectDraft(stored.key()));
@@ -205,6 +212,9 @@ private slots:
         session.clear();
         QVERIFY(!session.active());
         QVERIFY(!session.update(entry));
+        drafts.clear();
+        QVERIFY(!drafts.persistencePending());
+        QVERIFY(drafts.persistenceWarning().isEmpty());
     }
 
     void sharedComposerSubmissionConsumesOnlyAcceptedDraft()

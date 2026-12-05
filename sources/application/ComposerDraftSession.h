@@ -18,6 +18,7 @@ public:
     void clear();
     bool active() const { return _drafts && !_channel.isEmpty(); }
     bool updating() const { return _updating; }
+    QString persistenceWarning() const { return _drafts ? _drafts->persistenceWarning() : QString(); }
     bool recovered() const { return !_recovery.isEmpty(); }
     bool selectDraft(const QString& key, bool recoveredOnly = false);
     void selectOrdinary();

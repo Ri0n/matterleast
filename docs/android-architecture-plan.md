@@ -337,3 +337,4 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 
 - #479 merged after full CI success. Follow-up [B6](android/b6-feature-parity.md) addresses draft persistence retry and recovery durability; remaining: failure UX, keychain-backed failure test coverage, controller ownership and authenticated device acceptance.
 - [B6](android/b6-feature-parity.md): guard ComposerDraftSession lifetime across direct outbox/draft notifications; existing handoff regression now includes composer destruction. CI pending; persistence status UX remains open.
+- [B6](android/b6-feature-parity.md): expose account draft persistence status to both frontends without reloading the editor; existing memory-only draft scenario extended. Prior #480 revision 7cb43a79 passed Desktop and Android CI; new revision pending.

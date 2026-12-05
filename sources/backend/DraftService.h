@@ -33,6 +33,8 @@ public:
     void detachBackend(Backend& backend);
     void clear();
     bool initialized() const { return keyRequested; }
+    bool persistencePending() const { return _persistencePending; }
+    QString persistenceWarning() const;
 
     QVector<DraftEntry> drafts();
     bool findDraft(const QString& channelId, const QString& rootId,
@@ -72,11 +74,13 @@ public:
 
 signals:
     void draftsChanged();
+    void persistencePendingChanged();
     void draftChanged(const QString& channelId, const QString& rootId);
 
 private:
     void ensureIdentity();
     bool persist();
+    void setPersistencePending(bool pending);
     void syncEntry(const DraftEntry& draft);
     void finishTeamSync(quint64 generation);
     void disableRemoteSync();
