@@ -29,6 +29,8 @@
 #include "AndroidNotifications.h"
 #include "AndroidDownloadFolder.h"
 #include "AndroidRtcProbe.h"
+#include "AndroidCallsMedia.h"
+#include "MobileCalls.h"
 #endif
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
@@ -259,6 +261,13 @@ int main(int argc, char** argv)
     app.setApplicationVersion(QStringLiteral(PROJECT_VER));
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
+#ifdef Q_OS_ANDROID
+    auto callsSession = std::make_unique<CallsSession>(androidCallsMediaFactory());
+    auto* callsSessionPtr = callsSession.get();
+    std::unique_ptr<Mattermost::MobileCalls> mobileCalls;
+    if (runtime.plugins().installBundledCallsProvider(std::move(callsSession)))
+        mobileCalls = std::make_unique<Mattermost::MobileCalls>(runtime.plugins(), *callsSessionPtr);
+#endif
     runtime.initialize();
     if (QNetworkInformation::loadDefaultBackend()) {
         QObject::connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
@@ -321,6 +330,8 @@ int main(int argc, char** argv)
         {QStringLiteral("fontCodec"), QVariant::fromValue(static_cast<QObject*>(&fontCodec))}
     };
 #ifdef Q_OS_ANDROID
+    initialProperties.insert(QStringLiteral("mobileCalls"),
+                             QVariant::fromValue(static_cast<QObject*>(mobileCalls.get())));
     initialProperties.insert(QStringLiteral("nativeNotifications"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
     initialProperties.insert(QStringLiteral("nativeDownloads"),

@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Popup {
+    id: popup
+    required property var calls
+    required property var controller
+    popupType: Popup.Item
+    anchors.centerIn: parent
+    width: parent ? parent.width : 0
+    height: parent ? parent.height : 0
+    padding: 12
+    modal: true
+    focus: true
+    closePolicy: Popup.NoAutoClose
+    property BackLayer backLayer: BackLayer { surface: popup }
+    background: Rectangle { color: MobileTheme.windowBackground }
+    property int elapsed: 0
+    function updateElapsed() {
+        elapsed = calls ? calls.elapsedSeconds() : 0
+    }
+    function duration() {
+        const h = Math.floor(elapsed / 3600)
+        const m = Math.floor(elapsed / 60) % 60
+        const s = elapsed % 60
+        return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
+    }
+    onOpened: updateElapsed()
+    Timer {
+        interval: 1000
+        repeat: true
+        running: popup.visible && !!popup.calls && popup.calls.active
+        onTriggered: popup.updateElapsed()
+    }
+    Connections {
+        target: popup.calls
+        function onShowRequested() { popup.open() }
+        function onChanged() {
+            popup.updateElapsed()
+            if (!popup.calls.active && !popup.calls.pending && !popup.calls.error.length)
+                popup.close()
+        }
+    }
+    contentItem: ColumnLayout {
+        spacing: 14
+        RowLayout {
+            Layout.fillWidth: true
+            ToolButton {
+                icon.source: Qt.resolvedUrl("icons/down.svg")
+                icon.width: 24
+                icon.height: 24
+                Accessible.name: qsTr("Minimize call")
+                onClicked: popup.close()
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Label {
+                    Layout.fillWidth: true
+                    text: popup.calls && popup.calls.title.length ? popup.calls.title : qsTr("Audio call")
+                    font.pixelSize: 20
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: !popup.calls ? "" : popup.calls.connected
+                        ? popup.duration() + " · " + qsTr("%n participant(s)", "", popup.calls.count)
+                        : popup.calls.status
+                    color: MobileTheme.secondaryText
+                    horizontalAlignment: Text.AlignHCenter
+                }
+            }
+            Item { Layout.preferredWidth: 40 }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!popup.calls && popup.calls.error.length > 0
+            text: popup.calls ? popup.calls.error : ""
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            color: "#ef9a9a"
+        }
+        GridView {
+            id: participants
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: popup.calls
+            cellWidth: width / Math.min(2, Math.max(1, count))
+            cellHeight: Math.min(220, Math.max(142, height / Math.max(1, Math.ceil(count / 2))))
+            delegate: Item {
+                required property string userId
+                required property string displayName
+                required property bool microphoneMuted
+                required property bool speaking
+                width: participants.cellWidth
+                height: participants.cellHeight
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    radius: 14
+                    color: MobileTheme.surface
+                    border.width: speaking ? 2 : 0
+                    border.color: "#75d6a4"
+                    Column {
+                        anchors.centerIn: parent
+                        width: parent.width - 16
+                        spacing: 10
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 72
+                            height: 72
+                            radius: width / 2
+                            color: MobileTheme.avatarPlaceholder
+                            Label {
+                                anchors.centerIn: parent
+                                text: displayName.slice(0, 2).toUpperCase()
+                                font.pixelSize: 24
+                            }
+                            Image {
+                                anchors.fill: parent
+                                sourceSize: Qt.size(72, 72)
+                                fillMode: Image.PreserveAspectFit
+                                source: popup.calls && userId
+                                    ? popup.controller.accountAvatarSource(popup.calls.accountId, userId, 0) : ""
+                                visible: status === Image.Ready
+                            }
+                        }
+                        Label {
+                            width: parent.width
+                            text: displayName
+                            font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            width: parent.width
+                            text: speaking ? qsTr("Speaking") : microphoneMuted ? qsTr("Muted") : ""
+                            color: speaking ? "#75d6a4" : MobileTheme.secondaryText
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
+                }
+            }
+            ScrollBar.vertical: ScrollBar {}
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 28
+            ColumnLayout {
+                visible: !!popup.calls && popup.calls.active
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 62
+                    implicitHeight: 62
+                    enabled: !!popup.calls && popup.calls.connected
+                    icon.source: "qrc:/sidebar-icons/voice-microphone.svg"
+                    icon.width: 28
+                    icon.height: 28
+                    icon.color: MobileTheme.primaryText
+                    background: Rectangle {
+                        radius: width / 2
+                        color: popup.calls && popup.calls.muted ? MobileTheme.accent : MobileTheme.surface
+                    }
+                    onClicked: popup.calls.toggleMute()
+                }
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
+                }
+            }
+            ColumnLayout {
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 62
+                    implicitHeight: 62
+                    icon.source: "qrc:/sidebar-icons/call-end.svg"
+                    icon.width: 28
+                    icon.height: 28
+                    icon.color: "white"
+                    background: Rectangle { radius: width / 2; color: "#cf464a" }
+                    onClicked: {
+                        if (popup.calls) popup.calls.leave()
+                        popup.close()
+                    }
+                }
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
+                }
+            }
+        }
+    }
+}

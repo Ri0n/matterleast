@@ -162,3 +162,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - B6.2: shared WebView audio engine is now a bundled JS asset exercised by the existing mixed conference, including initial Opus + SCTP offer. Native bridge, application composition and UI remain open.
 
 - B6.2: all four workflows passed at 5fac697, including the mixed conference using bundled calls-media.js. Native Android audio engine and private per-call WebView/serial bridge implemented; composition and UI pending, bridge CI not yet verified.
+
+- B6.2: Android bundled provider composed through the existing PluginManager/CallsHost, QML audio call popup plus minimize/return banner, permission before join, mute and leave implemented. Incoming answer UI, video, routing and real full-app/device acceptance remain open. CI pending.

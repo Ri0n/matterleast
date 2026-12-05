@@ -2,24 +2,33 @@
 
 #include <QObject>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QJsonObject>
 
 #include "CallsMediaEngine.h"
 #include "plugins/api/CallsProviderInterface.h"
+#include "plugins/api/CallsHostAccessor.h"
+#include "plugins/api/PluginInterface.h"
 
 namespace MatterLeast::PluginApi { class CallsHostInterface; }
 
 // One account-qualified Calls session. Neither the frontend nor the concrete
 // media library is known here. The host remains the sole signaling transport.
-class CallsSession : public QObject, public MatterLeast::PluginApi::CallsProviderInterface
+class CallsSession : public QObject,
+                     public MatterLeast::PluginApi::CallsProviderInterface,
+                     public MatterLeast::PluginApi::CallsHostAccessor,
+                     public MatterLeast::PluginApi::PluginInterface
 {
     Q_OBJECT
+    Q_INTERFACES(MatterLeast::PluginApi::CallsProviderInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::CallsHostAccessor)
+    Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
 public:
     explicit CallsSession(CallsMediaFactory factory, QObject* parent = nullptr);
-    void setCallsHost(MatterLeast::PluginApi::CallsHostInterface* host);
-    bool enable();
-    bool disable();
+    void setCallsHost(MatterLeast::PluginApi::CallsHostInterface* host) override;
+    bool enable() override;
+    bool disable() override;
     MatterLeast::PluginApi::CallsSnapshot snapshot() const override;
     bool startCall(const QString& accountId, const QString& channelId) override;
     bool joinCall(const QString& accountId, const QString& channelId) override;
@@ -32,6 +41,8 @@ public:
     void setVideoInputDevice(const QString& id);
     void requestDevices();
     bool setCameraEnabled(bool enabled);
+    QString conversationTitle() const;
+    bool participantSpeaking(const QString& sessionId) const { return speaking_.contains(sessionId); }
 
 signals:
     void callOpened();
@@ -62,6 +73,7 @@ private:
     QJsonObject iceConfig_;
     QString videoStreamId_;
     QHash<QString, QString> videoMidToSession_;
+    QSet<QString> speaking_;
     bool videoAvailable_ = false;
     QString videoUnavailableReason_;
     bool cameraEnabled_ = false;

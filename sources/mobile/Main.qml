@@ -13,6 +13,7 @@ ApplicationWindow {
     property var nativeNotifications: null
     property var nativeDownloads: null
     property var rtcProbe: null
+    property var mobileCalls: null
     Binding {
         target: MobileTheme
         property: "chatFont"
@@ -237,6 +238,12 @@ ApplicationWindow {
     UserPickerPopup {
         id: userPickerPopup
         parent: Overlay.overlay
+        controller: window.controller
+    }
+    CallPopup {
+        id: callPopup
+        parent: Overlay.overlay
+        calls: window.mobileCalls
         controller: window.controller
     }
     ChannelDetailsPopup {
@@ -497,6 +504,21 @@ ApplicationWindow {
                         }
                     }
                     MenuItem {
+                        objectName: "mobileCallAction"
+                        visible: !!window.mobileCalls && !window.controller.rootId.length
+                        height: visible ? 48 : 0
+                        icon.source: "qrc:/sidebar-icons/call-start.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        text: window.mobileCalls && window.mobileCalls.active
+                              ? qsTr("Return to call") : qsTr("Join or start audio call")
+                        enabled: !!window.mobileCalls && (window.mobileCalls.active
+                            || (!window.controller.voiceBusy && window.controller.canSend))
+                        onTriggered: if (window.mobileCalls)
+                            window.mobileCalls.join(window.controller.accountId,
+                                window.controller.channelId, window.controller.channelTitle)
+                    }
+                    MenuItem {
                         objectName: "messagePriorityAction"
                         visible: !window.controller.rootId.length
                         height: visible ? 48 : 0
@@ -675,10 +697,42 @@ ApplicationWindow {
         target: window.controller
         function onLoginSucceeded() { window.showLogin = false }
     }
+    Rectangle {
+        id: callBanner
+        anchors.top: mobileHeader.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: !!window.mobileCalls && (window.mobileCalls.active || window.mobileCalls.pending)
+        height: visible ? 42 : 0
+        color: MobileTheme.headerBackground
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 8
+            Label {
+                Layout.fillWidth: true
+                text: window.mobileCalls ? qsTr("Call · %1").arg(window.mobileCalls.title) : ""
+                elide: Text.ElideRight
+                color: "#75d6a4"
+                TapHandler { onTapped: callPopup.open() }
+            }
+            ToolButton {
+                icon.source: "qrc:/sidebar-icons/call-start.svg"
+                Accessible.name: qsTr("Return to call")
+                onClicked: callPopup.open()
+            }
+            ToolButton {
+                icon.source: "qrc:/sidebar-icons/call-end.svg"
+                icon.color: "#ef7777"
+                Accessible.name: qsTr("Leave call")
+                onClicked: if (window.mobileCalls) window.mobileCalls.leave()
+            }
+        }
+    }
     Loader {
         id: pageLoader
         objectName: "mobilePageLoader"
-        anchors.top: mobileHeader.bottom
+        anchors.top: callBanner.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -693,7 +747,7 @@ ApplicationWindow {
     Rectangle {
         id: notice
         readonly property var notificationData: window.controller.notification
-        anchors.top: mobileHeader.bottom
+        anchors.top: callBanner.bottom
         anchors.topMargin: 6
         anchors.left: parent.left
         anchors.right: parent.right

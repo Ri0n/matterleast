@@ -82,17 +82,12 @@ CallsMediaFactory gstFactory()
 
 class CallsGStreamerPlugin final
     : public CallsSession
-    , public MatterLeast::PluginApi::PluginInterface
-    , public MatterLeast::PluginApi::CallsHostAccessor
     , public MatterLeast::PluginApi::ConversationAccessor
     , public MatterLeast::PluginApi::ConversationMenuInterface
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "CallsPlugin.json")
-    Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
-    Q_INTERFACES(MatterLeast::PluginApi::CallsHostAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationAccessor)
-    Q_INTERFACES(MatterLeast::PluginApi::CallsProviderInterface)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationMenuInterface)
 
 public:
@@ -101,13 +96,7 @@ public:
         connect(this, &CallsSession::callOpened, this, &CallsGStreamerPlugin::showCallWindow);
     }
 
-    void setCallsHost(MatterLeast::PluginApi::CallsHostInterface* host) override
-    {
-        CallsSession::setCallsHost(host);
-    }
-
     void setConversationAccessingHost(MatterLeast::PluginApi::ConversationAccessingHost*) override {}
-    bool enable() override { return CallsSession::enable(); }
 
     bool disable() override
     {

@@ -52,6 +52,9 @@ public:
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
+    // Explicitly compiled-in provider supplied by the application root;
+    // never loads a native library or relaxes signature verification.
+    bool installBundledCallsProvider(std::unique_ptr<QObject> provider);
 
     // Semantic action descriptors and invocation; no GUI objects are created.
     struct ConversationMenuAction {
@@ -132,6 +135,7 @@ private:
     ApplicationRuntime* const runtime_;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
+    std::unique_ptr<QObject> bundledCalls_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;
     std::vector<std::unique_ptr<PluginHost>> plugins_;
 };

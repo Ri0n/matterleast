@@ -151,6 +151,7 @@ bool CallsSession::leaveCall()
     cameraPending_ = false;
     videoStreamId_.clear();
     videoMidToSession_.clear();
+    speaking_.clear();
     emit cameraStateChanged(false);
     emit cameraAvailableChanged(false, tr("No active call"));
     originalConnectionId_.clear();
@@ -279,6 +280,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         }
         snapshot_.callId = id;
         snapshot_.participants = std::move(participants);
+        QSet<QString> sessionsPresent;
+        for (const auto& participant : snapshot_.participants)
+            sessionsPresent.insert(participant.sessionId);
+        speaking_.intersect(sessionsPresent);
         changed();
         for (const auto& entry : sessions.toArray()) {
             const QJsonObject session = entry.toObject();
@@ -367,6 +372,8 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 continue;
             }
             if (voiceOn || voiceOff) {
+                if (voiceOn) speaking_.insert(sessionId);
+                else speaking_.remove(sessionId);
                 emit participantSpeakingChanged(sessionId, voiceOn);
             } else if (handRaised || handLowered) {
                 emit participantHandChanged(sessionId, handRaised);
@@ -423,6 +430,7 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         for (int i = snapshot_.participants.size() - 1; i >= 0; --i) {
             if (snapshot_.participants[i].sessionId == sessionId) {
                 snapshot_.participants.removeAt(i);
+                speaking_.remove(sessionId);
                 changed();
             }
         }
@@ -587,4 +595,10 @@ bool CallsSession::setCameraEnabled(bool enabled)
     }
     engine_->setCameraEnabled(enabled);
     return true;
+}
+
+QString CallsSession::conversationTitle() const
+{
+    return host_ ? host_->conversationDisplayName(snapshot_.accountId, snapshot_.channelId)
+                 : QString();
 }

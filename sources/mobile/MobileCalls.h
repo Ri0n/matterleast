@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QAbstractListModel>
+#include <QElapsedTimer>
+#include <QPointer>
+
+#include "calls/CallsSession.h"
+
+namespace Mattermost {
+class PluginManager;
+
+// Presentation of the single application Calls session. No network or
+// media ownership; participant rows use session IDs, not user IDs.
+class MobileCalls final : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(bool pending READ pending NOTIFY changed)
+    Q_PROPERTY(bool connected READ connected NOTIFY changed)
+    Q_PROPERTY(bool muted READ muted NOTIFY changed)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
+    Q_PROPERTY(QString channelId READ channelId NOTIFY changed)
+    Q_PROPERTY(QString title READ title NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+public:
+    MobileCalls(PluginManager& manager, CallsSession& session);
+    int rowCount(const QModelIndex& parent = {}) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    int count() const { return rows_.size(); }
+    bool active() const;
+    bool pending() const { return pending_; }
+    bool connected() const;
+    bool muted() const { return snapshot_.microphoneMuted; }
+    QString accountId() const { return snapshot_.accountId; }
+    QString channelId() const { return snapshot_.channelId; }
+    QString title() const { return title_; }
+    QString status() const;
+    QString error() const;
+    Q_INVOKABLE void join(const QString& account, const QString& channel, const QString& title);
+    Q_INVOKABLE void leave();
+    Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE int elapsedSeconds() const;
+
+signals:
+    void changed();
+    void countChanged();
+    void showRequested();
+
+private:
+    void refresh();
+    void beginJoin(const QString& account, const QString& channel);
+    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
+    PluginManager& manager_;
+    QPointer<CallsSession> session_;
+    MatterLeast::PluginApi::CallsSnapshot snapshot_;
+    QList<MatterLeast::PluginApi::CallsParticipant> rows_;
+    QString title_;
+    QString localError_;
+    QString requestedAccount_;
+    QString requestedChannel_;
+    QElapsedTimer elapsed_;
+    quint64 requestGeneration_ = 0;
+    bool pending_ = false;
+};
+} // namespace Mattermost
