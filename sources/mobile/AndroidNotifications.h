@@ -20,7 +20,8 @@ class AndroidNotifications final : public QObject
 public:
     explicit AndroidNotifications(MobileController& controller);
     ~AndroidNotifications() override;
-    void deliver(const QString& title, const QString& body, const NotificationTarget& target);
+    void deliver(const QString& title, const QString& body, const NotificationTarget& target,
+                 int callTimeoutMs = 0);
     void clearSession(const QObject& session);
     void clearCall(const QObject& session, const QString& callId);
     Q_INVOKABLE void requestPermission();
@@ -32,8 +33,10 @@ signals:
 private:
     void remove(const QString& token);
     void consumeOpen();
+    bool expiredCall(const QString& token) const;
     MobileController& controller_;
     QMap<QString, NotificationTarget> targets_;
+    QMap<QString, qint64> callDeadlines_;
     QList<QString> order_;
     QString pendingOpen_;
     QString pendingAction_;
