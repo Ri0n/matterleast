@@ -340,3 +340,4 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 
 - [B6](android/b6-feature-parity.md): close the draft persistence audit at the current reliability fixes. Additional GUI warnings and dedicated failure-test infrastructure are out of scope by maintainer decision. Resume controller simplification and duplication/dead-code audit.
 - [B6](android/b6-feature-parity.md): consolidate conversation callback checks and remove QML projection from ordinary category move/remove admission; retain presentation-specific positional ordering. CI pending.
+- [B6](android/b6-feature-parity.md): use shared sidebar model rows for manual channel order and one canonical category lookup; eliminate remaining menu-map roundtrip and duplicate sidebar scope checks. CI pending.

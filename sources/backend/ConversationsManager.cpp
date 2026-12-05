@@ -336,14 +336,7 @@ void ConversationsManager::moveChannelToCategory(
         return;
     }
 
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (source && source->id == destination->id) {
         if (callback) callback(true);
         return;
@@ -381,14 +374,7 @@ void ConversationsManager::removeChannelFromCustomCategory(
         if (callback) callback(false);
         return;
     }
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (!source || (source->type != QLatin1String("custom")
                     && source->type != QLatin1String("favorites"))) {
         if (callback) callback(false);

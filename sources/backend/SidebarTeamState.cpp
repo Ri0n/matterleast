@@ -78,4 +78,14 @@ const SidebarCategory* SidebarTeamState::categoryByType(const QString& type) con
     return nullptr;
 }
 
+const SidebarCategory* SidebarTeamState::categoryForChannel(const QString& channelId) const
+{
+    for (const auto& id : order) {
+        const auto* candidate = category(id);
+        if (candidate && candidate->channelIds.contains(channelId))
+            return candidate;
+    }
+    return nullptr;
+}
+
 } // namespace Mattermost

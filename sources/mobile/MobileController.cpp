@@ -1187,6 +1187,30 @@ QVariantList MobileController::sidebarCategoryTeams(const QString& account, cons
     return result;
 }
 
+QStringList MobileController::sidebarManualChannelOrder(const Account& owner, const SidebarCategory& category) const
+{
+    if (!_conversationSearch.isEmpty() || !category.supportsManualSort()
+        || category.effectiveSorting() != QLatin1String("manual"))
+        return {};
+    const auto* team = _sidebarModel.teamRows().value({owner.id(), category.teamId});
+    for (int i = 0; team && i < team->childCount(); ++i) {
+        const auto* row = team->childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
+            || row->data(SidebarItem::IdRole).toString() != category.id)
+            continue;
+        QStringList ids;
+        for (int j = 0; j < row->childCount(); ++j) {
+            const auto* child = row->childNode(j);
+            const auto id = child->data(SidebarItem::ChannelIdRole).toString();
+            if (child->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+                && category.channelIds.contains(id))
+                ids.append(id);
+        }
+        return ids;
+    }
+    return {};
+}
+
 QVariantList MobileController::sidebarCategoryOptions(const QString& account, const QString& team,
                                                        const QString& channel) const
 {
@@ -1208,38 +1232,21 @@ QVariantList MobileController::sidebarCategoryOptions(const QString& account, co
             : category->type == QLatin1String("direct_messages") ? tr("Direct Messages")
             : category->displayName;
         const bool current = category->channelIds.contains(channel);
-        QString previous, next;
-        // A combined DM/GM branch has view-owned sorting, not a team's
-        // category order. Never offer an invisible positional move there.
-        const bool merged = _visibleAccountIds.size() > 1;
-        if (current && category->supportsManualSort()
-            && category->effectiveSorting() == QLatin1String("manual")
-            && _conversationSearch.isEmpty() && !(merged && direct)) {
-            auto visible = owner->conversations().visibleChannelIds(*category, false,
-                owner == _account ? _channel.data() : nullptr);
-            if (merged) {
-                for (auto it = visible.begin(); it != visible.end();) {
-                    const auto* entry = owner->storage()->getChannelById(*it);
-                    if (entry && (entry->type == BackendChannel::directChannel
-                                  || entry->type == BackendChannel::groupChannel))
-                        it = visible.erase(it);
-                    else
-                        ++it;
-                }
-            } else if (owner->storage()->loginUser) {
-                const auto* personal = owner->storage()->getDirectChannelByUserId(
-                    owner->storage()->loginUser->id);
-                if (personal) visible.removeAll(personal->id);
-            }
-            const auto position = visible.indexOf(channel);
-            if (position > 0) previous = visible.at(position - 1);
-            if (position >= 0 && position + 1 < visible.size()) next = visible.at(position + 1);
-        }
+        const auto visible = current ? sidebarManualChannelOrder(*owner, *category) : QStringList{};
+        const auto position = visible.indexOf(channel);
+        const auto previous = position > 0 ? visible.at(position - 1) : QString();
+        const auto next = position >= 0 && position + 1 < visible.size() ? visible.at(position + 1) : QString();
         result.append(QVariantMap{{"id", id}, {"label", label}, {"current", current},
             {"removable", current && (category->isCustom() || category->type == QLatin1String("favorites"))},
             {"previous", previous}, {"next", next}});
     }
     return result;
+}
+
+bool MobileController::sidebarRequestCurrent(const Account* owner, const Backend* session, const QString& view) const
+{
+    return owner && session && _manager.activeViewId() == view
+        && _sidebar.account(owner->id()) == owner && owner->backend() == session;
 }
 
 void MobileController::performSidebarCategoryAction(const QString& account, const QString& team,
@@ -1261,11 +1268,9 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> sessionGuard(session);
     const auto view = _manager.activeViewId();
-    const auto finish = [guard, accountGuard, sessionGuard, account, view, request]
+    const auto finish = [guard, accountGuard, sessionGuard, view, request]
         (bool success, const QString& error) {
-        if (guard && accountGuard && sessionGuard && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data()
-            && accountGuard->backend() == sessionGuard.data())
+        if (guard && guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
             emit guard->sidebarCategoryActionFinished(request, success,
                 success ? QString() : error.isEmpty() ? guard->tr("Sidebar operation failed.") : error);
     };
@@ -1291,20 +1296,14 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         return;
     }
     if (action == QLatin1String("channelUp") || action == QLatin1String("channelDown")) {
-        const auto options = sidebarCategoryOptions(account, team, channel);
-        const auto source = std::find_if(options.cbegin(), options.cend(), [](const QVariant& entry) {
-            return entry.toMap().value("current").toBool();
-        });
-        if (source == options.cend()) {
-            done(false);
-            return;
-        }
-        const auto row = source->toMap();
+        const auto* source = state->categoryForChannel(channel);
+        const auto visible = source ? sidebarManualChannelOrder(*owner, *source) : QStringList{};
         const bool down = action == QLatin1String("channelDown");
-        const auto neighbor = row.value(down ? "next" : "previous").toString();
-        const auto sourceId = row.value("id").toString();
-        if (neighbor.isEmpty() || !conversations.moveChannelRelative(team, sourceId, sourceId,
-            channel, neighbor, down, true, owner == _account ? channelId() : QString(), done))
+        const auto position = visible.indexOf(channel);
+        const auto target = position + (down ? 1 : -1);
+        if (position < 0 || target < 0 || target >= visible.size()
+            || !conversations.moveChannelRelative(team, source->id, source->id,
+                channel, visible.at(target), down, true, owner == _account ? channelId() : QString(), done))
             done(false);
         return;
     }
@@ -1422,9 +1421,8 @@ void MobileController::requestJoinableTeams(const QString& account, const QStrin
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> transport(session);
     const auto view = _manager.activeViewId();
-    const auto active = [guard, accountGuard, transport, account, view] {
-        return guard && accountGuard && transport && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data();
+    const auto active = [guard, accountGuard, transport, view] {
+        return guard && guard->sidebarRequestCurrent(accountGuard.data(), transport.data(), view);
     };
     session->retrieveJoinableTeams([guard, accountGuard, active, request](const QJsonArray& array) {
         if (!active())
@@ -1459,9 +1457,8 @@ void MobileController::joinSelectedTeam(const QString& account, const QString& t
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> transport(session);
     const auto view = _manager.activeViewId();
-    session->joinTeam(team, [guard, accountGuard, transport, account, view, request](bool success, const QString& error) {
-        if (guard && accountGuard && transport && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data())
+    session->joinTeam(team, [guard, accountGuard, transport, view, request](bool success, const QString& error) {
+        if (guard && guard->sidebarRequestCurrent(accountGuard.data(), transport.data(), view))
             emit guard->teamJoinFinished(request, success, error);
     });
 }

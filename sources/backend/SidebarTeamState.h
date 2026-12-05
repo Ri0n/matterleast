@@ -39,6 +39,7 @@ struct SidebarTeamState {
     const SidebarCategory* category(const QString& categoryId) const;
     SidebarCategory* categoryByType(const QString& type);
     const SidebarCategory* categoryByType(const QString& type) const;
+    const SidebarCategory* categoryForChannel(const QString& channelId) const;
 };
 
 } // namespace Mattermost
