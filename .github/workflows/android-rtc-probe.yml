@@ -24,11 +24,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build a standalone probe using the actual app Java and web assets
         run: |
           set -euo pipefail
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
           tools="$sdk/build-tools/35.0.0"
           jarfile="$sdk/platforms/android-35/android.jar"
           mkdir -p build-rtc/classes build-rtc/dex
