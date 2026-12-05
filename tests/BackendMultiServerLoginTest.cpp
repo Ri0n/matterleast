@@ -381,7 +381,9 @@ private slots:
         QTRY_VERIFY(loggedIn);
         UserGroupsModel model;
         QSignalSpy saved(&model, &UserGroupsModel::saved);
+        QSignalSpy changed(&model, &UserGroupsModel::changed);
         model.open(fixture.account);
+        QCOMPARE(changed.size(), 1);
         QVERIFY(model.active());
         QTRY_VERIFY(!model.busy());
         QCOMPARE(model.groups().size(), 2);
@@ -435,6 +437,17 @@ private slots:
         QVERIFY(!model.editing());
         QVERIFY(model.groups().isEmpty());
         QVERIFY(!model.createGroup());
+
+        // Closing the popup from its opening notification must not rebind
+        // the model or issue a search after the close.
+        const auto closeObserver = connect(&model, &UserGroupsModel::changed, &model, [&] {
+            if (model.active())
+                model.clear();
+        });
+        model.open(fixture.account);
+        disconnect(closeObserver);
+        QVERIFY(!model.active());
+        QVERIFY(!model.busy());
     }
 
     void groupEditRetriesOnlyUnconfirmedMembershipChanges()

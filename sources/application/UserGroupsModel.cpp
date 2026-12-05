@@ -90,7 +90,7 @@ void UserGroupsModel::clearEditor()
     _candidates.clear();
 }
 
-void UserGroupsModel::clear()
+void UserGroupsModel::reset()
 {
     ++_generation;
     _groupTimer.stop();
@@ -105,12 +105,17 @@ void UserGroupsModel::clear()
     _query.clear();
     _error.clear();
     _loading = _saving = false;
+}
+
+void UserGroupsModel::clear()
+{
+    reset();
     emit changed();
 }
 
 void UserGroupsModel::open(Account& owner)
 {
-    clear();
+    reset();
     _owner = &owner;
     _session = owner.backend();
     if (!active()) {
@@ -299,12 +304,12 @@ void UserGroupsModel::save(const QString& name, const QString& mention)
     ++_userGeneration;
     _userTimer.stop();
     _saving = true;
+    const auto display = name.trimmed(), canonical = canonicalGroupMention(mention);
     const QPointer<UserGroupsModel> guard(this);
     emit changed();
     if (!guard || !guard->active() || guard->_generation != generation)
         return;
     auto& service = MentionGroupService::instance(*_session);
-    const auto display = name.trimmed(), canonical = canonicalGroupMention(mention);
     if (newGroup()) {
         service.createCustomGroup(display, canonical, _members.keys(),
             [guard, generation](MentionGroupMutationResult result) {
@@ -330,8 +335,9 @@ void UserGroupsModel::finishSave(MentionGroupMutationResult result)
     _saving = false;
     if (result.ok) {
         const QPointer<UserGroupsModel> guard(this);
+        const auto generation = _generation + 1;
         back();
-        if (guard)
+        if (guard && active() && _generation == generation && !_editing)
             emit saved();
         return;
     }
