@@ -409,7 +409,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             if (!headerActions || !headerActions->isVisible() || !channelMenu
-                || channelMenu->property("count").toInt() != 6 || !searchAction
+                || channelMenu->property("count").toInt() != 8 || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
                 || !QMetaObject::invokeMethod(filterButton, "clicked")
@@ -472,6 +472,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             if (!headerActions->isVisible()) {
+                app.exit(1);
+                return;
+            }
+            auto* settingsAction = window->findChild<QObject*>(QStringLiteral("applicationSettingsAction"));
+            auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
+            auto* reorderAction = window->findChild<QObject*>(QStringLiteral("sidebarReorderAction"));
+            if (!settingsAction || !settingsPopup || !reorderAction
+                || !QMetaObject::invokeMethod(settingsAction, "triggered")
+                || !waitFor([&] { return topBackLayer() == settingsPopup; })
+                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })
+                || !QMetaObject::invokeMethod(reorderAction, "triggered")
+                || !window->property("sidebarReorderMode").toBool()
+                || !pressBack() || window->property("sidebarReorderMode").toBool()) {
+                qWarning("Settings/reorder smoke: menu routing or Back handling failed");
                 app.exit(1);
                 return;
             }

@@ -1124,6 +1124,31 @@ bool MobileController::setMergedDirectSorting(const QString& view, const QString
     return false;
 }
 
+QVariantMap MobileController::applicationSettings() const
+{
+    auto* options = MLOptions::instance();
+    const auto option = [options](const char* key, auto defaultValue) {
+        return QVariant::fromValue(static_cast<QObject*>(options->optionObject(key, defaultValue)));
+    };
+    return {
+        {"forwardPermalink", option(FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)},
+        {"notificationMode", option(CHANNEL_ROOT_NOTIFICATION_MODE, CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT)},
+        {"fallbackPosts", option(REALTIME_FALLBACK_POST_SECONDS, REALTIME_FALLBACK_POST_SECONDS_DEFAULT)},
+        {"fallbackActivity", option(REALTIME_FALLBACK_ACTIVITY_SECONDS, REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT)},
+        {"attachmentCache", option(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)},
+        {"diskIdle", option(POST_CACHE_DISK_CHANNEL_IDLE_HOURS, POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT)},
+        {"diskMB", option(POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT)},
+        {"diskPosts", option(POST_CACHE_DISK_MAX_POSTS, POST_CACHE_DISK_MAX_POSTS_DEFAULT)},
+        {"diskReplies", option(POST_CACHE_DISK_MAX_THREAD_REPLIES, POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT)},
+        {"diskMaintenance", option(POST_CACHE_DISK_MAINTENANCE_MINUTES, POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT)},
+        {"memoryIdle", option(POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES, POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT)},
+        {"memoryHard", option(POST_CACHE_MEMORY_HARD_MB, POST_CACHE_MEMORY_HARD_MB_DEFAULT)},
+        {"memoryTarget", option(POST_CACHE_MEMORY_TARGET_MB, POST_CACHE_MEMORY_TARGET_MB_DEFAULT)},
+        {"memoryTTL", option(POST_CACHE_MEMORY_POST_TTL_MINUTES, POST_CACHE_MEMORY_POST_TTL_MINUTES_DEFAULT)},
+        {"memorySweep", option(POST_CACHE_MEMORY_SWEEP_SECONDS, POST_CACHE_MEMORY_SWEEP_SECONDS_DEFAULT)}
+    };
+}
+
 QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) const
 {
     const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
@@ -1155,7 +1180,9 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     const auto* conversation = owner->storage()->getChannelById(channel);
     if (kind == SidebarItem::Channel && !conversation)
         return {};
+    const auto* dragCategory = conversation && state ? state->categoryForChannel(channel) : category;
     return {{"account", account}, {"team", team}, {"channel", channel},
+        {"dragCategory", dragCategory ? dragCategory->id : QString()},
         {"canHide", conversation && owner->conversations().canHideDirectConversation(*conversation)},
         {"canLeaveTeam", kind == SidebarItem::Team && owner->storage()->loginUser
             && owner->storage()->getTeamById(team)},
@@ -1308,6 +1335,46 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         return;
     }
     const auto* selected = state->category(category);
+    if (action == QLatin1String("dropBefore") || action == QLatin1String("dropAfter")
+        || action == QLatin1String("dropInto")) {
+        const bool into = action == QLatin1String("dropInto");
+        const bool after = action == QLatin1String("dropAfter");
+        if (!_conversationSearch.isEmpty() || !selected || value.isEmpty()) {
+            done(false);
+            return;
+        }
+        if (channel.isEmpty()) {
+            if (into || !conversations.moveCategoryRelative(team, category, value, after, done))
+                done(false);
+            return;
+        }
+        const auto* conversation = owner->storage()->getChannelById(channel);
+        if (!conversation || state->categoryForChannel(channel) != selected
+            || (conversation->team && conversation->team->id != team)) {
+            done(false);
+            return;
+        }
+        const auto* target = into ? state->category(value) : state->categoryForChannel(value);
+        const bool direct = conversation->type == BackendChannel::directChannel
+            || conversation->type == BackendChannel::groupChannel;
+        if (!target || target->teamId != team
+            || (target->type == QLatin1String("channels") && direct)
+            || (target->type == QLatin1String("direct_messages") && !direct)) {
+            done(false);
+            return;
+        }
+        if (into) {
+            if (target == selected)
+                done(true);
+            else
+                conversations.moveChannelToCategory(team, channel, target->id, done);
+        } else if (!target->supportsManualSort()
+            || !conversations.moveChannelRelative(team, category, target->id, channel, value,
+                after, true, owner == _account ? channelId() : QString(), done)) {
+            done(false);
+        }
+        return;
+    }
     if (action == QLatin1String("create") && !value.trimmed().isEmpty()) {
         conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },
                                      category, [done] { done(false); });

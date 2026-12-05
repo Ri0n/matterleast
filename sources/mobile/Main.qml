@@ -37,9 +37,11 @@ ApplicationWindow {
         && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
     readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0
     property bool channelSearchActive: false
+    property bool sidebarReorderMode: false
     function openChannelSearch() {
         if (!channelActionsVisible || channelSearchActive)
             return
+        sidebarReorderMode = false
         channelSearchActive = true
         channelSearchField.clear()
         controller.setConversationSearch("")
@@ -60,6 +62,7 @@ ApplicationWindow {
     }
     onChannelActionsVisibleChanged: {
         if (!channelActionsVisible) {
+            sidebarReorderMode = false
             closeChannelSearch()
             if (userGroupsPopup && userGroupsPopup.visible)
                 userGroupsPopup.close()
@@ -112,6 +115,10 @@ ApplicationWindow {
         }
         if (MobileBackNavigation.dismissTop())
             return true
+        if (sidebarReorderMode) {
+            sidebarReorderMode = false
+            return true
+        }
         if (controller.busy || controller.voiceBusy || controller.importingFiles)
             return true
         const currentPage = pageLoader.item
@@ -126,7 +133,9 @@ ApplicationWindow {
         return false
     }
     function goBack() {
-        if (channelSearchActive)
+        if (sidebarReorderMode)
+            sidebarReorderMode = false
+        else if (channelSearchActive)
             closeChannelSearch()
         else if (showLogin)
             showLogin = false
@@ -177,6 +186,11 @@ ApplicationWindow {
     }
     JoinTeamPopup {
         id: joinTeamPopup
+        parent: Overlay.overlay
+        controller: window.controller
+    }
+    SettingsPopup {
+        id: applicationSettingsPopup
         parent: Overlay.overlay
         controller: window.controller
     }
@@ -378,6 +392,17 @@ ApplicationWindow {
                         objectName: "userGroupsAction"
                         text: qsTr("User groups")
                         onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
+                    }
+                    ChannelActionItem {
+                        objectName: "sidebarReorderAction"
+                        text: window.sidebarReorderMode ? qsTr("Finish reordering") : qsTr("Reorder sidebar")
+                        onTriggered: window.sidebarReorderMode = !window.sidebarReorderMode
+                    }
+                    ChannelActionItem {
+                        objectName: "applicationSettingsAction"
+                        text: qsTr("Settings")
+                        icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                        onTriggered: applicationSettingsPopup.open()
                     }
                     ChannelActionItem {
                         text: qsTr("My profile")
@@ -1066,6 +1091,55 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 columnWidthProvider: function(column) { return width }
                 property var initializedTeams: ({})
+                property var dragSource: ({})
+                property int dragRow: -1
+                property bool dragAfter: false
+                property string dragError: ""
+                property string dragRequest: ""
+                property int dragSerial: 0
+                function clearDrag() {
+                    dragSource = ({})
+                    dragRow = -1
+                }
+                function updateDrag(point) {
+                    dragRow = -1
+                    if (!dragSource.account || point.x < 0 || point.x >= width
+                        || point.y < 0 || point.y >= height)
+                        return
+                    const cell = cellAtPosition(mapToItem(contentItem, point.x, point.y), true)
+                    if (cell.y < 0)
+                        return
+                    const item = itemAtCell(cell)
+                    if (!item)
+                        return
+                    const target = window.controller.sidebarCategoryTarget(index(cell.y, 0))
+                    if (!target.dragCategory || target.account !== dragSource.account
+                        || target.team !== dragSource.team
+                        || (!dragSource.channel && target.channel)
+                        || (dragSource.channel && dragSource.channel === target.channel)
+                        || (!dragSource.channel && dragSource.dragCategory === target.dragCategory))
+                        return
+                    dragRow = cell.y
+                    dragAfter = item.mapFromItem(tree, point.x, point.y).y >= item.height / 2
+                }
+                function finishDrag(point) {
+                    updateDrag(point)
+                    const source = dragSource
+                    const target = dragRow < 0 ? ({}) :
+                        window.controller.sidebarCategoryTarget(index(dragRow, 0))
+                    const action = source.channel && !target.channel ? "dropInto"
+                        : dragAfter ? "dropAfter" : "dropBefore"
+                    clearDrag()
+                    if (!target.dragCategory || !source.dragCategory
+                        || !window.sidebarReorderMode)
+                        return
+                    dragError = ""
+                    dragRequest = "drag:" + String(++dragSerial)
+                    window.controller.performSidebarCategoryAction(source.account, source.team,
+                        source.dragCategory, source.channel || "", action,
+                        target.channel || target.dragCategory, dragRequest)
+                }
+                onVisibleChanged: if (!visible) clearDrag()
                 // A filtered-out root is invalidated by TreeView during the
                 // proxy's row removals. Apply the new root after those signals,
                 // even if the new proxy index has the same row number.
@@ -1075,10 +1149,29 @@ ApplicationWindow {
                 Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
                 Connections {
                     target: window.controller
-                    function onSidebarTeamChanged() { Qt.callLater(tree.synchronizeTeamRoot) }
+                    function onSidebarTeamChanged() {
+                        tree.clearDrag()
+                        Qt.callLater(tree.synchronizeTeamRoot)
+                    }
+                    function onAccountChanged() { tree.clearDrag() }
+                    function onSidebarCategoryActionFinished(request, success, error) {
+                        if (request === tree.dragRequest) {
+                            tree.dragRequest = ""
+                            tree.dragError = success ? "" : error
+                        }
+                    }
+                }
+                Connections {
+                    target: window
+                    function onSidebarReorderModeChanged() {
+                        tree.clearDrag()
+                        tree.dragError = ""
+                    }
                 }
                 property string teamPage: window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
+                    clearDrag()
+                    dragError = ""
                     initializedTeams = ({})
                     contentY = originY
                 }
@@ -1219,6 +1312,36 @@ ApplicationWindow {
                                 radius: 4.5
                                 color: MobileTheme.senderText
                             }
+                            Item {
+                                Layout.preferredWidth: 44
+                                Layout.preferredHeight: 40
+                                visible: window.sidebarReorderMode && !!entry.teamId
+                                    && (entry.kind === 2 || entry.kind === 3)
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: "≡"
+                                    font.pixelSize: 24
+                                    color: MobileTheme.secondaryText
+                                }
+                                MouseArea {
+                                    id: dragHandle
+                                    anchors.fill: parent
+                                    preventStealing: true
+                                    onPressed: {
+                                        tree.dragSource = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
+                                        if (!tree.dragSource.dragCategory)
+                                            tree.clearDrag()
+                                    }
+                                    onPositionChanged: function(mouse) {
+                                        if (pressed)
+                                            tree.updateDrag(mapToItem(tree, mouse.x, mouse.y))
+                                    }
+                                    onReleased: function(mouse) {
+                                        tree.finishDrag(mapToItem(tree, mouse.x, mouse.y))
+                                    }
+                                    onCanceled: tree.clearDrag()
+                                }
+                            }
                             Image {
                                 visible: entry.section && entry.hasChildren
                                 Layout.preferredWidth: 20
@@ -1250,6 +1373,16 @@ ApplicationWindow {
                             }
                         }
                     }
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        y: tree.dragAfter ? parent.height - height : 0
+                        height: 3
+                        color: MobileTheme.accent
+                        visible: tree.dragRow === entry.row
+                        z: 2
+                    }
+                    TableView.onPooled: if (dragHandle.pressed) tree.clearDrag()
                     function synchronizeBranch() {
                         if (!hasChildren)
                             return
@@ -1287,6 +1420,15 @@ ApplicationWindow {
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 8
+                visible: window.sidebarReorderMode && tree.visible
+                text: tree.dragError.length ? tree.dragError : qsTr("Drag a handle to move a channel or category. Back finishes reordering.")
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: MobileTheme.secondaryText
             }
             QueuePage {
                 objectName: "mobileQueuePage"
