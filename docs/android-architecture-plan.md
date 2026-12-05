@@ -334,3 +334,12 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Attachment ownership handoff and obsolete attachment-list getter cleanup recorded in [B6](android/b6-feature-parity.md); current CI pending. Remaining: review duplicate tests, draft persistence errors and remaining application ownership boundaries.
 
 - Removed duplicated direct dialog validation from Quick smoke and retained required-field/length coverage in the existing shared-dialog scenario; see [B6](android/b6-feature-parity.md). Other smoke checks exercise frontend adapters or currently unique behavior. Broader overlap audit not complete.
+
+- #479 merged after full CI success. Follow-up [B6](android/b6-feature-parity.md) addresses draft persistence retry and recovery durability; remaining: failure UX, keychain-backed failure test coverage, controller ownership and authenticated device acceptance.
+- [B6](android/b6-feature-parity.md): guard ComposerDraftSession lifetime across direct outbox/draft notifications; existing handoff regression now includes composer destruction. CI pending; persistence status UX remains open.
+
+- [B6](android/b6-feature-parity.md): close the draft persistence audit at the current reliability fixes. Additional GUI warnings and dedicated failure-test infrastructure are out of scope by maintainer decision. Resume controller simplification and duplication/dead-code audit.
+- [B6](android/b6-feature-parity.md): consolidate conversation callback checks and remove QML projection from ordinary category move/remove admission; retain presentation-specific positional ordering. CI pending.
+- [B6](android/b6-feature-parity.md): use shared sidebar model rows for manual channel order and one canonical category lookup; eliminate remaining menu-map roundtrip and duplicate sidebar scope checks. CI pending.
+- [B3](android/b3-quick-long-list.md) and [B6](android/b6-feature-parity.md): final scoped audit removes duplicated anchor arithmetic and stale smoke includes; shared core remains the geometry authority. CI pending, real device and performance acceptance still open.
+- Scoped controller/list/test audit conclusion recorded in [B6](android/b6-feature-parity.md). Remove unused QML exposure of native openChannel; do not add further abstractions solely for code size. Once #480 CI is green, integrate and proceed to authenticated device acceptance and remaining Android capabilities. Broader A9 and release/performance gates are not complete.

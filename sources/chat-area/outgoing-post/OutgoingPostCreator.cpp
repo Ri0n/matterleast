@@ -1999,7 +1999,8 @@ void OutgoingPostCreator::savePersistentDraftNow()
     entry.attachmentPaths.clear();
     for (const auto& item : previewAttachments())
         entry.attachmentPaths.push_back(item.path);
-    if (!draftSession.update(entry))
+    const QPointer<OutgoingPostCreator> guard(this);
+    if (!draftSession.update(entry) && guard)
         setStatusLabelText(tr("Recovered draft could not be stored."));
 }
 
@@ -2009,12 +2010,14 @@ void OutgoingPostCreator::flushPersistentDraft()
         return;
     }
 
+    const QPointer<OutgoingPostCreator> guard(this);
     if (draftSaveTimer && draftSaveTimer->isActive()) {
         draftSaveTimer->stop();
         savePersistentDraftNow();
     }
 
-    draftSession.flush();
+    if (guard)
+        draftSession.flush();
 }
 
 void OutgoingPostCreator::discardPersistentDraft()
@@ -2022,8 +2025,10 @@ void OutgoingPostCreator::discardPersistentDraft()
     if (draftSaveTimer) {
         draftSaveTimer->stop();
     }
+    const QPointer<OutgoingPostCreator> guard(this);
     draftSession.discard();
-    draftSession.selectOrdinary();
+    if (guard)
+        draftSession.selectOrdinary();
 }
 
 void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
@@ -2036,7 +2041,10 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
     // outbox draft must not discard edits still waiting in the debounce timer.
     // flushPersistentDraft() writes through the identity that is active before
     // we replace the active draft identity below.
+    const QPointer<OutgoingPostCreator> guard(this);
     flushPersistentDraft();
+    if (!guard)
+        return;
 
     if (draftKey.isEmpty())
         draftSession.selectOrdinary();

@@ -123,21 +123,28 @@ int MobileTimelineModel::logicalIndex(const QString& key) const
 
 bool MobileTimelineModel::restoreSpecialAnchor()
 {
-    if (_restoreAnchor)
-        return tryRestoreViewport();
-    if (!_lockedAnchor || !_source)
+    const auto& anchor = _restoreAnchor ? _restoreAnchor : _lockedAnchor;
+    if (!anchor || !_source)
         return false;
-    const int index = _source->indexOfPost(_lockedAnchor->postId);
+    const int index = _source->indexOfPost(anchor->postId);
     if (index < 0 || index >= _geometry.size()) {
-        _lockedAnchor.reset();
+        // A pending cold target may still arrive; a lost lock cannot.
+        if (!_restoreAnchor)
+            _lockedAnchor.reset();
         return false;
     }
-    const auto point = _lockedAnchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
-                                              : LongListCore::SemanticAnchorPoint::ItemCenter;
     _tail = false;
+    const auto point = anchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
+                                      : LongListCore::SemanticAnchorPoint::ItemCenter;
     _offset = qBound<qint64>(0, _geometry.lockedOffset(index, _height, 0, true,
-                                                      point, _lockedAnchor->fraction),
+                                                      point, anchor->fraction),
                             _geometry.maximumOffset(_height));
+    if (_restoreAnchor && _height > 0 && _geometry.isMeasured(index)
+        && _residentMeasurements.value(anchor->postId) == _geometry.value(index)
+        && _source->isPostPositionAuthoritative(anchor->postId)) {
+        _lockedAnchor = _restoreAnchor;
+        _restoreAnchor.reset();
+    }
     publishGeometry(_geometry.captureAnchor(_offset, false));
     return true;
 }
@@ -188,27 +195,7 @@ void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::Viewpo
 
 bool MobileTimelineModel::tryRestoreViewport()
 {
-    if (!_source || !_restoreAnchor)
-        return false;
-    const int index = _source->indexOfPost(_restoreAnchor->postId);
-    if (index < 0 || index >= _geometry.size())
-        return false;
-    _tail = false;
-    const auto height = _geometry.value(index);
-    const auto point = _restoreAnchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
-                                               : LongListCore::SemanticAnchorPoint::ItemCenter;
-    _offset = qBound<qint64>(0, _geometry.lockedOffset(index, _height, 0, true,
-                                                      point, _restoreAnchor->fraction),
-                            _geometry.maximumOffset(_height));
-    const bool ready = _height > 0 && _geometry.isMeasured(index)
-        && _residentMeasurements.value(_restoreAnchor->postId) == height
-        && _source->isPostPositionAuthoritative(_restoreAnchor->postId);
-    if (ready) {
-        _lockedAnchor = _restoreAnchor;
-        _restoreAnchor.reset();
-    }
-    publishGeometry(_geometry.captureAnchor(_offset, false));
-    return true;
+    return _restoreAnchor && restoreSpecialAnchor();
 }
 
 void MobileTimelineModel::cancelViewportRestore()

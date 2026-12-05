@@ -10,7 +10,7 @@ class PendingPostService;
 
 // One composer view's draft identity, not a second draft cache. DraftService
 // remains the authoritative account-owned storage, including across reconnects.
-class ComposerDraftSession final
+class ComposerDraftSession final : public QObject
 {
 public:
     void bind(DraftService& drafts, const QString& channel, const QString& root);
@@ -37,9 +37,10 @@ public:
     // Hand the immutable editor payload to the account outbox. Only an
     // accepted durable enqueue may consume the selected draft.
     Submission submit(PendingPostService& outbox, BackendChannel& channel,
-                      const DraftEntry& entry, const QList<PendingAttachment>& attachments,
+                      DraftEntry entry, const QList<PendingAttachment>& attachments,
                       const QString& pendingId, const QJsonObject& metadata = {});
 private:
+    auto beginUpdate();
     QPointer<DraftService> _drafts;
     QString _channel, _root, _recovery, _emptyQuote;
     bool _updating = false;

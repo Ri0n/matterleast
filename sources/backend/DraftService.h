@@ -91,6 +91,7 @@ private:
     QString storePath;
     QByteArray _encryptionKey;
     bool _loadedLocalDrafts = false;
+    bool _persistencePending = false;
     bool remoteSyncDisabled = false;
     quint64 syncGeneration = 0;
     int pendingTeamSyncs = 0;

@@ -43,6 +43,13 @@ private slots:
         QFile storedFile(path);
         QVERIFY(storedFile.open(QIODevice::ReadOnly));
         const QByteArray raw = storedFile.readAll();
+        storedFile.close();
+        // Encryption failure must not replace the previously durable file.
+        QVERIFY(!DraftStore::save(path, {thread}, {}));
+        QVERIFY(!DraftStore::save(temp.path(), {thread}, TestKey));
+        QVERIFY(storedFile.open(QIODevice::ReadOnly));
+        QCOMPARE(storedFile.readAll(), raw);
+        storedFile.close();
         QVERIFY(!raw.contains("thread draft"));
         QVERIFY(raw.contains("\"version\":2"));
         bool ok = false;

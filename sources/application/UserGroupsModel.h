@@ -62,6 +62,7 @@ signals:
 private:
     void fetchGroups();
     void fetchUsers();
+    void reset();
     void clearEditor();
     void finishSave(MentionGroupMutationResult result);
     QPointer<Account> _owner;

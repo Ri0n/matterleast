@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "ComposerDraftSession.h"
 #include <QFileInfo>
-#include <QScopedValueRollback>
+#include <QScopeGuard>
+#include <utility>
 #include "backend/PendingPostService.h"
 #include "backend/types/BackendChannel.h"
 
@@ -73,15 +74,25 @@ bool ComposerDraftSession::matches(const DraftEntry& entry) const
         && entry.recoveryId == _recovery;
 }
 
+auto ComposerDraftSession::beginUpdate()
+{
+    const QPointer<ComposerDraftSession> guard(this);
+    const bool previous = std::exchange(_updating, true);
+    return qScopeGuard([guard, previous] {
+        if (guard)
+            guard->_updating = previous;
+    });
+}
+
 bool ComposerDraftSession::update(const DraftEntry& entry)
 {
     if (!matches(entry))
         return false;
     _emptyQuote = entry.message.isEmpty() && entry.attachmentPaths.isEmpty()
         ? entry.replyToPostId : QString();
-    const QScopedValueRollback<bool> updating(_updating, true);
+    const auto updating = beginUpdate();
     if (!recovered()) {
-        _drafts->updateDraft(_channel, _root, entry.message, entry.replyToPostId, entry.attachmentPaths);
+        _drafts->updateDraft(entry.channelId, entry.rootId, entry.message, entry.replyToPostId, entry.attachmentPaths);
         return true;
     }
     DraftEntry existing;
@@ -91,14 +102,16 @@ bool ComposerDraftSession::update(const DraftEntry& entry)
     }
     if (entry.message.isEmpty() && entry.attachmentPaths.isEmpty())
         return true;
-    return !_drafts->addRecoveredDraft(_channel, _root, entry.message,
-        entry.replyToPostId, entry.attachmentPaths, _recovery).isEmpty();
+    return !_drafts->addRecoveredDraft(entry.channelId, entry.rootId, entry.message,
+        entry.replyToPostId, entry.attachmentPaths, entry.recoveryId).isEmpty();
 }
 
 void ComposerDraftSession::flush()
 {
-    if (active() && !recovered())
-        _drafts->flushDraft(_channel, _root);
+    if (active() && !recovered()) {
+        const QString channel = _channel, root = _root;
+        _drafts->flushDraft(channel, root);
+    }
 }
 
 void ComposerDraftSession::discard()
@@ -107,15 +120,15 @@ void ComposerDraftSession::discard()
         return;
     const auto entry = snapshot();
     _emptyQuote.clear();
-    const QScopedValueRollback<bool> updating(_updating, true);
+    const auto updating = beginUpdate();
     if (entry.isRecovered())
         _drafts->removeDraftByKey(entry.key());
     else
-        _drafts->removeDraft(_channel, _root);
+        _drafts->removeDraft(entry.channelId, entry.rootId);
 }
 
 ComposerDraftSession::Submission ComposerDraftSession::submit(
-    PendingPostService& outbox, BackendChannel& channel, const DraftEntry& entry,
+    PendingPostService& outbox, BackendChannel& channel, DraftEntry entry,
     const QList<PendingAttachment>& attachments, const QString& pendingId,
     const QJsonObject& metadata)
 {
@@ -139,7 +152,8 @@ ComposerDraftSession::Submission ComposerDraftSession::submit(
         && (previous.message != entry.message || previous.replyToPostId != entry.replyToPostId
             || previous.attachmentPaths != entry.attachmentPaths))
         return {{}, QObject::tr("The draft has changed. Draft retained.")};
-    const QScopedValueRollback<bool> updating(_updating, true);
+    const QPointer<ComposerDraftSession> guard(this);
+    const auto updating = beginUpdate();
     const auto id = outbox.enqueueMessage(channel, entry.message, attachments, entry.rootId,
         entry.replyToPostId, pendingId, entry.rootId.isEmpty() ? metadata : QJsonObject{});
     if (id.isEmpty())
@@ -147,7 +161,7 @@ ComposerDraftSession::Submission ComposerDraftSession::submit(
 
     // postAdded is synchronous. Do not remove a different draft if a listener
     // changed the active conversation or updated the selected draft.
-    if (drafts && _drafts == drafts && matches(entry)) {
+    if (guard && drafts && _drafts == drafts && matches(entry)) {
         const auto current = snapshot();
         if (current.updateAt == previous.updateAt && current.message == previous.message
             && current.replyToPostId == previous.replyToPostId

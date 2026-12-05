@@ -9,8 +9,6 @@
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QUuid>
-#include <QScopedValueRollback>
-#include <QDateTime>
 #include <QSet>
 #include <algorithm>
 
@@ -51,7 +49,6 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/ServerUiService.h"
-#include <QJsonDocument>
 #include "graphics/AvatarService.h"
 #include "graphics/AvatarImage.h"
 #include "backend/types/BackendLoginData.h"
@@ -362,8 +359,7 @@ void MobileController::saveChannelTopic(const QString& context, const QString& r
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     session->editChannelHeader(*_channel, topic, [guard, session, context, request](bool success, const QString& error) {
-        if (guard && session && guard->_account && guard->_account->backend() == session.data()
-            && guard->postActionContext() == context)
+        if (guard && guard->conversationRequestCurrent(session.data(), context))
             emit guard->channelActionFinished(context, request, success, error);
     });
 }
@@ -379,8 +375,7 @@ void MobileController::setChannelFavorite(const QString& context, const QString&
     const QPointer<Backend> session(_account->backend());
     _account->conversations().setChannelFavorite(team, channelId(), favorite,
         [guard, session, context, request](bool success) {
-            if (guard && session && guard->_account && guard->_account->backend() == session.data()
-                && guard->postActionContext() == context)
+            if (guard && guard->conversationRequestCurrent(session.data(), context))
                 emit guard->channelActionFinished(context, request, success, success ? QString() : guard->tr("Could not update Favorites."));
         });
 }
@@ -396,8 +391,7 @@ void MobileController::requestConversionTeams(const QString& context, const QStr
     const QPointer<Backend> session(_account->backend());
     session->retrieveGroupConversionTeams(channelId(),
         [guard, session, context, request](const QJsonArray& teams, const QString& error) {
-            if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-                || guard->postActionContext() != context)
+            if (!guard || !guard->conversationRequestCurrent(session.data(), context))
                 return;
             QVariantList rows;
             for (const auto& value : teams) {
@@ -422,8 +416,7 @@ void MobileController::convertCurrentGroup(const QString& context, const QString
     const QPointer<Backend> session(_account->backend());
     session->convertGroupMessageToChannel(channelId(), team, name, display,
         [guard, session, context, request](bool success, const QString& error) {
-            if (guard && session && guard->_account && guard->_account->backend() == session.data()
-                && guard->postActionContext() == context)
+            if (guard && guard->conversationRequestCurrent(session.data(), context))
                 emit guard->channelActionFinished(context, request, success, error);
         });
 }
@@ -439,10 +432,9 @@ void MobileController::leaveCurrentChannel(const QString& context, const QString
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     session->leaveChannel(*_channel, [guard, session, context, request](bool success, const QString& error) {
-        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-            || guard->postActionContext() != context) return;
+        if (!guard || !guard->conversationRequestCurrent(session.data(), context)) return;
         emit guard->channelActionFinished(context, request, success, error);
-        if (success && guard->postActionContext() == context) {
+        if (success && guard && guard->conversationRequestCurrent(session.data(), context)) {
             // Close the current presentation after the confirmed response;
             // the common WebSocket/catalog reconciliation owns membership.
             guard->closeChannel();
@@ -559,6 +551,11 @@ bool MobileController::canSend() const
     return _channel && _account && _account->backend()
         && _account->state() == AccountConnectionState::Connected
         && !_manager.isRetiring(_account->backend());
+}
+
+bool MobileController::conversationRequestCurrent(const Backend* session, const QString& context) const
+{
+    return session && _account && _account->backend() == session && postActionContext() == context;
 }
 
 bool MobileController::notificationDestinationVisible(const Backend& session, const QString& channel,
@@ -1151,8 +1148,6 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
     const auto* state = owner->conversations().teamState(team);
     const auto* category = kind == SidebarItem::Category && state
         ? state->category(row->data(SidebarItem::IdRole).toString()) : nullptr;
-    if (kind == SidebarItem::Category && !state)
-        return {};
     if (kind == SidebarItem::Category && !category)
         return {};
     const auto channel = kind == SidebarItem::Channel
@@ -1192,6 +1187,30 @@ QVariantList MobileController::sidebarCategoryTeams(const QString& account, cons
     return result;
 }
 
+QStringList MobileController::sidebarManualChannelOrder(const Account& owner, const SidebarCategory& category) const
+{
+    if (!_conversationSearch.isEmpty() || !category.supportsManualSort()
+        || category.effectiveSorting() != QLatin1String("manual"))
+        return {};
+    const auto* team = _sidebarModel.teamRows().value({owner.id(), category.teamId});
+    for (int i = 0; team && i < team->childCount(); ++i) {
+        const auto* row = team->childNode(i);
+        if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
+            || row->data(SidebarItem::IdRole).toString() != category.id)
+            continue;
+        QStringList ids;
+        for (int j = 0; j < row->childCount(); ++j) {
+            const auto* child = row->childNode(j);
+            const auto id = child->data(SidebarItem::ChannelIdRole).toString();
+            if (child->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
+                && category.channelIds.contains(id))
+                ids.append(id);
+        }
+        return ids;
+    }
+    return {};
+}
+
 QVariantList MobileController::sidebarCategoryOptions(const QString& account, const QString& team,
                                                        const QString& channel) const
 {
@@ -1213,38 +1232,21 @@ QVariantList MobileController::sidebarCategoryOptions(const QString& account, co
             : category->type == QLatin1String("direct_messages") ? tr("Direct Messages")
             : category->displayName;
         const bool current = category->channelIds.contains(channel);
-        QString previous, next;
-        // A combined DM/GM branch has view-owned sorting, not a team's
-        // category order. Never offer an invisible positional move there.
-        const bool merged = _visibleAccountIds.size() > 1;
-        if (current && category->supportsManualSort()
-            && category->effectiveSorting() == QLatin1String("manual")
-            && _conversationSearch.isEmpty() && !(merged && direct)) {
-            auto visible = owner->conversations().visibleChannelIds(*category, false,
-                owner == _account ? _channel.data() : nullptr);
-            if (merged) {
-                for (auto it = visible.begin(); it != visible.end();) {
-                    const auto* entry = owner->storage()->getChannelById(*it);
-                    if (entry && (entry->type == BackendChannel::directChannel
-                                  || entry->type == BackendChannel::groupChannel))
-                        it = visible.erase(it);
-                    else
-                        ++it;
-                }
-            } else if (owner->storage()->loginUser) {
-                const auto* personal = owner->storage()->getDirectChannelByUserId(
-                    owner->storage()->loginUser->id);
-                if (personal) visible.removeAll(personal->id);
-            }
-            const auto position = visible.indexOf(channel);
-            if (position > 0) previous = visible.at(position - 1);
-            if (position >= 0 && position + 1 < visible.size()) next = visible.at(position + 1);
-        }
+        const auto visible = current ? sidebarManualChannelOrder(*owner, *category) : QStringList{};
+        const auto position = visible.indexOf(channel);
+        const auto previous = position > 0 ? visible.at(position - 1) : QString();
+        const auto next = position >= 0 && position + 1 < visible.size() ? visible.at(position + 1) : QString();
         result.append(QVariantMap{{"id", id}, {"label", label}, {"current", current},
             {"removable", current && (category->isCustom() || category->type == QLatin1String("favorites"))},
             {"previous", previous}, {"next", next}});
     }
     return result;
+}
+
+bool MobileController::sidebarRequestCurrent(const Account* owner, const Backend* session, const QString& view) const
+{
+    return owner && session && _manager.activeViewId() == view
+        && _sidebar.account(owner->id()) == owner && owner->backend() == session;
 }
 
 void MobileController::performSidebarCategoryAction(const QString& account, const QString& team,
@@ -1266,11 +1268,9 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> sessionGuard(session);
     const auto view = _manager.activeViewId();
-    const auto finish = [guard, accountGuard, sessionGuard, account, view, request]
+    const auto finish = [guard, accountGuard, sessionGuard, view, request]
         (bool success, const QString& error) {
-        if (guard && accountGuard && sessionGuard && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data()
-            && accountGuard->backend() == sessionGuard.data())
+        if (guard && guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
             emit guard->sidebarCategoryActionFinished(request, success,
                 success ? QString() : error.isEmpty() ? guard->tr("Sidebar operation failed.") : error);
     };
@@ -1291,30 +1291,20 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
             done(false);
         return;
     }
-    if (action == QLatin1String("removeCategory") || action == QLatin1String("channelUp")
-        || action == QLatin1String("channelDown")) {
-        const auto options = sidebarCategoryOptions(account, team, channel);
-        const auto source = std::find_if(options.cbegin(), options.cend(), [](const QVariant& entry) {
-            return entry.toMap().value("current").toBool();
-        });
-        if (source == options.cend()) {
+    if (action == QLatin1String("removeCategory")) {
+        conversations.removeChannelFromCustomCategory(team, channel, done);
+        return;
+    }
+    if (action == QLatin1String("channelUp") || action == QLatin1String("channelDown")) {
+        const auto* source = state->categoryForChannel(channel);
+        const auto visible = source ? sidebarManualChannelOrder(*owner, *source) : QStringList{};
+        const bool down = action == QLatin1String("channelDown");
+        const auto position = visible.indexOf(channel);
+        const auto target = position + (down ? 1 : -1);
+        if (position < 0 || target < 0 || target >= visible.size()
+            || !conversations.moveChannelRelative(team, source->id, source->id,
+                channel, visible.at(target), down, true, owner == _account ? channelId() : QString(), done))
             done(false);
-            return;
-        }
-        const auto row = source->toMap();
-        if (action == QLatin1String("removeCategory")) {
-            if (row.value("removable").toBool())
-                conversations.removeChannelFromCustomCategory(team, channel, done);
-            else
-                done(false);
-        } else {
-            const bool down = action == QLatin1String("channelDown");
-            const auto neighbor = row.value(down ? "next" : "previous").toString();
-            const auto sourceId = row.value("id").toString();
-            if (neighbor.isEmpty() || !conversations.moveChannelRelative(team, sourceId, sourceId,
-                channel, neighbor, down, true, owner == _account ? channelId() : QString(), done))
-                done(false);
-        }
         return;
     }
     const auto* selected = state->category(category);
@@ -1345,14 +1335,7 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         conversations.updateCategory(updated, [done](const SidebarCategory&) { done(true); },
                                      [done] { done(false); });
     } else if (action == QLatin1String("move")) {
-        const auto options = sidebarCategoryOptions(account, team, channel);
-        const auto valid = std::any_of(options.cbegin(), options.cend(), [&value](const QVariant& option) {
-            return option.toMap().value("id").toString() == value;
-        });
-        if (valid)
-            conversations.moveChannelToCategory(team, channel, value, done);
-        else
-            done(false);
+        conversations.moveChannelToCategory(team, channel, value, done);
     } else {
         done(false);
     }
@@ -1438,9 +1421,8 @@ void MobileController::requestJoinableTeams(const QString& account, const QStrin
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> transport(session);
     const auto view = _manager.activeViewId();
-    const auto active = [guard, accountGuard, transport, account, view] {
-        return guard && accountGuard && transport && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data();
+    const auto active = [guard, accountGuard, transport, view] {
+        return guard && guard->sidebarRequestCurrent(accountGuard.data(), transport.data(), view);
     };
     session->retrieveJoinableTeams([guard, accountGuard, active, request](const QJsonArray& array) {
         if (!active())
@@ -1475,9 +1457,8 @@ void MobileController::joinSelectedTeam(const QString& account, const QString& t
     const QPointer<Account> accountGuard(owner);
     const QPointer<Backend> transport(session);
     const auto view = _manager.activeViewId();
-    session->joinTeam(team, [guard, accountGuard, transport, account, view, request](bool success, const QString& error) {
-        if (guard && accountGuard && transport && guard->_manager.activeViewId() == view
-            && guard->_sidebar.account(account) == accountGuard.data() && accountGuard->backend() == transport.data())
+    session->joinTeam(team, [guard, accountGuard, transport, view, request](bool success, const QString& error) {
+        if (guard && guard->sidebarRequestCurrent(accountGuard.data(), transport.data(), view))
             emit guard->teamJoinFinished(request, success, error);
     });
 }
@@ -2516,23 +2497,30 @@ bool MobileController::send(const QString& message, const QString& context)
     for (const auto& path : entry.attachmentPaths)
         attachments.append(PendingAttachment{{}, path, {}});
     auto& outbox = _account->outbox();
+    const QPointer<MobileController> guard(this);
     const auto submitted = _draftSession.submit(outbox, *_channel, entry, attachments,
         outbox.newPendingPostId(), _composerPriority.metadata());
+    if (!guard || context != composerContext())
+        return submitted.accepted();
     if (!submitted.accepted()) {
         setStatus(submitted.error);
         return false;
     }
-    if (context != composerContext())
-        return true;
     resetComposerPriority();
+    if (!guard || context != composerContext())
+        return true;
     if (entry.isRecovered()) {
         finishRecoveredDraft(context);
     } else {
         refreshComposerQuote();
-        emit draftChanged();
+        if (guard && context == composerContext())
+            emit draftChanged();
     }
-    _timeline.jumpToEnd();
-    setStatus({});
+    if (guard && context == composerContext()) {
+        _timeline.jumpToEnd();
+        if (guard && context == composerContext())
+            setStatus({});
+    }
     return true;
 }
 
@@ -2711,8 +2699,7 @@ bool MobileController::submitForward(const QString& context, const QString& targ
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_forwardSession);
     const auto current = [guard, session, context] {
-        return guard && session && guard->canSend() && guard->_account->backend() == session.data()
-            && guard->postActionContext() == context;
+        return guard && guard->canSend() && guard->conversationRequestCurrent(session.data(), context);
     };
     session->postCreator().forwardPost(source, newDirect ? QString() : target, userId, comment, permalink,
         [guard, generation, context, publicSource = source.channelType == BackendChannel::publicChannel,
@@ -2788,8 +2775,7 @@ void MobileController::dispatchPostAction(const BackendPost& post, const QString
     const QPointer<MobileController> guard(this);
     const QPointer<Backend> session(_account->backend());
     const auto current = [guard, session, context] {
-        return guard && session && guard->_account && guard->_account->backend() == session.data()
-            && guard->postActionContext() == context;
+        return guard && guard->conversationRequestCurrent(session.data(), context);
     };
     _pendingPostActions.insert(key);
     ++_postActionRevision;
@@ -2843,8 +2829,7 @@ void MobileController::requestPoll(const QString& key, const QString& context, c
     const QPointer<Backend> session(_account->backend());
     const QPointer<BackendPoll> poll(post->poll.get());
     session->retrievePollMetadata(*post->poll, [guard, session, poll, key, context, request](bool success, const QString& error) {
-        if (!guard || !session || !guard->_account || guard->_account->backend() != session.data()
-            || guard->postActionContext() != context)
+        if (!guard || !guard->conversationRequestCurrent(session.data(), context))
             return;
         const auto* current = guard->actionablePost(key);
         if (current && current->poll && current->poll->hasEnded) {
@@ -3042,9 +3027,10 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     } else if (action == QLatin1String("edit") && post->isOwnPost() && !value.trimmed().isEmpty()) {
         const auto request = PostCreateService::captureEdit(*post, value);
         const QPointer<MobileController> guard(this);
+        const QPointer<Backend> session(backend);
         backend->postCreator().editPost(request,
-            [guard, key, context](BackendPost* result) {
-                if (guard && guard->postActionContext() == context)
+            [guard, session, key, context](BackendPost* result) {
+                if (guard && guard->conversationRequestCurrent(session.data(), context))
                     emit guard->postEditFinished(key, context, result != nullptr);
             });
     } else if (action == QLatin1String("unread")) {

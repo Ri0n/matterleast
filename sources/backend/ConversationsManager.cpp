@@ -322,20 +322,21 @@ void ConversationsManager::moveChannelToCategory(
     const SidebarTeamState* state = teamState(teamId);
     const SidebarCategory* destination =
         state ? state->category(targetCategoryId) : nullptr;
-    if (!destination || channelId.isEmpty()
-        || !storage_.getChannelById(channelId)) {
+    const auto* channel = storage_.getChannelById(channelId);
+    if (!destination || !state->order.contains(targetCategoryId) || !channel
+        || (channel->team && channel->team->id != teamId)) {
+        if (callback) callback(false);
+        return;
+    }
+    const bool direct = channel->type == BackendChannel::directChannel
+        || channel->type == BackendChannel::groupChannel;
+    if ((destination->type == QLatin1String("channels") && direct)
+        || (destination->type == QLatin1String("direct_messages") && !direct)) {
         if (callback) callback(false);
         return;
     }
 
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (source && source->id == destination->id) {
         if (callback) callback(true);
         return;
@@ -369,18 +370,11 @@ void ConversationsManager::removeChannelFromCustomCategory(
 {
     const SidebarTeamState* state = teamState(teamId);
     BackendChannel* channel = storage_.getChannelById(channelId);
-    if (!state || !channel) {
+    if (!state || !channel || (channel->team && channel->team->id != teamId)) {
         if (callback) callback(false);
         return;
     }
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (!source || (source->type != QLatin1String("custom")
                     && source->type != QLatin1String("favorites"))) {
         if (callback) callback(false);
