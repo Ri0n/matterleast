@@ -55,6 +55,9 @@ set_target_properties(matterleast-mobile PROPERTIES
     QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
 
 if(ANDROID)
+    qt_add_resources(matterleast-mobile "mobile_call_sounds"
+        PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources"
+        FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/incoming-call.wav")
     target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
         AndroidDownloadFolder.cpp AndroidDownloadFolder.h
         AndroidCallsMedia.cpp AndroidCallsMedia.h MobileCalls.cpp MobileCalls.h
