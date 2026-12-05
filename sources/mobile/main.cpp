@@ -332,6 +332,8 @@ int main(int argc, char** argv)
         });
 #ifdef Q_OS_ANDROID
     if (mobileCalls) {
+        QObject::connect(mobileCalls.get(), &Mattermost::MobileCalls::backgroundInvitation,
+                         &nativeNotifications, &Mattermost::AndroidNotifications::deliver);
         mobileCalls->bindNotifications(notifications);
         QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::callActionRequested,
                          mobileCalls.get(), &Mattermost::MobileCalls::notificationAction);
@@ -348,12 +350,7 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
-            if (!target.callId.isEmpty()) {
-                if (mobileCalls && mobileCalls->presentsIncoming(target)
-                    && QGuiApplication::applicationState() != Qt::ApplicationActive)
-                    nativeNotifications.deliver(title, body, target);
-                return;
-            }
+            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
                 nativeNotifications.deliver(title, body, target);
                 return;
