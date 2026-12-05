@@ -120,18 +120,12 @@ bool VirtualListModel::restoreSeekAnchor()
 }
 
 
-bool VirtualListModel::atEnd() const
-{
-    return _tail;
-}
-
-
 void VirtualListModel::remapGeometry()
 {
-    auto anchor = _geometry.captureAnchor(_offset, atEnd());
+    auto anchor = _geometry.captureAnchor(_offset, atTail());
     QString identity;
     qint64 within = 0;
-    if (!atEnd()) {
+    if (!atTail()) {
         // Retained rows may be disconnected from the visible window. Only
         // anchor to an actual resident occurrence intersecting its top edge.
         const int index = _geometry.indexAtPixel(_offset);
@@ -210,7 +204,7 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
         return;
     const int nextHeight = qMax(0, qRound(height));
     const int nextWidth = qMax(0, qRound(width));
-    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
+    const auto anchor = _geometry.captureAnchor(_offset, atTail());
     const bool resized = nextHeight != _height || nextWidth != _width;
     if (resized) {
         if (nextWidth != _width) {
@@ -289,7 +283,7 @@ void VirtualListModel::queueMeasurement(const QString& key, const QString& revis
 
 void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& measurements)
 {
-    const auto anchor = _geometry.captureAnchor(_offset, atEnd());
+    const auto anchor = _geometry.captureAnchor(_offset, atTail());
     bool geometryChanged = false;
     bool residentChanged = false;
     for (auto it = measurements.cbegin(); it != measurements.cend(); ++it) {
@@ -416,7 +410,7 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
 
 void VirtualListModel::insertGeometry(int first, int count)
 {
-    const auto anchor = _geometry.anchorForInsert(_offset, atEnd(),
+    const auto anchor = _geometry.anchorForInsert(_offset, atTail(),
         _geometry.maximumOffset(_height) > 0, first, count, true);
     _geometry.shiftNavigationForInsert(first, count);
     _geometry.insert(first, count, EstimatedHeight);
@@ -427,7 +421,7 @@ void VirtualListModel::insertGeometry(int first, int count)
 
 void VirtualListModel::removeGeometry(int first, int count)
 {
-    const auto anchor = _geometry.anchorForRemoval(_offset, atEnd(),
+    const auto anchor = _geometry.anchorForRemoval(_offset, atTail(),
         _geometry.maximumOffset(_height) > 0, first, count);
     _geometry.shiftNavigationForRemoval(first, count);
     _geometry.remove(first, count);
