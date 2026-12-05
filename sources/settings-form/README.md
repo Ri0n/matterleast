@@ -10,7 +10,10 @@ apply on confirmation; immediate mode calls the same commit callback on each edi
 and restores rejected changes. Read may be omitted for a descriptor's initial value.
 
 Fields: key, title, type (boolean, integer, choice, string), default; optional
-value, description, objectName, page, pageTitle, group. Integer fields use
+value, description, objectName, page, pageTitle, group. The form exposes the
+ordered distinct pages, and Quick can filter by page. enabledKey optionally
+requires another boolean field to be true. String fields may specify browse:
+"file" or "directory" to show a native picker (local paths only). Integer fields use
 minimum, maximum, optional step and suffix. maximumKey optionally constrains a
 field to another integer field (single-level bound, whose own minimum must not
 be below the dependent minimum). Choices are a list of maps with title and typed

@@ -4,5 +4,11 @@
 
 namespace Mattermost {
 // MatterLeast-specific adapter; the reusable form knows nothing about MLOptions.
-SettingsForm::Form* createApplicationSettings(QObject* parent);
+struct ApplicationSettingsFeatures {
+    bool desktop = false;
+    bool ai = false;
+    QString updateChannelDefault;
+};
+SettingsForm::Form* createApplicationSettings(QObject* parent,
+    const ApplicationSettingsFeatures& features = {});
 }

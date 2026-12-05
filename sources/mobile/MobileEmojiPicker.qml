@@ -13,6 +13,7 @@ ColumnLayout {
     onActiveChanged: {
         if (active) {
             search.text = ""
+            skin.currentIndex = controller.defaultEmojiSkinTone()
             debounce.restart()
         } else
             debounce.stop()

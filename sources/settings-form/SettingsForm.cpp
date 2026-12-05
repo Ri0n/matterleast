@@ -3,6 +3,8 @@
 #include "SettingsForm.h"
 
 #include <QMetaType>
+#include <QSet>
+#include <QUrl>
 #include <QtGlobal>
 #include <utility>
 
@@ -13,6 +15,28 @@ Form::Form(QVariantList fields, Read read, Commit commit, bool immediate, QObjec
       commit_(std::move(commit)), immediate_(immediate)
 {
     reload();
+}
+
+QVariantList Form::pages() const
+{
+    QVariantList result;
+    QSet<QString> seen;
+    for (const auto& entry : fields_) {
+        const auto descriptor = entry.toMap();
+        const auto id = descriptor.value("page").toString();
+        if (seen.contains(id))
+            continue;
+        seen.insert(id);
+        result.append(QVariantMap{{"id", id}, {"title", descriptor.value("pageTitle", id)}});
+    }
+    return result;
+}
+
+bool Form::enabled(const QString& key) const
+{
+    const auto descriptor = field(key);
+    const auto dependency = descriptor.value("enabledKey").toString();
+    return !descriptor.isEmpty() && (dependency.isEmpty() || values_.value(dependency).toBool());
 }
 
 QVariantMap Form::field(const QString& key) const
@@ -46,6 +70,9 @@ QVariant Form::normalize(const QVariantMap& descriptor, const QVariant& value) c
     } else if (type == QLatin1String("string")) {
         if (value.userType() == QMetaType::QString)
             return value;
+        if (descriptor.contains("browse") && value.userType() == QMetaType::QUrl
+            && value.toUrl().isLocalFile())
+            return value.toUrl().toLocalFile();
     } else if (type == QLatin1String("choice")) {
         for (const auto& entry : descriptor.value("choices").toList()) {
             const auto choice = entry.toMap().value("value");
@@ -93,15 +120,15 @@ void Form::reload()
         const auto stored = normalize(descriptor, read_ ? read_(descriptor) : descriptor.value("value"));
         values_.insert(key, stored.isValid() ? stored : fallback);
     }
-    constrain(values_);
     initial_ = values_;
+    constrain(values_);
     emit valuesChanged();
 }
 
 bool Form::setValue(const QString& key, const QVariant& value)
 {
     const auto normalized = normalize(field(key), value);
-    if (!values_.contains(key) || !normalized.isValid())
+    if (!values_.contains(key) || !normalized.isValid() || !enabled(key))
         return false;
     const auto previous = values_;
     values_[key] = normalized;

@@ -15,6 +15,7 @@ class Form final : public QObject
     Q_OBJECT
     Q_PROPERTY(QVariantList fields READ fields CONSTANT)
     Q_PROPERTY(QVariantMap values READ values NOTIFY valuesChanged)
+    Q_PROPERTY(QVariantList pages READ pages CONSTANT)
 public:
     using Read = std::function<QVariant(const QVariantMap&)>;
     using Commit = std::function<bool(const QVariantMap&)>;
@@ -22,6 +23,8 @@ public:
          QObject* parent = nullptr);
 
     QVariantList fields() const { return fields_; }
+    QVariantList pages() const;
+    Q_INVOKABLE bool enabled(const QString& key) const;
     QVariantMap values() const { return values_; }
     Q_INVOKABLE int maximum(const QString& key) const;
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);

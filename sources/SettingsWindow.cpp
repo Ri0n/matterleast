@@ -23,28 +23,18 @@
 #include "update/UpdateTrustPolicy.h"
 #endif
 
-#include <QCheckBox>
-#include <QComboBox>
-#include <QDir>
-#include <QFileDialog>
 #include <QFormLayout>
 #include <QFrame>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QGroupBox>
-#include <QHBoxLayout>
-#include <QIntValidator>
 #include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
 #include <QScrollArea>
-#include <QStandardPaths>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
 #include "Settings.h"
 #include "ui/FontSettingsWidget.h"
-#include "backend/emoji/EmojiDefs.h"
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
 #include "settings-form/WidgetsRenderer.h"
@@ -68,340 +58,83 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     ui(new Ui::SettingsWindow)
 {
     ui->setupUi(this);
-    ui->imageMaxWidthValue->setValidator(new QIntValidator (10, 1000, this));
-    ui->imageMaxHeightValue->setValidator(new QIntValidator (10, 1000, this));
-
-    QString defaultDownloadDir (QStandardPaths::writableLocation (QStandardPaths::DownloadLocation));
-
     auto* options = MLOptions::instance();
-    applicationSettings_ = createApplicationSettings(this);
-    ui->downloadLocationValue->setText(
-        options->optionObject<QString>(DOWNLOAD_LOCATION, defaultDownloadDir)
-            ->value().toString());
-    ui->askLocationCheckBox->setChecked(
-        options->optionObject<bool>(DOWNLOAD_ASK, DOWNLOAD_ASK_DEFAULT)
-            ->value().toBool());
-    ui->imageMaxWidthValue->setText(QString::number(
-        options->optionObject<int>(
-            DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)
-            ->value().toInt()));
-    ui->imageMaxHeightValue->setText(QString::number(
-        options->optionObject<int>(
-            DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)
-            ->value().toInt()));
-
-    // The old form mixed attachment settings with one unlabeled cache-size
-    // field. Keep the generated UI stable for now, but move all cache policy to
-    // an explicit tab and hide that legacy row.
-    ui->label_3->hide();
-    ui->label_4->hide();
-    ui->cacheSizeMBValue->hide();
-    // The legacy designer form has no stretch at its end. Once placed in a
-    // full-height tab, QVBoxLayout distributes excess height between every
-    // row, leaving enormous gaps between labels and controls.
-    ui->verticalLayout_2->setSpacing(12);
-    ui->verticalLayout_2->setAlignment(Qt::AlignTop);
-    ui->verticalLayout_2->addStretch(1);
-    ui->downloads->setFrameShape(QFrame::NoFrame);
-
-
-    ui->verticalLayout->removeWidget(ui->downloads);
-    ui->verticalLayout->removeItem(ui->verticalSpacer);
-    delete ui->verticalSpacer;
-    ui->verticalSpacer = nullptr;
-
-    auto* tabs = new QTabWidget(this);
-    ui->downloads->setParent(tabs);
-    tabs->addTab(ui->downloads, tr("Attachments"));
-
-    auto* composerPage = new QWidget(tabs);
-    auto* composerLayout = new QVBoxLayout(composerPage);
-    composerLayout->setContentsMargins(12, 12, 12, 12);
-    composerLayout->setSpacing(8);
-
-    sendWithCtrlEnter = new QCheckBox(
-        tr("Send messages with Ctrl+Enter instead of Enter"), composerPage);
-    sendWithCtrlEnter->setChecked(
-        options->optionObject<bool>(COMPOSER_SEND_WITH_CTRL_ENTER,
-                                    COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT)
-            ->value().toBool());
-    composerLayout->addWidget(sendWithCtrlEnter);
-    composerLayout->addWidget(makeDescription(
-        composerPage,
-        tr("When enabled, Enter inserts a new line and Ctrl+Enter sends the message. "
-           "Shift+Enter always inserts a new line.")));
-
-    composerLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("composer"), composerPage));
-    composerLayout->addStretch(1);
-    tabs->addTab(composerPage, tr("Composer"));
-
+    ApplicationSettingsFeatures features;
+    features.desktop = true;
 #ifdef MATTERLEAST_ENABLE_AI
-    auto* aiPage = new QWidget(tabs);
-    aiPage->setObjectName(QStringLiteral("aiSettingsTab"));
-    auto* aiLayout = new QVBoxLayout(aiPage);
-    aiLayout->setContentsMargins(12, 12, 12, 12);
-    aiLayout->setSpacing(10);
-
-    _aiEnabled = new QCheckBox(tr("Enable AI agent integration"), aiPage);
-    _aiEnabled->setObjectName(QStringLiteral("aiAgentEnabled"));
-    _aiEnabled->setChecked(options->value<bool>(
-        AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT));
-    aiLayout->addWidget(_aiEnabled);
-    aiLayout->addWidget(makeDescription(aiPage,
-        tr("Disabled by default. The ACP agent is launched only from an AI thread "
-           "window. MatterLeast passes a thread-scoped MCP server to the agent "
-           "automatically via session/new; no manual MCP configuration is required.")));
-
-    auto* aiForm = new QFormLayout;
-    auto* executableRow = new QWidget(aiPage);
-    auto* executableLayout = new QHBoxLayout(executableRow);
-    executableLayout->setContentsMargins(0, 0, 0, 0);
-    _aiCommand = new QLineEdit(executableRow);
-    _aiCommand->setObjectName(QStringLiteral("aiAgentCommand"));
-    _aiCommand->setText(options->value<QString>(
-        AI_AGENT_COMMAND, QStringLiteral("hermes")));
-    auto* browseAgent = new QPushButton(tr("Browse…"), executableRow);
-    executableLayout->addWidget(_aiCommand, 1);
-    executableLayout->addWidget(browseAgent);
-    aiForm->addRow(tr("ACP agent executable:"), executableRow);
-    connect(browseAgent, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(
-            this, tr("Select ACP agent executable"), _aiCommand->text());
-        if (!path.isEmpty())
-            _aiCommand->setText(path);
-    });
-
-    _aiArguments = new QLineEdit(aiPage);
-    _aiArguments->setObjectName(QStringLiteral("aiAgentArguments"));
-    _aiArguments->setText(options->value<QString>(
-        AI_AGENT_ARGUMENTS, QStringLiteral("acp")));
-    _aiArguments->setPlaceholderText(tr("e.g. acp"));
-    aiForm->addRow(tr("Arguments:"), _aiArguments);
-    aiLayout->addLayout(aiForm);
-
-    const auto refreshAiControls = [this, browseAgent] {
-        const bool active = _aiEnabled->isChecked();
-        _aiCommand->setEnabled(active);
-        _aiArguments->setEnabled(active);
-        browseAgent->setEnabled(active);
-    };
-    connect(_aiEnabled, &QCheckBox::toggled, this, refreshAiControls);
-    refreshAiControls();
-    aiLayout->addWidget(makeDescription(aiPage,
-        tr("Example: hermes + acp. Agent credentials, providers and models are "
-           "configured in the agent itself; MatterLeast does not read or store "
-           "any API keys. ACP v1 uses newline-delimited JSON-RPC on stdio.")));
-    aiLayout->addStretch(1);
-    tabs->addTab(aiPage, tr("AI"));
+    features.ai = true;
 #endif
-
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    if (updateChecksCompiled()) {
-        auto* updatesPage = new QWidget(tabs);
-        auto* updatesLayout = new QVBoxLayout(updatesPage);
-        updatesLayout->setContentsMargins(12, 12, 12, 12);
-        updatesLayout->setSpacing(8);
-
-        _updatesAutomatic = new QCheckBox(
-            tr("Check for updates automatically"), updatesPage);
-        _updatesAutomatic->setObjectName(QStringLiteral("updatesAutomatic"));
-        _updatesAutomatic->setChecked(options->value<bool>(
-            QStringLiteral("updates/automatic"), true));
-        updatesLayout->addWidget(_updatesAutomatic);
-
-        auto* channelLabel = new QLabel(tr("Update channel:"), updatesPage);
-        updatesLayout->addWidget(channelLabel);
-        _updatesChannel = new QComboBox(updatesPage);
-        _updatesChannel->setObjectName(QStringLiteral("updatesChannel"));
-        _updatesChannel->addItem(tr("Stable"), QStringLiteral("stable"));
-        _updatesChannel->addItem(tr("Nightly"), QStringLiteral("nightly"));
-        const QString savedChannel = options->value<QString>(
-            QStringLiteral("updates/channel"), defaultUpdateChannelName());
-        const int selectedChannel = _updatesChannel->findData(savedChannel);
-        _updatesChannel->setCurrentIndex(selectedChannel >= 0 ? selectedChannel : 0);
-        updatesLayout->addWidget(_updatesChannel);
-        updatesLayout->addWidget(makeDescription(
-            updatesPage,
-            tr("Nightly builds receive newer, less-tested updates. "
-               "Your explicit channel selection is preserved across updates.")));
-        updatesLayout->addStretch(1);
-        tabs->addTab(updatesPage, tr("Updates"));
-    }
+    if (updateChecksCompiled())
+        features.updateChannelDefault = defaultUpdateChannelName();
 #endif
+    applicationSettings_ = createApplicationSettings(this, features);
+    auto* tabs = new QTabWidget(this);
+    for (const auto& entry : applicationSettings_->pages()) {
+        const auto descriptor = entry.toMap();
+        const auto id = descriptor.value("id").toString();
+        auto* page = new QWidget(tabs);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(12, 12, 12, 12);
+        layout->setSpacing(8);
+        if (id == QLatin1String("ai"))
+            page->setObjectName(QStringLiteral("aiSettingsTab"));
+        if (id == QLatin1String("appearance")) {
+            auto* appearancePage = page;
+            auto* appearanceLayout = layout;
+            auto* fontsGroup = new QGroupBox(tr("Fonts"), appearancePage);
+            auto* fontsLayout = new QVBoxLayout(fontsGroup);
+            QVector<FontSettingsWidget::Entry> fonts;
+            const auto addFont = [&](const QString& id, const QString& label) {
+                const QString key = QStringLiteral("font.") + id;
+                const QString stored = options->optionObject<QString>(key, QString())->value().toString();
+                originalFonts.insert(key, stored);
+                fonts.push_back({id, label, stored.isEmpty() ? font().toString() : stored});
+            };
+            addFont(QStringLiteral("chat"), tr("Chat"));
+            addFont(QStringLiteral("interface"), tr("Interface"));
+            auto* fontEditor = new FontSettingsWidget(fonts, fontsGroup);
+            fontsLayout->addWidget(fontEditor);
+            connect(fontEditor, &FontSettingsWidget::fontChanged, this,
+                    [options](const QString& id, const QString& serialized) {
+                options->optionObject<QString>(QStringLiteral("font.") + id, QString())
+                    ->setValue(serialized);
+            });
+            appearanceLayout->addWidget(fontsGroup);
 
-    auto* sidebarPage = new QWidget(tabs);
-    auto* sidebarLayout = new QVBoxLayout(sidebarPage);
-    sidebarLayout->setContentsMargins(12, 12, 12, 12);
-    sidebarLayout->setSpacing(8);
+            auto* codeFontGroup = new QGroupBox(tr("Code blocks"), appearancePage);
+            auto* codeFontForm = new QFormLayout(codeFontGroup);
+            auto* codeFontOption = options->optionObject<QString>(
+                CODE_FONT_FAMILY, QString());
+            _originalCodeFontFamily = codeFontOption->value().toString();
+            auto* codeFontFamily = new QFontComboBox(codeFontGroup);
+            codeFontFamily->setObjectName(QStringLiteral("codeFontFamily"));
+            codeFontFamily->setFontFilters(QFontComboBox::MonospacedFonts);
+            QFont initialCodeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+            if (!_originalCodeFontFamily.isEmpty()) {
+                initialCodeFont.setFamily(_originalCodeFontFamily);
+            }
+            codeFontFamily->setCurrentFont(initialCodeFont);
+            codeFontForm->addRow(tr("Font:"), codeFontFamily);
+            appearanceLayout->addWidget(codeFontGroup);
+            connect(codeFontFamily, &QFontComboBox::currentFontChanged, this,
+                    [codeFontOption](const QFont& selectedFont) {
+                codeFontOption->setValue(selectedFont.family());
+            });
 
-    auto* unreadModeGroup = new QGroupBox(tr("Unread mode"), sidebarPage);
-    auto* unreadModeLayout = new QVBoxLayout(unreadModeGroup);
-    unreadModeLayout->setSpacing(6);
-
-    unreadModeIgnoreWhileFiltering = new QCheckBox(
-        tr("Ignore while filtering"), unreadModeGroup);
-    unreadModeIgnoreWhileFiltering->setChecked(
-        options->optionObject<bool>(UNREAD_MODE_IGNORE_WHILE_FILTERING,
-                                    UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT)
-            ->value().toBool());
-    unreadModeLayout->addWidget(unreadModeIgnoreWhileFiltering);
-    unreadModeLayout->addWidget(makeDescription(
-        unreadModeGroup,
-        tr("While text is entered in the channel filter, show matching read channels too. "
-           "Clearing the text restores Unread mode.")));
-
-    sidebarLayout->addWidget(unreadModeGroup);
-
-    auto* threadPaneGroup = new QGroupBox(tr("Thread sidebar"), sidebarPage);
-    auto* threadPaneLayout = new QVBoxLayout(threadPaneGroup);
-    threadPaneLayout->setSpacing(6);
-    threadSidebarFollowsChannel = new QCheckBox(
-        tr("Keep the thread pane in the current conversation"), threadPaneGroup);
-    threadSidebarFollowsChannel->setObjectName(
-        QStringLiteral("threadSidebarFollowsChannel"));
-    threadSidebarFollowsChannel->setChecked(options->optionObject<bool>(
-        THREAD_SIDEBAR_FOLLOWS_CHANNEL,
-        THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)->value().toBool());
-    threadPaneLayout->addWidget(threadSidebarFollowsChannel);
-    threadPaneLayout->addWidget(makeDescription(
-        threadPaneGroup,
-        tr("Switching channels or direct/group messages closes an unrelated "
-           "thread pane. Opening a thread also switches to its parent "
-           "conversation unless the active tab is pinned. Middle-click "
-           "continues to open only a separate tab.")));
-    sidebarLayout->addWidget(threadPaneGroup);
-    sidebarLayout->addStretch(1);
-    tabs->addTab(sidebarPage, tr("Sidebar"));
-
-    auto* notificationsPage = new QWidget(tabs);
-    auto* notificationsLayout = new QVBoxLayout(notificationsPage);
-    notificationsLayout->setContentsMargins(12, 12, 12, 12);
-    notificationsLayout->setSpacing(8);
-
-    notificationsLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("notifications"), notificationsPage));
-    notificationsLayout->addStretch(1);
-    tabs->addTab(notificationsPage, tr("Notifications"));
-
-    auto* connectionPage = new QWidget(tabs);
-    auto* connectionLayout = new QVBoxLayout(connectionPage);
-    connectionLayout->setContentsMargins(12, 12, 12, 12);
-    connectionLayout->setSpacing(8);
-    connectionLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("connection"), connectionPage));
-    connectionLayout->addStretch(1);
-    tabs->addTab(connectionPage, tr("Connection"));
-
-
-    auto* appearancePage = new QWidget(tabs);
-    auto* appearanceLayout = new QVBoxLayout(appearancePage);
-    appearanceLayout->setContentsMargins(12, 12, 12, 12);
-    appearanceLayout->setSpacing(8);
-
-    auto* fontsGroup = new QGroupBox(tr("Fonts"), appearancePage);
-    auto* fontsLayout = new QVBoxLayout(fontsGroup);
-    QVector<FontSettingsWidget::Entry> fonts;
-    const auto addFont = [&](const QString& id, const QString& label) {
-        const QString key = QStringLiteral("font.") + id;
-        const QString stored = options->optionObject<QString>(key, QString())->value().toString();
-        originalFonts.insert(key, stored);
-        fonts.push_back({id, label, stored.isEmpty() ? font().toString() : stored});
-    };
-    addFont(QStringLiteral("chat"), tr("Chat"));
-    addFont(QStringLiteral("interface"), tr("Interface"));
-    auto* fontEditor = new FontSettingsWidget(fonts, fontsGroup);
-    fontsLayout->addWidget(fontEditor);
-    connect(fontEditor, &FontSettingsWidget::fontChanged, this,
-            [options](const QString& id, const QString& serialized) {
-        options->optionObject<QString>(QStringLiteral("font.") + id, QString())
-            ->setValue(serialized);
-    });
-    appearanceLayout->addWidget(fontsGroup);
-
-    auto* chatGroup = new QGroupBox(tr("Chat"), appearancePage);
-    auto* chatForm = new QFormLayout(chatGroup);
-    threadTimestampFormat_ = new QComboBox(chatGroup);
-    threadTimestampFormat_->setObjectName(
-        QStringLiteral("threadTimestampFormat"));
-    threadTimestampFormat_->addItem(tr("Relative (e.g. 5 minutes ago)"), true);
-    threadTimestampFormat_->addItem(tr("Clock time (same as channels)"), false);
-    const bool threadRelative = options->optionObject<bool>(
-        THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT)
-        ->value().toBool();
-    threadTimestampFormat_->setCurrentIndex(
-        threadTimestampFormat_->findData(threadRelative));
-    chatForm->addRow(tr("Time in threads:"), threadTimestampFormat_);
-
-    appearanceLayout->addWidget(chatGroup);
-
-    auto* codeFontGroup = new QGroupBox(tr("Code blocks"), appearancePage);
-    auto* codeFontForm = new QFormLayout(codeFontGroup);
-    auto* codeFontOption = options->optionObject<QString>(
-        CODE_FONT_FAMILY, QString());
-    _originalCodeFontFamily = codeFontOption->value().toString();
-    auto* codeFontFamily = new QFontComboBox(codeFontGroup);
-    codeFontFamily->setObjectName(QStringLiteral("codeFontFamily"));
-    codeFontFamily->setFontFilters(QFontComboBox::MonospacedFonts);
-    QFont initialCodeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    if (!_originalCodeFontFamily.isEmpty()) {
-        initialCodeFont.setFamily(_originalCodeFontFamily);
-    }
-    codeFontFamily->setCurrentFont(initialCodeFont);
-    codeFontForm->addRow(tr("Font:"), codeFontFamily);
-    appearanceLayout->addWidget(codeFontGroup);
-    connect(codeFontFamily, &QFontComboBox::currentFontChanged, this,
-            [codeFontOption](const QFont& selectedFont) {
-        codeFontOption->setValue(selectedFont.family());
-    });
-
-    appearanceLayout->addWidget(makeDescription(
-        appearancePage,
-        tr("Font changes are previewed immediately. "
-           "Cancel restores the previous fonts.")));
-    auto* emojiGroup = new QGroupBox(tr("Emoji"), appearancePage);
-    auto* emojiForm = new QFormLayout(emojiGroup);
-    emojiDefaultSkinTone_ = new QComboBox(emojiGroup);
-    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone) {
-        emojiDefaultSkinTone_->addItem(
-            EmojiSkinTone::descriptionString[tone], tone);
-    }
-    const int storedSkinTone = qBound(
-        0,
-        options->optionObject<int>(
-            EMOJI_DEFAULT_SKIN_TONE,
-            EMOJI_DEFAULT_SKIN_TONE_DEFAULT)
-            ->value().toInt(),
-        static_cast<int>(EmojiSkinTone::COUNT) - 1);
-    emojiDefaultSkinTone_->setCurrentIndex(storedSkinTone);
-    emojiDefaultSkinTone_->setToolTip(
-        tr("Used by default for emoji that support skin tones. "
-           "Hold an emoji in the picker to choose a different tone once."));
-    emojiForm->addRow(tr("Default skin tone:"), emojiDefaultSkinTone_);
-    appearanceLayout->addWidget(emojiGroup);
-
-    appearanceLayout->addStretch(1);
-    tabs->addTab(appearancePage, tr("Appearance"));
-
-    auto* cacheScroll = new QScrollArea(tabs);
-    cacheScroll->setWidgetResizable(true);
-    cacheScroll->setFrameShape(QFrame::NoFrame);
-
-    auto* cachePage = new QWidget(cacheScroll);
-    auto* cacheLayout = new QVBoxLayout(cachePage);
-    cacheLayout->setContentsMargins(12, 12, 12, 12);
-    cacheLayout->setSpacing(12);
-
-    cacheLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("cache"), cachePage));
-    cacheScroll->setWidget(cachePage);
-    tabs->addTab(cacheScroll, tr("Cache"));
-    ui->verticalLayout->insertWidget(0, tabs, 1);
-
-    connect (ui->downloadLocationButton, &QPushButton::clicked, [this] {
-        QDir defaultDir (ui->downloadLocationValue->text());
-
-        if (!defaultDir.exists()) {
-            defaultDir = QDir::home();
+            appearanceLayout->addWidget(makeDescription(
+                appearancePage,
+                tr("Font changes are previewed immediately. "
+                   "Cancel restores the previous fonts.")));
         }
-        ui->downloadLocationValue->setText (QFileDialog::getExistingDirectory (this, "Select destination directory", defaultDir.absolutePath()));
-    });
+        layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
+        auto* scroll = new QScrollArea(tabs);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setWidget(page);
+        tabs->addTab(scroll, descriptor.value("title").toString());
+    }
+    ui->verticalLayout->insertWidget(0, tabs, 1);
 }
 
 SettingsWindow::~SettingsWindow()
@@ -427,57 +160,6 @@ void SettingsWindow::reject()
 
 void SettingsWindow::applyNewSettings ()
 {
-    auto* options = MLOptions::instance();
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    if (_updatesAutomatic && _updatesChannel) {
-        options->optionObject<bool>(QStringLiteral("updates/automatic"), true)
-            ->setValue(_updatesAutomatic->isChecked());
-        options->optionObject<QString>(QStringLiteral("updates/channel"),
-                                      defaultUpdateChannelName())
-            ->setValue(_updatesChannel->currentData().toString());
-    }
-#endif
-    options->optionObject<QString>(
-        DOWNLOAD_LOCATION,
-        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation))
-        ->setValue(ui->downloadLocationValue->text());
-    options->optionObject<bool>(DOWNLOAD_ASK, DOWNLOAD_ASK_DEFAULT)
-        ->setValue(ui->askLocationCheckBox->isChecked());
-    options->optionObject<int>(
-        DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)
-        ->setValue(ui->imageMaxWidthValue->text().toInt());
-    options->optionObject<int>(
-        DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)
-        ->setValue(ui->imageMaxHeightValue->text().toInt());
-#ifdef MATTERLEAST_ENABLE_AI
-    options->optionObject<QString>(AI_AGENT_COMMAND, QStringLiteral("hermes"))
-        ->setValue(_aiCommand->text().trimmed());
-    options->optionObject<QString>(AI_AGENT_ARGUMENTS, QStringLiteral("acp"))
-        ->setValue(_aiArguments->text().trimmed());
-    options->optionObject<bool>(AI_AGENT_ENABLED, AI_AGENT_ENABLED_DEFAULT)
-        ->setValue(_aiEnabled->isChecked());
-#endif
-    options->optionObject<bool>(
-        COMPOSER_SEND_WITH_CTRL_ENTER,
-        COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT)
-        ->setValue(sendWithCtrlEnter->isChecked());
-    options->optionObject<bool>(
-        UNREAD_MODE_IGNORE_WHILE_FILTERING,
-        UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT)
-        ->setValue(unreadModeIgnoreWhileFiltering->isChecked());
-    options->optionObject<bool>(
-        THREAD_SIDEBAR_FOLLOWS_CHANNEL,
-        THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)
-        ->setValue(threadSidebarFollowsChannel->isChecked());
-    options->optionObject<bool>(
-        THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT)
-        ->setValue(threadTimestampFormat_->currentData().toBool());
-
-    options->optionObject<int>(
-        EMOJI_DEFAULT_SKIN_TONE,
-        EMOJI_DEFAULT_SKIN_TONE_DEFAULT)
-        ->setValue(emojiDefaultSkinTone_->currentData().toInt());
-
     if (!applicationSettings_->apply())
         qWarning("Could not persist application settings");
 }

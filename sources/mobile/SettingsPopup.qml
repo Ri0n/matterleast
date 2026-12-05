@@ -9,9 +9,11 @@ Popup {
     required property var form
     property BackLayer backLayer: BackLayer { surface: popup }
     property string error: ""
+    property string currentPage: ""
     onAboutToShow: {
         form.reload()
         error = ""
+        currentPage = form.pages.length ? String(form.pages[0].id) : ""
     }
     anchors.centerIn: parent
     width: Math.min(parent.width - 24, 440)
@@ -36,7 +38,19 @@ Popup {
             text: qsTr("Notification policy currently applies to in-app notifications only.")
             wrapMode: Text.WordWrap
         }
+        BackComboBox {
+            Layout.fillWidth: true
+            model: popup.form.pages
+            textRole: "title"
+            valueRole: "id"
+            currentIndex: popup.form.pages.findIndex(page => page.id === popup.currentPage)
+            onActivated: {
+                popup.currentPage = String(currentValue)
+                settingsScroll.contentItem.contentY = 0
+            }
+        }
         ScrollView {
+            id: settingsScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: settingsView.implicitHeight
@@ -45,6 +59,7 @@ Popup {
                 id: settingsView
                 width: parent.width
                 form: popup.form
+                page: popup.currentPage
             }
         }
         Label {

@@ -2587,6 +2587,12 @@ void MobileController::publishTyping()
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
 }
 
+int MobileController::defaultEmojiSkinTone() const
+{
+    return qBound(0, MLOptions::instance()->value<int>(EMOJI_DEFAULT_SKIN_TONE,
+        EMOJI_DEFAULT_SKIN_TONE_DEFAULT), static_cast<int>(EmojiSkinTone::COUNT) - 1);
+}
+
 QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)
 {
     Q_UNUSED(revision);

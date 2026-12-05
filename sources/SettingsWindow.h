@@ -23,11 +23,7 @@
 #include <QString>
 #include <QHash>
 
-class QCheckBox;
-class QComboBox;
 class QShowEvent;
-class QLineEdit;
-class QLabel;
 namespace SettingsForm { class Form; }
 
 namespace Ui {
@@ -53,21 +49,7 @@ protected:
 private:
     Ui::SettingsWindow *ui;
 
-    QCheckBox* sendWithCtrlEnter = nullptr;
     SettingsForm::Form* applicationSettings_ = nullptr;
-#ifdef MATTERLEAST_ENABLE_AI
-    QCheckBox* _aiEnabled = nullptr;
-    QLineEdit* _aiCommand = nullptr;
-    QLineEdit* _aiArguments = nullptr;
-#endif
-    QCheckBox* unreadModeIgnoreWhileFiltering = nullptr;
-    QCheckBox* threadSidebarFollowsChannel = nullptr;
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    QCheckBox* _updatesAutomatic = nullptr;
-    QComboBox* _updatesChannel = nullptr;
-#endif
-    QComboBox* emojiDefaultSkinTone_ = nullptr;
-    QComboBox* threadTimestampFormat_ = nullptr;
     QHash<QString, QString> originalFonts;
     QString _originalCodeFontFamily;
     bool pluginsPageAdded_ = false;

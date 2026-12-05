@@ -6,6 +6,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -110,13 +113,36 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 if (!form.setValue(key, value)) sync();
             });
             sync();
-            control = edit;
+            const auto browse = descriptor.value("browse").toString();
+            if (browse == QLatin1String("file") || browse == QLatin1String("directory")) {
+                auto* pathRow = new QWidget(row);
+                auto* pathLayout = new QHBoxLayout(pathRow);
+                pathLayout->setContentsMargins(0, 0, 0, 0);
+                pathLayout->addWidget(edit, 1);
+                auto* button = new QPushButton(QObject::tr("Browse…"), pathRow);
+                pathLayout->addWidget(button);
+                QObject::connect(button, &QPushButton::clicked, edit, [&form, key, edit, browse, title] {
+                    const auto path = browse == QLatin1String("directory")
+                        ? QFileDialog::getExistingDirectory(edit, title, edit->text())
+                        : QFileDialog::getOpenFileName(edit, title, edit->text());
+                    if (!path.isEmpty())
+                        form.setValue(key, path);
+                });
+                edit->setObjectName(descriptor.value("objectName", key).toString());
+                control = pathRow;
+            } else {
+                control = edit;
+            }
         }
         if (!control) {
             delete row;
             continue;
         }
-        control->setObjectName(descriptor.value("objectName", key).toString());
+        if (!control->layout())
+            control->setObjectName(descriptor.value("objectName", key).toString());
+        const auto syncEnabled = [&form, key, row] { row->setEnabled(form.enabled(key)); };
+        QObject::connect(&form, &Form::valuesChanged, row, syncEnabled);
+        syncEnabled();
         rowLayout->addWidget(control);
         const auto description = descriptor.value("description").toString();
         if (!description.isEmpty())

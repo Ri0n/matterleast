@@ -3,13 +3,16 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 ColumnLayout {
     id: view
     required property var form
+    property string page: ""
+    readonly property var fields: form.fields.filter(field => !page.length || field.page === page)
     spacing: 8
     Repeater {
-        model: view.form.fields
+        model: view.fields
         delegate: ColumnLayout {
             id: row
             required property var modelData
@@ -18,7 +21,7 @@ ColumnLayout {
             readonly property var values: view.form.values
             readonly property var currentValue: values[field.key]
             readonly property string section: String(field.group || field.pageTitle || "")
-            readonly property var previous: index > 0 ? view.form.fields[index - 1] : ({})
+            readonly property var previous: index > 0 ? view.fields[index - 1] : ({})
             Layout.fillWidth: true
             spacing: 4
             Label {
@@ -39,6 +42,7 @@ ColumnLayout {
             }
             Loader {
                 Layout.fillWidth: true
+                enabled: row.values ? view.form.enabled(row.field.key) : false
                 sourceComponent: row.field.type === "boolean" ? toggle
                     : row.field.type === "integer" ? numeric
                     : row.field.type === "choice" ? choice : textField
@@ -46,6 +50,7 @@ ColumnLayout {
             Component {
                 id: toggle
                 Switch {
+                    objectName: String(row.field.objectName || row.field.key)
                     text: row.field.title
                     checked: !!row.currentValue
                     onToggled: if (!view.form.setValue(row.field.key, checked))
@@ -55,6 +60,7 @@ ColumnLayout {
             Component {
                 id: numeric
                 SpinBox {
+                    objectName: String(row.field.objectName || row.field.key)
                     from: Number(row.field.minimum)
                     to: row.values ? view.form.maximum(row.field.key) : from
                     stepSize: Math.max(1, Number(row.field.step || 1))
@@ -86,10 +92,34 @@ ColumnLayout {
             }
             Component {
                 id: textField
-                TextField {
-                    text: String(row.currentValue || "")
-                    onTextEdited: if (!view.form.setValue(row.field.key, text))
-                        text = Qt.binding(function() { return String(row.currentValue || "") })
+                RowLayout {
+                    TextField {
+                        Layout.fillWidth: true
+                        objectName: String(row.field.objectName || row.field.key)
+                        text: String(row.currentValue || "")
+                        onTextEdited: if (!view.form.setValue(row.field.key, text))
+                            text = Qt.binding(function() { return String(row.currentValue || "") })
+                    }
+                    Button {
+                        visible: row.field.browse === "file" || row.field.browse === "directory"
+                        text: qsTr("Browse…")
+                        onClicked: {
+                            if (row.field.browse === "directory")
+                                folderDialog.open()
+                            else
+                                fileDialog.open()
+                        }
+                    }
+                    FileDialog {
+                        id: fileDialog
+                        title: row.field.title
+                        onAccepted: view.form.setValue(row.field.key, selectedFile)
+                    }
+                    FolderDialog {
+                        id: folderDialog
+                        title: row.field.title
+                        onAccepted: view.form.setValue(row.field.key, selectedFolder)
+                    }
                 }
             }
             Label {

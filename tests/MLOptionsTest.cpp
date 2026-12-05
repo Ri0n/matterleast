@@ -1,7 +1,9 @@
 #include <QtTest>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QUuid>
+#include <QUrl>
 
 #include "options/MLOptions.h"
 #include "settings-form/SettingsForm.h"
@@ -104,13 +106,24 @@ private slots:
                         {"minimum", 64}, {"maximum", 1024}},
             QVariantMap{{"key", "target"}, {"type", "integer"}, {"default", 128},
                         {"minimum", 32}, {"maximum", 1024}, {"maximumKey", "hard"}},
-            QVariantMap{{"key", "enabled"}, {"type", "boolean"}, {"default", false}}
+            QVariantMap{{"key", "enabled"}, {"type", "boolean"}, {"default", false},
+                        {"page", "options"}, {"pageTitle", "Options"}},
+            QVariantMap{{"key", "path"}, {"type", "string"}, {"default", QStringLiteral("old")},
+                        {"enabledKey", "enabled"}, {"browse", "file"}, {"page", "options"}}
         };
         QVariantMap committed;
         Form form(fields, {}, [&](const QVariantMap& changes) {
             committed = changes;
             return true;
         });
+        QCOMPARE(form.pages().size(), 2);
+        QVERIFY(!form.enabled("path"));
+        QVERIFY(!form.setValue("path", QStringLiteral("new")));
+        QVERIFY(form.setValue("enabled", true));
+        QVERIFY(form.enabled("path"));
+        const auto localFile = QUrl::fromLocalFile(QDir::temp().filePath(QStringLiteral("example")));
+        QVERIFY(form.setValue("path", localFile));
+        QCOMPARE(form.values().value("path").toString(), localFile.toLocalFile());
         QVERIFY(form.setValue("hard", 80));
         QCOMPARE(form.values().value("target").toInt(), 80);
         QCOMPARE(form.maximum("target"), 80);
