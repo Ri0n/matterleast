@@ -10,6 +10,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -88,14 +89,20 @@ public class MatterLeastActivity extends QtActivity {
         if (!(context instanceof Activity))
             return;
         Activity activity = (Activity) context;
+        SharedPreferences permissionState = activity.getSharedPreferences("notification_ui", MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33
                 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                   != PackageManager.PERMISSION_GRANTED) {
+                   != PackageManager.PERMISSION_GRANTED
+                && (!permissionState.getBoolean("requested", false)
+                    || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            permissionState.edit().putBoolean("requested", true).apply();
             activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 410);
-        } else {
-            activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
+            return;
         }
+        // If the OS no longer offers a prompt, the same control still
+        // allows the user to enable delivery in system settings.
+        activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
     }
 
     @Override

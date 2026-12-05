@@ -189,7 +189,12 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     if (previousNotice.isEmpty() || previousNotice == currentNotice
         || controller.notification().value("actionable").toBool()) return 1;
     controller.dismissNotification(previousNotice);
-    if (controller.notification().value("token").toString() != currentNotice) return 1;
+    controller.activateNotification(previousNotice);
+    // An invalid or stale native target must not change the active view.
+    const auto originalView = runtime.accounts().activeViewId();
+    controller.openNotificationTarget({});
+    if (runtime.accounts().activeViewId() != originalView
+        || controller.notification().value("token").toString() != currentNotice) return 1;
     controller.setApplicationActive(false);
     if (!controller.notification().isEmpty()) return 1;
     controller.receiveNotification(QStringLiteral("Inactive"), QStringLiteral("Message"), {});

@@ -21,7 +21,7 @@ Mattermost::AndroidNotifications* receiver = nullptr;
 
 // Android's UI thread only enqueues a token; all session validation and
 // navigation run in the Qt thread. Destruction disconnects the native entry.
-void notificationOpened(JNIEnv* env, jclass, jstring value)
+void notificationOpened(JNIEnv*, jclass, jstring value)
 {
     const auto token = QJniObject(value).toString();
     QMutexLocker lock(&callbackMutex);
