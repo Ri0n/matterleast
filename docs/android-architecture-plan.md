@@ -369,3 +369,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6: Android download destination implemented via SAF persisted document-tree permission, with common ask-location option and explicit Save as fallback. Platform grant separate from portable filesystem path; no storage permission, no provider URI in account cache. Device/CI verification pending.
 
 - Calls port audit: Widgets coupling is in CallsPlugin presentation calls, not the shared authenticated host or GLib media engine. The existing Linux-only CMake target cannot simply be enabled on Android. Added ordered capability extraction, Android SDK/package verification and Quick UI/device gates to docs/calls-architecture.md; implementation remains open.
+
+- Calls Android decision: prefer system WebView WebRTC over bundling GStreamer. Temporary local two-peer diagnostic in separate stacked PR, no production Calls wiring, no new media library. Verify actual phone before SFU/desktop interoperability and shared provider extraction. See docs/calls-architecture.md.

@@ -12,6 +12,7 @@ ApplicationWindow {
     required property var fontCodec
     property var nativeNotifications: null
     property var nativeDownloads: null
+    property var rtcProbe: null
     Binding {
         target: MobileTheme
         property: "chatFont"
@@ -410,6 +411,11 @@ ApplicationWindow {
                         text: qsTr("Settings")
                         icon.source: "qrc:/sidebar-icons/menu-settings.svg"
                         onTriggered: applicationSettingsPopup.open()
+                    }
+                    ChannelActionItem {
+                        visible: !!window.rtcProbe
+                        text: qsTr("WebRTC diagnostic")
+                        onTriggered: if (window.rtcProbe) window.rtcProbe.open()
                     }
                     ChannelActionItem {
                         text: qsTr("My profile")

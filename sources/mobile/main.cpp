@@ -28,6 +28,7 @@
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
 #include "AndroidDownloadFolder.h"
+#include "AndroidRtcProbe.h"
 #endif
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
@@ -270,6 +271,9 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller);
     Mattermost::AndroidDownloadFolder nativeDownloads;
+#ifdef MATTERLEAST_ANDROID_RTC_PROBE
+    Mattermost::AndroidRtcProbe rtcProbe;
+#endif
 #endif
     Mattermost::AccountNotifications notifications(runtime.plugins(),
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
@@ -321,6 +325,10 @@ int main(int argc, char** argv)
                              QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
     initialProperties.insert(QStringLiteral("nativeDownloads"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeDownloads)));
+#ifdef MATTERLEAST_ANDROID_RTC_PROBE
+    initialProperties.insert(QStringLiteral("rtcProbe"),
+                             QVariant::fromValue(static_cast<QObject*>(&rtcProbe)));
+#endif
 #endif
     engine.setInitialProperties(initialProperties);
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
