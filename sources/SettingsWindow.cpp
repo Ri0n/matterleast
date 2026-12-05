@@ -23,42 +23,21 @@
 #include "update/UpdateTrustPolicy.h"
 #endif
 
-#include <QFormLayout>
 #include <QFrame>
-#include <QFontComboBox>
-#include <QFontDatabase>
-#include <QGroupBox>
-#include <QLabel>
 #include <QScrollArea>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
-#include "Settings.h"
-#include "ui/FontSettingsWidget.h"
-#include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
 namespace Mattermost {
-namespace {
-
-QLabel* makeDescription(QWidget* parent, const QString& text)
-{
-    auto* label = new QLabel(text, parent);
-    label->setWordWrap(true);
-    label->setTextFormat(Qt::PlainText);
-    return label;
-}
-
-} // namespace
-
 SettingsWindow::SettingsWindow(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::SettingsWindow)
 {
     ui->setupUi(this);
-    auto* options = MLOptions::instance();
     ApplicationSettingsFeatures features;
     features.desktop = true;
 #ifdef MATTERLEAST_ENABLE_AI
@@ -79,54 +58,6 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         layout->setSpacing(8);
         if (id == QLatin1String("ai"))
             page->setObjectName(QStringLiteral("aiSettingsTab"));
-        if (id == QLatin1String("appearance")) {
-            auto* appearancePage = page;
-            auto* appearanceLayout = layout;
-            auto* fontsGroup = new QGroupBox(tr("Fonts"), appearancePage);
-            auto* fontsLayout = new QVBoxLayout(fontsGroup);
-            QVector<FontSettingsWidget::Entry> fonts;
-            const auto addFont = [&](const QString& id, const QString& label) {
-                const QString key = QStringLiteral("font.") + id;
-                const QString stored = options->optionObject<QString>(key, QString())->value().toString();
-                originalFonts.insert(key, stored);
-                fonts.push_back({id, label, stored.isEmpty() ? font().toString() : stored});
-            };
-            addFont(QStringLiteral("chat"), tr("Chat"));
-            addFont(QStringLiteral("interface"), tr("Interface"));
-            auto* fontEditor = new FontSettingsWidget(fonts, fontsGroup);
-            fontsLayout->addWidget(fontEditor);
-            connect(fontEditor, &FontSettingsWidget::fontChanged, this,
-                    [options](const QString& id, const QString& serialized) {
-                options->optionObject<QString>(QStringLiteral("font.") + id, QString())
-                    ->setValue(serialized);
-            });
-            appearanceLayout->addWidget(fontsGroup);
-
-            auto* codeFontGroup = new QGroupBox(tr("Code blocks"), appearancePage);
-            auto* codeFontForm = new QFormLayout(codeFontGroup);
-            auto* codeFontOption = options->optionObject<QString>(
-                CODE_FONT_FAMILY, QString());
-            _originalCodeFontFamily = codeFontOption->value().toString();
-            auto* codeFontFamily = new QFontComboBox(codeFontGroup);
-            codeFontFamily->setObjectName(QStringLiteral("codeFontFamily"));
-            codeFontFamily->setFontFilters(QFontComboBox::MonospacedFonts);
-            QFont initialCodeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-            if (!_originalCodeFontFamily.isEmpty()) {
-                initialCodeFont.setFamily(_originalCodeFontFamily);
-            }
-            codeFontFamily->setCurrentFont(initialCodeFont);
-            codeFontForm->addRow(tr("Font:"), codeFontFamily);
-            appearanceLayout->addWidget(codeFontGroup);
-            connect(codeFontFamily, &QFontComboBox::currentFontChanged, this,
-                    [codeFontOption](const QFont& selectedFont) {
-                codeFontOption->setValue(selectedFont.family());
-            });
-
-            appearanceLayout->addWidget(makeDescription(
-                appearancePage,
-                tr("Font changes are previewed immediately. "
-                   "Cancel restores the previous fonts.")));
-        }
         layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
         auto* scroll = new QScrollArea(tabs);
         scroll->setFrameShape(QFrame::NoFrame);
@@ -144,17 +75,8 @@ SettingsWindow::~SettingsWindow()
 
 void SettingsWindow::reject()
 {
-    // Restore the interface first: an empty chat font falls back to it.
-    MLOptions::instance()->optionObject<QString>(INTERFACE_FONT, QString())
-        ->setValue(originalFonts.value(QString::fromLatin1(INTERFACE_FONT)));
-    for (auto it = originalFonts.cbegin(); it != originalFonts.cend(); ++it) {
-        if (it.key() == QLatin1String(INTERFACE_FONT)) continue;
-        MLOptions::instance()->optionObject<QString>(it.key(), QString())
-            ->setValue(it.value());
-    }
-    MLOptions::instance()
-        ->optionObject<QString>(CODE_FONT_FAMILY, QString())
-        ->setValue(_originalCodeFontFamily);
+    if (!applicationSettings_->discard())
+        qWarning("Could not restore previewed settings");
     QDialog::reject();
 }
 

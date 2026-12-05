@@ -21,7 +21,6 @@
 
 #include <QDialog>
 #include <QString>
-#include <QHash>
 
 class QShowEvent;
 namespace SettingsForm { class Form; }
@@ -50,8 +49,6 @@ private:
     Ui::SettingsWindow *ui;
 
     SettingsForm::Form* applicationSettings_ = nullptr;
-    QHash<QString, QString> originalFonts;
-    QString _originalCodeFontFamily;
     bool pluginsPageAdded_ = false;
 };
 

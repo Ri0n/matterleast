@@ -30,6 +30,7 @@ public:
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);
     Q_INVOKABLE void reload();
     Q_INVOKABLE bool apply();
+    Q_INVOKABLE bool discard();
 
 signals:
     void valuesChanged();
@@ -38,6 +39,7 @@ private:
     QVariantMap field(const QString& key) const;
     QVariant normalize(const QVariantMap& descriptor, const QVariant& value) const;
     void constrain(QVariantMap& values) const;
+    QVariantMap changesSince(const QVariantMap& previous, bool previewOnly = false) const;
     QVariantList fields_;
     Read read_;
     Commit commit_;

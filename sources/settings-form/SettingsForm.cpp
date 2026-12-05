@@ -67,7 +67,8 @@ QVariant Form::normalize(const QVariantMap& descriptor, const QVariant& value) c
         const int max = descriptor.value("maximum").toInt();
         if (ok && number >= min && number <= max && number == static_cast<int>(number))
             return static_cast<int>(number);
-    } else if (type == QLatin1String("string")) {
+    } else if (type == QLatin1String("string") || type == QLatin1String("font")
+               || type == QLatin1String("fontFamily")) {
         if (value.userType() == QMetaType::QString)
             return value;
         if (descriptor.contains("browse") && value.userType() == QMetaType::QUrl
@@ -140,23 +141,51 @@ bool Form::setValue(const QString& key, const QVariant& value)
         emit valuesChanged();
         return false;
     }
-    if (!immediate_)
+    if (!immediate_) {
+        const auto preview = changesSince(previous, true);
+        if (!preview.isEmpty() && (!commit_ || !commit_(preview))) {
+            values_ = previous;
+            emit valuesChanged();
+            return false;
+        }
         emit valuesChanged();
+    }
     return true;
+}
+
+QVariantMap Form::changesSince(const QVariantMap& previous, bool previewOnly) const
+{
+    QVariantMap changes;
+    for (auto it = values_.cbegin(); it != values_.cend(); ++it) {
+        if (previewOnly && !field(it.key()).value("preview").toBool())
+            continue;
+        if (!previous.contains(it.key()) || previous.value(it.key()) != it.value())
+            changes.insert(it.key(), it.value());
+    }
+    return changes;
 }
 
 bool Form::apply()
 {
-    QVariantMap changes;
-    for (auto it = values_.cbegin(); it != values_.cend(); ++it) {
-        if (!initial_.contains(it.key()) || initial_.value(it.key()) != it.value())
-            changes.insert(it.key(), it.value());
-    }
+    const auto changes = changesSince(initial_);
     if (!changes.isEmpty() && (!commit_ || !commit_(changes)))
         return false;
     initial_ = values_;
     if (immediate_)
         emit valuesChanged();
+    return true;
+}
+
+bool Form::discard()
+{
+    const auto previous = values_;
+    values_ = initial_;
+    const auto preview = changesSince(previous, true);
+    if (!preview.isEmpty() && (!commit_ || !commit_(preview))) {
+        values_ = previous;
+        return false;
+    }
+    emit valuesChanged();
     return true;
 }
 

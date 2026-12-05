@@ -355,3 +355,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6 device feedback: explicit row action and native touch reorder capture; geometry reset avoids Qt QList sized-fill path after front removals. See B6 checklist.
 
 - B6: replace reorder mode with long-press drag and separate row overflow actions. No additional C++ drag implementation or mode state.
+
+- Settings: desktop fonts migrated to generic Form preview/discard and Widgets renderer; Quick chat typography consumer and validation pending.

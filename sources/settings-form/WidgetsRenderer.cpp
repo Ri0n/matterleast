@@ -4,6 +4,11 @@
 #include "SettingsForm.h"
 
 #include <QCheckBox>
+#include <QFontComboBox>
+#include <QFontDatabase>
+#include <QFontInfo>
+#include <QSlider>
+#include <QtMath>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFileDialog>
@@ -102,14 +107,88 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             });
             sync();
             control = edit;
+        } else if (type == QLatin1String("font") || type == QLatin1String("fontFamily")) {
+            const bool familyOnly = type == QLatin1String("fontFamily");
+            const auto name = descriptor.value("objectName", key).toString();
+            auto* editors = new QWidget(row);
+            auto* fontLayout = new QHBoxLayout(editors);
+            fontLayout->setContentsMargins(0, 0, 0, 0);
+            auto* family = new QFontComboBox(editors);
+            family->setObjectName(familyOnly ? name : name + QStringLiteral("FontFamily"));
+            family->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            family->setMinimumContentsLength(14);
+            if (descriptor.value("monospaced").toBool())
+                family->setFontFilters(QFontComboBox::MonospacedFonts);
+            fontLayout->addWidget(family, 1);
+            const auto readFont = [&form, key, familyOnly, row] {
+                const auto stored = form.values().value(key).toString();
+                QFont result = familyOnly ? QFontDatabase::systemFont(QFontDatabase::FixedFont) : row->font();
+                if (familyOnly) {
+                    if (!stored.isEmpty()) result.setFamily(stored);
+                } else {
+                    QFont parsed;
+                    if (!stored.isEmpty() && parsed.fromString(stored)) result = parsed;
+                }
+                return result;
+            };
+            auto* size = familyOnly ? nullptr : new QSpinBox(editors);
+            auto* slider = familyOnly ? nullptr : new QSlider(Qt::Horizontal, editors);
+            if (size) {
+                size->setObjectName(name + QStringLiteral("FontSize"));
+                size->setRange(8, 30);
+                size->setSuffix(QObject::tr(" pt"));
+                size->setKeyboardTracking(false);
+                slider->setObjectName(name + QStringLiteral("FontSizeSlider"));
+                slider->setPageStep(2);
+                slider->setMaximumWidth(120);
+                size->setAccessibleName(title);
+                slider->setAccessibleName(title);
+                fontLayout->addWidget(size);
+                fontLayout->addWidget(slider);
+            }
+            const auto sync = [family, size, slider, readFont] {
+                const auto font = readFont();
+                const QSignalBlocker familyBlock(family);
+                family->setCurrentFont(font);
+                if (size) {
+                    const QSignalBlocker sizeBlock(size);
+                    const QSignalBlocker sliderBlock(slider);
+                    const auto points = font.pointSizeF() > 0 ? font.pointSizeF() : QFontInfo(font).pointSizeF();
+                    const int rounded = qMax(1, qRound(points > 0 ? points : 10.0));
+                    size->setRange(qMin(size->minimum(), rounded), qMax(size->maximum(), rounded));
+                    slider->setRange(size->minimum(), size->maximum());
+                    size->setValue(rounded);
+                    slider->setValue(rounded);
+                }
+            };
+            QObject::connect(&form, &Form::valuesChanged, editors, sync);
+            QObject::connect(family, &QFontComboBox::currentFontChanged, editors,
+                [&form, key, familyOnly, size, readFont, sync](const QFont& selected) {
+                    auto next = readFont();
+                    next.setFamily(selected.family());
+                    if (size) next.setPointSize(size->value());
+                    if (!form.setValue(key, familyOnly ? selected.family() : next.toString())) sync();
+                });
+            if (size) {
+                QObject::connect(size, qOverload<int>(&QSpinBox::valueChanged), editors,
+                    [&form, key, readFont, sync](int points) {
+                        auto next = readFont();
+                        next.setPointSize(points);
+                        if (!form.setValue(key, next.toString())) sync();
+                    });
+                QObject::connect(slider, &QSlider::valueChanged, size, &QSpinBox::setValue);
+            }
+            sync();
+            control = editors;
         } else if (type == QLatin1String("string")) {
             auto* edit = new QLineEdit(row);
             const auto sync = [&form, key, edit] {
+                const QSignalBlocker blocker(edit);
                 if (edit->text() != form.values().value(key).toString())
                     edit->setText(form.values().value(key).toString());
             };
             QObject::connect(&form, &Form::valuesChanged, edit, sync);
-            QObject::connect(edit, &QLineEdit::textEdited, edit, [&form, key, sync](const QString& value) {
+            QObject::connect(edit, &QLineEdit::textChanged, edit, [&form, key, sync](const QString& value) {
                 if (!form.setValue(key, value)) sync();
             });
             sync();
@@ -138,7 +217,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             delete row;
             continue;
         }
-        if (!control->layout())
+        if (type != QLatin1String("font") && type != QLatin1String("fontFamily")
+            && !(type == QLatin1String("string") && descriptor.contains("browse")))
             control->setObjectName(descriptor.value("objectName", key).toString());
         const auto syncEnabled = [&form, key, row] { row->setEnabled(form.enabled(key)); };
         QObject::connect(&form, &Form::valuesChanged, row, syncEnabled);
