@@ -6,15 +6,20 @@
 #include <QPointer>
 
 #include "calls/CallsSession.h"
+#include "notifications/NotificationTarget.h"
+
+class QSoundEffect;
 
 namespace Mattermost {
 class PluginManager;
+class AccountNotifications;
 
 // Presentation of the single application Calls session. No network or
 // media ownership; participant rows use session IDs, not user IDs.
 class MobileCalls final : public QAbstractListModel
 {
     Q_OBJECT
+    Q_PROPERTY(bool incoming READ incoming NOTIFY changed)
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool pending READ pending NOTIFY changed)
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
@@ -27,6 +32,9 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
+    void bindNotifications(AccountNotifications& notifications);
+    bool incoming() const { return incoming_.isValid(); }
+    Q_INVOKABLE void answerIncoming(bool accept);
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -37,7 +45,7 @@ public:
     bool muted() const { return snapshot_.microphoneMuted; }
     QString accountId() const { return snapshot_.accountId; }
     QString channelId() const { return snapshot_.channelId; }
-    QString title() const { return title_; }
+    QString title() const { return incoming() ? incomingCaller_ : title_; }
     QString status() const;
     QString error() const;
     Q_INVOKABLE void join(const QString& account, const QString& channel, const QString& title);
@@ -52,10 +60,18 @@ signals:
 
 private:
     void refresh();
+    void clearIncoming();
+    void updateRingtone();
     void beginJoin(const QString& account, const QString& channel);
     enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
+    QPointer<AccountNotifications> notifications_;
+    NotificationTarget incoming_;
+    QString incomingCaller_;
+    QSoundEffect* ringtone_ = nullptr;
+    bool ringing_ = false;
+    bool answering_ = false;
     MatterLeast::PluginApi::CallsSnapshot snapshot_;
     QList<MatterLeast::PluginApi::CallsParticipant> rows_;
     QString title_;
