@@ -288,6 +288,9 @@ int main(int argc, char** argv)
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
             return controller.notificationDestinationVisible(session, channel, root);
         });
+#ifdef Q_OS_ANDROID
+    if (mobileCalls) mobileCalls->bindNotifications(notifications);
+#endif
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountConnected, &notifications,
         [&notifications](Mattermost::Account* owner, Mattermost::Backend*) { if (owner) notifications.watch(*owner); });
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::sessionRetirementRequested, &notifications,
@@ -297,6 +300,7 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
+            if (mobileCalls && !target.callId.isEmpty()) return;
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
                 nativeNotifications.deliver(title, body, target);
                 return;
