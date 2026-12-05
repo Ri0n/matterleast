@@ -95,7 +95,8 @@ public class MatterLeastActivity extends QtActivity {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
     }
 
-    public static boolean postNotification(Context context, String token, String title, String body, boolean call) {
+    public static boolean postNotification(Context context, String token, String title, String body, int callTimeoutMs) {
+        boolean call = callTimeoutMs > 0;
         if (context == null)
             return false;
         NotificationManager notifications = manager(context);
@@ -122,7 +123,7 @@ public class MatterLeastActivity extends QtActivity {
         if (call) {
             PendingIntent decline = notificationIntent(context, token, "decline");
             PendingIntent accept = notificationIntent(context, token, "accept");
-            builder.setTimeoutAfter(30000);
+            builder.setTimeoutAfter(callTimeoutMs);
             if (Build.VERSION.SDK_INT >= 31) {
                 Person caller = new Person.Builder().setName(body.isEmpty() ? title : body).build();
                 builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, accept));
