@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QObject>
+#include <QMap>
+#include <QString>
+#include <QList>
+#include "notifications/NotificationTarget.h"
+
+namespace Mattermost {
+
+class MobileController;
+
+// Process-local OS delivery only. Tokens never contain server identifiers,
+// and cannot survive replacement of the originating authenticated session.
+class AndroidNotifications final : public QObject
+{
+    Q_OBJECT
+public:
+    explicit AndroidNotifications(MobileController& controller);
+    ~AndroidNotifications() override;
+    void deliver(const QString& title, const QString& body, const NotificationTarget& target);
+    void clearSession(const QObject& session);
+    Q_INVOKABLE void requestPermission();
+    void opened(const QString& token);
+
+private:
+    void remove(const QString& token);
+    void consumeOpen();
+    MobileController& controller_;
+    QMap<QString, NotificationTarget> targets_;
+    QList<QString> order_;
+    QString pendingOpen_;
+};
+
+} // namespace Mattermost

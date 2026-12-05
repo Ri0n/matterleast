@@ -118,6 +118,7 @@ public:
     bool notificationDestinationVisible(const Backend& session, const QString& channel, const QString& root) const;
     void receiveNotification(const QString& title, const QString& body, const NotificationTarget& target);
     void clearSessionNotification(const QObject& session);
+    void openNotificationTarget(const NotificationTarget& target);
     QVariantMap notification() const { return _notification; }
     Q_INVOKABLE void setNotificationViewVisible(bool visible) { _notificationViewVisible = visible; }
     Q_INVOKABLE void dismissNotification(const QString& token);

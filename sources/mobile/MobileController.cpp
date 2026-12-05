@@ -615,6 +615,13 @@ void MobileController::activateNotification(const QString& token)
         return;
     const auto target = _notificationTarget;
     clearNotification();
+    openNotificationTarget(target);
+}
+
+void MobileController::openNotificationTarget(const NotificationTarget& target)
+{
+    if (!_applicationActive)
+        return;
     auto* session = qobject_cast<Backend*>(target.accountSession.data());
     auto* owner = _manager.accountForBackend(session);
     if (!target.isValid() || !owner || owner->backend() != session || _manager.isRetiring(session))

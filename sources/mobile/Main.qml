@@ -10,6 +10,7 @@ ApplicationWindow {
     required property var controller
     required property var settingsForm
     required property var fontCodec
+    property var nativeNotifications: null
     Binding {
         target: MobileTheme
         property: "chatFont"
@@ -201,6 +202,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         form: window.settingsForm
         fontCodec: window.fontCodec
+        nativeNotifications: window.nativeNotifications
     }
     SidebarCategoryPopup {
         id: categoryPopup
