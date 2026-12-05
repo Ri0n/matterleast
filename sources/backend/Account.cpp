@@ -22,6 +22,18 @@
 namespace Mattermost {
 namespace {
 Q_LOGGING_CATEGORY(accountRestoreLog, "mattermost.account.restore")
+const char* stateName(AccountConnectionState state)
+{
+    switch (state) {
+    case AccountConnectionState::Disconnected: return "Disconnected";
+    case AccountConnectionState::Connecting: return "Connecting";
+    case AccountConnectionState::Connected: return "Connected";
+    case AccountConnectionState::Unavailable: return "Unavailable";
+    case AccountConnectionState::AuthenticationRequired: return "AuthenticationRequired";
+    case AccountConnectionState::SetupRequired: return "SetupRequired";
+    }
+    return "Unknown";
+}
 int retryDelayMs(int failures)
 {
     if (failures == 1) return 1500;
@@ -185,6 +197,9 @@ void Account::setState(AccountConnectionState state)
 {
     if (_state == state)
         return;
+    qCInfo(accountRestoreLog) << "ACCOUNT_STATE" << id()
+        << stateName(_state) << "->" << stateName(state)
+        << "session=" << bool(_session) << "manualPause=" << _manuallyDisconnected;
     _state = state;
     emit stateChanged();
 }
@@ -218,8 +233,10 @@ Account::CredentialError Account::validateCredentials(const BackendLoginData& cr
 
 void Account::cancelLogin()
 {
-    if (loginInProgress())
+    if (loginInProgress()) {
+        qCInfo(accountRestoreLog) << "ACCOUNT_CANCEL_LOGIN" << id();
         cancelPending(AccountConnectionState::AuthenticationRequired);
+    }
 }
 
 void Account::login(BackendLoginData credentials, QString displayName,
@@ -360,6 +377,8 @@ void Account::restoreSavedSession()
 
 void Account::restoreFailed(bool retryable)
 {
+    qCInfo(accountRestoreLog) << "ACCOUNT_RESTORE_FAILED" << id()
+        << "retryable=" << retryable;
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
@@ -453,8 +472,10 @@ void Account::observeBackend(Backend* session)
             emit typingReset();
     });
     connect(session, &Backend::authenticationExpired, this, [this, session] {
-        if (backend() == session)
+        if (backend() == session) {
+            qCInfo(accountRestoreLog) << "ACCOUNT_AUTH_EXPIRED" << id();
             _manager.requestLogout(*session, true);
+        }
     });
     connect(session, &Backend::serverVersionChanged, this, [this, session] {
         if (backend() == session)
@@ -468,6 +489,9 @@ void Account::observeBackend(Backend* session)
 
 void Account::cancelPending(AccountConnectionState nextState)
 {
+    qCInfo(accountRestoreLog) << "ACCOUNT_CANCEL_PENDING" << id()
+        << "target=" << stateName(nextState) << "backend=" << bool(backend())
+        << "pending=" << bool(pendingBackend());
     if (backend())
         return;
     if (pendingBackend())
