@@ -18,6 +18,8 @@ Item {
     property var previews: []
     property var structured: []
     property var poll: ({})
+    property string callAction: ""
+    signal callActionRequested(string action)
     signal pollRequested()
     property bool structuredInteractive: false
     signal structuredActionRequested(string action)
@@ -95,7 +97,7 @@ Item {
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
-                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options ? 260 + 2 * inset : 0,
+                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
@@ -193,6 +195,23 @@ Item {
                     width: content.width
                     reference: modelData
                     onActivated: root.referenceActivated(String(modelData.id))
+                }
+            }
+            RowLayout {
+                width: parent.width
+                visible: root.callAction.length > 0
+                Button {
+                    Layout.fillWidth: true
+                    text: root.callAction === "accept" ? qsTr("Accept")
+                        : root.callAction === "callback" ? qsTr("Call back") : qsTr("Join call")
+                    icon.source: "qrc:/sidebar-icons/call-start.svg"
+                    onClicked: root.callActionRequested(root.callAction)
+                }
+                Button {
+                    visible: root.callAction === "accept"
+                    Layout.fillWidth: true
+                    text: qsTr("Decline")
+                    onClicked: root.callActionRequested("decline")
                 }
             }
             Column {
