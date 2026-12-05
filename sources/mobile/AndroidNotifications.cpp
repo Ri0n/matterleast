@@ -5,6 +5,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QJniObject>
 #include <QJniEnvironment>
@@ -78,9 +79,9 @@ AndroidNotifications::~AndroidNotifications()
 }
 
 void AndroidNotifications::deliver(const QString& title, const QString& body,
-                                   const NotificationTarget& target)
+                                   const NotificationTarget& target, int callTimeoutMs)
 {
-    if (!target.isValid())
+    if (!target.isValid() || (!target.callId.isEmpty() && callTimeoutMs <= 0))
         return;
     // WebSocket replay must not create another notification for the same post.
     for (const auto& existing : std::as_const(targets_)) {
@@ -91,18 +92,19 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
     const bool posted = QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Z",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
         QNativeInterface::QAndroidApplication::context().object(),
         QJniObject::fromString(token).object<jstring>(),
         QJniObject::fromString(title.left(240)).object<jstring>(),
         QJniObject::fromString(text.left(400)).object<jstring>(),
-        jboolean(!target.callId.isEmpty()));
+        jint(callTimeoutMs));
     if (!posted)
         return;
     targets_.insert(token, target);
     order_.append(token);
     if (!target.callId.isEmpty()) {
-        QTimer::singleShot(30000, this, [this, token] {
+        callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + callTimeoutMs);
+        QTimer::singleShot(callTimeoutMs, this, [this, token] {
             if (targets_.contains(token)) remove(token);
         });
     }
@@ -115,6 +117,7 @@ void AndroidNotifications::remove(const QString& token)
 {
     const auto key = token; // May reference order_.front().
     targets_.remove(key);
+    callDeadlines_.remove(key);
     order_.removeAll(key);
     if (pendingOpen_ == key) {
         pendingOpen_.clear();
@@ -143,10 +146,17 @@ void AndroidNotifications::clearCall(const QObject& session, const QString& call
     }
 }
 
+bool AndroidNotifications::expiredCall(const QString& token) const
+{
+    const auto deadline = callDeadlines_.constFind(token);
+    return deadline != callDeadlines_.cend() && deadline.value() <= QDateTime::currentMSecsSinceEpoch();
+}
+
 void AndroidNotifications::opened(const QString& value)
 {
     const auto token = value.section(QLatin1Char(':'), 0, 0);
     const auto action = value.section(QLatin1Char(':'), 1);
+    if (expiredCall(token)) { remove(token); return; }
     const auto target = targets_.value(token);
     if (!target.isValid() || (!action.isEmpty()
         && (target.callId.isEmpty() || (action != QLatin1String("accept")
@@ -169,6 +179,7 @@ void AndroidNotifications::consumeOpen()
     if (QGuiApplication::applicationState() != Qt::ApplicationActive || pendingOpen_.isEmpty())
         return;
     const auto token = pendingOpen_;
+    if (expiredCall(token)) { remove(token); return; }
     const auto target = targets_.value(token);
     const auto action = pendingAction_;
     remove(token);
