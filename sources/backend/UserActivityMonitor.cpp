@@ -26,6 +26,12 @@ void UserActivityMonitor::recordInput()
     _lastInputMs = _clock.elapsed();
 }
 
+void UserActivityMonitor::forgetInput()
+{
+    _lastInputMs = -1;
+    _accountPolicies.clear();
+}
+
 void UserActivityMonitor::setIdleTimeProvider(IdleTimeProvider provider)
 {
     _idleTimeProvider = std::move(provider);

@@ -47,6 +47,47 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
 
 namespace {
 
+// Quick supplies real input to the same presence monitor as Widgets.
+// Merely resuming the process does not establish user activity.
+class MobileActivitySource final : public QObject
+{
+public:
+    explicit MobileActivitySource(Mattermost::UserActivityMonitor& monitor)
+        : monitor_(monitor)
+    {
+        qGuiApp->installEventFilter(this);
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive) monitor_.forgetInput();
+        });
+    }
+    ~MobileActivitySource() override
+    {
+        qGuiApp->removeEventFilter(this);
+    }
+protected:
+    bool eventFilter(QObject*, QEvent* event) override
+    {
+        if (qGuiApp->applicationState() != Qt::ApplicationActive) return false;
+        switch (event->type()) {
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::Wheel:
+        case QEvent::KeyPress:
+        case QEvent::InputMethod:
+            monitor_.recordInput();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+private:
+    Mattermost::UserActivityMonitor& monitor_;
+};
+
 // Handle platform Back before Quick's focused control or shortcut dispatcher
 // can consume it. A native secondary window (file picker, permission dialog)
 // retains its own Back handling.
@@ -261,6 +302,7 @@ int main(int argc, char** argv)
     app.setApplicationVersion(QStringLiteral(PROJECT_VER));
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
+    MobileActivitySource activitySource(runtime.activity());
 #ifdef Q_OS_ANDROID
     auto callsSession = std::make_unique<CallsSession>(androidCallsMediaFactory());
     auto* callsSessionPtr = callsSession.get();
