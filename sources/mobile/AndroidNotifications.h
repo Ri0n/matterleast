@@ -12,7 +12,7 @@ namespace Mattermost {
 
 class MobileController;
 
-// Process-local OS delivery only. Tokens never contain server identifiers,
+// Process-local OS delivery and bounded call actions. Tokens never contain server identifiers,
 // and cannot survive replacement of the originating authenticated session.
 class AndroidNotifications final : public QObject
 {
