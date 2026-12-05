@@ -345,3 +345,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - Scoped controller/list/test audit conclusion recorded in [B6](android/b6-feature-parity.md). Remove unused QML exposure of native openChannel; do not add further abstractions solely for code size. Once #480 CI is green, integrate and proceed to authenticated device acceptance and remaining Android capabilities. Broader A9 and release/performance gates are not complete.
 
 - B6 settings and touch reorder checkpoint: see [B6](android/b6-feature-parity.md). Shared option objects and canonical sidebar move transactions reused; initial touch handle drops and global settings UI implemented. Edge autoscroll, additional frontend-specific settings, authenticated device acceptance and current CI remain open.
+
+- [B6](android/b6-feature-parity.md): shared MIT settings-form component, separate from MLOptions, replaces duplicated application settings UI and plugin-specific renderer. First migration covers shared forwarding/notification/network/cache settings. Remaining specialized and platform-specific controls, device acceptance and CI open.

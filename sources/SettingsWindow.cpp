@@ -38,7 +38,6 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSpinBox>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -47,25 +46,12 @@
 #include "ui/FontSettingsWidget.h"
 #include "backend/emoji/EmojiDefs.h"
 #include "options/MLOptions.h"
-#include "notifications/RootNotificationPolicy.h"
+#include "options/ApplicationSettings.h"
+#include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
 namespace Mattermost {
 namespace {
-
-QSpinBox* makeSpinBox(QWidget* parent,
-                      int minimum,
-                      int maximum,
-                      int value,
-                      const QString& suffix = QString())
-{
-    auto* spin = new QSpinBox(parent);
-    spin->setRange(minimum, maximum);
-    spin->setValue(value);
-    spin->setSuffix(suffix);
-    spin->setAccelerated(true);
-    return spin;
-}
 
 QLabel* makeDescription(QWidget* parent, const QString& text)
 {
@@ -88,6 +74,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     QString defaultDownloadDir (QStandardPaths::writableLocation (QStandardPaths::DownloadLocation));
 
     auto* options = MLOptions::instance();
+    applicationSettings_ = createApplicationSettings(this);
     ui->downloadLocationValue->setText(
         options->optionObject<QString>(DOWNLOAD_LOCATION, defaultDownloadDir)
             ->value().toString());
@@ -144,20 +131,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         tr("When enabled, Enter inserts a new line and Ctrl+Enter sends the message. "
            "Shift+Enter always inserts a new line.")));
 
-    forwardWithPermalink = new QCheckBox(
-        tr("Do message forwarding with permalink"), composerPage);
-    forwardWithPermalink->setObjectName(QStringLiteral("forwardWithPermalink"));
-    forwardWithPermalink->setChecked(
-        options->optionObject<bool>(FORWARD_WITH_PERMALINK,
-                                    FORWARD_WITH_PERMALINK_DEFAULT)
-            ->value().toBool());
-    composerLayout->addWidget(forwardWithPermalink);
-    composerLayout->addWidget(makeDescription(
-        composerPage,
-        tr("Enabled: native Mattermost forwarding with a message preview. "
-           "Disabled: send a standalone copy of the message with its original "
-           "author recorded. Posts with file attachments currently require "
-           "permalink forwarding.")));
+    composerLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("composer"), composerPage));
     composerLayout->addStretch(1);
     tabs->addTab(composerPage, tr("Composer"));
 
@@ -304,38 +278,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     notificationsLayout->setContentsMargins(12, 12, 12, 12);
     notificationsLayout->setSpacing(8);
 
-    auto* channelNotificationsGroup = new QGroupBox(
-        tr("Channel message notifications"), notificationsPage);
-    auto* channelNotificationsLayout = new QVBoxLayout(channelNotificationsGroup);
-    channelNotificationsLayout->setSpacing(8);
-    channelNotificationsLayout->addWidget(new QLabel(
-        tr("Notify about messages in channels:"), channelNotificationsGroup));
-    _channelRootNotificationMode = new QComboBox(channelNotificationsGroup);
-    _channelRootNotificationMode->setObjectName(
-        QStringLiteral("channelRootNotificationMode"));
-    _channelRootNotificationMode->addItem(
-        tr("Only when I'm explicitly mentioned"),
-        static_cast<int>(ChannelRootNotificationMode::MentionsOnly));
-    _channelRootNotificationMode->addItem(
-        tr("When I'm mentioned or for all messages in favorite channels"),
-        static_cast<int>(ChannelRootNotificationMode::MentionsOrFavorites));
-    _channelRootNotificationMode->addItem(
-        tr("For all messages in unmuted channels"),
-        static_cast<int>(ChannelRootNotificationMode::AllUnmuted));
-    const int storedNotificationMode = options->optionObject<int>(
-        CHANNEL_ROOT_NOTIFICATION_MODE, CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT)
-        ->value().toInt();
-    const auto selectedMode = channelRootNotificationModeFromSetting(
-        storedNotificationMode);
-    _channelRootNotificationMode->setCurrentIndex(
-        _channelRootNotificationMode->findData(static_cast<int>(selectedMode)));
-    channelNotificationsLayout->addWidget(_channelRootNotificationMode);
-    channelNotificationsLayout->addWidget(makeDescription(
-        channelNotificationsGroup,
-        tr("Applies to new top-level messages in public and private channels. "
-           "Muted channels remain silent. Direct/group messages and thread "
-           "replies continue to use their existing notification rules.")));
-    notificationsLayout->addWidget(channelNotificationsGroup);
+    notificationsLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("notifications"), notificationsPage));
     notificationsLayout->addStretch(1);
     tabs->addTab(notificationsPage, tr("Notifications"));
 
@@ -343,27 +286,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     auto* connectionLayout = new QVBoxLayout(connectionPage);
     connectionLayout->setContentsMargins(12, 12, 12, 12);
     connectionLayout->setSpacing(8);
-    auto* fallbackGroup = new QGroupBox(tr("HTTP fallback"), connectionPage);
-    auto* fallbackLayout = new QVBoxLayout(fallbackGroup);
-    fallbackLayout->addWidget(makeDescription(fallbackGroup,
-        tr("Polling is used while WebSocket event delivery is unavailable. "
-           "It stops automatically when the WebSocket connection is restored.")));
-    auto* fallbackForm = new QFormLayout;
-    fallbackPostSeconds_ = makeSpinBox(fallbackGroup, 1, 86400,
-        options->value<int>(REALTIME_FALLBACK_POST_SECONDS,
-                            REALTIME_FALLBACK_POST_SECONDS_DEFAULT), tr(" s"));
-    fallbackPostSeconds_->setObjectName(QStringLiteral("fallbackPostSeconds"));
-    fallbackActivitySeconds_ = makeSpinBox(fallbackGroup, 1, 86400,
-        options->value<int>(REALTIME_FALLBACK_ACTIVITY_SECONDS,
-                            REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT), tr(" s"));
-    fallbackActivitySeconds_->setObjectName(QStringLiteral("fallbackActivitySeconds"));
-    fallbackForm->addRow(tr("Open conversations:"), fallbackPostSeconds_);
-    fallbackForm->addRow(tr("Other channel unread counts:"), fallbackActivitySeconds_);
-    fallbackLayout->addLayout(fallbackForm);
-    fallbackLayout->addWidget(makeDescription(fallbackGroup,
-        tr("For other known channels, only activity and membership counters "
-           "are refreshed, without downloading message history.")));
-    connectionLayout->addWidget(fallbackGroup);
+    connectionLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("connection"), connectionPage));
     connectionLayout->addStretch(1);
     tabs->addTab(connectionPage, tr("Connection"));
 
@@ -466,92 +389,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     cacheLayout->setContentsMargins(12, 12, 12, 12);
     cacheLayout->setSpacing(12);
 
-    auto* admissionDescription = makeDescription(
-        cachePage,
-        tr("Post caches are admitted by channel recency, not by message activity. "
-           "A busy channel that you do not open therefore cannot keep itself hot."));
-    cacheLayout->addWidget(admissionDescription);
-
-    auto* attachmentGroup = new QGroupBox(tr("Attachment files"), cachePage);
-    auto* attachmentForm = new QFormLayout(attachmentGroup);
-    attachmentCacheSizeMB = makeSpinBox(
-        attachmentGroup, 16, 102400,
-        options->optionObject<int>(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)->value().toInt(), tr(" MB"));
-    attachmentForm->addRow(tr("Maximum disk cache:"), attachmentCacheSizeMB);
-    cacheLayout->addWidget(attachmentGroup);
-
-    auto* diskGroup = new QGroupBox(tr("Post cache on disk"), cachePage);
-    auto* diskForm = new QFormLayout(diskGroup);
-    diskChannelIdleHours = makeSpinBox(
-        diskGroup, 1, 720,
-        options->optionObject<int>(POST_CACHE_DISK_CHANNEL_IDLE_HOURS, POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT)->value().toInt(),
-        tr(" h"));
-    diskMaxMB = makeSpinBox(
-        diskGroup, 64, 102400,
-        options->optionObject<int>(POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT)->value().toInt(),
-        tr(" MB"));
-    diskMaxPosts = makeSpinBox(
-        diskGroup, 100, 1000000,
-        options->optionObject<int>(POST_CACHE_DISK_MAX_POSTS, POST_CACHE_DISK_MAX_POSTS_DEFAULT)->value().toInt());
-    diskMaxThreadReplies = makeSpinBox(
-        diskGroup, 10, 100000,
-        options->optionObject<int>(POST_CACHE_DISK_MAX_THREAD_REPLIES, POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT)->value().toInt());
-    diskMaintenanceMinutes = makeSpinBox(
-        diskGroup, 1, 1440,
-        options->optionObject<int>(POST_CACHE_DISK_MAINTENANCE_MINUTES, POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT)->value().toInt(),
-        tr(" min"));
-
-    diskForm->addRow(tr("Keep channels opened within:"), diskChannelIdleHours);
-    diskForm->addRow(tr("Maximum compressed payload:"), diskMaxMB);
-    diskForm->addRow(tr("Maximum posts:"), diskMaxPosts);
-    diskForm->addRow(tr("Maximum replies per thread:"), diskMaxThreadReplies);
-    diskForm->addRow(tr("Maintenance interval:"), diskMaintenanceMinutes);
-    cacheLayout->addWidget(diskGroup);
-
-    auto* memoryGroup = new QGroupBox(tr("Post cache in memory"), cachePage);
-    auto* memoryForm = new QFormLayout(memoryGroup);
-    memoryChannelIdleMinutes = makeSpinBox(
-        memoryGroup, 1, 1440,
-        options->optionObject<int>(POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES, POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT)->value().toInt(),
-        tr(" min"));
-    memoryHardMB = makeSpinBox(
-        memoryGroup, 64, 32768,
-        options->optionObject<int>(POST_CACHE_MEMORY_HARD_MB, POST_CACHE_MEMORY_HARD_MB_DEFAULT)->value().toInt(),
-        tr(" MB"));
-    memoryTargetMB = makeSpinBox(
-        memoryGroup, 32, memoryHardMB->value(),
-        options->optionObject<int>(POST_CACHE_MEMORY_TARGET_MB, POST_CACHE_MEMORY_TARGET_MB_DEFAULT)->value().toInt(),
-        tr(" MB"));
-    memoryPostTtlMinutes = makeSpinBox(
-        memoryGroup, 1, 1440,
-        options->optionObject<int>(POST_CACHE_MEMORY_POST_TTL_MINUTES, POST_CACHE_MEMORY_POST_TTL_MINUTES_DEFAULT)->value().toInt(),
-        tr(" min"));
-    memorySweepSeconds = makeSpinBox(
-        memoryGroup, 5, 3600,
-        options->optionObject<int>(POST_CACHE_MEMORY_SWEEP_SECONDS, POST_CACHE_MEMORY_SWEEP_SECONDS_DEFAULT)->value().toInt(),
-        tr(" s"));
-
-    connect(memoryHardMB, qOverload<int>(&QSpinBox::valueChanged), this,
-            [this](int hardLimit) {
-        memoryTargetMB->setMaximum(hardLimit);
-        if (memoryTargetMB->value() > hardLimit) {
-            memoryTargetMB->setValue(hardLimit);
-        }
-    });
-
-    memoryForm->addRow(tr("Keep channels opened within:"), memoryChannelIdleMinutes);
-    memoryForm->addRow(tr("Hard accounted limit:"), memoryHardMB);
-    memoryForm->addRow(tr("Trim target after pressure:"), memoryTargetMB);
-    memoryForm->addRow(tr("Cold post idle TTL:"), memoryPostTtlMinutes);
-    memoryForm->addRow(tr("Sweep interval:"), memorySweepSeconds);
-    cacheLayout->addWidget(memoryGroup);
-
-    cacheLayout->addWidget(makeDescription(
-        cachePage,
-        tr("SQLite page size, WAL mode and bounded vacuum details are implementation "
-           "invariants rather than cache-policy knobs and remain internal.")));
-    cacheLayout->addStretch(1);
-
+    cacheLayout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, QStringLiteral("cache"), cachePage));
     cacheScroll->setWidget(cachePage);
     tabs->addTab(cacheScroll, tr("Cache"));
     ui->verticalLayout->insertWidget(0, tabs, 1);
@@ -623,9 +461,6 @@ void SettingsWindow::applyNewSettings ()
         COMPOSER_SEND_WITH_CTRL_ENTER,
         COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT)
         ->setValue(sendWithCtrlEnter->isChecked());
-    options->optionObject<bool>(FORWARD_WITH_PERMALINK,
-                                FORWARD_WITH_PERMALINK_DEFAULT)
-        ->setValue(forwardWithPermalink->isChecked());
     options->optionObject<bool>(
         UNREAD_MODE_IGNORE_WHILE_FILTERING,
         UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT)
@@ -634,9 +469,6 @@ void SettingsWindow::applyNewSettings ()
         THREAD_SIDEBAR_FOLLOWS_CHANNEL,
         THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)
         ->setValue(threadSidebarFollowsChannel->isChecked());
-    options->optionObject<int>(
-        CHANNEL_ROOT_NOTIFICATION_MODE, CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT)
-        ->setValue(_channelRootNotificationMode->currentData().toInt());
     options->optionObject<bool>(
         THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT)
         ->setValue(threadTimestampFormat_->currentData().toBool());
@@ -646,50 +478,8 @@ void SettingsWindow::applyNewSettings ()
         EMOJI_DEFAULT_SKIN_TONE_DEFAULT)
         ->setValue(emojiDefaultSkinTone_->currentData().toInt());
 
-    options->optionObject<int>(REALTIME_FALLBACK_POST_SECONDS,
-                               REALTIME_FALLBACK_POST_SECONDS_DEFAULT)
-        ->setValue(fallbackPostSeconds_->value());
-    options->optionObject<int>(REALTIME_FALLBACK_ACTIVITY_SECONDS,
-                               REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT)
-        ->setValue(fallbackActivitySeconds_->value());
-
-    options->optionObject<int>(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)
-        ->setValue(attachmentCacheSizeMB->value());
-    options->optionObject<int>(
-        POST_CACHE_DISK_CHANNEL_IDLE_HOURS,
-        POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT)
-        ->setValue(diskChannelIdleHours->value());
-    options->optionObject<int>(POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT)
-        ->setValue(diskMaxMB->value());
-    options->optionObject<int>(
-        POST_CACHE_DISK_MAX_POSTS, POST_CACHE_DISK_MAX_POSTS_DEFAULT)
-        ->setValue(diskMaxPosts->value());
-    options->optionObject<int>(
-        POST_CACHE_DISK_MAX_THREAD_REPLIES,
-        POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT)
-        ->setValue(diskMaxThreadReplies->value());
-    options->optionObject<int>(
-        POST_CACHE_DISK_MAINTENANCE_MINUTES,
-        POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT)
-        ->setValue(diskMaintenanceMinutes->value());
-    options->optionObject<int>(
-        POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES,
-        POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT)
-        ->setValue(memoryChannelIdleMinutes->value());
-    options->optionObject<int>(
-        POST_CACHE_MEMORY_HARD_MB, POST_CACHE_MEMORY_HARD_MB_DEFAULT)
-        ->setValue(memoryHardMB->value());
-    options->optionObject<int>(
-        POST_CACHE_MEMORY_TARGET_MB, POST_CACHE_MEMORY_TARGET_MB_DEFAULT)
-        ->setValue(memoryTargetMB->value());
-    options->optionObject<int>(
-        POST_CACHE_MEMORY_POST_TTL_MINUTES,
-        POST_CACHE_MEMORY_POST_TTL_MINUTES_DEFAULT)
-        ->setValue(memoryPostTtlMinutes->value());
-    options->optionObject<int>(
-        POST_CACHE_MEMORY_SWEEP_SECONDS,
-        POST_CACHE_MEMORY_SWEEP_SECONDS_DEFAULT)
-        ->setValue(memorySweepSeconds->value());
+    if (!applicationSettings_->apply())
+        qWarning("Could not persist application settings");
 }
 
 } /* namespace Mattermost */

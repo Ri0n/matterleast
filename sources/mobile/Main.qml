@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 ApplicationWindow {
     id: window
     required property var controller
+    required property var settingsForm
     width: 400
     height: 800
     visible: true
@@ -192,7 +193,7 @@ ApplicationWindow {
     SettingsPopup {
         id: applicationSettingsPopup
         parent: Overlay.overlay
-        controller: window.controller
+        form: window.settingsForm
     }
     SidebarCategoryPopup {
         id: categoryPopup

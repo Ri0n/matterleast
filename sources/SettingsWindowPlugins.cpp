@@ -1,11 +1,8 @@
 #include "SettingsWindow.h"
 
-#include <QCheckBox>
 #include <QGroupBox>
 #include <QHeaderView>
-#include <QHBoxLayout>
 #include <QLabel>
-#include <QSpinBox>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QTabWidget>
@@ -15,6 +12,8 @@
 
 #include "mainwindow.h"
 #include "plugins/PluginManager.h"
+#include "settings-form/SettingsForm.h"
+#include "settings-form/WidgetsRenderer.h"
 
 namespace Mattermost {
 namespace {
@@ -120,67 +119,27 @@ void SettingsWindow::showEvent(QShowEvent* event)
         const auto settings = manager.pluginSettings(id);
         settingsGroup->setVisible(!settings.isEmpty());
 
-        for (const QVariantHash& descriptor : settings) {
-            const QString key = descriptor.value(QStringLiteral("key")).toString();
-            const QString type = descriptor.value(QStringLiteral("type")).toString();
-            auto* row = new QWidget(settingsGroup);
-            auto* rowLayout = new QVBoxLayout(row);
-            rowLayout->setContentsMargins(0, 0, 0, 0);
-            rowLayout->setSpacing(3);
-
-            const QString title = descriptor.value(QStringLiteral("title")).toString();
-            if (type == QLatin1String("integer")) {
-                auto* controls = new QHBoxLayout;
-                auto* label = new QLabel(title, row);
-                auto* edit = new QSpinBox(row);
-                edit->setObjectName(QStringLiteral("pluginSetting_") + key);
-                edit->setRange(descriptor.value(QStringLiteral("minimum")).toInt(),
-                               descriptor.value(QStringLiteral("maximum")).toInt());
-                edit->setSingleStep(qMax(1,
-                    descriptor.value(QStringLiteral("step"), 1).toInt()));
-                edit->setSuffix(descriptor.value(QStringLiteral("suffix")).toString());
-                const int initial = descriptor.value(QStringLiteral("value")).toInt();
-                edit->setValue(initial);
-                controls->addWidget(label);
-                controls->addStretch(1);
-                controls->addWidget(edit);
-                rowLayout->addLayout(controls);
-                QObject::connect(edit, qOverload<int>(&QSpinBox::valueChanged), row,
-                    [&manager, id, key, edit, previous = initial](int value) mutable {
-                    if (manager.setPluginSetting(id, key, value)) {
-                        previous = value;
-                    } else {
-                        const QSignalBlocker blocker(edit);
-                        edit->setValue(previous);
-                    }
-                });
-            } else if (type == QLatin1String("boolean")) {
-                auto* edit = new QCheckBox(title, row);
-                edit->setObjectName(QStringLiteral("pluginSetting_") + key);
-                const bool initial = descriptor.value(QStringLiteral("value")).toBool();
-                edit->setChecked(initial);
-                rowLayout->addWidget(edit);
-                QObject::connect(edit, &QCheckBox::toggled, row,
-                    [&manager, id, key, edit, previous = initial](bool value) mutable {
-                    if (manager.setPluginSetting(id, key, value)) {
-                        previous = value;
-                    } else {
-                        const QSignalBlocker blocker(edit);
-                        edit->setChecked(previous);
-                    }
-                });
-            }
-
-            const QString description =
-                descriptor.value(QStringLiteral("description")).toString();
-            if (!description.isEmpty()) {
-                auto* explanation = new QLabel(description, row);
-                explanation->setWordWrap(true);
-                explanation->setTextFormat(Qt::PlainText);
-                rowLayout->addWidget(explanation);
-            }
-            settingsLayout->addWidget(row);
+        if (settings.isEmpty())
+            return;
+        QVariantList fields;
+        for (const auto& descriptor : settings) {
+            QVariantMap field;
+            for (auto it = descriptor.cbegin(); it != descriptor.cend(); ++it)
+                field.insert(it.key(), it.value());
+            field.insert("objectName", QStringLiteral("pluginSetting_") + field.value("key").toString());
+            fields.append(field);
         }
+        // Parent the form to its rendered panel so switching plugins destroys
+        // both the controls and callbacks. PluginManager remains authoritative.
+        auto* form = new SettingsForm::Form(fields, {}, [&manager, id](const QVariantMap& changes) {
+            for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+                if (!manager.setPluginSetting(id, it.key(), it.value()))
+                    return false;
+            return true;
+        }, true);
+        auto* panel = SettingsForm::renderWidgets(*form, QString(), settingsGroup);
+        form->setParent(panel);
+        settingsLayout->addWidget(panel);
     };
 
     connect(tree, &QTreeWidget::currentItemChanged, settingsGroup,

@@ -28,7 +28,7 @@ class QComboBox;
 class QShowEvent;
 class QLineEdit;
 class QLabel;
-class QSpinBox;
+namespace SettingsForm { class Form; }
 
 namespace Ui {
 class SettingsWindow;
@@ -54,7 +54,7 @@ private:
     Ui::SettingsWindow *ui;
 
     QCheckBox* sendWithCtrlEnter = nullptr;
-    QCheckBox* forwardWithPermalink = nullptr;
+    SettingsForm::Form* applicationSettings_ = nullptr;
 #ifdef MATTERLEAST_ENABLE_AI
     QCheckBox* _aiEnabled = nullptr;
     QLineEdit* _aiCommand = nullptr;
@@ -62,7 +62,6 @@ private:
 #endif
     QCheckBox* unreadModeIgnoreWhileFiltering = nullptr;
     QCheckBox* threadSidebarFollowsChannel = nullptr;
-    QComboBox* _channelRootNotificationMode = nullptr;
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
     QCheckBox* _updatesAutomatic = nullptr;
     QComboBox* _updatesChannel = nullptr;
@@ -71,19 +70,6 @@ private:
     QComboBox* threadTimestampFormat_ = nullptr;
     QHash<QString, QString> originalFonts;
     QString _originalCodeFontFamily;
-    QSpinBox* fallbackPostSeconds_ = nullptr;
-    QSpinBox* fallbackActivitySeconds_ = nullptr;
-    QSpinBox* attachmentCacheSizeMB = nullptr;
-    QSpinBox* diskChannelIdleHours = nullptr;
-    QSpinBox* diskMaxMB = nullptr;
-    QSpinBox* diskMaxPosts = nullptr;
-    QSpinBox* diskMaxThreadReplies = nullptr;
-    QSpinBox* diskMaintenanceMinutes = nullptr;
-    QSpinBox* memoryChannelIdleMinutes = nullptr;
-    QSpinBox* memoryHardMB = nullptr;
-    QSpinBox* memoryTargetMB = nullptr;
-    QSpinBox* memoryPostTtlMinutes = nullptr;
-    QSpinBox* memorySweepSeconds = nullptr;
     bool pluginsPageAdded_ = false;
 };
 

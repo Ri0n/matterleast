@@ -1124,31 +1124,6 @@ bool MobileController::setMergedDirectSorting(const QString& view, const QString
     return false;
 }
 
-QVariantMap MobileController::applicationSettings() const
-{
-    auto* options = MLOptions::instance();
-    const auto option = [options](const char* key, auto defaultValue) {
-        return QVariant::fromValue(static_cast<QObject*>(options->optionObject(key, defaultValue)));
-    };
-    return {
-        {"forwardPermalink", option(FORWARD_WITH_PERMALINK, FORWARD_WITH_PERMALINK_DEFAULT)},
-        {"notificationMode", option(CHANNEL_ROOT_NOTIFICATION_MODE, CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT)},
-        {"fallbackPosts", option(REALTIME_FALLBACK_POST_SECONDS, REALTIME_FALLBACK_POST_SECONDS_DEFAULT)},
-        {"fallbackActivity", option(REALTIME_FALLBACK_ACTIVITY_SECONDS, REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT)},
-        {"attachmentCache", option(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)},
-        {"diskIdle", option(POST_CACHE_DISK_CHANNEL_IDLE_HOURS, POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT)},
-        {"diskMB", option(POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT)},
-        {"diskPosts", option(POST_CACHE_DISK_MAX_POSTS, POST_CACHE_DISK_MAX_POSTS_DEFAULT)},
-        {"diskReplies", option(POST_CACHE_DISK_MAX_THREAD_REPLIES, POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT)},
-        {"diskMaintenance", option(POST_CACHE_DISK_MAINTENANCE_MINUTES, POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT)},
-        {"memoryIdle", option(POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES, POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT)},
-        {"memoryHard", option(POST_CACHE_MEMORY_HARD_MB, POST_CACHE_MEMORY_HARD_MB_DEFAULT)},
-        {"memoryTarget", option(POST_CACHE_MEMORY_TARGET_MB, POST_CACHE_MEMORY_TARGET_MB_DEFAULT)},
-        {"memoryTTL", option(POST_CACHE_MEMORY_POST_TTL_MINUTES, POST_CACHE_MEMORY_POST_TTL_MINUTES_DEFAULT)},
-        {"memorySweep", option(POST_CACHE_MEMORY_SWEEP_SECONDS, POST_CACHE_MEMORY_SWEEP_SECONDS_DEFAULT)}
-    };
-}
-
 QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) const
 {
     const auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
