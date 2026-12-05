@@ -1360,7 +1360,7 @@ ApplicationWindow {
                     function showContext() {
                         const target = window.controller.sidebarCategoryTarget(tree.index(entry.row, 0))
                         if (target.account)
-                            categoryPopup.showTarget(target)
+                            categoryPopup.showTarget(target, rowAction)
                     }
                     readonly property string symbol: {
                         if (section)

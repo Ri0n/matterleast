@@ -31,7 +31,16 @@ Popup {
     property int serial: 0
     property bool busy: false
     property string error: ""
-    function showTarget(row) {
+    property rect anchorRect: Qt.rect(0, 0, 0, 0)
+    readonly property bool menuMode: mode === ""
+    readonly property bool anchored: menuMode && anchorRect.height > 0
+    function showTarget(row, anchorItem) {
+        if (anchorItem) {
+            const p = anchorItem.mapToItem(parent, 0, 0)
+            anchorRect = Qt.rect(p.x, p.y, anchorItem.width, anchorItem.height)
+        } else {
+            anchorRect = Qt.rect(0, 0, 0, 0)
+        }
         target = row
         mode = ""
         request = ""
@@ -84,23 +93,48 @@ Popup {
     onAboutToShow: bodyScroll.contentY = 0
     onAboutToHide: request = ""
     onClosed: busy = false
-    anchors.centerIn: parent
-    width: Math.min(360, parent.width - 24)
-    height: Math.min(Math.max(0, parent.height - 24),
-        heading.implicitHeight + body.implicitHeight + footer.implicitHeight
-        + 2 * content.spacing + topPadding + bottomPadding)
-    padding: 12
+    width: Math.min(menuMode ? 312 : 360, parent.width - 16)
+    height: Math.min(Math.max(0, parent.height - 16),
+        heading.implicitHeight + body.implicitHeight
+        + (footer.visible ? footer.implicitHeight + content.spacing : 0)
+        + content.spacing + topPadding + bottomPadding)
+    x: anchored ? Math.max(8, Math.min(parent.width - width - 8,
+        anchorRect.x + anchorRect.width - width)) : (parent.width - width) / 2
+    y: anchored ? Math.max(8, Math.min(parent.height - height - 8,
+        anchorRect.y + anchorRect.height + height + 12 <= parent.height
+            ? anchorRect.y + anchorRect.height + 4 : anchorRect.y - height - 4))
+        : (parent.height - height) / 2
+    padding: menuMode ? 6 : 12
     modal: true
+    dim: !menuMode
     focus: true
+    closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnPressOutside
     background: Rectangle {
         radius: 14
         color: MobileTheme.surface
         border.color: MobileTheme.divider
         border.width: 1
     }
+    component ActionRow: ItemDelegate {
+        Layout.fillWidth: true
+        enabled: !popup.busy
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 9
+        bottomPadding: 9
+        font.pixelSize: 15
+        icon.width: 20
+        icon.height: 20
+        icon.color: MobileTheme.secondaryText
+        implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
+        background: Rectangle {
+            radius: 8
+            color: parent.down ? MobileTheme.headerBackground : "transparent"
+        }
+    }
     contentItem: ColumnLayout {
         id: content
-        spacing: 8
+        spacing: popup.menuMode ? 2 : 8
         Label {
             id: heading
             Layout.fillWidth: true
@@ -108,6 +142,12 @@ Popup {
                 : String(popup.target.label || "")
             textFormat: Text.PlainText
             font.bold: true
+            font.pixelSize: popup.menuMode ? 13 : 16
+            color: popup.menuMode ? MobileTheme.secondaryText : MobileTheme.primaryText
+            leftPadding: popup.menuMode ? 12 : 0
+            rightPadding: popup.menuMode ? 12 : 0
+            topPadding: popup.menuMode ? 6 : 0
+            bottomPadding: popup.menuMode ? 4 : 0
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -128,7 +168,7 @@ Popup {
             ColumnLayout {
                 id: body
                 width: bodyScroll.width
-                spacing: 8
+                spacing: popup.menuMode ? 0 : 8
                 BackComboBox {
                     id: teamBox
                     Layout.fillWidth: true
@@ -143,26 +183,29 @@ Popup {
                         popup.refreshCategories()
                     }
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canHide && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Hide from Direct Messages")
+                    icon.source: "qrc:/sidebar-icons/eye.svg"
                     onClicked: popup.mode = "hide"
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canLeaveTeam && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Leave team…")
+                    icon.source: "qrc:/sidebar-icons/menu-logout.svg"
                     onClicked: popup.mode = "leaveTeam"
                 }
-                Button {
+                ActionRow {
                     objectName: "sidebarMoveCategoryAction"
                     Layout.fillWidth: true
                     visible: !!popup.target.channel && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Move to category…")
+                    icon.source: "qrc:/sidebar-icons/menu-folder.svg"
                     onClicked: popup.mode = "move"
                 }
                 Label {
@@ -186,85 +229,84 @@ Popup {
                         onClicked: popup.submit("move", String(modelData.id))
                     }
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.currentCategory.removable && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Return to default category")
+                    icon.source: "qrc:/sidebar-icons/refresh.svg"
                     onClicked: popup.submit("removeCategory", "")
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: popup.mode === "" && (!!popup.currentCategory.previous || !!popup.currentCategory.next)
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Move up")
-                        enabled: !popup.busy && !!popup.currentCategory.previous
-                        onClicked: popup.submit("channelUp", "")
-                    }
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Move down")
-                        enabled: !popup.busy && !!popup.currentCategory.next
-                        onClicked: popup.submit("channelDown", "")
-                    }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.currentCategory.previous
+                    text: qsTr("Move up")
+                    icon.source: Qt.resolvedUrl("icons/up.svg")
+                    onClicked: popup.submit("channelUp", "")
                 }
-                Button {
+                ActionRow {
+                    visible: popup.menuMode && !!popup.currentCategory.next
+                    text: qsTr("Move down")
+                    icon.source: Qt.resolvedUrl("icons/down.svg")
+                    onClicked: popup.submit("channelDown", "")
+                }
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canCreateCategory && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Create category")
+                    icon.source: "qrc:/sidebar-icons/add.svg"
                     onClicked: { nameField.text = ""; popup.mode = "create" }
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.custom && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Rename category")
+                    icon.source: "qrc:/sidebar-icons/edit.svg"
                     onClicked: { nameField.text = String(popup.target.label); popup.mode = "rename" }
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
+                    icon.source: "qrc:/sidebar-icons/bell.svg"
                     visible: !!popup.target.muteAllowed && popup.mode === ""
                     enabled: !popup.busy
                     text: popup.target.muted ? qsTr("Unmute category") : qsTr("Mute category")
                     onClicked: popup.submit("mute", popup.target.muted ? "false" : "true")
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.category && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Mark category read")
+                    icon.source: "qrc:/sidebar-icons/text-check.svg"
                     onClicked: popup.mode = "read"
                 }
-                Button {
+                ActionRow {
                     Layout.fillWidth: true
+                    icon.source: "qrc:/sidebar-icons/format-numbered-list.svg"
                     visible: (!!popup.target.category || !!popup.target.mergedSorting) && popup.mode === ""
                     enabled: !popup.busy
                     text: popup.target.mergedSorting ? qsTr("Sort direct messages") : qsTr("Sort category")
                     onClicked: popup.mode = "sort"
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: !!popup.target.category && popup.mode === ""
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Move up")
-                        enabled: !popup.busy && !!popup.target.canMoveUp
-                        onClicked: popup.submit("up", "")
-                    }
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Move down")
-                        enabled: !popup.busy && !!popup.target.canMoveDown
-                        onClicked: popup.submit("down", "")
-                    }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveUp
+                    text: qsTr("Move up")
+                    icon.source: Qt.resolvedUrl("icons/up.svg")
+                    onClicked: popup.submit("up", "")
                 }
-                Button {
+                ActionRow {
+                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveDown
+                    text: qsTr("Move down")
+                    icon.source: Qt.resolvedUrl("icons/down.svg")
+                    onClicked: popup.submit("down", "")
+                }
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.custom && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Delete category")
+                    icon.source: "qrc:/sidebar-icons/trash.svg"
                     onClicked: popup.mode = "delete"
                 }
                 Repeater {
@@ -319,14 +361,11 @@ Popup {
             objectName: "sidebarCategoryFooter"
             Layout.fillWidth: true
             enabled: !popup.busy
-            text: popup.mode.length ? qsTr("Back") : qsTr("Close")
+            visible: !popup.menuMode
+            text: qsTr("Back")
             onClicked: {
-                if (popup.mode.length) {
-                    popup.mode = ""
-                    popup.error = ""
-                } else {
-                    popup.close()
-                }
+                popup.mode = ""
+                popup.error = ""
             }
         }
     }
