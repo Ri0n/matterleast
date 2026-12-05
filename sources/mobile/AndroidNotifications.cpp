@@ -11,6 +11,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QUuid>
+#include <QTimer>
 #include <jni.h>
 #include <utility>
 
@@ -100,6 +101,11 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
         return;
     targets_.insert(token, target);
     order_.append(token);
+    if (!target.callId.isEmpty()) {
+        QTimer::singleShot(30000, this, [this, token] {
+            if (targets_.contains(token)) remove(token);
+        });
+    }
     // Bound both the process-local navigation capabilities and OS entries.
     while (order_.size() > 32)
         remove(order_.front());
@@ -146,6 +152,12 @@ void AndroidNotifications::opened(const QString& value)
         && (target.callId.isEmpty() || (action != QLatin1String("accept")
                                        && action != QLatin1String("decline")))))
         return;
+    if (action == QLatin1String("decline")) {
+        // Rejecting a call needs neither a visible Activity nor microphone permission.
+        remove(token);
+        emit callActionRequested(target, action);
+        return;
+    }
     pendingOpen_ = token;
     pendingAction_ = action;
     // Do not navigate until Qt has resumed; reject stale/forged tokens.
