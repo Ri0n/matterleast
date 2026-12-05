@@ -353,3 +353,5 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 - B6: viewport-owned touch reorder with edge autoscroll; Quick uses shared thread timestamp setting and formatter. Desktop CI regression fixed in generic combo binding. Android SAF and live font editor follow-up remain open.
 
 - B6 device feedback: explicit row action and native touch reorder capture; geometry reset avoids Qt QList sized-fill path after front removals. See B6 checklist.
+
+- B6: replace reorder mode with long-press drag and separate row overflow actions. No additional C++ drag implementation or mode state.

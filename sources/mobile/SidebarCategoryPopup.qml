@@ -31,7 +31,6 @@ Popup {
     property int serial: 0
     property bool busy: false
     property string error: ""
-    signal reorderRequested()
     function showTarget(row) {
         target = row
         mode = ""
@@ -185,16 +184,6 @@ Popup {
                         }
                         enabled: !popup.busy && !modelData.current
                         onClicked: popup.submit("move", String(modelData.id))
-                    }
-                }
-                Button {
-                    Layout.fillWidth: true
-                    visible: !!popup.target.dragCategory && popup.mode === ""
-                    enabled: !popup.busy
-                    text: qsTr("Reorder sidebar")
-                    onClicked: {
-                        popup.close()
-                        popup.reorderRequested()
                     }
                 }
                 Button {

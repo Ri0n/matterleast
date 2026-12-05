@@ -409,7 +409,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             if (!headerActions || !headerActions->isVisible() || !channelMenu
-                || channelMenu->property("count").toInt() != 8 || !searchAction
+                || channelMenu->property("count").toInt() != 7 || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
                 || !QMetaObject::invokeMethod(filterButton, "clicked")
@@ -477,15 +477,11 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             }
             auto* settingsAction = window->findChild<QObject*>(QStringLiteral("applicationSettingsAction"));
             auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
-            auto* reorderAction = window->findChild<QObject*>(QStringLiteral("sidebarReorderAction"));
-            if (!settingsAction || !settingsPopup || !reorderAction
+            if (!settingsAction || !settingsPopup
                 || !QMetaObject::invokeMethod(settingsAction, "triggered")
                 || !waitFor([&] { return topBackLayer() == settingsPopup; })
-                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })
-                || !QMetaObject::invokeMethod(reorderAction, "triggered")
-                || !window->property("sidebarReorderMode").toBool()
-                || !pressBack() || window->property("sidebarReorderMode").toBool()) {
-                qWarning("Settings/reorder smoke: menu routing or Back handling failed");
+                || !pressBack() || !waitFor([&] { return topBackLayer() != settingsPopup; })) {
+                qWarning("Settings smoke: menu routing or Back handling failed");
                 app.exit(1);
                 return;
             }
