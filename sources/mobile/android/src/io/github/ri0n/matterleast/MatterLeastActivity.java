@@ -178,11 +178,15 @@ public class MatterLeastActivity extends QtActivity {
         String selected = selectedDownloadFolder(context);
         if (!selected.isEmpty())
             choose.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(selected));
-        ((Activity) context).startActivityForResult(choose, DOWNLOAD_FOLDER_REQUEST);
+        try {
+            ((Activity) context).startActivityForResult(choose, DOWNLOAD_FOLDER_REQUEST);
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w("MatterLeast", "No document tree picker available", unavailable);
+        }
     }
 
     @Override
-    protected void onActivityResult(int request, int result, Intent data) {
+    public void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != DOWNLOAD_FOLDER_REQUEST || result != RESULT_OK || data == null
                 || data.getData() == null)
