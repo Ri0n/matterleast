@@ -19,7 +19,7 @@
 #include <utility>
 
 namespace {
-constexpr auto activityClass = "io/github/ri0n/matterleast/MatterLeastActivity";
+constexpr auto activityClass = "io/github/ri0n/matterleast/CallNotifications";
 constexpr auto telecomClass = "io/github/ri0n/matterleast/CallsConnectionService";
 
 void telecomAction(const char* action, const QString& token)
@@ -269,6 +269,15 @@ void AndroidNotifications::consumeOpen()
     if (!target.isValid()) return;
     if (!target.callId.isEmpty()) emit callActionRequested(target, action);
     else controller_.openNotificationTarget(target);
+}
+
+void AndroidNotifications::requestFullScreenPermission()
+{
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        QJniObject::callStaticMethod<void>(activityClass, "requestFullScreenPermission",
+            "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
+        return {};
+    });
 }
 
 void AndroidNotifications::requestPermission()
