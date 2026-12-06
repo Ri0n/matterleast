@@ -228,7 +228,9 @@ private:
         }
         if (pendingHint_.isEmpty()) return;
         const bool accept = pendingHint_.value(QStringLiteral("accept")).toBool();
-        const auto budget = accept ? pendingHint_.value(QStringLiteral("remaining_ms")).toInt() : 60000;
+        const bool verifiedCall = pendingHint_.value(QStringLiteral("call")).toBool()
+            && !pendingHint_.value(QStringLiteral("call_id")).toString().isEmpty();
+        const auto budget = verifiedCall ? pendingHint_.value(QStringLiteral("remaining_ms")).toInt() : 60000;
         if (hintAge_.elapsed() >= budget) {
             pendingHint_ = {};
             return;
@@ -242,14 +244,15 @@ private:
             target.channelId = pendingHint_.value(QStringLiteral("channel")).toString();
             target.postId = pendingHint_.value(QStringLiteral("post")).toString();
             const bool call = pendingHint_.value(QStringLiteral("call")).toBool();
-            if (accept && calls_) {
+            if (verifiedCall && calls_) {
                 const auto invitation = calls_->currentInvitation();
                 if (invitation.accountSession == backend && hintMatches(invitation, *backend)) {
                     const auto token = pendingHint_.value(QStringLiteral("nonce")).toString();
                     pendingHint_ = {};
                     nativeNotifications_.adoptCold(token, invitation);
-                    calls_->notificationAction(invitation, QStringLiteral("accept"));
-                    controller_.openNotificationTarget(target);
+                    if (accept) calls_->notificationAction(invitation, QStringLiteral("accept"));
+                    else calls_->notificationAction(invitation, {});
+                    if (!hintReconciled_) controller_.openNotificationTarget(target);
                     return;
                 }
                 if (!hintReconciled_) {
@@ -257,7 +260,7 @@ private:
                     plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
                     controller_.openNotificationTarget(target);
                 }
-                return; // Wait for the existing invitation path, never start a new call.
+                return; // Retain the nonce for either Open or Accept until the matching invitation.
             }
             pendingHint_ = {};
             if (call) plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
