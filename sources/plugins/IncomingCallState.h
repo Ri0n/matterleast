@@ -9,6 +9,11 @@
 namespace Mattermost {
 inline constexpr qint64 IncomingCallFreshnessMs = 60000;
 
+inline QString dismissIncomingCallPath(const QString& channelId)
+{
+    return QStringLiteral("plugins/com.mattermost.calls/calls/%1/dismiss-notification").arg(channelId);
+}
+
 inline bool recentIncomingCallStart(qint64 startAt)
 {
     const auto now = QDateTime::currentMSecsSinceEpoch();
