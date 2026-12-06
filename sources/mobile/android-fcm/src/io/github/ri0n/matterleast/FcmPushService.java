@@ -43,8 +43,7 @@ public final class FcmPushService extends FirebaseMessagingService {
 
     private static void forgetHint(SharedPreferences p, boolean finishCall) {
         String nonce = p.getString("nonce", "");
-        if (finishCall && CallsConnectionService.isCold(nonce))
-            CallsConnectionService.finish(nonce);
+        if (finishCall && !nonce.isEmpty()) CallsConnectionService.finishCold(nonce);
         p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp")
                 .remove("call").remove("verified_call_id").commit();
     }
@@ -190,6 +189,7 @@ public final class FcmPushService extends FirebaseMessagingService {
     }
 
     public static synchronized void validateRecipient(Context context, String user) {
+        if (!user.equals(desiredUser)) desiredUser = "";
         if (!user.equals(prefs(context).getString("recipient", ""))) bindRecipient(context, "");
     }
 
