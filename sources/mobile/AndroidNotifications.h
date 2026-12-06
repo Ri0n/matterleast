@@ -30,6 +30,7 @@ public:
     void opened(const QString& token);
 
 signals:
+    void pushOpened();
     void callActionRequested(const NotificationTarget& target, const QString& action);
 
 private:
