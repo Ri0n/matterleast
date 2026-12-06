@@ -656,11 +656,12 @@ void MobileController::openNotificationTarget(const NotificationTarget& target)
     _account->navigation().openPost(target.postId);
 }
 
-void MobileController::setStatus(const QString& status, bool busy)
+void MobileController::setStatus(const QString& status, bool busy, const QString& details)
 {
-    if (_status == status && _busy == busy)
+    if (_status == status && _busy == busy && _statusDetails == details)
         return;
     _status = status;
+    _statusDetails = details;
     _busy = busy;
     emit statusChanged();
 }
@@ -700,10 +701,12 @@ void MobileController::login(const QString& address, const QString& user, const 
             return;
         auto& manager = guard->_manager;
         const QString selected = ok ? attempt->id() : duplicate;
+        const auto failure = attempt->lastLoginFailure();
         if (!ok)
             manager.discardUnconfiguredAccount(attempt.data());
         if (selected.isEmpty()) {
-            guard->setStatus(tr("Sign-in failed. Check credentials, connection and server certificate."));
+            guard->setStatus(failure.summary.isEmpty() ? tr("Sign-in failed.") : failure.summary,
+                             false, failure.details);
             return;
         }
         guard->setStatus({});

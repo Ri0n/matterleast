@@ -41,6 +41,7 @@
 #include <QStringList>
 
 #include "backend/types/BackendLoginData.h"
+#include "backend/LoginResponsePolicy.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
 #include "backend/WebSocketConnector.h"
@@ -74,6 +75,7 @@ public:
 
 	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
+    const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -526,6 +528,7 @@ private:
     quint64 _gapRecoveryGeneration = 0;
     quint64 _catalogEventRevision = 0;
     bool _lastLoginFailureTransient = false;
+    LoginFailure _lastLoginFailure;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
     bool _sessionEndingNotified = false;

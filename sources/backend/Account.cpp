@@ -245,7 +245,9 @@ void Account::login(BackendLoginData credentials, QString displayName,
                     std::function<void(bool, QString)> done, TokenPersistence persistence,
                     bool allowServerChange)
 {
+    _lastLoginFailure = {};
     if (validateCredentials(credentials) != CredentialError::None) {
+        _lastLoginFailure = {tr("Invalid server or credentials."), {}};
         if (done) done(false, {});
         return;
     }
@@ -271,6 +273,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
         if (!guard || !pending || guard->pendingBackend() != pending.data())
             return;
         if (token.isEmpty()) {
+            guard->_lastLoginFailure = pending->lastLoginFailure();
             guard->cancelPending(pending->lastLoginFailureTransient()
                 ? AccountConnectionState::Unavailable : AccountConnectionState::AuthenticationRequired);
             if (done) done(false, {});
@@ -289,14 +292,17 @@ void Account::login(BackendLoginData credentials, QString displayName,
             if (!guard || !pending || guard->pendingBackend() != pending.data())
                 return;
             if (!stored) {
+                guard->_lastLoginFailure = {tr("Secure credential storage failed."), {}};
                 guard->cancelPending(AccountConnectionState::Unavailable);
                 if (done) done(false, {});
                 return;
             }
             const bool accepted = guard->finishLogin(loginName, displayName,
                 persistence == TokenPersistence::BestEffort, allowServerChange);
-            if (!accepted)
+            if (!accepted) {
+                guard->_lastLoginFailure = {tr("Account identity could not be confirmed."), {}};
                 guard->cancelPending(AccountConnectionState::AuthenticationRequired);
+            }
             if (done) done(accepted, {});
         };
         if (persistence == TokenPersistence::Required) {

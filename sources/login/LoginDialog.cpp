@@ -186,9 +186,15 @@ void LoginDialog::on_login_pushButton_clicked()
             guard->_credentialsSubmitted = true;
             guard->accept();
         } else {
-            guard->setError(duplicateId.isEmpty()
-                ? tr("Login failed. Check your credentials or network connection.")
-                : tr("These credentials belong to another configured account."));
+            const auto failure = guard->_account->lastLoginFailure();
+            guard->setError(!duplicateId.isEmpty()
+                ? tr("These credentials belong to another configured account.")
+                : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
+            if (duplicateId.isEmpty() && !failure.details.isEmpty()) {
+                const auto tooltip = failure.details.toHtmlEscaped()
+                    .replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+                guard->ui->error_label->setToolTip(QStringLiteral("<qt>%1</qt>").arg(tooltip));
+            }
             guard->ui->loginInProgressLabel->hide();
         }
     }, Account::TokenPersistence::BestEffort, serverChanged);
@@ -202,6 +208,7 @@ void LoginDialog::showLoginProgress()
     ui->login_pushButton->setEnabled(false);
     _tokenMode->setEnabled(false);
     ui->error_label->clear();
+    ui->error_label->setToolTip({});
     ui->loginInProgressLabel->show();
 }
 
@@ -231,6 +238,8 @@ void LoginDialog::setError (const QString& errorStr)
     _tokenMode->setEnabled(true);
     ui->login_pushButton->setText(_editingExisting ? tr("Save") : tr("Sign in"));
 
+    ui->error_label->setToolTip({});
+    ui->error_label->setTextFormat(Qt::PlainText);
     ui->error_label->setText (errorStr);
 }
 

@@ -500,6 +500,7 @@ void Backend::loginAttempt(const BackendLoginData& credentials,
     _sessionEndingNotified = false;
     const bool restartingAfterFailure = _lastLoginFailureTransient;
     _lastLoginFailureTransient = false;
+    _lastLoginFailure = {};
     _authVerificationInFlight = false;
     _authExpiryNotified = false;
     loginData = credentials;
@@ -647,6 +648,10 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
         doc, !loginData.token.isEmpty());
     _lastLoginFailureTransient = validation.retryable;
     if (!validation.accepted) {
+        _lastLoginFailure = describeLoginFailure(reply.error(),
+            reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), doc,
+            reply.property("matterleastSslErrors").toStringList(),
+            {loginData.password, loginData.token});
         qWarning() << "Login identity fetch failed, retryable="
                    << validation.retryable
                    << "networkError=" << reply.error()
@@ -656,6 +661,7 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     }
     QByteArray issuedToken = reply.rawHeader("Token");
     if (_networkSession.token().isEmpty() && issuedToken.isEmpty()) {
+        _lastLoginFailure = {tr("Invalid server response."), tr("No session token returned.")};
         qWarning() << "Login rejected: server returned no session token";
         if (callback) callback(QString());
         return;
@@ -667,6 +673,7 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
             doc.object().value(QStringLiteral("id")).toString()) != _expectedIdentity) {
         _lastLoginFailureTransient = false;
         _networkSession.clearToken();
+        _lastLoginFailure = {tr("Account identity mismatch."), {}};
         qWarning("Login identity does not match the configured account");
         if (callback) callback(QString());
         return;

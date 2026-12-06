@@ -10,6 +10,7 @@
 #include <QTimer>
 
 #include "backend/emoji/EmojiRegistry.h"
+#include "backend/LoginResponsePolicy.h"
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
@@ -59,6 +60,7 @@ public:
                                          QObject& owner);
     void retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
+    const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
     static CredentialError validateCredentials(const BackendLoginData& credentials);
@@ -131,6 +133,7 @@ private:
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
+    LoginFailure _lastLoginFailure;
     // Only the optional graphics library constructs this service. Keep its
     // destruction ahead of Storage without exposing GUI methods in core.
     mutable std::unique_ptr<QObject> _avatars;

@@ -99,6 +99,20 @@ private slots:
         QVERIFY(!rejected.retryable);
         QVERIFY(validateLoginResponse(QNetworkReply::InternalServerError, 500, empty).retryable);
         QVERIFY(validateLoginResponse(QNetworkReply::NoError, 200, valid).accepted);
+        const QJsonDocument badRequest(QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("api.user.login.invalid")},
+            {QStringLiteral("message"), QStringLiteral("Rejected secret-value")}
+        });
+        const auto failure = describeLoginFailure(QNetworkReply::ProtocolInvalidOperationError,
+            400, badRequest, {}, {QStringLiteral("secret-value")});
+        QCOMPARE(failure.summary, QStringLiteral("Server rejected the request."));
+        QVERIFY(failure.details.contains(QStringLiteral("HTTP 400")));
+        QVERIFY(failure.details.contains(QStringLiteral("api.user.login.invalid")));
+        QVERIFY(!failure.details.contains(QStringLiteral("secret-value")));
+        const auto tls = describeLoginFailure(QNetworkReply::SslHandshakeFailedError,
+            0, empty, {QStringLiteral("Certificate verification failed")});
+        QCOMPARE(tls.summary, QStringLiteral("TLS certificate verification failed."));
+        QVERIFY(tls.details.contains(QStringLiteral("Certificate verification failed")));
     }
 
     void corporateVpnGatewaysCannotInvalidateSavedTokens()

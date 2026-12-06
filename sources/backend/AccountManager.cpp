@@ -681,8 +681,11 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
             return;
         }
         _failedNewServers.insert(requestId);
-        _treeModel.setPendingServer(requestId, serverName,
-                                    tr("Sign-in failed — add server to retry"));
+        const auto failure = guard->lastLoginFailure();
+        QString status = failure.summary.isEmpty() ? tr("Sign-in failed") : failure.summary;
+        if (!failure.details.isEmpty())
+            status += QLatin1Char('\n') + failure.details;
+        _treeModel.setPendingServer(requestId, serverName, status);
         discardUnconfiguredAccount(guard.data());
     });
 }

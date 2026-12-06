@@ -1104,6 +1104,22 @@ ApplicationWindow {
                     text: window.controller.status
                     textFormat: Text.PlainText
                 }
+                Button {
+                    id: loginDetails
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: window.controller.statusDetails.length > 0
+                    checkable: true
+                    text: checked ? qsTr("Hide details") : qsTr("Details")
+                    onVisibleChanged: if (!visible) checked = false
+                }
+                Label {
+                    width: serverField.width
+                    visible: loginDetails.visible && loginDetails.checked
+                    text: window.controller.statusDetails
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    color: MobileTheme.secondaryText
+                }
             }
         }
     }

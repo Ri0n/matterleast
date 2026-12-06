@@ -90,6 +90,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString statusDetails READ statusDetails NOTIFY statusChanged)
     Q_PROPERTY(QString conversationNotice READ conversationNotice NOTIFY conversationNoticeChanged)
     Q_PROPERTY(quint64 postActionRevision READ postActionRevision NOTIFY postActionsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
@@ -178,6 +179,7 @@ public:
     QString server() const;
     QString loginName() const;
     QString status() const { return _status; }
+    QString statusDetails() const { return _statusDetails; }
     QString conversationNotice() const { return _conversationNotice; }
     quint64 postActionRevision() const { return _postActionRevision; }
     Q_INVOKABLE bool postActionPending(const QString& key, quint64 revision) const;
@@ -313,7 +315,7 @@ signals:
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
 private:
-    void setStatus(const QString& status, bool busy = false);
+    void setStatus(const QString& status, bool busy = false, const QString& details = {});
     void clearNotification();
     void bindAccount(Account* account);
     void selectAccount(const QString& id);
@@ -432,6 +434,7 @@ private:
     bool _forwardSubmitting = false;
     bool _creatingPersonal = false;
     QString _status;
+    QString _statusDetails;
     bool _busy = false;
     bool _channelsScheduled = false;
     bool _applicationActive = false;
