@@ -42,6 +42,7 @@ public:
     bool empty() const { return _layout.accounts.isEmpty(); }
     bool invalidCatalog() const { return _invalidCatalog; }
     const WorkspaceLayout& layout() const { return _layout; }
+    QStringList activeProfileAccountIds() const { return _layout.activeProfileAccountIds(); }
     AccountListModel& listModel() { return _listModel; }
     const AccountListModel& listModel() const { return _listModel; }
     QAbstractItemModel* workspaceTreeModel() { return &_treeModel; }
