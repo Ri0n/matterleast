@@ -7,6 +7,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.Person;
 import android.content.Context;
 import android.content.BroadcastReceiver;
 import android.content.Intent;
@@ -26,6 +27,7 @@ import org.json.JSONObject;
 public final class FcmPushService extends FirebaseMessagingService {
     private static final String CHANNEL = "push_activity";
     private static final String OPEN = "io.github.ri0n.matterleast.OPEN_PUSH";
+    private static final String DECLINE = "io.github.ri0n.matterleast.DECLINE_PUSH_CALL";
     private static final int ID = 7122;
     private static final long MAX_AGE = 24L * 60 * 60 * 1000;
     private static final LinkedHashMap<String, Boolean> realtime = new LinkedHashMap<>();
@@ -37,6 +39,14 @@ public final class FcmPushService extends FirebaseMessagingService {
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("push_hint", Context.MODE_PRIVATE);
+    }
+
+    private static void forgetHint(Context context, SharedPreferences p, boolean finishCall) {
+        String nonce = p.getString("nonce", "");
+        if (finishCall && CallsConnectionService.isCold(nonce))
+            CallsConnectionService.finish(nonce);
+        p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp")
+                .remove("call").remove("verified_call_id").commit();
     }
 
     private static boolean validId(String id) {
@@ -160,9 +170,9 @@ public final class FcmPushService extends FirebaseMessagingService {
                 || !user.equals(desiredUser) || !allowed(context))) return;
         if (user.equals(p.getString("recipient", ""))) return;
         // Never erase token ownership when disabling local notifications.
+        forgetHint(context, p, true);
         p.edit().putString("recipient", user)
-                .putLong("bound_at", System.currentTimeMillis())
-                .remove("nonce").remove("post").remove("channel").remove("timestamp").remove("call").commit();
+                .putLong("bound_at", System.currentTimeMillis()).commit();
         realtime.clear();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(ID);
@@ -179,13 +189,22 @@ public final class FcmPushService extends FirebaseMessagingService {
         while (realtime.size() > 64) realtime.remove(realtime.keySet().iterator().next());
         boolean matches = post.equals(p.getString("post", ""));
         if (call && matches) {
-            p.edit().remove("nonce").remove("post").remove("channel")
-                    .remove("timestamp").remove("call").commit();
+            // Keep a verified cold nonce until it can be claimed by Qt or
+            // consumed by an Activity intent. The generic notification goes.
+            if (!validId(p.getString("verified_call_id", ""))) forgetHint(context, p, true);
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager != null) manager.cancel(ID);
         }
         // Real authenticated call UI takes precedence over the generic hint.
         return !call && matches;
+    }
+
+    public static synchronized String matchingColdToken(Context context, String user, String post, String callId) {
+        SharedPreferences p = prefs(context);
+        if (!user.equals(p.getString("recipient", "")) || !post.equals(p.getString("post", ""))
+                || !callId.equals(p.getString("verified_call_id", ""))) return "";
+        String nonce = p.getString("nonce", "");
+        return CallsConnectionService.isCold(nonce) ? nonce : "";
     }
 
     public static synchronized String takeOpenedHint(Context context) {
@@ -194,19 +213,26 @@ public final class FcmPushService extends FirebaseMessagingService {
         Intent intent = activity.getIntent();
         if (intent == null || !OPEN.equals(intent.getAction()) || intent.getData() == null) return "";
         SharedPreferences p = prefs(context);
-        String nonce = intent.getData().getSchemeSpecificPart();
-        if (nonce == null || !nonce.equals(p.getString("nonce", ""))) return "";
+        String actionToken = intent.getData().getSchemeSpecificPart();
+        if (actionToken == null) return "";
+        boolean accept = actionToken.endsWith(":accept");
+        String nonce = accept ? actionToken.substring(0, actionToken.length() - 7) : actionToken;
+        if (!nonce.equals(p.getString("nonce", ""))) return "";
         String user = p.getString("recipient", "");
         String post = p.getString("post", "");
         String channel = p.getString("channel", "");
         long timestamp = p.getLong("timestamp", 0);
         boolean call = p.getBoolean("call", false);
-        p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+        String verified = p.getString("verified_call_id", "");
+        forgetHint(context, p, false);
         long age = System.currentTimeMillis() - timestamp;
         if (!validId(user) || !validId(post) || !validId(channel) || age < 0 || age > MAX_AGE) return "";
         try {
             return new JSONObject().put("user", user).put("post", post)
-                    .put("channel", channel).put("call", call && age <= 30000).toString();
+                    .put("channel", channel).put("call", call && age <= 30000)
+                    .put("nonce", nonce).put("call_id", verified)
+                    .put("accept", accept && validId(verified) && age < 30000)
+                    .put("remaining_ms", Math.max(0, 30000 - age)).toString();
         } catch (org.json.JSONException invalid) {
             return "";
         }
@@ -227,7 +253,7 @@ public final class FcmPushService extends FirebaseMessagingService {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if ("clear".equals(type)) {
                 if (validId(channel) && channel.equals(p.getString("channel", ""))) {
-                    p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+                    forgetHint(this, p, true);
                     manager.cancel(ID);
                 }
                 return;
@@ -247,11 +273,14 @@ public final class FcmPushService extends FirebaseMessagingService {
                 } catch (UnsatisfiedLinkError notReady) {}
             }
             if (foreground) return;
+            // One coalesced hint must not evict a still-ringing cold call.
+            if (CallsConnectionService.remainingInvitation(p.getString("nonce", "")) > 0) return;
+            forgetHint(this, p, true);
             String nonce = UUID.randomUUID().toString();
             if (!p.edit().putString("nonce", nonce).putString("post", post)
                     .putString("channel", channel).putBoolean("call", call).putLong("timestamp", now).commit()) return;
             if (!postHint(this, nonce, call, false, 0)) {
-                p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+                forgetHint(this, p, true);
                 return;
             }
             if (call && !nativeAvailable && message.getPriority() == RemoteMessage.PRIORITY_HIGH)
@@ -259,8 +288,7 @@ public final class FcmPushService extends FirebaseMessagingService {
         }
     }
 
-    // A verified notification replaces the same generic push. Do not grant
-    // microphone, Telecom or accept authority from the verifier result.
+    // Generic hints also serve as fallback when Telecom is unavailable.
     private static boolean postHint(Context context, String nonce, boolean call,
                                     boolean verified, long remaining) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -270,12 +298,7 @@ public final class FcmPushService extends FirebaseMessagingService {
                 verified ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager.createNotificationChannel(channel);
-        Intent open = new Intent().setClassName(context, "io.github.ri0n.matterleast.MatterLeastActivity")
-                .setAction(OPEN).setData(Uri.parse("matterleast-push:" + nonce))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent tap = PendingIntent.getActivity(context, ID, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        PendingIntent tap = actionIntent(context, nonce, "");
         Notification.Builder builder = new Notification.Builder(context, channelId)
                 .setSmallIcon(verified ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
                 .setContentTitle("MatterLeast")
@@ -284,7 +307,18 @@ public final class FcmPushService extends FirebaseMessagingService {
                 .setContentIntent(tap).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setCategory(verified ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE);
-        if (verified) builder.setTimeoutAfter(remaining);
+        if (verified) {
+            PendingIntent accept = actionIntent(context, nonce, "accept");
+            PendingIntent decline = actionIntent(context, nonce, "decline");
+            builder.setTimeoutAfter(remaining);
+            if (Build.VERSION.SDK_INT >= 31)
+                builder.setStyle(Notification.CallStyle.forIncomingCall(
+                        new Person.Builder().setName("MatterLeast").build(), decline, accept));
+            else {
+                builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
+                builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
+            }
+        }
         try {
             if (verified) manager.cancel(ID);
             manager.notify(ID, builder.build());
@@ -294,8 +328,40 @@ public final class FcmPushService extends FirebaseMessagingService {
         }
     }
 
+    private static PendingIntent actionIntent(Context context, String nonce, String action) {
+        if ("decline".equals(action)) {
+            Intent reject = new Intent(context, VerifiedCallReceiver.class).setAction(DECLINE)
+                    .setData(Uri.parse("matterleast-push:" + nonce));
+            return PendingIntent.getBroadcast(context, ID, reject,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        }
+        Intent open = new Intent().setClassName(context, "io.github.ri0n.matterleast.MatterLeastActivity")
+                .setAction(OPEN).setData(Uri.parse("matterleast-push:" + nonce
+                        + ("accept".equals(action) ? ":accept" : "")))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(context, ID, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+    }
+
+    private static synchronized void declineCold(Context context, String nonce) {
+        SharedPreferences p = prefs(context);
+        if (nonce == null || !nonce.equals(p.getString("nonce", ""))
+                || !validId(p.getString("verified_call_id", ""))) return;
+        String post = p.getString("post", "");
+        realtime.put(post, true);
+        while (realtime.size() > 64) realtime.remove(realtime.keySet().iterator().next());
+        forgetHint(context, p, true);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(ID);
+    }
+
     public static final class VerifiedCallReceiver extends BroadcastReceiver {
         @Override public void onReceive(Context context, Intent result) {
+            if (DECLINE.equals(result.getAction())) {
+                declineCold(context, result.getData() == null ? null : result.getData().getSchemeSpecificPart());
+                return;
+            }
             synchronized (FcmPushService.class) {
                 SharedPreferences p = prefs(context);
                 String nonce = result.getStringExtra("nonce");
@@ -303,13 +369,31 @@ public final class FcmPushService extends FirebaseMessagingService {
                 if (nonce == null || !nonce.equals(p.getString("nonce", ""))
                         || !p.getBoolean("call", false) || !validId(user) || !allowed(context)) return;
                 long age = System.currentTimeMillis() - p.getLong("timestamp", 0);
-                if (age < 0 || age >= 30000 || !result.getBooleanExtra("verified", false)) return;
+                String callId = result.getStringExtra("call_id");
+                if (age < 0 || age >= 30000 || !validId(callId)) return;
                 // If Qt started during verification, route to its live
                 // authenticated invitation owner instead of a second alert.
                 try {
                     if (nativeCallHint(user, p.getString("channel", ""), p.getString("post", ""))) return;
                 } catch (UnsatisfiedLinkError notReady) {}
-                if (!foreground) postHint(context, nonce, true, true, 30000 - age);
+                if (foreground || !p.edit().putString("verified_call_id", callId).commit()) return;
+                Context app = context.getApplicationContext();
+                CallNotifications.ensureChannels(app);
+                int admission = CallsConnectionService.reportIncoming(app, nonce, "Incoming audio call",
+                        "MatterLeast", (int) (30000 - age), new CallsConnectionService.ColdActions() {
+                    @Override public PendingIntent intent(String action) {
+                        return actionIntent(app, nonce, action);
+                    }
+                    @Override public void rejected() {
+                        declineCold(app, nonce);
+                    }
+                });
+                if (admission == 0) postHint(app, nonce, true, true, 30000 - age);
+                else {
+                    NotificationManager manager = app.getSystemService(NotificationManager.class);
+                    if (manager != null) manager.cancel(ID);
+                    if (admission == 2) forgetHint(app, p, false);
+                }
             }
         }
     }
