@@ -462,10 +462,12 @@ PostWidget::PostWidget(Account& account,
             if (presentationActive() && session() && PluginManager::instance()
                 && !this->post.isDeleted && !this->post.hidden)
                 PluginManager::instance()->activateCallCard(_account->id(), this->post.channel_id, this->post.id,
-                    callPrimary_->property("callAction").toString(), presentationConnections_);
+                    callPrimary_->property("callAction").toString(), presentationConnections_,
+                    [this] { return presentationActive() && session() && !post.isDeleted && !post.hidden; });
         });
         connect(callDecline_, &QPushButton::clicked, this, [this] {
-            if (presentationActive() && session() && PluginManager::instance())
+            if (presentationActive() && session() && PluginManager::instance()
+                && !this->post.isDeleted && !this->post.hidden)
                 PluginManager::instance()->activateCallCard(_account->id(), this->post.channel_id, this->post.id,
                     QStringLiteral("decline"), presentationConnections_);
         });
