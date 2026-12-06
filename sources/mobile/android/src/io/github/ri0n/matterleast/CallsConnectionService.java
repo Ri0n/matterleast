@@ -28,7 +28,7 @@ public final class CallsConnectionService extends ConnectionService {
         final String token, title, caller;
         final long deadline;
         CallConnection connection;
-        boolean active;
+        boolean joining, active;
 
         Entry(Context context, String token, String title, String caller, int timeout) {
             this.context = context.getApplicationContext();
@@ -81,7 +81,7 @@ public final class CallsConnectionService extends ConnectionService {
     }
 
     @Override
-    public synchronized Connection onCreateIncomingConnection(PhoneAccountHandle account,
+    public Connection onCreateIncomingConnection(PhoneAccountHandle account,
                                                                ConnectionRequest request) {
         synchronized (CallsConnectionService.class) {
             Entry entry = current;
@@ -94,6 +94,7 @@ public final class CallsConnectionService extends ConnectionService {
             connection.setAudioModeIsVoip(true);
             connection.setCallerDisplayName(entry.caller, TelecomManager.PRESENTATION_ALLOWED);
             connection.setRinging();
+            if (entry.active) MAIN.post(() -> connected(entry.token));
             return connection;
         }
     }
@@ -107,8 +108,19 @@ public final class CallsConnectionService extends ConnectionService {
     }
 
     private static synchronized void expire(Entry entry) {
-        if (current == entry && !entry.active)
+        if (current == entry && !entry.joining && !entry.active)
             end(entry, DisconnectCause.MISSED);
+    }
+
+    public static void connecting(String token) {
+        MAIN.post(() -> {
+            synchronized (CallsConnectionService.class) {
+                if (current != null && current.token.equals(token)) {
+                    current.joining = true;
+                    MatterLeastActivity.cancelNotification(current.context, token);
+                }
+            }
+        });
     }
 
     // Called from Qt only after the shared media session reaches Connected.
@@ -155,7 +167,7 @@ public final class CallsConnectionService extends ConnectionService {
 
         @Override public void onShowIncomingCallUi() {
             synchronized (CallsConnectionService.class) {
-                if (current != entry || entry.active) return;
+                if (current != entry || entry.active || entry.joining) return;
                 long remaining = entry.deadline - SystemClock.elapsedRealtime();
                 if (remaining <= 0) {
                     end(entry, DisconnectCause.MISSED);
@@ -169,7 +181,7 @@ public final class CallsConnectionService extends ConnectionService {
 
         @Override public void onAnswer() {
             synchronized (CallsConnectionService.class) {
-                if (current != entry || entry.active) return;
+                if (current != entry || entry.active || entry.joining) return;
                 // Accept must still resume Qt and obtain microphone permission.
                 try {
                     MatterLeastActivity.notificationIntent(entry.context, entry.token, "accept").send();
@@ -184,7 +196,7 @@ public final class CallsConnectionService extends ConnectionService {
         @Override public void onAbort() { onDisconnect(); }
         @Override public void onDisconnect() {
             synchronized (CallsConnectionService.class) {
-                reject(entry, entry.active ? "hangup" : "decline");
+                reject(entry, entry.active || entry.joining ? "hangup" : "decline");
             }
         }
     }
