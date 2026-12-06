@@ -83,7 +83,7 @@ public final class CallsWebView {
     }
 
     public static void mediaConnected(String token) {
-        CallsConnectionService.connected(token);
+        CallsConnectionService.mediaConnected(token);
     }
 
     static void requestHangup(String token) {
@@ -141,6 +141,7 @@ public final class CallsWebView {
         if (closed) return;
         closed = true;
         if (current == this) current = null;
+        CallsForegroundService.stop(web.getContext(), token);
         queued.clear();
         web.removeJavascriptInterface("CallsNative");
         // Stop tracks/PC before destruction. Bound cleanup even if the
@@ -156,9 +157,8 @@ public final class CallsWebView {
     private void dispose() {
         if (disposed) return;
         disposed = true;
-        Context context = web.getContext();
+        CallsForegroundService.stop(web.getContext(), token);
         web.dispose();
-        CallsForegroundService.stop(context, token);
     }
 
     static void activityDestroyed(Activity activity) {
