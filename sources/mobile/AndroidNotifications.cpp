@@ -153,7 +153,8 @@ bool AndroidNotifications::adoptCold(const QString& token, const NotificationTar
     }
     if (!telecomToken_.isEmpty()) return false;
     const int remaining = QJniObject::callStaticMethod<jint>(telecomClass, "adoptCold",
-        "(Ljava/lang/String;)I", QJniObject::fromString(token).object<jstring>());
+        "(Ljava/lang/String;Z)I", QJniObject::fromString(token).object<jstring>(),
+        jboolean(qGuiApp->applicationState() == Qt::ApplicationActive));
     if (remaining <= 0) return false;
     telecomToken_ = token;
     telecomJoining_ = false;
