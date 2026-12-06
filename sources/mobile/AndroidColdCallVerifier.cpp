@@ -4,6 +4,7 @@
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkRequest.h"
 #include "backend/NetworkSessionContext.h"
+#include "backend/QByteArrayCreator.h"
 #include "backend/SessionTokenStore.h"
 #include "plugins/IncomingCallState.h"
 #include "workspaces/WorkspaceLayout.h"
@@ -46,19 +47,21 @@ class Verifier final : public QObject
 {
 public:
     Verifier() : http_(&session_) {}
-    void start(QString nonce, QString user, QString channel, QString post)
+    void start(QString nonce, QString user, QString channel, QString post, QString expectedCall)
     {
         if (started_) return;
         started_ = true;
         nonce_ = std::move(nonce);
         QTimer::singleShot(12000, this, [this] { finish({}); });
-        if (nonce_.size() != 36 || !validId(user) || !validId(channel) || !validId(post)) {
+        if (nonce_.size() != 36 || !validId(user) || !validId(channel) || !validId(post)
+            || (!expectedCall.isEmpty() && !validId(expectedCall))) {
             finish({});
             return;
         }
         user_ = std::move(user);
         channel_ = std::move(channel);
         post_ = std::move(post);
+        expectedCall_ = std::move(expectedCall);
         const auto server = canonicalServer(QJniObject::callStaticObjectMethod(javaClass,
             "configuredServer", "(Landroid/content/Context;)Ljava/lang/String;",
             QNativeInterface::QAndroidApplication::context().object()).toString());
@@ -115,8 +118,14 @@ public:
                                             QStringLiteral("plugins/com.mattermost.calls/") + channel_),
                                         [this](const QJsonObject& data) {
                                             const auto call = data.value(QStringLiteral("call")).toObject();
-                                            finish(verifiedIncomingCallState(call, user_, post_)
-                                                ? call.value(QStringLiteral("id")).toString() : QString());
+                                            if (!verifiedIncomingCallState(call, user_, post_)) {
+                                                finish({});
+                                                return;
+                                            }
+                                            const auto id = call.value(QStringLiteral("id")).toString();
+                                            if (expectedCall_.isEmpty()) finish(id);
+                                            else if (id == expectedCall_) dismiss();
+                                            else finish({});
                                         });
                                 });
                         });
@@ -125,12 +134,33 @@ public:
     }
 
 private:
-    void get(NetworkRequest request, std::function<void(const QJsonObject&)> done)
+    static void restrictRequest(NetworkRequest& request)
     {
-        if (finished_) return;
         request.setTransferTimeout(5000);
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                              QNetworkRequest::SameOriginRedirectPolicy);
+    }
+
+    void dismiss()
+    {
+        // Explicit local Decline only, after verifying the same server call
+        // ID again. Never join or leave a conference from this service.
+        NetworkRequest request(session_, QString(), dismissIncomingCallPath(channel_));
+        restrictRequest(request);
+        http_.post(request, QByteArrayCreator(QJsonObject{}), HttpResponseCallback(
+            [this](const QJsonDocument&, const QNetworkReply& reply) {
+                if (finished_) return;
+                const auto status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (reply.error() != QNetworkReply::NoError || status < 200 || status >= 300)
+                    qWarning("Cold call decline could not be acknowledged");
+                finish({});
+            }));
+    }
+
+    void get(NetworkRequest request, std::function<void(const QJsonObject&)> done)
+    {
+        if (finished_) return;
+        restrictRequest(request);
         http_.get(request, HttpResponseCallback(
             [this, done = std::move(done)](const QJsonDocument& doc, const QNetworkReply& reply) {
                 if (finished_) return;
@@ -156,25 +186,26 @@ private:
 
     NetworkSessionContext session_;
     HTTPConnector http_;
-    QString nonce_, user_, channel_, post_;
+    QString nonce_, user_, channel_, post_, expectedCall_;
     bool started_ = false;
     bool finished_ = false;
 };
 
 QMutex verifierMutex;
 Verifier* verifier = nullptr;
-void verify(JNIEnv*, jclass, jstring nonce, jstring user, jstring channel, jstring post)
+void verify(JNIEnv*, jclass, jstring nonce, jstring user, jstring channel, jstring post, jstring expectedCall)
 {
     const auto n = QJniObject(nonce).toString();
     const auto u = QJniObject(user).toString();
     const auto c = QJniObject(channel).toString();
     const auto p = QJniObject(post).toString();
+    const auto id = QJniObject(expectedCall).toString();
     // Native calls arrive on the Android service thread; the verifier and
     // every network/keychain callback belong to the Qt thread.
     QMutexLocker lock(&verifierMutex);
     if (verifier)
-        QMetaObject::invokeMethod(verifier, [owner = verifier, n, u, c, p] {
-            owner->start(n, u, c, p);
+        QMetaObject::invokeMethod(verifier, [owner = verifier, n, u, c, p, id] {
+            owner->start(n, u, c, p, id);
         }, Qt::QueuedConnection);
 }
 } // namespace
@@ -191,7 +222,7 @@ int runAndroidColdCallVerifier(int argc, char** argv)
     }
     const JNINativeMethod methods[] = {
         {const_cast<char*>("nativeVerify"),
-         const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+         const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
          reinterpret_cast<void*>(verify)}
     };
     QJniEnvironment env;
