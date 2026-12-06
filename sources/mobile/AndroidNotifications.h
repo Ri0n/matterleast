@@ -40,6 +40,7 @@ private:
     PluginManager& plugins_;
     QString telecomToken_;
     bool telecomJoining_ = false;
+    bool telecomConnected_ = false;
     QMap<QString, NotificationTarget> targets_;
     QMap<QString, qint64> callDeadlines_;
     QList<QString> order_;
