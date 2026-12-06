@@ -29,7 +29,9 @@ public final class FcmPushService extends FirebaseMessagingService {
     private static final long MAX_AGE = 24L * 60 * 60 * 1000;
     private static final LinkedHashMap<String, Boolean> realtime = new LinkedHashMap<>();
     private static volatile boolean foreground;
-    private static native void nativeTokenChanged(String token);
+    private static native void nativeTokenChanged(String user, String token);
+    private static String desiredUser = "";
+    private static boolean refreshing;
     private static native boolean nativeCallHint(String user, String channel, String post);
 
     private static SharedPreferences prefs(Context context) {
@@ -57,40 +59,109 @@ public final class FcmPushService extends FirebaseMessagingService {
                         Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
     }
 
-    private static void publishToken(String token) {
-        if (token == null) return;
+    private static void publishToken(String user, String token) {
         try {
-            nativeTokenChanged(token);
+            nativeTokenChanged(user, token);
         } catch (UnsatisfiedLinkError notReady) {
-            // Qt can be absent; the next authenticated startup asks again.
+            // Qt may be absent; authenticated startup asks again.
         }
     }
 
-    public static void refreshToken(Context context) {
-        if (!allowed(context) || configuredServer(context).isEmpty()) {
-            publishToken("");
+    private static String digest(String token) {
+        try {
+            return android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                    android.util.Base64.NO_WRAP);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    // The device token is scoped to the installation by FCM, not to a
+    // Mattermost user. Persist ownership BEFORE handing it to Qt for attach:
+    // even an interrupted HTTP request may already have registered it.
+    public static synchronized void refreshToken(Context context, String user) {
+        Context app = context.getApplicationContext();
+        desiredUser = validId(user) && allowed(app) && !configuredServer(app).isEmpty() ? user : "";
+        if (desiredUser.isEmpty()) {
+            bindRecipient(app, "");
+            publishToken("", "");
             return;
         }
+        if (refreshing) return;
+        SharedPreferences p = prefs(app);
+        String previous = p.getString("owner", p.getString("recipient", ""));
+        String previousDigest = p.getString("token_digest", "");
+        String requested = desiredUser;
+        boolean rotate = !previous.isEmpty() && !previous.equals(requested);
+        if (rotate) bindRecipient(app, "");
+        refreshing = true;
         try {
-            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
-                publishToken(allowed(context) ? token : "");
-            }).addOnFailureListener(error -> android.util.Log.w("MatterLeast",
-                        "FCM token retrieval failed"));
+            FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+            if (rotate) {
+                messaging.deleteToken().addOnCompleteListener(task -> {
+                    synchronized (FcmPushService.class) {
+                        if (!task.isSuccessful() || !requested.equals(desiredUser)) {
+                            finishRefresh(app, requested, false);
+                            return;
+                        }
+                        fetchToken(app, messaging, requested, previousDigest);
+                    }
+                });
+            } else {
+                fetchToken(app, messaging, requested, "");
+            }
         } catch (RuntimeException error) {
-            android.util.Log.w("MatterLeast", "FCM not initialized");
+            finishRefresh(app, requested, false);
+        }
+    }
+
+    private static void fetchToken(Context app, FirebaseMessaging messaging, String user, String forbiddenDigest) {
+        messaging.getToken().addOnCompleteListener(task -> {
+            synchronized (FcmPushService.class) {
+                boolean ok = false;
+                if (task.isSuccessful() && user.equals(desiredUser) && allowed(app)) {
+                    String token = task.getResult();
+                    if (token != null && !token.isEmpty() && !digest(token).equals(forbiddenDigest)) {
+                        // A claim survives both local unbinding and process death.
+                        ok = prefs(app).edit().putString("owner", user)
+                                .putString("token_digest", digest(token)).commit();
+                        if (ok) publishToken(user, token);
+                    }
+                }
+                finishRefresh(app, user, ok);
+            }
+        });
+    }
+
+    private static void finishRefresh(Context app, String user, boolean ok) {
+        refreshing = false;
+        if (!user.equals(desiredUser)) {
+            if (!desiredUser.isEmpty()) refreshToken(app, desiredUser);
+        } else if (!ok) {
+            bindRecipient(app, "");
+            publishToken(user, "");
+            android.util.Log.w("MatterLeast", "FCM token refresh/rotation failed");
         }
     }
 
     @Override public void onNewToken(String token) {
-        publishToken(allowed(this) ? token : "");
+        // Do not attach a token from an asynchronous callback to a different
+        // account. The serialized refresh path validates the desired owner.
+        synchronized (FcmPushService.class) {
+            if (!desiredUser.isEmpty()) refreshToken(this, desiredUser);
+        }
     }
 
-    // Only the single unambiguous, successfully registered recipient is
-    // admitted. Mattermost sender_id identifies the AUTHOR, not the recipient.
     public static synchronized void bindRecipient(Context context, String user) {
         SharedPreferences p = prefs(context);
+        if (!user.isEmpty() && (!user.equals(p.getString("owner", ""))
+                || !user.equals(desiredUser) || !allowed(context))) return;
         if (user.equals(p.getString("recipient", ""))) return;
-        p.edit().clear().putString("recipient", user).commit();
+        // Never erase token ownership when disabling local notifications.
+        p.edit().putString("recipient", user)
+                .putLong("bound_at", System.currentTimeMillis())
+                .remove("nonce").remove("post").remove("channel").remove("timestamp").remove("call").commit();
         realtime.clear();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(ID);
@@ -134,6 +205,10 @@ public final class FcmPushService extends FirebaseMessagingService {
             SharedPreferences p = prefs(this);
             if (!validId(p.getString("recipient", "")) || !allowed(this)
                     || configuredServer(this).isEmpty()) return;
+            long now = System.currentTimeMillis();
+            long sent = message.getSentTime();
+            if (sent <= 0 || sent > now + 60000 || now - sent > MAX_AGE
+                    || sent < p.getLong("bound_at", 0)) return;
             String type = message.getData().get("type");
             String channel = message.getData().get("channel_id");
             String post = message.getData().get("post_id");
@@ -149,9 +224,6 @@ public final class FcmPushService extends FirebaseMessagingService {
             // Do not synthesize a Telecom invitation from a push.
             if (!"message".equals(type) || !validId(channel) || !validId(post)
                     || realtime.containsKey(post) || post.equals(p.getString("post", ""))) return;
-            long now = System.currentTimeMillis();
-            long sent = message.getSentTime();
-            if (sent <= 0 || sent > now + 60000 || now - sent > MAX_AGE) return;
             boolean call = "calls".equals(message.getData().get("sub_type"));
             if (call) {
                 if (now - sent > 30000) return;
