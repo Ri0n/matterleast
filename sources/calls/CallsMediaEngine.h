@@ -40,7 +40,7 @@ public:
         VideoFrameHandler videoFrame;
         MediaMapHandler mediaMap;
         VideoStreamHandler videoStream;
-        std::function<void()> hangup;
+        std::function<void()> hangup = {};
     };
 
     virtual ~CallsMediaEngine() = default;
