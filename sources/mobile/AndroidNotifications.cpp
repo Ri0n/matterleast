@@ -42,6 +42,16 @@ void notificationOpened(JNIEnv*, jclass, jstring value)
         }, Qt::QueuedConnection);
 }
 
+bool postNotification(const QString& token, const QString& title, const QString& text, int timeout)
+{
+    return QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
+        QNativeInterface::QAndroidApplication::context().object(),
+        QJniObject::fromString(token).object<jstring>(),
+        QJniObject::fromString(title.left(240)).object<jstring>(),
+        QJniObject::fromString(text.left(400)).object<jstring>(), jint(timeout));
+}
+
 void cancelNotification(const QString& token)
 {
     QJniObject::callStaticMethod<void>(activityClass, "cancelNotification",
@@ -101,6 +111,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
 {
     if (!target.isValid() || (!target.callId.isEmpty() && callTimeoutMs <= 0))
         return;
+    const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
     // Reuse an admitted call across Activity visibility transitions.
     // Ordinary WebSocket replay must not create a second notification.
     for (auto it = targets_.cbegin(); it != targets_.cend(); ++it) {
@@ -114,19 +125,12 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
             } else {
                 const auto remaining = callDeadlines_.value(it.key()) - QDateTime::currentMSecsSinceEpoch();
                 if (remaining > 0)
-                    QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
-                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
-                        QNativeInterface::QAndroidApplication::context().object(),
-                        QJniObject::fromString(it.key()).object<jstring>(),
-                        QJniObject::fromString(title.left(240)).object<jstring>(),
-                        QJniObject::fromString(QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false).left(400)).object<jstring>(),
-                        jint(qMin<qint64>(remaining, callTimeoutMs)));
+                    postNotification(it.key(), title, text, int(qMin<qint64>(remaining, callTimeoutMs)));
             }
         }
         return;
     }
     const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
     int telecom = 0;
     if (!target.callId.isEmpty()) {
         telecom = QJniObject::callStaticMethod<jint>(telecomClass, "reportIncoming",
@@ -145,13 +149,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
             telecomConnected_ = false;
         }
     }
-    const bool posted = telecom == 1 || QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
-        QNativeInterface::QAndroidApplication::context().object(),
-        QJniObject::fromString(token).object<jstring>(),
-        QJniObject::fromString(title.left(240)).object<jstring>(),
-        QJniObject::fromString(text.left(400)).object<jstring>(),
-        jint(callTimeoutMs));
+    const bool posted = telecom == 1 || postNotification(token, title, text, callTimeoutMs);
     if (!posted)
         return;
     remember(token, target, callTimeoutMs);
