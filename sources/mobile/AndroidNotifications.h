@@ -35,6 +35,7 @@ signals:
     void callActionRequested(const NotificationTarget& target, const QString& action);
 
 private:
+    void remember(const QString& token, const NotificationTarget& target, int remaining);
     void remove(const QString& token);
     void consumeOpen();
     void syncTelecom();
