@@ -144,6 +144,31 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     }
 }
 
+bool AndroidNotifications::adoptCold(const QString& token, const NotificationTarget& target)
+{
+    if (token.isEmpty() || !target.isValid() || target.callId.isEmpty()) return false;
+    if (token == telecomToken_) {
+        const auto existing = targets_.value(token);
+        return existing.accountSession == target.accountSession && existing.callId == target.callId;
+    }
+    if (!telecomToken_.isEmpty()) return false;
+    const int remaining = QJniObject::callStaticMethod<jint>(telecomClass, "adoptCold",
+        "(Ljava/lang/String;)I", QJniObject::fromString(token).object<jstring>());
+    if (remaining <= 0) return false;
+    telecomToken_ = token;
+    telecomJoining_ = false;
+    telecomConnected_ = false;
+    targets_.insert(token, target);
+    order_.append(token);
+    callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + remaining);
+    QTimer::singleShot(remaining, Qt::PreciseTimer, this, [this, token] {
+        if (expiredCall(token)) remove(token);
+    });
+    while (order_.size() > 32)
+        remove(order_.front() == telecomToken_ ? order_.at(1) : order_.front());
+    return true;
+}
+
 void AndroidNotifications::remove(const QString& token)
 {
     const auto key = token; // May reference order_.front().
