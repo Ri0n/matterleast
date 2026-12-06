@@ -51,6 +51,7 @@ signals:
                         const QString& microphone, const QString& camera);
     void cameraAvailableChanged(bool available, const QString& reason);
     void cameraStateChanged(bool enabled);
+    void cameraError(const QString& error);
     void participantCameraChanged(const QString& sessionId, bool enabled);
     void participantSpeakingChanged(const QString& sessionId, bool speaking);
     void participantHandChanged(const QString& sessionId, bool raised);

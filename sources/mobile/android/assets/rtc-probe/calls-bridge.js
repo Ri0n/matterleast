@@ -30,6 +30,10 @@ function callsShutdown() {
 
 function callsCommand(encoded) {
     const command = JSON.parse(encoded);
+    // A visibility loss must invalidate pending camera capture immediately,
+    // even when a permission/capture promise is still waiting.
+    if (command.type === "cameraAllowed" && callsPeer && !command.value)
+        void callsPeer.setCameraAllowed(false);
     callsQueue = callsQueue.then(async () => {
         if (callsClosed) return;
         callsBusy = true;
@@ -38,7 +42,7 @@ function callsCommand(encoded) {
             switch (command.type) {
             case "start":
                 if (callsPeer) throw new Error("Media already started");
-                callsPeer = createCallsPeer(command.value, false, callsNotify);
+                callsPeer = createCallsPeer(command.value.iceServers, false, callsNotify, command.value.video);
                 description = await callsPeer.start();
                 break;
             case "description":
@@ -49,6 +53,18 @@ function callsCommand(encoded) {
                 break;
             case "mute":
                 callsPeer.setMuted(command.value);
+                break;
+            case "cameraAllowed":
+                await callsPeer.setCameraAllowed(command.value);
+                break;
+            case "camera":
+                await callsPeer.setCamera(command.value);
+                break;
+            case "cameraPublishing":
+                await callsPeer.publishCamera(command.value);
+                break;
+            case "switchCamera":
+                await callsPeer.switchCamera();
                 break;
             case "videoFrames":
                 callsPeer.setVideoFrames(command.value);

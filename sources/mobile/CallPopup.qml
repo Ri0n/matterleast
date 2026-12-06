@@ -182,9 +182,16 @@ Popup {
             }
             ScrollBar.vertical: ScrollBar {}
         }
+        Button {
+            Layout.alignment: Qt.AlignHCenter
+            visible: !!popup.calls && popup.calls.cameraEnabled
+            enabled: visible && !popup.calls.cameraBusy
+            text: qsTr("Switch camera")
+            onClicked: popup.calls.switchCamera()
+        }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 16
+            spacing: 8
             ColumnLayout {
                 visible: !!popup.calls && popup.calls.incoming
                 spacing: 6
@@ -224,6 +231,21 @@ Popup {
                     Layout.alignment: Qt.AlignHCenter
                     text: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
                 }
+            }
+            ColumnLayout {
+                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming && popup.calls.cameraAvailable
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 52
+                    implicitHeight: 52
+                    enabled: !!popup.calls && popup.calls.connected && !popup.calls.cameraBusy
+                    text: qsTr("Video")
+                    background: Rectangle { radius: width / 2; color: popup.calls && popup.calls.cameraEnabled
+                        ? MobileTheme.accent : MobileTheme.surface }
+                    onClicked: popup.calls.toggleCamera()
+                }
+                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Camera") }
             }
             ColumnLayout {
                 visible: !!popup.calls && popup.calls.active && !popup.calls.incoming

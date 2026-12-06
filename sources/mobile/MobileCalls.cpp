@@ -42,6 +42,20 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
                 break;
             }
     });
+    connect(&session, &CallsSession::cameraAvailableChanged, this, [this](bool available, const QString&) {
+        cameraAvailable_ = available;
+        emit changed();
+    });
+    connect(&session, &CallsSession::cameraStateChanged, this, [this](bool enabled) {
+        cameraEnabled_ = enabled;
+        cameraBusy_ = false;
+        emit changed();
+    });
+    connect(&session, &CallsSession::cameraError, this, [this](const QString& error) {
+        localError_ = error;
+        cameraBusy_ = false;
+        emit changed();
+    });
     connect(&session, &CallsSession::participantVideoChanged, this, &MobileCalls::setVideoFrame);
     connect(&session, &CallsSession::participantCameraChanged, this,
             [this](const QString& id, bool enabled) { if (!enabled) setVideoFrame(id, {}); });
@@ -261,6 +275,7 @@ void MobileCalls::refresh()
     const auto next = manager_.callsSnapshot();
     if (next.state == CallsState::Idle) {
         elapsed_.invalidate();
+        cameraAvailable_ = cameraEnabled_ = cameraBusy_ = false;
         if (!pending_ && localError_.isEmpty()) title_.clear();
     } else {
         if (next.state == CallsState::Connected && !elapsed_.isValid()) elapsed_.start();
@@ -417,6 +432,42 @@ void MobileCalls::showAudioRoutes()
             "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
         return {};
     });
+}
+
+void MobileCalls::toggleCamera()
+{
+    if (!session_ || !connected() || !cameraAvailable_ || cameraBusy_) return;
+    localError_.clear();
+    if (cameraEnabled_) {
+        cameraBusy_ = session_->setCameraEnabled(false);
+        emit changed();
+        return;
+    }
+    const auto enable = [this, generation = requestGeneration_](bool granted) {
+        if (generation != requestGeneration_ || !session_ || !connected()) return;
+        cameraBusy_ = false;
+        if (granted && qGuiApp->applicationState() == Qt::ApplicationActive)
+            cameraBusy_ = session_->setCameraEnabled(true);
+        else if (!granted)
+            localError_ = tr("Camera permission was denied. Allow it in Android app settings.");
+        emit changed();
+    };
+    const QCameraPermission permission;
+    if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
+        enable(true);
+        return;
+    }
+    cameraBusy_ = true;
+    emit changed();
+    qGuiApp->requestPermission(permission, this, [enable](const QPermission& result) {
+        enable(result.status() == Qt::PermissionStatus::Granted);
+    });
+}
+
+void MobileCalls::switchCamera()
+{
+    if (session_ && connected() && cameraEnabled_ && !cameraBusy_)
+        session_->setVideoInputDevice(QStringLiteral("switch"));
 }
 
 void MobileCalls::toggleMute()

@@ -509,6 +509,7 @@ void CallsSession::beginMedia()
         [this](bool enabled, const QString& error) {
             if (!error.isEmpty()) {
                 qWarning() << "MatterLeast Calls camera:" << error;
+                emit cameraError(error);
             }
             if (enabled) {
                 if (videoStreamId_.isEmpty() || !videoAvailable_

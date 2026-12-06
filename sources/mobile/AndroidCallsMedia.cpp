@@ -63,13 +63,17 @@ void closeWeb(const QString& token)
 class AndroidCallsMedia final : public QObject, public CallsMediaEngine
 {
 public:
-    AndroidCallsMedia(QJsonArray servers, Callbacks cb)
-        : servers_(std::move(servers)), cb_(std::move(cb)),
+    AndroidCallsMedia(QJsonArray servers, bool video, Callbacks cb)
+        : servers_(std::move(servers)), video_(video), cb_(std::move(cb)),
           token_(QUuid::createUuid().toString(QUuid::WithoutBraces))
     {
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
                 send(QStringLiteral("videoFrames"), state == Qt::ApplicationActive);
+                if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden)
+                    send(QStringLiteral("cameraAllowed"), false);
+                else if (state == Qt::ApplicationActive)
+                    send(QStringLiteral("cameraAllowed"), true);
             });
         deadline_.setSingleShot(true);
         connect(&deadline_, &QTimer::timeout, this, [this] {
@@ -85,9 +89,21 @@ public:
     void setMicrophoneMuted(bool value) override { send(QStringLiteral("mute"), value); }
     void requestDevices() override {}
     void setAudioInputDevice(const QString&) override {}
-    void setVideoInputDevice(const QString&) override {}
-    void setCameraEnabled(bool) override {}
-    void setCameraPublishing(bool) override {}
+    void setVideoInputDevice(const QString& id) override {
+        if (id == QLatin1String("switch") && qGuiApp->applicationState() == Qt::ApplicationActive)
+            send(QStringLiteral("switchCamera"), true);
+    }
+    void setCameraEnabled(bool enabled) override {
+        if (enabled && (qGuiApp->applicationState() != Qt::ApplicationActive
+            || qGuiApp->checkPermission(QCameraPermission{}) != Qt::PermissionStatus::Granted)) {
+            if (cb_.camera) cb_.camera(false, QObject::tr("Camera permission or foreground access unavailable"));
+            return;
+        }
+        send(QStringLiteral("camera"), enabled);
+    }
+    void setCameraPublishing(bool enabled) override {
+        send(QStringLiteral("cameraPublishing"), enabled && qGuiApp->applicationState() == Qt::ApplicationActive);
+    }
 
     const QString& token() const { return token_; }
 
@@ -107,6 +123,12 @@ public:
             QJniObject::callStaticMethod<void>(javaClass, "mediaConnected", "(Ljava/lang/String;)V",
                 QJniObject::fromString(token_).object<jstring>());
             cb_.connected();
+        } else if (type == QLatin1String("camera")) {
+            const auto object = value.toObject();
+            if (cb_.camera) cb_.camera(object.value(QStringLiteral("enabled")).toBool(),
+                                      object.value(QStringLiteral("error")).toString());
+        } else if (type == QLatin1String("videoStream")) {
+            if (cb_.videoStream) cb_.videoStream(value.toString());
         } else if (type == QLatin1String("mediaMap")) {
             const auto encoded = value.toString().toLatin1();
             if (encoded.size() > 87400) return;
@@ -166,6 +188,7 @@ private:
     }
 
     QJsonArray servers_;
+    bool video_ = false;
     Callbacks cb_;
     const QString token_;
     QTimer deadline_;
@@ -203,7 +226,8 @@ void AndroidCallsMedia::start()
     }
     active_ = true;
     deadline_.start(25000);
-    const auto payload = command(QStringLiteral("start"), servers_);
+    const auto payload = command(QStringLiteral("start"), QJsonObject{
+        {QStringLiteral("iceServers"), servers_}, {QStringLiteral("video"), video_}});
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
         [token = token_, payload]() -> QVariant {
             QJniObject::callStaticMethod<void>(javaClass, "open",
@@ -224,10 +248,10 @@ CallsMediaFactory androidCallsMediaFactory()
                 return QObject::tr("Microphone permission is required for a call");
             return {};
         },
-        [] { return QObject::tr("Android video calls are not implemented yet"); },
-        [](QObject*, const QJsonObject& config, bool,
+        [] { return QString(); },
+        [](QObject*, const QJsonObject& config, bool video,
            CallsMediaEngine::Callbacks cb) -> std::unique_ptr<CallsMediaEngine> {
-            return std::make_unique<AndroidCallsMedia>(iceServers(config), std::move(cb));
+            return std::make_unique<AndroidCallsMedia>(iceServers(config), video, std::move(cb));
         }
     };
 }

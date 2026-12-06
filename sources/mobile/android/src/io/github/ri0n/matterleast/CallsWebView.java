@@ -30,15 +30,20 @@ public final class CallsWebView {
     private CallsWebView(Activity activity, String token) {
         this.token = token;
         web = new RtcWebView(activity, false, request -> {
-            // Permission must be obtained before the Mattermost join.
+            // Qt obtains Android permissions first. Grant only the exact
+            // requested capture resource from the trusted bundled origin.
             String[] resources = request.getResources();
-            if (resources.length == 1
+            boolean audio = resources.length == 1
                     && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])
                     && activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED)
-                request.grant(resources);
-            else
-                request.deny();
+                        == PackageManager.PERMISSION_GRANTED;
+            boolean camera = resources.length == 1
+                    && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])
+                    && activity.hasWindowFocus()
+                    && activity.checkSelfPermission(Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED;
+            if (audio || camera) request.grant(resources);
+            else request.deny();
         }, request -> {}, this::pageReady, this::rendererFailed);
         web.setFocusable(false);
         web.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
