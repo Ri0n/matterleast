@@ -1901,6 +1901,34 @@ private slots:
         QCOMPARE(item->record()->loginName, QStringLiteral("saved-login"));
         QVERIFY(!sessions.activeBackend());
         QCOMPARE(sessions.allAccounts().size(), 1);
+
+        FakeMattermostServer replacement(QByteArrayLiteral("wrong-user"));
+        QVERIFY(replacement.listen(QHostAddress::LocalHost));
+        const auto login = credentials(replacement, QStringLiteral("new-token"));
+        const auto viewId = sessions.activeViewId();
+        auto* storage = item->storage();
+        bool completed = false, accepted = false;
+        const auto done = [&](bool ok, const QString&) { accepted = ok; completed = true; };
+        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored, true);
+        QTRY_VERIFY(completed);
+        QVERIFY(!accepted);
+        QCOMPARE(item->record()->serverBaseUrl, QStringLiteral("https://account.example.test/"));
+        QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
+        replacement.id = QByteArrayLiteral("remote-user");
+        completed = false;
+        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(completed);
+        QVERIFY(!accepted); // Normal reauthentication must still reject a different endpoint.
+        completed = false;
+        item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored, true);
+        QTRY_VERIFY(completed);
+        QVERIFY(accepted);
+        QCOMPARE(item->record()->serverBaseUrl, replacement.origin());
+        QCOMPARE(item->record()->serverUserId, QStringLiteral("remote-user"));
+        QCOMPARE(item->id(), id);
+        QCOMPARE(sessions.activeViewId(), viewId);
+        QCOMPARE(item->storage(), storage);
+        QCOMPARE(sessions.allAccounts().size(), 1);
     }
 
     void duplicateSessionRegistrationCannotReplaceAnExistingAccount()
