@@ -132,6 +132,7 @@ void AccountNotifications::stopRinging(const Backend* source, const QString& cal
     if (account->isEmpty())
         ringing_.erase(account);
     if (ringing_.isEmpty()) emit ringingChanged(false);
+    emit invitationRingingStopped(*const_cast<Backend*>(source), callId);
 }
 
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,
