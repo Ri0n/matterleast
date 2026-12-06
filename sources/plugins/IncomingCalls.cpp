@@ -94,6 +94,37 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     announceIncomingCall(accountId, channelId);
 }
 
+void PluginManager::reconcileIncomingCall(const QString& accountId, const QString& channelId,
+                                          const QString& postId)
+{
+    auto* backend = backendForAccount(accountId);
+    if (!backend || !backend->loggedIn() || !callsAvailable()
+        || channelId.isEmpty() || postId.isEmpty()) return;
+    const auto previous = incomingCalls_.constFind(incomingKey(accountId, channelId));
+    if (previous != incomingCalls_.cend() && previous->call.postId == postId) return;
+    const QPointer<Backend> owner(backend);
+    const auto generation = incomingCallsGeneration_;
+    const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
+    backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+        {}, this, [this, owner, generation, accountGeneration, accountId, channelId, postId]
+        (int status, const QJsonObject& response) {
+            if (!owner || backendForAccount(accountId) != owner.data() || !owner->loggedIn()
+                || generation != incomingCallsGeneration_
+                || accountGeneration != incomingCallsAccountGeneration_.value(accountId)
+                || status < 200 || status >= 300 || !callsAvailable()) return;
+            auto active = response.value(QStringLiteral("call")).toObject();
+            const auto user = owner->getLoginUser().id;
+            if (active.value(QStringLiteral("post_id")).toString() != postId
+                || active.value(QStringLiteral("dismissed_notification")).toObject().value(user).toBool()
+                || !isRecentStart(active.value(QStringLiteral("start_at")).toVariant().toLongLong())) return;
+            // Only the server-confirmed object enters the existing invitation
+            // path; that path owns dedup, owner checks and DM/GM admission.
+            active.insert(QStringLiteral("channelID"), channelId);
+            handleIncomingCallEvent(accountId, QLatin1String(CallsPrefix) + QStringLiteral("call_start"),
+                                    active, {});
+        });
+}
+
 void PluginManager::announceIncomingCall(const QString& accountId,
                                          const QString& channelId)
 {
