@@ -61,7 +61,7 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     if (event == QLatin1String("call_end")) {
         callReconciliations_.remove(incomingKey(accountId, channelId));
         cancelExpectedJoin(accountId, channelId);
-        endIncomingCall(accountId, channelId);
+        endIncomingCall(accountId, channelId, true);
         return;
     }
     if (event != QLatin1String("call_start")) {
@@ -342,7 +342,7 @@ void PluginManager::closeIncomingCall(const QString& accountId,
 }
 
 void PluginManager::endIncomingCall(const QString& accountId,
-                                    const QString& channelId)
+                                    const QString& channelId, bool serverEnded)
 {
     const auto invitation = incomingCalls_.take(incomingKey(accountId, channelId));
     if (invitation.call.id.isEmpty()) {
@@ -352,6 +352,9 @@ void PluginManager::endIncomingCall(const QString& accountId,
         cancelExpectedJoin(accountId, channelId);
     if (invitation.pending && invitation.announced) {
         emit incomingCallClosed(accountId, invitation.call.id);
+        // Only authoritative end of a still-pending invitation is a missed
+        // call. Decline, joining, replacement and session loss are not.
+        if (serverEnded) emit incomingCallMissed(invitation.call);
     }
 }
 

@@ -23,6 +23,7 @@ import java.util.function.Function;
 public final class CallNotifications {
     private static final String CHANNEL = "messages";
     private static final String CALL_CHANNEL = "incoming_calls";
+    private static final String MISSED_CALL_CHANNEL = "missed_calls";
     static final String ACTION_OPEN = "io.github.ri0n.matterleast.OPEN_NOTIFICATION";
     private static final int NOTIFICATION_ID = 1;
     private static native void nativeOpened(String token);
@@ -55,6 +56,11 @@ public final class CallNotifications {
         calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
         notifications.createNotificationChannel(calls);
+        NotificationChannel missed = new NotificationChannel(MISSED_CALL_CHANNEL, "Missed calls",
+                NotificationManager.IMPORTANCE_LOW);
+        missed.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        missed.setSound(null, null);
+        notifications.createNotificationChannel(missed);
     }
 
     public static void initializeNotifications(Context context) {
@@ -115,6 +121,7 @@ public final class CallNotifications {
     static boolean postNotification(Context context, String tag, int id, String title, String body,
                                     int callTimeoutMs, Function<String, PendingIntent> actions) {
         boolean call = callTimeoutMs > 0;
+        boolean missed = callTimeoutMs < 0;
         if (context == null)
             return false;
         NotificationManager notifications = manager(context);
@@ -131,7 +138,7 @@ public final class CallNotifications {
             if (call) android.util.Log.w("MatterLeast", "Incoming call: notification permission unavailable");
             return false;
         }
-        String channelId = call ? CALL_CHANNEL : CHANNEL;
+        String channelId = call ? CALL_CHANNEL : missed ? MISSED_CALL_CHANNEL : CHANNEL;
         NotificationChannel channel = notifications.getNotificationChannel(channelId);
         if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
             if (call) android.util.Log.w("MatterLeast", "Incoming call: notification channel unavailable or blocked");
@@ -143,11 +150,13 @@ public final class CallNotifications {
 
         PendingIntent tap = actions.apply("");
         Notification.Builder builder = new Notification.Builder(context, channelId)
-                .setSmallIcon(call ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
+                .setSmallIcon(call ? android.R.drawable.sym_call_incoming
+                        : missed ? android.R.drawable.sym_call_missed : android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE)
+                .setCategory(call ? Notification.CATEGORY_CALL
+                        : missed ? Notification.CATEGORY_MISSED_CALL : Notification.CATEGORY_MESSAGE)
                 .setContentIntent(tap)
                 .setAutoCancel(true);
         if (call) {

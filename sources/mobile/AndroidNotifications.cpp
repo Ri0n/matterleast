@@ -158,6 +158,14 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     remember(token, target, callTimeoutMs);
 }
 
+void AndroidNotifications::deliverMissedCall(const QString& title, const QString& body,
+                                             const NotificationTarget& target)
+{
+    // A missed call uses the normal navigation token, with no ringing
+    // deadline or Telecom actions. The Java adapter selects its own channel.
+    deliver(title, body, target, -1);
+}
+
 bool AndroidNotifications::adoptCold(const QString& token, const NotificationTarget& target)
 {
     if (token.isEmpty() || !target.isValid() || target.callId.isEmpty()) return false;
