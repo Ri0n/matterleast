@@ -131,8 +131,12 @@ private:
     void endIncomingCall(const QString& accountId, const QString& channelId);
     void clearIncomingCalls(const QString& accountId = {});
     void handleIncomingCallSnapshot();
+    void cancelExpectedJoin(const QString& accountId, const QString& channelId);
     QHash<QString, IncomingInvitation> incomingCalls_;
-    QString joiningIncomingCallId_;
+    IncomingCall joiningCall_;
+    struct CallReconciliation { QString postId; quint64 serial; };
+    QHash<QString, CallReconciliation> callReconciliations_;
+    quint64 callReconciliationSerial_ = 0;
     quint64 incomingCallsGeneration_ = 0; // Global plugin disable.
     QHash<QString, quint64> incomingCallsAccountGeneration_;
 
