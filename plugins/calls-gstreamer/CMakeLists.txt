@@ -17,7 +17,7 @@ add_library(matterleast-calls-gstreamer MODULE
     "${CMAKE_SOURCE_DIR}/sources/calls/CallsSession.h"
     CallsWindow.cpp
     GstAudioEngine.cpp
-    CallsMediaMap.cpp
+    "${CMAKE_SOURCE_DIR}/sources/calls/CallsMediaMap.cpp"
 )
 target_link_libraries(matterleast-calls-gstreamer PRIVATE
     matterleast-plugin-api

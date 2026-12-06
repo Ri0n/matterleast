@@ -50,6 +50,9 @@ function callsCommand(encoded) {
             case "mute":
                 callsPeer.setMuted(command.value);
                 break;
+            case "videoFrames":
+                callsPeer.setVideoFrames(command.value);
+                break;
             default:
                 throw new Error("Unknown media command");
             }

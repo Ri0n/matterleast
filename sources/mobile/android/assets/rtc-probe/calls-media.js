@@ -2,14 +2,47 @@
 // SPDX-License-Identifier: MIT
 "use strict";
 
-// One audio PeerConnection. Transport credentials and Mattermost signaling
+// One PeerConnection for audio and incoming video. Credentials and signaling
 // are owned by the native Calls session; this object only handles media.
 // The first offer includes both Opus and SCTP, avoiding a second publisher
 // offer racing the SFU's existing-track offers on late join.
 function createCallsPeer(iceServers = [], silentPlayback = false, notify = null) {
     const pc = new RTCPeerConnection({bundlePolicy: "max-compat", iceServers});
     const channel = pc.createDataChannel("calls-dc");
-    const outgoing = [], pendingIce = [], players = [];
+    const outgoing = [], pendingIce = [], players = [], videos = [];
+    // This bounded CPU copy is an initial Qt-rendered video path, not a
+    // zero-copy renderer. Do not copy frames while the Activity is hidden.
+    const canvas = document.createElement("canvas");
+    let videoFrames = true, videoTimer = null, videoIndex = 0;
+    function updateVideoTimer() {
+        if (videoTimer !== null) {
+            clearInterval(videoTimer);
+            videoTimer = null;
+        }
+        if (!notify || !videoFrames || closed || !videos.length) return;
+        // At most one frame per tick across all participants.
+        videoTimer = setInterval(() => {
+            const entry = videos[videoIndex++ % videos.length];
+            if (!entry || entry.track.muted || entry.track.readyState !== "live") return;
+            const video = entry.player;
+            const mid = entry.transceiver.mid;
+            if (!mid || video.readyState < 2 || !video.videoWidth || !video.videoHeight
+                    || video.currentTime === entry.lastTime) return;
+            entry.lastTime = video.currentTime;
+            const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+            canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+            const context = canvas.getContext("2d");
+            if (!context) return;
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const encoded = canvas.toDataURL("image/jpeg", 0.7).split(",")[1];
+            if (encoded && encoded.length <= 350000) notify("videoFrame", {mid, jpeg: encoded});
+        }, 100);
+    }
+    function clearVideo(entry) {
+        if (notify && entry.transceiver.mid)
+            notify("videoFrame", {mid: entry.transceiver.mid, jpeg: ""});
+    }
     let stream = null;
     let closed = false;
     let muted = false;
@@ -25,6 +58,17 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
         if (notify) notify("candidate", candidate);
         else outgoing.push(candidate);
     };
+    channel.binaryType = "arraybuffer";
+    channel.onmessage = event => {
+        if (!notify || closed || !(event.data instanceof ArrayBuffer)) return;
+        const bytes = new Uint8Array(event.data);
+        if (bytes.length < 2 || bytes.length > 65536
+            || (bytes[0] !== 9 && !(bytes[0] === 0xcc && bytes[1] === 9))) return;
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 8192)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        notify("mediaMap", btoa(binary));
+    };
     channel.onopen = () => { if (!closed && !error && notify) notify("connected", null); };
     channel.onclose = () => reportError("WebRTC data channel closed");
     channel.onerror = () => reportError("WebRTC data channel failed");
@@ -33,14 +77,30 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
     };
     pc.ontrack = e => {
         if (closed) return;
-        const player = document.createElement("audio");
+        const isVideo = e.track.kind === "video";
+        const player = document.createElement(isVideo ? "video" : "audio");
         player.autoplay = true;
-        player.muted = silentPlayback;
+        player.muted = isVideo || silentPlayback;
+        if (isVideo) player.playsInline = true;
         player.srcObject = new MediaStream([e.track]);
         document.body.appendChild(player);
         players.push(player);
-        player.play().catch(e => reportError(String(e)));
+        player.play().catch(error => {
+            if (!isVideo) reportError(String(error));
+        });
+        const entry = isVideo ? {player, track: e.track, transceiver: e.transceiver, lastTime: -1} : null;
+        if (entry) {
+            videos.push(entry);
+            e.track.addEventListener("mute", () => clearVideo(entry));
+            updateVideoTimer();
+        }
         e.track.addEventListener("ended", () => {
+            if (entry) {
+                clearVideo(entry);
+                const videoIndex = videos.indexOf(entry);
+                if (videoIndex >= 0) videos.splice(videoIndex, 1);
+                updateVideoTimer();
+            }
             player.srcObject = null;
             player.remove();
             const index = players.indexOf(player);
@@ -88,6 +148,10 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
             muted = value;
             if (stream) stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
         },
+        setVideoFrames: value => {
+            videoFrames = value;
+            updateVideoTimer();
+        },
         state: async () => {
             const stats = await pc.getStats();
             const tracks = [];
@@ -104,6 +168,8 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null)
         },
         close: () => {
             closed = true;
+            updateVideoTimer();
+            videos.length = 0;
             const tracks = stream ? stream.getTracks() : [];
             tracks.forEach(track => track.stop());
             for (const player of players) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include <QtTest>
 
-#include "plugins/calls-gstreamer/CallsMediaMap.h"
+#include "sources/calls/CallsMediaMap.h"
 
 class CallsMediaMapTest final : public QObject
 {

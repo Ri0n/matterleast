@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include "AndroidCallsMedia.h"
+#include "calls/CallsMediaMap.h"
 
 #include <QGuiApplication>
 #include <QJniEnvironment>
@@ -66,6 +67,10 @@ public:
         : servers_(std::move(servers)), cb_(std::move(cb)),
           token_(QUuid::createUuid().toString(QUuid::WithoutBraces))
     {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) {
+                send(QStringLiteral("videoFrames"), state == Qt::ApplicationActive);
+            });
         deadline_.setSingleShot(true);
         connect(&deadline_, &QTimer::timeout, this, [this] {
             failed(QObject::tr("Android call media connection timed out"));
@@ -102,6 +107,24 @@ public:
             QJniObject::callStaticMethod<void>(javaClass, "mediaConnected", "(Ljava/lang/String;)V",
                 QJniObject::fromString(token_).object<jstring>());
             cb_.connected();
+        } else if (type == QLatin1String("mediaMap")) {
+            const auto encoded = value.toString().toLatin1();
+            if (encoded.size() > 87400) return;
+            const auto mapping = decodeRtcdVideoMediaMap(QByteArray::fromBase64(encoded));
+            if (!mapping.isEmpty() && cb_.mediaMap) cb_.mediaMap(mapping);
+        } else if (type == QLatin1String("videoFrame")) {
+            if (!cb_.videoFrame || qGuiApp->applicationState() != Qt::ApplicationActive) return;
+            const auto object = value.toObject();
+            const auto mid = object.value(QStringLiteral("mid")).toString();
+            const auto encoded = object.value(QStringLiteral("jpeg")).toString().toLatin1();
+            if (mid.isEmpty() || mid.size() > 32 || encoded.size() > 350000) return;
+            if (encoded.isEmpty()) {
+                cb_.videoFrame(mid, {});
+                return;
+            }
+            const auto image = QImage::fromData(QByteArray::fromBase64(encoded), "JPEG");
+            if (!image.isNull() && image.width() <= 640 && image.height() <= 640)
+                cb_.videoFrame(mid, image);
         } else if (type == QLatin1String("hangup")) {
             if (cb_.hangup) cb_.hangup();
         } else if (type == QLatin1String("error")) {

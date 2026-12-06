@@ -5,6 +5,7 @@
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <algorithm>
 #include <QDebug>
 #include <QJniObject>
 #include <QDateTime>
@@ -41,6 +42,9 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
                 break;
             }
     });
+    connect(&session, &CallsSession::participantVideoChanged, this, &MobileCalls::setVideoFrame);
+    connect(&session, &CallsSession::participantCameraChanged, this,
+            [this](const QString& id, bool enabled) { if (!enabled) setVideoFrame(id, {}); });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
         // Continue audio only when Android has actually promoted our
@@ -201,6 +205,7 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
     case DisplayName: return participant.displayName.isEmpty() ? participant.userId : participant.displayName;
     case Muted: return participant.microphoneMuted;
     case Speaking: return session_ && session_->participantSpeaking(participant.sessionId);
+    case VideoFrame: return videoFrames_.value(participant.sessionId);
     default: return {};
     }
 }
@@ -208,7 +213,7 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> MobileCalls::roleNames() const
 {
     return {{UserId, "userId"}, {DisplayName, "displayName"}, {Muted, "microphoneMuted"},
-            {Speaking, "speaking"}};
+            {Speaking, "speaking"}, {VideoFrame, "videoFrame"}};
 }
 
 bool MobileCalls::active() const { return snapshot_.state != CallsState::Idle; }
@@ -237,6 +242,20 @@ int MobileCalls::elapsedSeconds() const
     return elapsed_.isValid() ? int(elapsed_.elapsed() / 1000) : 0;
 }
 
+void MobileCalls::setVideoFrame(const QString& sessionId, const QImage& frame)
+{
+    for (int i = 0; i < rows_.size(); ++i) {
+        if (rows_.at(i).sessionId != sessionId) continue;
+        if (frame.isNull()) {
+            if (!videoFrames_.remove(sessionId)) return;
+        } else {
+            videoFrames_.insert(sessionId, frame);
+        }
+        emit dataChanged(index(i), index(i), {VideoFrame});
+        return;
+    }
+}
+
 void MobileCalls::refresh()
 {
     const auto next = manager_.callsSnapshot();
@@ -256,6 +275,12 @@ void MobileCalls::refresh()
     if (!same) {
         beginResetModel();
         rows_ = next.participants;
+        for (auto it = videoFrames_.begin(); it != videoFrames_.end();) {
+            const bool retained = std::any_of(rows_.cbegin(), rows_.cend(),
+                [&it](const auto& row) { return row.sessionId == it.key(); });
+            if (!retained) it = videoFrames_.erase(it);
+            else ++it;
+        }
         endResetModel();
         emit countChanged();
     } else {

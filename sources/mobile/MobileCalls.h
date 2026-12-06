@@ -77,7 +77,8 @@ private:
                      const QString& post = {}, const QString& action = {});
     void beginJoin(const QString& account, const QString& channel,
                    const QString& post, const QString& action);
-    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
+    void setVideoFrame(const QString& sessionId, const QImage& frame);
+    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking, VideoFrame };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
     QPointer<AccountNotifications> notifications_;
@@ -89,6 +90,7 @@ private:
     bool answering_ = false;
     MatterLeast::PluginApi::CallsSnapshot snapshot_;
     QList<MatterLeast::PluginApi::CallsParticipant> rows_;
+    QHash<QString, QImage> videoFrames_;
     QString title_;
     QString localError_;
     QString requestedAccount_;

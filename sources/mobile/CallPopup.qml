@@ -111,6 +111,7 @@ Popup {
                 required property string displayName
                 required property bool microphoneMuted
                 required property bool speaking
+                required property var videoFrame
                 width: participants.cellWidth
                 height: participants.cellHeight
                 Rectangle {
@@ -120,7 +121,26 @@ Popup {
                     color: MobileTheme.surface
                     border.width: speaking ? 2 : 0
                     border.color: "#75d6a4"
+                    MobileCallVideo {
+                        id: video
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        frame: videoFrame
+                        visible: ready
+                    }
+                    Label {
+                        visible: video.ready
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 16
+                        text: displayName
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        color: "white"
+                        background: Rectangle { color: "#99000000"; radius: 4 }
+                    }
                     Column {
+                        visible: !video.ready
                         anchors.centerIn: parent
                         width: parent.width - 16
                         spacing: 10
