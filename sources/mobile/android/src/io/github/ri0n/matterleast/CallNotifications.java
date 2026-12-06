@@ -122,6 +122,14 @@ final class CallNotifications {
             PendingIntent decline = notificationIntent(context, token, "decline");
             PendingIntent accept = notificationIntent(context, token, "accept");
             builder.setTimeoutAfter(callTimeoutMs);
+            if (CallsConnectionService.remainingInvitation(token) > 0
+                    && (Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())) {
+                Intent screen = new Intent(context, IncomingCallActivity.class)
+                        .setData(Uri.parse("matterleast-incoming:" + token))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, screen,
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT), true);
+            }
             if (Build.VERSION.SDK_INT >= 31) {
                 Person caller = new Person.Builder().setName(body.isEmpty() ? title : body).build();
                 builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, accept));
@@ -145,6 +153,19 @@ final class CallNotifications {
     public static void cancelNotification(Context context, String token) {
         if (context != null && manager(context) != null)
             manager(context).cancel(token, NOTIFICATION_ID);
+    }
+
+    public static void requestFullScreenPermission(Context context) {
+        if (!(context instanceof Activity)) return;
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                context.startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:" + context.getPackageName())));
+                return;
+            } catch (RuntimeException ignored) {}
+        }
+        context.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName()));
     }
 
     public static void requestNotificationPermission(Context context) {
