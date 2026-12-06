@@ -167,13 +167,24 @@ public final class FcmPushService extends FirebaseMessagingService {
         if (manager != null) manager.cancel(ID);
     }
 
-    public static synchronized boolean markRealtime(Context context, String user, String post) {
+    public static synchronized void validateRecipient(Context context, String user) {
+        if (!user.equals(prefs(context).getString("recipient", ""))) bindRecipient(context, "");
+    }
+
+    public static synchronized boolean markRealtime(Context context, String user, String post, boolean call) {
         SharedPreferences p = prefs(context);
         if (!user.equals(p.getString("recipient", "")) || !validId(post)) return false;
         realtime.put(post, true);
         while (realtime.size() > 64) realtime.remove(realtime.keySet().iterator().next());
-        // If push already won, keep its notification rather than ringing twice.
-        return post.equals(p.getString("post", ""));
+        boolean matches = post.equals(p.getString("post", ""));
+        if (call && matches) {
+            p.edit().remove("nonce").remove("post").remove("channel")
+                    .remove("timestamp").remove("call").commit();
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(ID);
+        }
+        // Real authenticated call UI takes precedence over the generic hint.
+        return !call && matches;
     }
 
     public static synchronized String takeOpenedHint(Context context) {
