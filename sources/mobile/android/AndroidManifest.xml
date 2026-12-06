@@ -7,6 +7,7 @@
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application android:name="org.qtproject.qt.android.bindings.QtApplication"
@@ -39,8 +40,11 @@
                 <action android:name="android.telecom.ConnectionService" />
             </intent-filter>
         </service>
-        <receiver android:name="io.github.ri0n.matterleast.MatterLeastActivity$DeclineReceiver"
+        <receiver android:name="io.github.ri0n.matterleast.CallNotifications$DeclineReceiver"
                   android:exported="false" />
+        <activity android:name="io.github.ri0n.matterleast.IncomingCallActivity"
+                  android:exported="false" android:excludeFromRecents="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name="io.github.ri0n.matterleast.RtcProbeActivity"
                   android:exported="false"
                   android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboardHidden"
