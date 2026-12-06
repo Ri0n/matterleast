@@ -277,7 +277,7 @@ void PluginManager::answerIncomingCall(const QString& accountId,
 
         if (!accept) {
             backendForAccount(accountId)->requestCallsPlugin(QStringLiteral("POST"),
-                QLatin1String(CallsApiRoot) + QStringLiteral("calls/%1/dismiss-notification").arg(channelId),
+                dismissIncomingCallPath(channelId),
                 {}, this, [](int, const QJsonObject&) {});
         } else if (callsSnapshot().state == CallsState::Idle) {
             // The provider can still be waiting for ICE configuration after
