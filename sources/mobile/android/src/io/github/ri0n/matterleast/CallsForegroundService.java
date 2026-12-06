@@ -21,6 +21,7 @@ public final class CallsForegroundService extends Service {
     private static final int ID = 7121;
     private static String requested;
     private static volatile String running;
+    private String promotedToken;
 
     static boolean start(Context context, String token) {
         requested = token;
@@ -39,7 +40,7 @@ public final class CallsForegroundService extends Service {
         if (!token.equals(requested)) return;
         requested = null;
         running = null;
-        CallsConnectionService.finish(token);
+        CallsConnectionService.finishMedia(token);
         context.stopService(new Intent(context, CallsForegroundService.class));
     }
 
@@ -57,6 +58,7 @@ public final class CallsForegroundService extends Service {
             CallsWebView.requestHangup(token);
             return START_NOT_STICKY;
         }
+        if (token.equals(promotedToken) && token.equals(running)) return START_NOT_STICKY;
         try {
             NotificationManager manager = getSystemService(NotificationManager.class);
             NotificationChannel channel = new NotificationChannel(
@@ -85,6 +87,7 @@ public final class CallsForegroundService extends Service {
                 startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else
                 startForeground(ID, notification);
+            promotedToken = token;
             running = token;
             int admission = CallsConnectionService.reportMedia(this, token);
             if (admission == 0) CallsWebView.serviceReady(token);
@@ -99,11 +102,11 @@ public final class CallsForegroundService extends Service {
     }
 
     @Override public void onDestroy() {
-        String token = running;
-        running = null;
+        String token = promotedToken;
+        if (token != null && token.equals(running)) running = null;
         if (token != null && token.equals(requested)) {
             requested = null;
-            CallsConnectionService.finish(token);
+            CallsConnectionService.finishMedia(token);
             CallsWebView.serviceFailed(token, "Android call foreground service stopped");
         }
         super.onDestroy();
