@@ -29,6 +29,8 @@
 #include "AndroidNotifications.h"
 #ifdef MATTERLEAST_ANDROID_FCM
 #include "AndroidPush.h"
+#include "AndroidColdCallVerifier.h"
+#include <cstring>
 #endif
 #include "AndroidDownloadFolder.h"
 #include "AndroidRtcProbe.h"
@@ -298,6 +300,11 @@ public:
 
 int main(int argc, char** argv)
 {
+#if defined(Q_OS_ANDROID) && defined(MATTERLEAST_ANDROID_FCM)
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--cold-call-verifier") == 0)
+            return runAndroidColdCallVerifier(argc, argv);
+#endif
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
