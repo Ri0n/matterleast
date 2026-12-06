@@ -1,4 +1,5 @@
 #include "AccountNotifications.h"
+#include <QDebug>
 
 #include <utility>
 #include <QDateTime>
@@ -98,10 +99,16 @@ Backend* AccountNotifications::sourceForAccount(const QString& accountId) const
 void AccountNotifications::incomingCall(const IncomingCall& call)
 {
     Backend* source = sourceForAccount(call.accountId);
-    if (!source || call.id.isEmpty()) return;
+    if (!source || call.id.isEmpty()) {
+        qInfo() << "CALL_NOTIFICATION_SKIPPED" << "missing session or call";
+        return;
+    }
     const auto* channel = source->getStorage().getChannelById(call.channelId);
     auto* owner = subscriptions_.value(source).owner.data();
-    if (!owner || !channel || owner->conversations().isChannelMuted(*channel)) return;
+    if (!owner || !channel || owner->conversations().isChannelMuted(*channel)) {
+        qInfo() << "CALL_NOTIFICATION_SKIPPED" << "missing channel or muted";
+        return;
+    }
     const auto* caller = source->getStorage().getUserById(call.ownerId);
     const QString callerName = caller ? caller->getDisplayName() : channel->display_name;
     // Account + call ID is the key, not a server-wide call ID alone. A late

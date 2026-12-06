@@ -2,6 +2,8 @@
 #include "IncomingCallState.h"
 
 #include "backend/Backend.h"
+#include "backend/AccountManager.h"
+#include <QDebug>
 #include "backend/types/BackendChannel.h"
 
 #include <QDateTime>
@@ -67,6 +69,7 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     if (event != QLatin1String("call_start")) {
         return;
     }
+    qInfo() << "CALL_START_EVENT" << "account=" << accountId;
 
     IncomingCall call {
         accountId,
@@ -79,6 +82,9 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     const qint64 startAt = data.value(QStringLiteral("start_at")).toVariant().toLongLong();
     if (call.id.isEmpty() || channelId.isEmpty() || call.postId.isEmpty()
         || call.ownerId.isEmpty() || !recentIncomingCallStart(startAt)) {
+        qInfo() << "CALL_START_IGNORED" << "missingFields="
+                << (call.id.isEmpty() || channelId.isEmpty() || call.postId.isEmpty() || call.ownerId.isEmpty())
+                << "fresh=" << recentIncomingCallStart(startAt);
         return;
     }
 
@@ -101,6 +107,41 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     }
     incomingCalls_.insert(incomingKey(accountId, channelId), {std::move(call), startAt});
     announceIncomingCall(accountId, channelId);
+}
+
+void PluginManager::recoverIncomingCalls()
+{
+    if (!callsAvailable() || callsSnapshot().state != CallsState::Idle) return;
+    for (auto* backend : accounts().registeredBackends()) {
+        const auto id = accountId(*backend);
+        if (id.isEmpty()) continue;
+        const QPointer<Backend> owner(backend);
+        const auto generation = incomingCallsGeneration_;
+        const auto accountGeneration = incomingCallsAccountGeneration_.value(id);
+        backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + QStringLiteral("channels"),
+            {}, this, [this, owner, id, generation, accountGeneration](int status, const QJsonObject& response) {
+            if (!owner || backendForAccount(id) != owner.data() || !owner->loggedIn()
+                || generation != incomingCallsGeneration_
+                || accountGeneration != incomingCallsAccountGeneration_.value(id)
+                || !callsAvailable() || callsSnapshot().state != CallsState::Idle) return;
+            const auto entries = response.value(QStringLiteral("channels")).toArray();
+            qInfo() << "CALL_RECOVERY_LIST" << "http=" << status << "entries=" << entries.size();
+            if (status < 200 || status >= 300) return;
+            for (const auto& entry : entries) {
+                const auto object = entry.toObject();
+                const auto channelId = object.value(QStringLiteral("channel_id")).toString();
+                const auto active = object.value(QStringLiteral("call")).toObject();
+                const auto postId = active.value(QStringLiteral("post_id")).toString();
+                const auto* channel = owner->getStorage().getChannelById(channelId);
+                if (!channel || (channel->type != BackendChannel::directChannel
+                    && channel->type != BackendChannel::groupChannel)) continue;
+                if (!verifiedIncomingCallState(active, owner->getLoginUser().id, postId)) continue;
+                // Reuse the channel-specific verification and its end/dismiss
+                // fencing; a stale discovery list cannot authorize ringing.
+                reconcileIncomingCall(id, channelId, postId);
+            }
+        });
+    }
 }
 
 void PluginManager::reconcileIncomingCall(const QString& accountId, const QString& channelId,
@@ -134,7 +175,9 @@ void PluginManager::reconcileIncomingCall(const QString& accountId, const QStrin
                 || status < 200 || status >= 300 || !callsAvailable()) return;
             auto active = response.value(QStringLiteral("call")).toObject();
             const auto user = owner->getLoginUser().id;
-            if (!verifiedIncomingCallState(active, user, postId)) return;
+            const bool verified = verifiedIncomingCallState(active, user, postId);
+            qInfo() << "CALL_RECOVERY_VERIFY" << "http=" << status << "eligible=" << verified;
+            if (!verified) return;
             // Only the server-confirmed object enters the existing invitation
             // path; that path owns dedup, owner checks and DM/GM admission.
             active.insert(QStringLiteral("channelID"), channelId);
