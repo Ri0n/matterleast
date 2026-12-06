@@ -56,12 +56,32 @@ public final class CallsWebView {
         try {
             current = new CallsWebView((Activity) context, token);
             current.queued.add(command);
-            current.web.load();
+            if (!CallsForegroundService.start(context, token)) {
+                current.close();
+                error(token, "Could not start call foreground service");
+            }
         } catch (RuntimeException failure) {
             if (current != null && token.equals(current.token))
                 current.close();
             error(token, "Could not create system WebView: " + failure);
         }
+    }
+
+    static void serviceReady(String token) {
+        if (current != null && current.token.equals(token) && !current.closed)
+            current.web.load();
+    }
+
+    static void serviceFailed(String token, String reason) {
+        if (current != null && current.token.equals(token)) {
+            current.close();
+            error(token, reason);
+        }
+    }
+
+    static void requestHangup(String token) {
+        if (current != null && current.token.equals(token) && !current.closed)
+            nativeEvent(token, "{\"type\":\"hangup\"}");
     }
 
     private static void error(String token, String message) {
@@ -129,7 +149,9 @@ public final class CallsWebView {
     private void dispose() {
         if (disposed) return;
         disposed = true;
+        Context context = web.getContext();
         web.dispose();
+        CallsForegroundService.stop(context, token);
     }
 
     static void activityDestroyed(Activity activity) {
