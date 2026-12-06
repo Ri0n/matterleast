@@ -99,6 +99,8 @@ public:
         } else if (type == QLatin1String("connected") && !connected_) {
             connected_ = true;
             deadline_.stop();
+            QJniObject::callStaticMethod<void>(javaClass, "mediaConnected", "(Ljava/lang/String;)V",
+                QJniObject::fromString(token_).object<jstring>());
             cb_.connected();
         } else if (type == QLatin1String("hangup")) {
             if (cb_.hangup) cb_.hangup();
