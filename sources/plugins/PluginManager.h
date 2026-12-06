@@ -108,6 +108,7 @@ signals:
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
     void incomingCallClosed(const QString& accountId, const QString& callId);
+    void incomingCallAnswerFailed(const QString& accountId, const QString& callId);
 
 private:
     class ConversationHost;
