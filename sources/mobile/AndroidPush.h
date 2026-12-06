@@ -2,6 +2,8 @@
 #pragma once
 
 #include "MobileController.h"
+#include "MobileCalls.h"
+#include "AndroidNotifications.h"
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
 #include "backend/types/BackendUser.h"
@@ -27,8 +29,10 @@ namespace Mattermost {
 class AndroidPush final : public QObject
 {
 public:
-    AndroidPush(AccountManager& accounts, MobileController& controller, PluginManager& plugins)
-        : accounts_(accounts), controller_(controller), plugins_(plugins)
+    AndroidPush(AccountManager& accounts, MobileController& controller, PluginManager& plugins,
+                AndroidNotifications& nativeNotifications, MobileCalls* calls)
+        : accounts_(accounts), controller_(controller), plugins_(plugins),
+          nativeNotifications_(nativeNotifications), calls_(calls)
     {
         const JNINativeMethod methods[] = {
             {const_cast<char*>("nativeTokenChanged"), const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),
@@ -87,6 +91,9 @@ public:
         });
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V",
             jboolean(qGuiApp->applicationState() == Qt::ApplicationActive));
+        if (calls_) connect(calls_, &MobileCalls::changed, this, [this] {
+            if (!pendingHint_.isEmpty()) queueOpen();
+        });
         queueOpen();
     }
 
@@ -114,6 +121,23 @@ public:
     {
         auto* backend = qobject_cast<Backend*>(target.accountSession.data());
         if (!eligible(backend)) return false;
+        if (!target.callId.isEmpty() && calls_ && !calls_->active() && !calls_->pending()) {
+            const auto existing = calls_->currentInvitation();
+            if (!existing.isValid() || (existing.accountSession == target.accountSession
+                    && existing.callId == target.callId)) {
+                QString token;
+                if (hintMatches(target, *backend))
+                    token = pendingHint_.value(QStringLiteral("nonce")).toString();
+                if (token.isEmpty())
+                    token = QJniObject::callStaticObjectMethod(javaClass, "matchingColdToken",
+                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                        QNativeInterface::QAndroidApplication::context().object(),
+                        QJniObject::fromString(backend->getLoginUser().id).object<jstring>(),
+                        QJniObject::fromString(target.postId).object<jstring>(),
+                        QJniObject::fromString(target.callId).object<jstring>()).toString();
+                if (!token.isEmpty()) nativeNotifications_.adoptCold(token, target);
+            }
+        }
         return QJniObject::callStaticMethod<jboolean>(javaClass, "markRealtime",
             "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Z)Z",
             QNativeInterface::QAndroidApplication::context().object(),
@@ -169,6 +193,16 @@ private:
         refresh();
     }
 
+    bool hintMatches(const NotificationTarget& target, const Backend& backend) const
+    {
+        return !pendingHint_.isEmpty() && !target.callId.isEmpty()
+            && pendingHint_.value(QStringLiteral("user")).toString() == backend.getLoginUser().id
+            && pendingHint_.value(QStringLiteral("channel")).toString() == target.channelId
+            && pendingHint_.value(QStringLiteral("post")).toString() == target.postId
+            && pendingHint_.value(QStringLiteral("call_id")).toString() == target.callId
+            && hintAge_.elapsed() < pendingHint_.value(QStringLiteral("remaining_ms")).toInt();
+    }
+
     void openHint()
     {
         if (server_.isEmpty() || !catalogReady_ || qGuiApp->applicationState() != Qt::ApplicationActive) return;
@@ -178,9 +212,12 @@ private:
         if (!raw.isEmpty()) {
             pendingHint_ = QJsonDocument::fromJson(raw.toUtf8()).object();
             hintAge_.start();
+            hintReconciled_ = false;
         }
         if (pendingHint_.isEmpty()) return;
-        if (hintAge_.elapsed() > 60000) {
+        const bool accept = pendingHint_.value(QStringLiteral("accept")).toBool();
+        const auto budget = accept ? pendingHint_.value(QStringLiteral("remaining_ms")).toInt() : 60000;
+        if (hintAge_.elapsed() >= budget) {
             pendingHint_ = {};
             return;
         }
@@ -193,10 +230,25 @@ private:
             target.channelId = pendingHint_.value(QStringLiteral("channel")).toString();
             target.postId = pendingHint_.value(QStringLiteral("post")).toString();
             const bool call = pendingHint_.value(QStringLiteral("call")).toBool();
+            if (accept && calls_) {
+                const auto invitation = calls_->currentInvitation();
+                if (invitation.accountSession == backend && hintMatches(invitation, *backend)) {
+                    const auto token = pendingHint_.value(QStringLiteral("nonce")).toString();
+                    pendingHint_ = {};
+                    nativeNotifications_.adoptCold(token, invitation);
+                    calls_->notificationAction(invitation, QStringLiteral("accept"));
+                    controller_.openNotificationTarget(target);
+                    return;
+                }
+                if (!hintReconciled_) {
+                    hintReconciled_ = true;
+                    plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
+                    controller_.openNotificationTarget(target);
+                }
+                return; // Wait for the existing invitation path, never start a new call.
+            }
             pendingHint_ = {};
             if (call) plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
-            // Existing navigation resolves the post using the same account
-            // transport, and refuses retired sessions and inactive profiles.
             controller_.openNotificationTarget(target);
             return;
         }
@@ -299,12 +351,15 @@ private:
     AccountManager& accounts_;
     MobileController& controller_;
     PluginManager& plugins_;
+    AndroidNotifications& nativeNotifications_;
+    QPointer<MobileCalls> calls_;
     QUrl server_;
     QString token_, tokenUser_;
     bool catalogReady_ = false;
     bool registrationStarted_ = false;
     QJsonObject pendingHint_;
     QElapsedTimer hintAge_;
+    bool hintReconciled_ = false;
     QHash<Backend*, QString> attached_, inflight_;
     inline static constexpr auto javaClass = "io/github/ri0n/matterleast/FcmPushService";
     inline static QMutex mutex_;
