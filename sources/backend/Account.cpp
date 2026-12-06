@@ -534,7 +534,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
                     return;
                 emit guard->_manager.credentialsStored(server, loginName);
                 if (!previousLogin.isEmpty()
-                    && (previousServer != server || previousLogin != loginName))
+                    && SessionTokenStore::keyFor(previousServer, previousLogin)
+                        != SessionTokenStore::keyFor(server, loginName))
                     SessionTokenStore::remove(guard.data(), previousServer, previousLogin);
             });
         }
