@@ -1,27 +1,33 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "MobileController.h"
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
+#include "backend/types/BackendUser.h"
+#include "notifications/NotificationTarget.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QHash>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPointer>
 #include <QUrl>
 #include <QVariant>
 
-// Compiled only for operator-configured Firebase builds. All HTTP operations
-// remain on the authenticated Backend, never in the Android receiver.
+// Operator-configured optional transport. Java has no account credentials;
+// only a live, authenticated Backend can resolve a push navigation hint.
 namespace Mattermost {
 class AndroidPush final : public QObject
 {
 public:
-    explicit AndroidPush(AccountManager& accounts)
-        : accounts_(accounts)
+    AndroidPush(AccountManager& accounts, MobileController& controller)
+        : accounts_(accounts), controller_(controller)
     {
         const JNINativeMethod methods[] = {
             {const_cast<char*>("nativeTokenChanged"), const_cast<char*>("(Ljava/lang/String;)V"),
@@ -37,6 +43,7 @@ public:
             QNativeInterface::QAndroidApplication::context().object()).toString());
         if (server_.scheme() != QLatin1String("https") || server_.host().isEmpty()
             || !server_.userInfo().isEmpty() || server_.hasQuery() || server_.hasFragment()) {
+            server_.clear();
             qWarning("FCM registration requires an explicit HTTPS Mattermost server");
             return;
         }
@@ -45,25 +52,34 @@ public:
             receiver_ = this;
         }
         connect(&accounts_, &AccountManager::accountConnected, this,
-                [this](Account*, Backend* backend) {
-            if (eligible(backend)) {
-                attach(backend);
-                refresh();
-            }
+                [this](Account*, Backend*) {
+            refresh();
+            queueOpen();
         });
+        const auto retire = [this](Backend* backend) {
+            attached_.remove(backend);
+            inflight_.remove(backend);
+            if (backend && sameServer(backend->serverDomain())) bindRecipient({});
+        };
         connect(&accounts_, &AccountManager::sessionRetirementRequested, this,
-                [this](Account*, Backend* backend) { attached_.remove(backend); inflight_.remove(backend); });
-        connect(&accounts_, &AccountManager::accountUnregistered, this,
-                [this](Backend* backend) { attached_.remove(backend); inflight_.remove(backend); });
+                [retire](Account*, Backend* backend) { retire(backend); });
+        connect(&accounts_, &AccountManager::accountUnregistered, this, retire);
+        connect(&accounts_, &AccountManager::layoutChanged, this, [this] {
+            if (uniqueRecipient().isEmpty()) bindRecipient({});
+            refresh();
+        });
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
             QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V",
                                                jboolean(state == Qt::ApplicationActive));
-            if (state == Qt::ApplicationActive) refresh();
+            if (state == Qt::ApplicationActive) {
+                refresh();
+                queueOpen();
+            }
         });
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V",
             jboolean(qGuiApp->applicationState() == Qt::ApplicationActive));
-        refresh();
+        queueOpen();
     }
 
     ~AndroidPush() override
@@ -73,12 +89,85 @@ public:
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V", jboolean(false));
     }
 
+    void queueOpen()
+    {
+        QMetaObject::invokeMethod(this, [this] { openHint(); }, Qt::QueuedConnection);
+    }
+
+    bool markRealtime(const NotificationTarget& target)
+    {
+        auto* backend = qobject_cast<Backend*>(target.accountSession.data());
+        if (!target.callId.isEmpty() || !eligible(backend)) return false;
+        return QJniObject::callStaticMethod<jboolean>(javaClass, "markRealtime",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            QNativeInterface::QAndroidApplication::context().object(),
+            QJniObject::fromString(backend->getLoginUser().id).object<jstring>(),
+            QJniObject::fromString(target.postId).object<jstring>());
+    }
+
 private:
+    bool sameServer(const QString& value) const
+    {
+        return !server_.isEmpty() && QUrl(value).adjusted(QUrl::StripTrailingSlash)
+            == server_.adjusted(QUrl::StripTrailingSlash);
+    }
+
+    QString uniqueRecipient() const
+    {
+        QString user;
+        int count = 0;
+        for (const auto& record : accounts_.layout().accounts) {
+            if (!sameServer(record.serverBaseUrl)) continue;
+            if (++count != 1 || record.serverUserId.isEmpty()) return {};
+            user = record.serverUserId;
+        }
+        return user;
+    }
+
     bool eligible(Backend* backend) const
     {
         return backend && backend->loggedIn() && !accounts_.isRetiring(backend)
-            && QUrl(backend->serverDomain()).adjusted(QUrl::StripTrailingSlash)
-                == server_.adjusted(QUrl::StripTrailingSlash);
+            && sameServer(backend->serverDomain())
+            && !uniqueRecipient().isEmpty() && backend->getLoginUser().id == uniqueRecipient();
+    }
+
+    void bindRecipient(const QString& user)
+    {
+        QJniObject::callStaticMethod<void>(javaClass, "bindRecipient",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            QNativeInterface::QAndroidApplication::context().object(),
+            QJniObject::fromString(user).object<jstring>());
+    }
+
+    void openHint()
+    {
+        if (server_.isEmpty() || qGuiApp->applicationState() != Qt::ApplicationActive) return;
+        const auto raw = QJniObject::callStaticObjectMethod(javaClass, "takeOpenedHint",
+            "(Landroid/content/Context;)Ljava/lang/String;",
+            QNativeInterface::QAndroidApplication::context().object()).toString();
+        if (!raw.isEmpty()) {
+            pendingHint_ = QJsonDocument::fromJson(raw.toUtf8()).object();
+            hintAge_.start();
+        }
+        if (pendingHint_.isEmpty()) return;
+        if (hintAge_.elapsed() > 60000) {
+            pendingHint_ = {};
+            return;
+        }
+        const auto user = pendingHint_.value(QStringLiteral("user")).toString();
+        if (user.isEmpty() || user != uniqueRecipient()) return;
+        for (auto* backend : accounts_.registeredBackends()) {
+            if (!eligible(backend) || backend->getLoginUser().id != user) continue;
+            NotificationTarget target;
+            target.accountSession = backend;
+            target.channelId = pendingHint_.value(QStringLiteral("channel")).toString();
+            target.postId = pendingHint_.value(QStringLiteral("post")).toString();
+            pendingHint_ = {};
+            // Existing navigation resolves the post using the same account
+            // transport, and refuses retired sessions and inactive profiles.
+            controller_.openNotificationTarget(target);
+            return;
+        }
     }
 
     void refresh()
@@ -98,11 +187,17 @@ private:
     static void tokenChanged(JNIEnv*, jclass, jstring raw)
     {
         const auto token = QJniObject(raw).toString();
-        if (token.isEmpty() || token.size() > 4096) return;
+        if (token.size() > 4096) return;
         QMutexLocker lock(&mutex_);
         if (receiver_)
             QMetaObject::invokeMethod(receiver_, [owner = receiver_, token] {
                 owner->token_ = token;
+                if (token.isEmpty()) {
+                    owner->attached_.clear();
+                    owner->inflight_.clear();
+                    owner->bindRecipient({});
+                    return;
+                }
                 for (auto* backend : owner->accounts_.registeredBackends())
                     owner->attach(backend);
             }, Qt::QueuedConnection);
@@ -110,8 +205,11 @@ private:
 
     void attach(Backend* backend)
     {
-        if (!eligible(backend) || token_.isEmpty() || attached_.value(backend) == token_
-            || inflight_.contains(backend)) return;
+        if (!eligible(backend) || token_.isEmpty() || inflight_.contains(backend)) return;
+        if (attached_.value(backend) == token_) {
+            bindRecipient(backend->getLoginUser().id);
+            return;
+        }
         const auto token = token_;
         inflight_.insert(backend, token);
         const QPointer<Backend> session(backend);
@@ -121,10 +219,11 @@ private:
             if (!owner || !session || owner->inflight_.value(session.data()) != token) return;
             owner->inflight_.remove(session.data());
             if (!owner->eligible(session.data())) return;
-            if (ok) {
+            if (ok && owner->token_ == token) {
                 owner->attached_.insert(session.data(), token);
+                owner->bindRecipient(session->getLoginUser().id);
                 qInfo("Mattermost push device registered");
-            } else {
+            } else if (!ok) {
                 qWarning("Mattermost push device registration failed");
             }
             if (owner->token_ != token) owner->attach(session.data());
@@ -132,8 +231,11 @@ private:
     }
 
     AccountManager& accounts_;
+    MobileController& controller_;
     QUrl server_;
     QString token_;
+    QJsonObject pendingHint_;
+    QElapsedTimer hintAge_;
     QHash<Backend*, QString> attached_, inflight_;
     inline static constexpr auto javaClass = "io/github/ri0n/matterleast/FcmPushService";
     inline static QMutex mutex_;
