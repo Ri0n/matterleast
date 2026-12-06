@@ -320,7 +320,7 @@ int main(int argc, char** argv)
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
 #ifdef Q_OS_ANDROID
-    Mattermost::AndroidNotifications nativeNotifications(controller);
+    Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
     Mattermost::AndroidDownloadFolder nativeDownloads;
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
     Mattermost::AndroidRtcProbe rtcProbe;
