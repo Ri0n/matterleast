@@ -269,8 +269,8 @@ if(MATTERLEAST_BUILD_CALLS_GSTREAMER
     message(FATAL_ERROR "GStreamer Calls requires Linux and native plugins")
 endif()
 
-# Default builds require system QtKeychain. Explicit ON permits the pinned
-# fallback; only explicit OFF may disable session persistence.
+# Android defaults to the pinned fallback when the SDK has no QtKeychain.
+# Desktop builds require a system package unless explicitly opted in.
 set(_matterleast_system_keychain_target "")
 if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN OR MATTERLEAST_USE_KEYCHAIN)
   find_package(Qt${QT_VERSION_MAJOR}Keychain
@@ -282,7 +282,7 @@ if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN OR MATTERLEAST_USE_KEYCHAIN)
     set(_matterleast_system_keychain_target qt${QT_VERSION_MAJOR}keychain)
   endif()
 endif()
-if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
+if(NOT ANDROID AND NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
   message(FATAL_ERROR
     "Qt${QT_VERSION_MAJOR}Keychain >= ${MATTERLEAST_QTKEYCHAIN_LOCK_MIN_VERSION} was not found. "
     "Install the matching QtKeychain development package, set "
@@ -290,7 +290,7 @@ if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_tar
     "explicitly set -DMATTERLEAST_USE_KEYCHAIN=OFF to build without saved login sessions.")
 endif()
 option(MATTERLEAST_USE_KEYCHAIN
-  "Store saved login sessions in the platform keyring (explicit ON permits bundled QtKeychain)"
+  "Store saved login sessions in the platform keyring (allows bundled QtKeychain)"
   ON)
 option(MATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN
   "Fail if the system QtKeychain development package is unavailable" OFF)
@@ -340,7 +340,6 @@ if(MATTERLEAST_USE_KEYCHAIN)
     set(MATTERLEAST_KEYCHAIN_TARGET ${_matterleast_system_keychain_target})
     message(STATUS "MatterLeast keychain: ON (system Qt${QT_VERSION_MAJOR}Keychain)")
   else()
-    # Missing system development files require explicit ON to allow downloads.
     message(STATUS "MatterLeast keychain: ON (bundled QtKeychain)")
     include(FetchContent)
     set(_matterleast_saved_build_testing ${BUILD_TESTING})

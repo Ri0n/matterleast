@@ -1009,7 +1009,7 @@ void Backend::retrieveKnownUsers (std::function<void()> callback){
 
 void Backend::retrieveAllUsers ()
 {
-	const uint32_t usersPerPage = 200;
+	constexpr uint32_t usersPerPage = 200;
 
 	const uint32_t totalPages = storage.totalUsersCount / usersPerPage + 1;
     // A request's completion count must never be shared with another Backend
@@ -1019,7 +1019,7 @@ void Backend::retrieveAllUsers ()
 	for (uint32_t page = 0; page < totalPages; ++page) {
 		NetworkRequest request (_networkSession, "users?per_page=" + QString::number(usersPerPage) + "&active=true&page=" + QString::number(page));
 
-		httpConnector.get (request, HttpResponseCallback ([this, page, totalPages, usersPerPage, obtainedPages] (const QJsonDocument& doc) {
+		httpConnector.get (request, HttpResponseCallback ([this, page, totalPages, obtainedPages] (const QJsonDocument& doc) {
 
 			LOG_DEBUG ("retrieveAllUsers reply");
 
@@ -1111,7 +1111,7 @@ void Backend::retrieveAllPublicTeams ()
 
     LOG_DEBUG ("retrieveOwnTeams request");
 
-    httpConnector.get (request, HttpResponseCallback ([this] (const QJsonDocument& doc) {
+    httpConnector.get (request, HttpResponseCallback ([] (const QJsonDocument& doc) {
     	LOG_DEBUG ("retrieveAllPublicTeams reply");
 #if 1
 		QString jsonString = doc.toJson(QJsonDocument::Indented);
@@ -1605,7 +1605,7 @@ void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
 
     NetworkRequest request (_networkSession, "channels/" + channel.id + "/posts?page=" + QString::number(0) + "&per_page=" + QString::number(perPage) + "&before=" + channel.posts.front()->id);
 
-    httpConnector.get (request, HttpResponseCallback ([this, &channel](const QJsonDocument& doc) {
+    httpConnector.get (request, HttpResponseCallback ([&channel](const QJsonDocument& doc) {
 
 		LOG_DEBUG ("retrieveChannelOlderPosts reply for " << channel.display_name << " (" << channel.id << ") - since " << channel.posts.front()->id);
 
@@ -1710,7 +1710,7 @@ void Backend::markChannelAsViewed (BackendChannel& channel)
 
 	NetworkRequest request (_networkSession, "channels/members/me/view");
 
-	httpConnector.post (request, json, HttpResponseCallback ([this](QVariant, QByteArray) {
+	httpConnector.post (request, json, HttpResponseCallback ([](QVariant, QByteArray) {
 
 		//no callbacks are required. the server will send a WebSocket packet 'channel_viewed'
 
@@ -1741,7 +1741,7 @@ void Backend::editChannelProperties (BackendChannel& channel, const BackendChann
 	NetworkRequest request (_networkSession, "channels/" + channel.id);
 	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
-	httpConnector.put (request, data, HttpResponseCallback ([this](QVariant, QByteArray) {
+	httpConnector.put (request, data, HttpResponseCallback ([](QVariant, QByteArray) {
 #if 0
 	QJsonDocument doc = QJsonDocument::fromJson(data);
 	QString jsonString = doc.toJson(QJsonDocument::Indented);
@@ -2418,7 +2418,7 @@ void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)
 
 	NetworkRequest request (_networkSession, "teams/" + team.id + "/members");
 
-	httpConnector.post (request, json, HttpResponseCallback ([this](QVariant, QByteArray) {
+	httpConnector.post (request, json, HttpResponseCallback ([](QVariant, QByteArray) {
 #if 0
 		QJsonDocument doc = QJsonDocument::fromJson(data);
 

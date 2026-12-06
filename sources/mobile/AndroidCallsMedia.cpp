@@ -86,7 +86,7 @@ public:
 
     const QString& token() const { return token_; }
 
-    void event(const QString& payload)
+    void handleMediaEvent(const QString& payload)
     {
         if (!active_) return;
         const QJsonObject message = QJsonDocument::fromJson(payload.toUtf8()).object();
@@ -157,7 +157,7 @@ void nativeEvent(JNIEnv*, jclass, jstring tokenValue, jstring eventValue)
     QMutexLocker lock(&receiverMutex);
     if (receiver && receiver->token() == token)
         QMetaObject::invokeMethod(receiver, [owner = receiver, event] {
-            owner->event(event);
+            owner->handleMediaEvent(event);
         }, Qt::QueuedConnection);
 }
 

@@ -92,7 +92,7 @@ jobs:
           test -x "$qt_cmake"
           "$qt_cmake" -S . -B build-android -G Ninja \
             -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Debug \
-            -DANDROID_PLATFORM=android-28 -DMATTERLEAST_USE_KEYCHAIN=ON \
+            -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=OFF

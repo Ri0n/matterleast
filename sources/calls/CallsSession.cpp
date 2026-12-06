@@ -375,8 +375,11 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 continue;
             }
             if (voiceOn || voiceOff) {
-                if (voiceOn) speaking_.insert(sessionId);
-                else speaking_.remove(sessionId);
+                if (voiceOn) {
+                    speaking_.insert(sessionId);
+                } else {
+                    speaking_.remove(sessionId);
+                }
                 emit participantSpeakingChanged(sessionId, voiceOn);
             } else if (handRaised || handLowered) {
                 emit participantHandChanged(sessionId, handRaised);

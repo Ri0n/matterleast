@@ -48,7 +48,9 @@ Physical-device report: after ten minutes with screen off, the remote desktop st
 
 ## B5.5 — optional FCM delivery
 
-Implemented in #486, compile-tested on the previous revision 9cca53f (both standard and optional APK). Real Firebase delivery has not been tested. The standard APK has no Firebase SDK or token registration.
+Implemented in #486, compile-tested on the previous revision 9cca53f (both standard and optional APK). The standard APK has no Firebase SDK or token registration.
+
+On Android 15, the locally signed FCM build registered with the Mattermost 11.7 test server. After Android blocked background network access and the existing WebSocket disconnected, the lab DM call triggered an FCM notification. The running process regained network access and reconnected, then the call reached Telecom and Android started the incoming-call ringtone. This test covers an existing background process with a disconnected WebSocket. Verification from a terminated process remains open.
 
 Operator setup:
 

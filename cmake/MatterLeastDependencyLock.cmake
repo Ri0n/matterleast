@@ -21,6 +21,10 @@ function(matterleast_load_dependency name output)
     if(NOT commit_length EQUAL 40)
         message(FATAL_ERROR "dependencies.lock.json: ${name} must have a full 40-character lowercase Git SHA")
     endif()
+    set("${output}_COMMIT" "${commit}" PARENT_SCOPE)
+    if(ARGV2 STREQUAL "COMMIT_ONLY")
+        return()
+    endif()
 
     string(REGEX MATCH
         "\"tag\"[ \t\r\n]*:[ \t\r\n]*\"([^\"]+)\""
@@ -42,7 +46,6 @@ function(matterleast_load_dependency name output)
         message(FATAL_ERROR "dependencies.lock.json: ${name} tag ${tag} is older than minimum ${minimum}")
     endif()
 
-    set("${output}_COMMIT" "${commit}" PARENT_SCOPE)
     set("${output}_TAG" "${tag}" PARENT_SCOPE)
     set("${output}_MIN_VERSION" "${minimum}" PARENT_SCOPE)
 endfunction()

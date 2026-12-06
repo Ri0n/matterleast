@@ -121,6 +121,7 @@ public final class CallsConnectionService extends ConnectionService {
                                       "matterleast-voip");
     }
 
+    @SuppressWarnings("deprecation") // Required by our ConnectionService on supported Android releases.
     private static PhoneAccountHandle register(Context context, TelecomManager manager) {
         PhoneAccountHandle account = handle(context);
         manager.registerPhoneAccount(PhoneAccount.builder(account, "MatterLeast")

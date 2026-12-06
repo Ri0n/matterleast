@@ -195,7 +195,7 @@ MobileController::MobileController(AccountManager& manager)
         });
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
-        [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this,
         [this](const QString& id, const QString&) {
             if (_visibleAccountIds.contains(id)) {
@@ -849,8 +849,15 @@ void MobileSidebarProxy::selectTeam(const TeamKey& team)
 {
     if (_selectedTeam == team)
         return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+#endif
     _selectedTeam = team;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    endFilterChange(Direction::Rows);
+#else
     invalidateFilter();
+#endif
 }
 
 bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const
