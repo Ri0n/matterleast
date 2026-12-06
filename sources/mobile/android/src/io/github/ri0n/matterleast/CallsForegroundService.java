@@ -62,7 +62,7 @@ public final class CallsForegroundService extends Service {
                     CHANNEL, "Active calls", NotificationManager.IMPORTANCE_LOW);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
             manager.createNotificationChannel(channel);
-            Intent open = new Intent(this, MatterLeastActivity.class)
+            Intent open = new Intent().setClassName(this, "io.github.ri0n.matterleast.MatterLeastActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
                             | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent tap = PendingIntent.getActivity(this, ID, open, PendingIntent.FLAG_IMMUTABLE);
