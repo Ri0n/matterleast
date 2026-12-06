@@ -231,6 +231,7 @@ void PluginManager::answerIncomingCall(const QString& accountId,
     Backend* backend = backendForAccount(accountId);
     if (!backend || callId.isEmpty() || !callsAvailable() || !backend->loggedIn()
         || (accept && callsSnapshot().state != CallsState::Idle)) {
+        if (accept) emit incomingCallAnswerFailed(accountId, callId);
         return;
     }
 
@@ -239,9 +240,11 @@ void PluginManager::answerIncomingCall(const QString& accountId,
         return item.call.accountId == accountId && item.pending
             && item.announced && item.call.id == callId;
     });
-    if (invitation == incomingCalls_.end() || (accept && invitation->checking)) {
+    if (invitation == incomingCalls_.end()) {
+        if (accept) emit incomingCallAnswerFailed(accountId, callId);
         return;
     }
+    if (accept && invitation->checking) return;
     const QString channelId = invitation->call.channelId;
     const auto generation = incomingCallsGeneration_;
     const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
@@ -267,6 +270,7 @@ void PluginManager::answerIncomingCall(const QString& accountId,
         }
         current->checking = false;
         if (status < 200 || status >= 300) {
+            if (accept) emit incomingCallAnswerFailed(accountId, callId);
             return;
         }
         const auto active = response.value(QStringLiteral("call")).toObject();
@@ -285,7 +289,10 @@ void PluginManager::answerIncomingCall(const QString& accountId,
             joiningIncomingCallId_ = callId;
             if (!joinCall(accountId, channelId)) {
                 joiningIncomingCallId_.clear();
+                emit incomingCallAnswerFailed(accountId, callId);
             }
+        } else {
+            emit incomingCallAnswerFailed(accountId, callId);
         }
     });
 }
