@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Bundle;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -29,6 +30,7 @@ public final class CallsConnectionService extends ConnectionService {
         final long deadline;
         CallConnection connection;
         boolean joining, active;
+        boolean outgoing;
 
         Entry(Context context, String token, String title, String caller, int timeout) {
             this.context = context.getApplicationContext();
@@ -44,6 +46,73 @@ public final class CallsConnectionService extends ConnectionService {
                                       "matterleast-voip");
     }
 
+    private static PhoneAccountHandle register(Context context, TelecomManager manager) {
+        PhoneAccountHandle account = handle(context);
+        manager.registerPhoneAccount(PhoneAccount.builder(account, "MatterLeast")
+                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
+                .build());
+        return account;
+    }
+
+    // 0: Telecom unavailable or incoming handle reused; 1: await admission; 2: rejected.
+    static synchronized int reportMedia(Context context, String token) {
+        if (current != null) return !current.outgoing && current.joining ? 0 : 2;
+        TelecomManager manager = context.getSystemService(TelecomManager.class);
+        if (manager == null) return 0;
+        try {
+            PhoneAccountHandle account = register(context, manager);
+            if (!manager.isOutgoingCallPermitted(account)) return 2;
+            Entry entry = new Entry(context, token, "MatterLeast", "MatterLeast", 25000);
+            entry.outgoing = true;
+            current = entry;
+            Bundle extras = new Bundle();
+            extras.putString(TOKEN, token);
+            Bundle args = new Bundle();
+            args.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account);
+            args.putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, extras);
+            // Opaque application address, never a real telephone number or server ID.
+            manager.placeCall(Uri.fromParts(PhoneAccount.SCHEME_SIP, "matterleast@localhost", null), args);
+            MAIN.postDelayed(() -> {
+                synchronized (CallsConnectionService.class) {
+                    if (current == entry && entry.connection == null)
+                        reject(entry, "hangup");
+                }
+            }, 25000);
+            return 1;
+        } catch (RuntimeException failed) {
+            current = null;
+            android.util.Log.w("MatterLeast", "Telecom outgoing call registration failed", failed);
+            return 2;
+        }
+    }
+
+    @Override public Connection onCreateOutgoingConnection(PhoneAccountHandle account,
+                                                            ConnectionRequest request) {
+        synchronized (CallsConnectionService.class) {
+            Entry entry = current;
+            if (entry == null || !entry.outgoing || !entry.token.equals(requestToken(request))
+                    || entry.connection != null)
+                return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.CANCELED));
+            CallConnection connection = new CallConnection(entry);
+            entry.connection = connection;
+            entry.joining = true;
+            connection.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
+            connection.setAudioModeIsVoip(true);
+            connection.setAddress(request.getAddress(), TelecomManager.PRESENTATION_ALLOWED);
+            connection.setDialing();
+            MAIN.post(() -> CallsWebView.serviceReady(entry.token));
+            return connection;
+        }
+    }
+
+    @Override public void onCreateOutgoingConnectionFailed(PhoneAccountHandle account, ConnectionRequest request) {
+        synchronized (CallsConnectionService.class) {
+            if (current != null && current.outgoing && current.token.equals(requestToken(request)))
+                reject(current, "hangup");
+        }
+    }
+
     // 0: Telecom unavailable; 1: submission accepted; 2: rejected.
     public static synchronized int reportIncoming(Context context, String token,
                                                   String title, String caller, int timeout) {
@@ -52,10 +121,7 @@ public final class CallsConnectionService extends ConnectionService {
         if (manager == null) return 0;
         if (current != null) return 2;
         try {
-            PhoneAccountHandle account = handle(context);
-            manager.registerPhoneAccount(PhoneAccount.builder(account, "MatterLeast")
-                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
-                    .build());
+            PhoneAccountHandle account = register(context, manager);
             if (!manager.isIncomingCallPermitted(account)) return 2;
             Entry entry = new Entry(context, token, title, caller, timeout);
             current = entry;
@@ -77,6 +143,7 @@ public final class CallsConnectionService extends ConnectionService {
         String token = extras.getString(TOKEN);
         if (token != null) return token;
         Bundle nested = extras.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS);
+        if (nested == null) nested = extras.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS);
         return nested == null ? null : nested.getString(TOKEN);
     }
 
@@ -85,7 +152,7 @@ public final class CallsConnectionService extends ConnectionService {
                                                                ConnectionRequest request) {
         synchronized (CallsConnectionService.class) {
             Entry entry = current;
-            if (entry == null || !entry.token.equals(requestToken(request))
+            if (entry == null || entry.outgoing || !entry.token.equals(requestToken(request))
                     || entry.deadline <= SystemClock.elapsedRealtime() || entry.connection != null)
                 return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.CANCELED));
             CallConnection connection = new CallConnection(entry);
@@ -102,7 +169,7 @@ public final class CallsConnectionService extends ConnectionService {
     @Override
     public void onCreateIncomingConnectionFailed(PhoneAccountHandle account, ConnectionRequest request) {
         synchronized (CallsConnectionService.class) {
-            if (current != null && current.token.equals(requestToken(request)))
+            if (current != null && !current.outgoing && current.token.equals(requestToken(request)))
                 reject(current, "decline");
         }
     }
@@ -157,7 +224,8 @@ public final class CallsConnectionService extends ConnectionService {
     private static void reject(Entry entry, String action) {
         if (current != entry) return;
         end(entry, DisconnectCause.REJECTED);
-        MatterLeastActivity.dispatchNotificationAction(entry.token + ":" + action);
+        if (entry.outgoing) CallsWebView.requestHangup(entry.token);
+        else MatterLeastActivity.dispatchNotificationAction(entry.token + ":" + action);
     }
 
     private static final class CallConnection extends Connection {
