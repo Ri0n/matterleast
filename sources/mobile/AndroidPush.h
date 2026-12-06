@@ -13,7 +13,6 @@
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
-#include <QHash>
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QJsonDocument>
@@ -65,8 +64,7 @@ public:
             queueOpen();
         });
         const auto retire = [this](Backend* backend) {
-            attached_.remove(backend);
-            inflight_.remove(backend);
+            if (registrationSession_ == backend) resetRegistration();
             if (backend && sameServer(backend->serverDomain())) {
                 token_.clear();
                 tokenUser_.clear();
@@ -178,9 +176,9 @@ private:
 
     bool eligible(Backend* backend) const
     {
-        return backend && backend->loggedIn() && !accounts_.isRetiring(backend)
-            && sameServer(backend->serverDomain())
-            && !uniqueRecipient().isEmpty() && backend->getLoginUser().id == uniqueRecipient();
+        const auto user = uniqueRecipient();
+        return !user.isEmpty() && backend && backend->loggedIn() && !accounts_.isRetiring(backend)
+            && sameServer(backend->serverDomain()) && backend->getLoginUser().id == user;
     }
 
     void bindRecipient(const QString& user)
@@ -329,8 +327,7 @@ private:
                 owner->tokenUser_ = user;
                 owner->token_ = token;
                 if (token.isEmpty()) {
-                    owner->attached_.clear();
-                    owner->inflight_.clear();
+                    owner->resetRegistration();
                     owner->bindRecipient({});
                     return;
                 }
@@ -339,25 +336,39 @@ private:
             }, Qt::QueuedConnection);
     }
 
+    void resetRegistration()
+    {
+        ++registrationGeneration_;
+        registrationSession_.clear();
+        attachedToken_.clear();
+        inflightToken_.clear();
+    }
+
     void attach(Backend* backend)
     {
-        if (!eligible(backend) || token_.isEmpty() || tokenUser_ != backend->getLoginUser().id
-            || inflight_.contains(backend)) return;
-        if (attached_.value(backend) == token_) {
+        if (!eligible(backend) || token_.isEmpty() || tokenUser_ != backend->getLoginUser().id) return;
+        if (registrationSession_ != backend) {
+            resetRegistration();
+            registrationSession_ = backend;
+        }
+        if (!inflightToken_.isEmpty()) return;
+        if (attachedToken_ == token_) {
             bindRecipient(backend->getLoginUser().id);
             return;
         }
         const auto token = token_;
-        inflight_.insert(backend, token);
+        inflightToken_ = token;
+        const auto generation = registrationGeneration_;
         const QPointer<Backend> session(backend);
         const QPointer<AndroidPush> owner(this);
         backend->attachPushDevice(QStringLiteral("android:") + token,
-            [owner, session, token](bool ok, const QString&) {
-            if (!owner || !session || owner->inflight_.value(session.data()) != token) return;
-            owner->inflight_.remove(session.data());
+            [owner, session, token, generation](bool ok, const QString&) {
+            if (!owner || !session || owner->registrationGeneration_ != generation
+                || owner->inflightToken_ != token) return;
+            owner->inflightToken_.clear();
             if (!owner->eligible(session.data())) return;
             if (ok && owner->token_ == token) {
-                owner->attached_.insert(session.data(), token);
+                owner->attachedToken_ = token;
                 owner->bindRecipient(session->getLoginUser().id);
                 qInfo("Mattermost push device registered");
             } else if (!ok) {
@@ -380,7 +391,9 @@ private:
     QJsonObject pendingHint_;
     QElapsedTimer hintAge_;
     bool hintReconciled_ = false;
-    QHash<Backend*, QString> attached_, inflight_;
+    QPointer<Backend> registrationSession_;
+    QString attachedToken_, inflightToken_;
+    quint64 registrationGeneration_ = 0;
     inline static constexpr auto javaClass = "io/github/ri0n/matterleast/FcmPushService";
     inline static QMutex mutex_;
     inline static AndroidPush* receiver_ = nullptr;
