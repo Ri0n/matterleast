@@ -248,7 +248,7 @@ private slots:
         QVERIFY(tokenMode);
         QCOMPARE(domain->text(), QStringLiteral("https://work.example.org/"));
         QCOMPARE(user->text(), QStringLiteral("alice@example.org"));
-        QVERIFY(domain->isReadOnly());
+        QVERIFY(!domain->isReadOnly());
         QVERIFY(user->isReadOnly());
         QVERIFY(!tokenMode->isChecked());
         tokenMode->setChecked(true);
