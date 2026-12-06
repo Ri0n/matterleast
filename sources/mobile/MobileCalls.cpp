@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MobileCalls.h"
 #include "plugins/PluginManager.h"
+#include "backend/Backend.h"
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
@@ -32,7 +33,7 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
             [this](Qt::ApplicationState state) {
         // No foreground service/background-capture contract in this MVP.
         if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden) {
-            if (active()) leave();
+            if (active() || (pending_ && !incoming())) leave();
         }
         updateRingtone();
         if (state == Qt::ApplicationActive && incoming()) emit showRequested();
@@ -254,8 +255,11 @@ QString MobileCalls::cardAction(const QString& account, const QString& channel,
 {
     if (pending_ || active()) return {};
     const auto action = manager_.callCardAction(account, channel, post, ended);
-    if (incoming() && (action != QLatin1String("accept") || incoming_.postId != post
-        || incoming_.channelId != channel || !incoming_.accountSession)) return {};
+    if (incoming()) {
+        auto* source = qobject_cast<Backend*>(incoming_.accountSession.data());
+        if (!source || manager_.accountId(*source) != account || incoming_.postId != post
+            || incoming_.channelId != channel || action != QLatin1String("accept")) return {};
+    }
     return action;
 }
 
