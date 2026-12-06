@@ -132,6 +132,7 @@ public final class CallsWebView {
         if (!closed) {
             closed = true;
             if (current == this) current = null;
+            CallsForegroundService.stop(web.getContext(), token);
             error(token, reason);
         }
         dispose();
@@ -157,7 +158,6 @@ public final class CallsWebView {
     private void dispose() {
         if (disposed) return;
         disposed = true;
-        CallsForegroundService.stop(web.getContext(), token);
         web.dispose();
     }
 
