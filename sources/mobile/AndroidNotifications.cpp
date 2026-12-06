@@ -71,8 +71,15 @@ AndroidNotifications::AndroidNotifications(MobileController& controller, PluginM
     // Queue the actual navigation behind MobileController's resume handler.
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
         [this](Qt::ApplicationState state) {
-            if (state == Qt::ApplicationActive)
-                QMetaObject::invokeMethod(this, [this] { consumeOpen(); }, Qt::QueuedConnection);
+            if (state != Qt::ApplicationActive) return;
+            for (auto it = callDeadlines_.cbegin(); it != callDeadlines_.cend(); ++it) {
+                if (it.key() == telecomToken_)
+                    QJniObject::callStaticMethod<void>(telecomClass, "presentIncoming",
+                        "(Ljava/lang/String;Z)V", QJniObject::fromString(it.key()).object<jstring>(), jboolean(true));
+                else
+                    cancelNotification(it.key());
+            }
+            QMetaObject::invokeMethod(this, [this] { consumeOpen(); }, Qt::QueuedConnection);
         });
     QJniObject::callStaticMethod<void>(activityClass, "initializeNotifications",
         "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
@@ -94,11 +101,29 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
 {
     if (!target.isValid() || (!target.callId.isEmpty() && callTimeoutMs <= 0))
         return;
-    // WebSocket replay must not create another notification for the same post.
-    for (const auto& existing : std::as_const(targets_)) {
-        if (existing.accountSession == target.accountSession
-            && existing.postId == target.postId && existing.callId == target.callId)
-            return;
+    // Reuse an admitted call across Activity visibility transitions.
+    // Ordinary WebSocket replay must not create a second notification.
+    for (auto it = targets_.cbegin(); it != targets_.cend(); ++it) {
+        const auto& existing = it.value();
+        if (existing.accountSession != target.accountSession || existing.postId != target.postId
+            || existing.callId != target.callId) continue;
+        if (!target.callId.isEmpty() && !expiredCall(it.key())) {
+            if (it.key() == telecomToken_) {
+                QJniObject::callStaticMethod<void>(telecomClass, "presentIncoming",
+                    "(Ljava/lang/String;Z)V", QJniObject::fromString(it.key()).object<jstring>(), jboolean(false));
+            } else {
+                const auto remaining = callDeadlines_.value(it.key()) - QDateTime::currentMSecsSinceEpoch();
+                if (remaining > 0)
+                    QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
+                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
+                        QNativeInterface::QAndroidApplication::context().object(),
+                        QJniObject::fromString(it.key()).object<jstring>(),
+                        QJniObject::fromString(title.left(240)).object<jstring>(),
+                        QJniObject::fromString(QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false).left(400)).object<jstring>(),
+                        jint(qMin<qint64>(remaining, callTimeoutMs)));
+            }
+        }
+        return;
     }
     const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
