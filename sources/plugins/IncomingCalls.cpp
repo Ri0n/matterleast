@@ -1,4 +1,5 @@
 #include "PluginManager.h"
+#include "IncomingCallState.h"
 
 #include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
@@ -15,13 +16,6 @@ using MatterLeast::PluginApi::CallsState;
 namespace {
 constexpr auto CallsPrefix = "custom_com.mattermost.calls_";
 constexpr auto CallsApiRoot = "plugins/com.mattermost.calls/";
-constexpr qint64 InvitationFreshnessMs = 60000;
-
-bool isRecentStart(qint64 startAt)
-{
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    return startAt >= now - InvitationFreshnessMs && startAt <= now + InvitationFreshnessMs;
-}
 }
 
 QString PluginManager::incomingKey(const QString& accountId, const QString& channelId)
@@ -72,7 +66,7 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     };
     const qint64 startAt = data.value(QStringLiteral("start_at")).toVariant().toLongLong();
     if (call.id.isEmpty() || channelId.isEmpty() || call.postId.isEmpty()
-        || call.ownerId.isEmpty() || !isRecentStart(startAt)) {
+        || call.ownerId.isEmpty() || !recentIncomingCallStart(startAt)) {
         return;
     }
 
@@ -114,9 +108,7 @@ void PluginManager::reconcileIncomingCall(const QString& accountId, const QStrin
                 || status < 200 || status >= 300 || !callsAvailable()) return;
             auto active = response.value(QStringLiteral("call")).toObject();
             const auto user = owner->getLoginUser().id;
-            if (active.value(QStringLiteral("post_id")).toString() != postId
-                || active.value(QStringLiteral("dismissed_notification")).toObject().value(user).toBool()
-                || !isRecentStart(active.value(QStringLiteral("start_at")).toVariant().toLongLong())) return;
+            if (!verifiedIncomingCallState(active, user, postId)) return;
             // Only the server-confirmed object enters the existing invitation
             // path; that path owns dedup, owner checks and DM/GM admission.
             active.insert(QStringLiteral("channelID"), channelId);
@@ -133,7 +125,7 @@ void PluginManager::announceIncomingCall(const QString& accountId,
         return;
     }
 
-    if (!isRecentStart(invitation->startAt)) {
+    if (!recentIncomingCallStart(invitation->startAt)) {
         incomingCalls_.erase(invitation);
         return;
     }
