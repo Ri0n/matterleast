@@ -38,6 +38,7 @@ signals:
     void sessionCleared(QObject& session);
     void callClosed(QObject& session, const QString& callId);
     void ringingChanged(bool ringing);
+    void invitationRingingStopped(QObject& source, const QString& callId);
 
 private:
     void notify(Account& owner, Backend& source, BackendChannel& channel, const BackendPost& post);
