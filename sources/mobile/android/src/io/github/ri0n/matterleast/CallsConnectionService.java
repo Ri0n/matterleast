@@ -174,6 +174,12 @@ public final class CallsConnectionService extends ConnectionService {
         }
     }
 
+    static synchronized long remainingInvitation(String token) {
+        return current != null && current.token.equals(token) && !current.outgoing
+                && !current.joining && !current.active
+                ? Math.max(0, current.deadline - SystemClock.elapsedRealtime()) : 0;
+    }
+
     private static synchronized void expire(Entry entry) {
         if (current == entry && !entry.joining && !entry.active)
             end(entry, DisconnectCause.MISSED);
@@ -184,7 +190,8 @@ public final class CallsConnectionService extends ConnectionService {
             synchronized (CallsConnectionService.class) {
                 if (current != null && current.token.equals(token)) {
                     current.joining = true;
-                    MatterLeastActivity.cancelNotification(current.context, token);
+                    IncomingCallActivity.close(token);
+                    CallNotifications.cancelNotification(current.context, token);
                 }
             }
         });
@@ -196,7 +203,7 @@ public final class CallsConnectionService extends ConnectionService {
             synchronized (CallsConnectionService.class) {
                 if (current == null || !current.token.equals(token)) return;
                 current.active = true;
-                MatterLeastActivity.cancelNotification(current.context, token);
+                CallNotifications.cancelNotification(current.context, token);
                 if (current.connection != null) current.connection.setActive();
             }
         });
@@ -214,7 +221,8 @@ public final class CallsConnectionService extends ConnectionService {
     private static void end(Entry entry, int cause) {
         if (current != entry) return;
         current = null;
-        MatterLeastActivity.cancelNotification(entry.context, entry.token);
+        IncomingCallActivity.close(entry.token);
+        CallNotifications.cancelNotification(entry.context, entry.token);
         if (entry.connection != null) {
             entry.connection.setDisconnected(new DisconnectCause(cause));
             entry.connection.destroy();
@@ -225,7 +233,7 @@ public final class CallsConnectionService extends ConnectionService {
         if (current != entry) return;
         end(entry, DisconnectCause.REJECTED);
         if (entry.outgoing) CallsWebView.requestHangup(entry.token);
-        else MatterLeastActivity.dispatchNotificationAction(entry.token + ":" + action);
+        else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
     }
 
     private static final class CallConnection extends Connection {
@@ -241,7 +249,7 @@ public final class CallsConnectionService extends ConnectionService {
                     end(entry, DisconnectCause.MISSED);
                     return;
                 }
-                if (!MatterLeastActivity.postNotification(entry.context, entry.token,
+                if (!CallNotifications.postNotification(entry.context, entry.token,
                         entry.title, entry.caller, (int) remaining))
                     reject(entry, "decline");
             }
@@ -252,7 +260,7 @@ public final class CallsConnectionService extends ConnectionService {
                 if (current != entry || entry.active || entry.joining) return;
                 // Accept must still resume Qt and obtain microphone permission.
                 try {
-                    MatterLeastActivity.notificationIntent(entry.context, entry.token, "accept").send();
+                    CallNotifications.notificationIntent(entry.context, entry.token, "accept").send();
                 } catch (PendingIntent.CanceledException failed) {
                     reject(entry, "decline");
                 }
