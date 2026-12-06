@@ -414,8 +414,9 @@ public final class FcmPushService extends FirebaseMessagingService {
                         declineCold(app, nonce, userAction);
                     }
                 });
-                if (admission == 0) postHint(app, nonce, true, true, CALL_AGE - age);
-                else {
+                if (admission == 0) {
+                    if (!postHint(app, nonce, true, true, CALL_AGE - age)) forgetHint(p, false);
+                } else {
                     NotificationManager manager = app.getSystemService(NotificationManager.class);
                     if (manager != null) manager.cancel(ID);
                     if (admission == 2) forgetHint(p, false);
