@@ -96,6 +96,9 @@ public:
                           std::function<void(bool)> completed = {});
     QString incomingCallForPost(const QString& accountId,
                                 const QString& postId) const;
+    // A push can only request reconciliation of an authenticated live call.
+    void reconcileIncomingCall(const QString& accountId, const QString& channelId,
+                               const QString& postId);
     void answerIncomingCall(const QString& accountId,
                             const QString& callId, bool accept);
 
