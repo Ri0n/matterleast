@@ -97,6 +97,8 @@ if(ANDROID)
         endforeach()
         set(_fcm_java "src/io/github/ri0n/matterleast/FcmPushService.java")
         configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-fcm/${_fcm_java}" "${_android_package}/${_fcm_java}" COPYONLY)
+        set(_cold_java "src/io/github/ri0n/matterleast/ColdCallVerifierService.java")
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-fcm/${_cold_java}" "${_android_package}/${_cold_java}" COPYONLY)
         configure_file("${MATTERLEAST_FCM_CONFIG}" "${_android_package}/res/values/matterleast_fcm.xml" COPYONLY)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MATTERLEAST_FCM_GRADLE_TEMPLATE}")
         file(READ "${MATTERLEAST_FCM_GRADLE_TEMPLATE}" _gradle)
@@ -108,9 +110,19 @@ if(ANDROID)
         <service android:name=\"io.github.ri0n.matterleast.FcmPushService\" android:exported=\"false\">
             <intent-filter><action android:name=\"com.google.firebase.MESSAGING_EVENT\" /></intent-filter>
         </service>
+        <service android:name=\"io.github.ri0n.matterleast.ColdCallVerifierService\"
+                 android:exported=\"false\" android:process=\":call_verifier\"
+                 android:foregroundServiceType=\"shortService\">
+            <meta-data android:name=\"android.app.lib_name\" android:value=\"-- %%INSERT_APP_LIB_NAME%% --\" />
+            <meta-data android:name=\"android.app.arguments\" android:value=\"--cold-call-verifier\" />
+            <meta-data android:name=\"android.app.background_running\" android:value=\"true\" />
+        </service>
+        <receiver android:name=\"io.github.ri0n.matterleast.FcmPushService$VerifiedCallReceiver\" android:exported=\"false\" />
     </application>" _manifest "${_manifest}")
         file(WRITE "${_android_package}/AndroidManifest.xml" "${_manifest}")
-        target_sources(matterleast-mobile PRIVATE AndroidPush.h)
+        find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+        target_link_libraries(matterleast-mobile PRIVATE Qt6::CorePrivate)
+        target_sources(matterleast-mobile PRIVATE AndroidPush.h AndroidColdCallVerifier.cpp AndroidColdCallVerifier.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_FCM)
     endif()
     set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package}")
