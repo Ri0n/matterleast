@@ -293,7 +293,7 @@ public final class FcmPushService extends FirebaseMessagingService {
             String nonce = UUID.randomUUID().toString();
             if (!p.edit().putString("nonce", nonce).putString("post", post)
                     .putString("channel", channel).putBoolean("call", call).putLong("timestamp", call ? Math.min(now, sent) : now).commit()) return;
-            if (!postHint(this, nonce, call, false, call ? remainingCall(p) : 0)) {
+            if (!postHint(this, nonce, call, call ? remainingCall(p) : 0)) {
                 forgetHint(p, true);
                 return;
             }
@@ -302,35 +302,29 @@ public final class FcmPushService extends FirebaseMessagingService {
         }
     }
 
-    // Generic hints also serve as fallback when Telecom is unavailable.
-    private static boolean postHint(Context context, String nonce, boolean call,
-                                    boolean verified, long remaining) {
+    // Only unverified activity hints use this presentation. Verified calls
+    // (including the Telecom-unavailable fallback) use CallNotifications.
+    private static boolean postHint(Context context, String nonce, boolean call, long remaining) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        String channelId = verified ? "verified_call_activity" : call ? "call_hint" : CHANNEL;
+        String channelId = call ? "call_hint" : CHANNEL;
         NotificationChannel channel = new NotificationChannel(channelId,
-                verified ? "Verified incoming calls" : call ? "Checking incoming calls" : "Push activity",
-                verified ? NotificationManager.IMPORTANCE_HIGH
-                        : call ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT);
+                call ? "Checking incoming calls" : "Push activity",
+                call ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         manager.createNotificationChannel(channel);
         PendingIntent tap = actionIntent(context, nonce, "");
         Notification.Builder builder = new Notification.Builder(context, channelId)
-                .setSmallIcon(verified ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle("MatterLeast")
-                .setContentText(verified ? "Incoming audio call. Open to answer."
-                        : call ? "Call activity. Open to check." : "New activity")
+                .setContentText(call ? "Call activity. Open to check." : "New activity")
                 .setContentIntent(tap).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setCategory(verified ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE);
+                .setCategory(Notification.CATEGORY_MESSAGE);
         if (call) {
             if (remaining <= 0) return false;
             builder.setTimeoutAfter(remaining);
         }
-        if (verified)
-            CallNotifications.incomingStyle(builder, "MatterLeast", actionIntent(context, nonce, "decline"),
-                    actionIntent(context, nonce, "accept"), remaining);
         try {
-            if (verified) manager.cancel(ID);
             manager.notify(ID, builder.build());
             return true;
         } catch (SecurityException denied) {
@@ -414,13 +408,12 @@ public final class FcmPushService extends FirebaseMessagingService {
                         declineCold(app, nonce, userAction);
                     }
                 });
+                app.getSystemService(NotificationManager.class).cancel(ID);
                 if (admission == 0) {
-                    if (!postHint(app, nonce, true, true, CALL_AGE - age)) forgetHint(p, false);
-                } else {
-                    NotificationManager manager = app.getSystemService(NotificationManager.class);
-                    if (manager != null) manager.cancel(ID);
-                    if (admission == 2) forgetHint(p, false);
-                }
+                    if (!CallNotifications.postNotification(app, null, ID, "Incoming audio call",
+                            "MatterLeast", (int) (CALL_AGE - age), action -> actionIntent(app, nonce, action)))
+                        forgetHint(p, false);
+                } else if (admission == 2) forgetHint(p, false);
             }
         }
     }
