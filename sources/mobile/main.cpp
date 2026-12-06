@@ -358,10 +358,10 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
-            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
 #ifdef MATTERLEAST_ANDROID_FCM
             const bool pushAlreadyDelivered = push.markRealtime(target);
 #endif
+            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
 #ifdef MATTERLEAST_ANDROID_FCM
                 if (pushAlreadyDelivered) return;
@@ -436,6 +436,10 @@ int main(int argc, char** argv)
                 controller.restoreWorkspaceSelection();
             window->setProperty("catalogReady", true);
         });
+#if defined(Q_OS_ANDROID) && defined(MATTERLEAST_ANDROID_FCM)
+    QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, &push,
+                     &Mattermost::AndroidPush::catalogLoaded);
+#endif
     runtime.startup().start();
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
     if (smokeTest)
