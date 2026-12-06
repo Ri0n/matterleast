@@ -66,7 +66,8 @@ public:
     enum class TokenPersistence { BestEffort, AlreadyStored, Required };
     void login(BackendLoginData credentials, QString displayName,
                std::function<void(bool, QString)> done = {},
-               TokenPersistence persistence = TokenPersistence::BestEffort);
+               TokenPersistence persistence = TokenPersistence::BestEffort,
+                bool allowServerChange = false);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
 
@@ -87,8 +88,9 @@ private:
     Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
-    Backend* createPendingBackend();
-    bool finishLogin(QString loginName, QString displayName, bool persistToken);
+    Backend* createPendingBackend(const QString& explicitServer = {});
+    bool finishLogin(QString loginName, QString displayName, bool persistToken,
+                     bool allowServerChange = false);
     void restoreSavedSession();
     void restoreFailed(bool retryable);
     // Credential-store availability is not a network retry. Backend owns
