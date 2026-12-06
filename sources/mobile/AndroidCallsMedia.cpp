@@ -100,6 +100,8 @@ public:
             connected_ = true;
             deadline_.stop();
             cb_.connected();
+        } else if (type == QLatin1String("hangup")) {
+            if (cb_.hangup) cb_.hangup();
         } else if (type == QLatin1String("error")) {
             failed(value.toString());
         }
