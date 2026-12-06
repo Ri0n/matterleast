@@ -169,6 +169,11 @@ public class MatterLeastActivity extends QtActivity {
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if ("io.github.ri0n.matterleast.OPEN_PUSH".equals(intent.getAction())) {
+            setIntent(intent);
+            CallNotifications.dispatchNotificationAction("push");
+            return;
+        }
         if (!CallNotifications.ACTION_OPEN.equals(intent.getAction()) || intent.getData() == null)
             return;
         String token = intent.getData().getSchemeSpecificPart();
