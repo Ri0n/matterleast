@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "AndroidNotifications.h"
 #include "MobileController.h"
+#include "backend/Backend.h"
+#include "plugins/PluginManager.h"
 #include "chat-area/QuotedReplyFormat.h"
 
 #include <QCoreApplication>
@@ -18,6 +20,13 @@
 
 namespace {
 constexpr auto activityClass = "io/github/ri0n/matterleast/MatterLeastActivity";
+constexpr auto telecomClass = "io/github/ri0n/matterleast/CallsConnectionService";
+
+void telecomAction(const char* action, const QString& token)
+{
+    QJniObject::callStaticMethod<void>(telecomClass, action, "(Ljava/lang/String;)V",
+        QJniObject::fromString(token).object<jstring>());
+}
 QMutex callbackMutex;
 Mattermost::AndroidNotifications* receiver = nullptr;
 
@@ -44,9 +53,10 @@ void cancelNotification(const QString& token)
 
 namespace Mattermost {
 
-AndroidNotifications::AndroidNotifications(MobileController& controller)
-    : controller_(controller)
+AndroidNotifications::AndroidNotifications(MobileController& controller, PluginManager& plugins)
+    : controller_(controller), plugins_(plugins)
 {
+    connect(&plugins_, &PluginManager::callsSnapshotChanged, this, &AndroidNotifications::syncTelecom);
     QJniEnvironment env;
     const JNINativeMethod methods[] = {
         {const_cast<char*>("nativeOpened"), const_cast<char*>("(Ljava/lang/String;)V"),
@@ -74,6 +84,7 @@ AndroidNotifications::~AndroidNotifications()
         QMutexLocker lock(&callbackMutex);
         receiver = nullptr;
     }
+    if (!telecomToken_.isEmpty()) telecomAction("finish", telecomToken_);
     for (const auto& token : order_)
         cancelNotification(token);
 }
@@ -91,7 +102,24 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     }
     const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto text = QuotedReplyFormat::compactText(QuotedReplyFormat::stripFallback(body), false);
-    const bool posted = QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
+    int telecom = 0;
+    if (!target.callId.isEmpty()) {
+        telecom = QJniObject::callStaticMethod<jint>(telecomClass, "reportIncoming",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)I",
+            QNativeInterface::QAndroidApplication::context().object(),
+            QJniObject::fromString(token).object<jstring>(),
+            QJniObject::fromString(title.left(240)).object<jstring>(),
+            QJniObject::fromString(text.left(400)).object<jstring>(), jint(callTimeoutMs));
+        if (telecom == 2) {
+            emit callActionRequested(target, QStringLiteral("decline"));
+            return;
+        }
+        if (telecom == 1) {
+            telecomToken_ = token;
+            telecomJoining_ = false;
+        }
+    }
+    const bool posted = telecom == 1 || QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
         "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z",
         QNativeInterface::QAndroidApplication::context().object(),
         QJniObject::fromString(token).object<jstring>(),
@@ -105,7 +133,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     if (!target.callId.isEmpty()) {
         callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + callTimeoutMs);
         QTimer::singleShot(callTimeoutMs, this, [this, token] {
-            if (targets_.contains(token)) remove(token);
+            if (expiredCall(token)) remove(token);
         });
     }
     // Bound both the process-local navigation capabilities and OS entries.
@@ -116,6 +144,11 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
 void AndroidNotifications::remove(const QString& token)
 {
     const auto key = token; // May reference order_.front().
+    if (key == telecomToken_) {
+        telecomAction("finish", key);
+        telecomToken_.clear();
+        telecomJoining_ = false;
+    }
     targets_.remove(key);
     callDeadlines_.remove(key);
     order_.removeAll(key);
@@ -138,11 +171,41 @@ void AndroidNotifications::clearSession(const QObject& session)
 
 void AndroidNotifications::clearCall(const QObject& session, const QString& callId)
 {
+    // PluginManager closes an invitation as soon as the shared session starts
+    // connecting. Keep its Telecom handle until that session actually ends.
+    syncTelecom();
     const auto tokens = order_;
     for (const auto& token : tokens) {
         const auto target = targets_.value(token);
-        if (target.accountSession.data() == &session && target.callId == callId)
+        if (target.accountSession.data() == &session && target.callId == callId
+            && !(token == telecomToken_ && telecomJoining_))
             remove(token);
+    }
+}
+
+void AndroidNotifications::syncTelecom()
+{
+    if (telecomToken_.isEmpty()) return;
+    const auto token = telecomToken_;
+    const auto target = targets_.value(token);
+    auto* backend = qobject_cast<Backend*>(target.accountSession.data());
+    if (!backend) { remove(token); return; }
+    using MatterLeast::PluginApi::CallsState;
+    const auto snapshot = plugins_.callsSnapshot();
+    const bool matching = snapshot.accountId == plugins_.accountId(*backend)
+        && snapshot.channelId == target.channelId
+        && (snapshot.callId.isEmpty() || snapshot.callId == target.callId);
+    if (matching && (snapshot.state == CallsState::Connecting || snapshot.state == CallsState::Connected)) {
+        if (!telecomJoining_) {
+            telecomJoining_ = true;
+            callDeadlines_.remove(token);
+            cancelNotification(token);
+            telecomAction("connecting", token);
+        }
+        if (snapshot.state == CallsState::Connected)
+            telecomAction("connected", token);
+    } else if (telecomJoining_) {
+        remove(token);
     }
 }
 
@@ -158,6 +221,13 @@ void AndroidNotifications::opened(const QString& value)
     const auto action = value.section(QLatin1Char(':'), 1);
     if (expiredCall(token)) { remove(token); return; }
     const auto target = targets_.value(token);
+    if (token == telecomToken_ && telecomJoining_
+        && (action == QLatin1String("hangup") || action == QLatin1String("decline"))) {
+        remove(token);
+        if (auto* backend = qobject_cast<Backend*>(target.accountSession.data()))
+            plugins_.leaveCall(plugins_.accountId(*backend));
+        return;
+    }
     if (!target.isValid() || (!action.isEmpty()
         && (target.callId.isEmpty() || (action != QLatin1String("accept")
                                        && action != QLatin1String("decline")))))
@@ -182,7 +252,13 @@ void AndroidNotifications::consumeOpen()
     if (expiredCall(token)) { remove(token); return; }
     const auto target = targets_.value(token);
     const auto action = pendingAction_;
-    remove(token);
+    if (token == telecomToken_) {
+        pendingOpen_.clear();
+        pendingAction_.clear();
+        cancelNotification(token);
+    } else {
+        remove(token);
+    }
     if (!target.isValid()) return;
     if (!target.callId.isEmpty()) emit callActionRequested(target, action);
     else controller_.openNotificationTarget(target);
