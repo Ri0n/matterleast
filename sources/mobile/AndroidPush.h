@@ -56,7 +56,7 @@ public:
         }
         connect(&accounts_, &AccountManager::accountConnected, this,
                 [this](Account*, Backend*) {
-            refresh();
+            if (catalogReady_) refresh();
             queueOpen();
         });
         const auto retire = [this](Backend* backend) {
@@ -65,6 +65,7 @@ public:
             if (backend && sameServer(backend->serverDomain())) {
                 token_.clear();
                 tokenUser_.clear();
+                registrationStarted_ = true;
                 bindRecipient({});
                 QMetaObject::invokeMethod(this, [this] { refresh(); }, Qt::QueuedConnection);
             }
@@ -73,12 +74,7 @@ public:
                 [retire](Account*, Backend* backend) { retire(backend); });
         connect(&accounts_, &AccountManager::accountUnregistered, this, retire);
         connect(&accounts_, &AccountManager::layoutChanged, this, [this] {
-            if (uniqueRecipient() != tokenUser_) {
-                token_.clear();
-                tokenUser_.clear();
-                bindRecipient({});
-            }
-            refresh();
+            if (catalogReady_) reconcileCatalog();
         });
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
@@ -101,6 +97,14 @@ public:
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V", jboolean(false));
     }
 
+    void catalogLoaded(bool valid)
+    {
+        catalogReady_ = valid;
+        if (valid) reconcileCatalog();
+        else bindRecipient({});
+        queueOpen();
+    }
+
     void queueOpen()
     {
         QMetaObject::invokeMethod(this, [this] { openHint(); }, Qt::QueuedConnection);
@@ -109,12 +113,12 @@ public:
     bool markRealtime(const NotificationTarget& target)
     {
         auto* backend = qobject_cast<Backend*>(target.accountSession.data());
-        if (!target.callId.isEmpty() || !eligible(backend)) return false;
+        if (!eligible(backend)) return false;
         return QJniObject::callStaticMethod<jboolean>(javaClass, "markRealtime",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Z)Z",
             QNativeInterface::QAndroidApplication::context().object(),
             QJniObject::fromString(backend->getLoginUser().id).object<jstring>(),
-            QJniObject::fromString(target.postId).object<jstring>());
+            QJniObject::fromString(target.postId).object<jstring>(), jboolean(!target.callId.isEmpty()));
     }
 
 private:
@@ -151,9 +155,23 @@ private:
             QJniObject::fromString(user).object<jstring>());
     }
 
+    void reconcileCatalog()
+    {
+        const auto user = uniqueRecipient();
+        QJniObject::callStaticMethod<void>(javaClass, "validateRecipient",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            QNativeInterface::QAndroidApplication::context().object(),
+            QJniObject::fromString(user).object<jstring>());
+        if (!tokenUser_.isEmpty() && tokenUser_ != user) {
+            token_.clear();
+            tokenUser_.clear();
+        }
+        refresh();
+    }
+
     void openHint()
     {
-        if (server_.isEmpty() || qGuiApp->applicationState() != Qt::ApplicationActive) return;
+        if (server_.isEmpty() || !catalogReady_ || qGuiApp->applicationState() != Qt::ApplicationActive) return;
         const auto raw = QJniObject::callStaticObjectMethod(javaClass, "takeOpenedHint",
             "(Landroid/content/Context;)Ljava/lang/String;",
             QNativeInterface::QAndroidApplication::context().object()).toString();
@@ -186,6 +204,7 @@ private:
 
     void refresh()
     {
+        if (server_.isEmpty() || !catalogReady_) return;
         QString user;
         for (auto* backend : accounts_.registeredBackends()) {
             if (eligible(backend)) {
@@ -193,6 +212,10 @@ private:
                 break;
             }
         }
+        // Do not destroy a valid persisted notification while the initial
+        // keychain/session restore has not yet completed.
+        if (user.isEmpty() && !registrationStarted_ && !uniqueRecipient().isEmpty()) return;
+        registrationStarted_ = true;
         if (user != tokenUser_) {
             token_.clear();
             tokenUser_.clear();
@@ -278,6 +301,8 @@ private:
     PluginManager& plugins_;
     QUrl server_;
     QString token_, tokenUser_;
+    bool catalogReady_ = false;
+    bool registrationStarted_ = false;
     QJsonObject pendingHint_;
     QElapsedTimer hintAge_;
     QHash<Backend*, QString> attached_, inflight_;
