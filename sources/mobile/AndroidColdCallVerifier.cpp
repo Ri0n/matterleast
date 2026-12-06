@@ -2,6 +2,7 @@
 #include "AndroidColdCallVerifier.h"
 
 #include "backend/HTTPConnector.h"
+#include "backend/AccountIdentity.h"
 #include "backend/NetworkRequest.h"
 #include "backend/NetworkSessionContext.h"
 #include "backend/QByteArrayCreator.h"
@@ -38,9 +39,7 @@ QUrl canonicalServer(const QString& value)
     QUrl url(value);
     if (!url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty()
         || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()) return {};
-    url = url.adjusted(QUrl::StripTrailingSlash);
-    if (url.path() == QLatin1String("/")) url.setPath({});
-    return url;
+    return QUrl(accountIdentityKey(value, QStringLiteral("push")).section(QChar(0x1f), 0, 0));
 }
 
 class Verifier final : public QObject
@@ -226,8 +225,13 @@ int runAndroidColdCallVerifier(int argc, char** argv)
          reinterpret_cast<void*>(verify)}
     };
     QJniEnvironment env;
-    if (!env.registerNativeMethods(javaClass, methods, 1))
+    if (!env.registerNativeMethods(javaClass, methods, 1)) {
         qWarning("Cold call verifier JNI unavailable");
+    } else {
+        QJniObject::callStaticMethod<void>(javaClass, "nativeReady",
+            "(Landroid/content/Context;)V",
+            QNativeInterface::QAndroidApplication::context().object());
+    }
     const int result = app.exec();
     {
         QMutexLocker lock(&verifierMutex);
