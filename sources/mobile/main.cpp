@@ -325,7 +325,7 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
 #ifdef MATTERLEAST_ANDROID_FCM
-    Mattermost::AndroidPush push(runtime.accounts(), controller);
+    Mattermost::AndroidPush push(runtime.accounts(), controller, runtime.plugins());
     QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::pushOpened,
                      &push, &Mattermost::AndroidPush::queueOpen);
 #endif
