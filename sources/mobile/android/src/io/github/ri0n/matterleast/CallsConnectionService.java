@@ -40,6 +40,7 @@ public final class CallsConnectionService extends ConnectionService {
         CallConnection connection;
         boolean joining, active;
         boolean outgoing;
+        ColdActions cold;
 
         Entry(Context context, String token, String title, String caller, int timeout) {
             this.context = context.getApplicationContext();
@@ -48,6 +49,34 @@ public final class CallsConnectionService extends ConnectionService {
             this.caller = caller;
             deadline = SystemClock.elapsedRealtime() + timeout;
         }
+    }
+
+    // Cold transport supplies only opaque, private PendingIntents. Once
+    // claimed by Qt, all subsequent actions use its normal live tokens.
+    interface ColdActions {
+        PendingIntent intent(String action);
+        void rejected();
+    }
+
+    static synchronized boolean isCold(String token) {
+        return current != null && current.token.equals(token) && current.cold != null;
+    }
+
+    static synchronized PendingIntent coldIntent(String token, String action) {
+        return isCold(token) ? current.cold.intent(action) : null;
+    }
+
+    public static synchronized int adoptCold(String token) {
+        if (!isCold(token) || current.deadline <= SystemClock.elapsedRealtime()) return 0;
+        current.cold = null;
+        MAIN.post(() -> {
+            IncomingCallActivity.close(token);
+            synchronized (CallsConnectionService.class) {
+                if (current != null && current.token.equals(token))
+                    CallNotifications.cancelNotification(current.context, token);
+            }
+        });
+        return (int) Math.max(1, current.deadline - SystemClock.elapsedRealtime());
     }
 
     private static PhoneAccountHandle handle(Context context) {
@@ -123,8 +152,13 @@ public final class CallsConnectionService extends ConnectionService {
     }
 
     // 0: Telecom unavailable; 1: submission accepted; 2: rejected.
-    public static synchronized int reportIncoming(Context context, String token,
-                                                  String title, String caller, int timeout) {
+    public static int reportIncoming(Context context, String token,
+                                     String title, String caller, int timeout) {
+        return reportIncoming(context, token, title, caller, timeout, null);
+    }
+
+    static synchronized int reportIncoming(Context context, String token,
+                                           String title, String caller, int timeout, ColdActions cold) {
         if (context == null || timeout <= 0) return 2;
         TelecomManager manager = context.getSystemService(TelecomManager.class);
         if (manager == null) return 0;
@@ -133,6 +167,7 @@ public final class CallsConnectionService extends ConnectionService {
             PhoneAccountHandle account = register(context, manager);
             if (!manager.isIncomingCallPermitted(account)) return 2;
             Entry entry = new Entry(context, token, title, caller, timeout);
+            entry.cold = cold;
             current = entry;
             Bundle extras = new Bundle();
             extras.putString(TOKEN, token);
@@ -242,6 +277,7 @@ public final class CallsConnectionService extends ConnectionService {
         if (current != entry) return;
         end(entry, DisconnectCause.REJECTED);
         if (entry.outgoing) CallsWebView.requestHangup(entry.token);
+        else if (entry.cold != null) MAIN.post(entry.cold::rejected);
         else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
     }
 
