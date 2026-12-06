@@ -18,6 +18,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import java.util.function.Function;
 
 public final class CallNotifications {
     private static final String CHANNEL = "messages";
@@ -107,6 +108,12 @@ public final class CallNotifications {
     }
 
     public static boolean postNotification(Context context, String token, String title, String body, int callTimeoutMs) {
+        return postNotification(context, token, NOTIFICATION_ID, title, body, callTimeoutMs,
+                action -> notificationIntent(context, token, action));
+    }
+
+    static boolean postNotification(Context context, String tag, int id, String title, String body,
+                                    int callTimeoutMs, Function<String, PendingIntent> actions) {
         boolean call = callTimeoutMs > 0;
         if (context == null)
             return false;
@@ -122,7 +129,7 @@ public final class CallNotifications {
         if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE)
             return false;
 
-        PendingIntent tap = notificationIntent(context, token, "");
+        PendingIntent tap = actions.apply("");
         Notification.Builder builder = new Notification.Builder(context, channelId)
                 .setSmallIcon(call ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
@@ -132,13 +139,13 @@ public final class CallNotifications {
                 .setContentIntent(tap)
                 .setAutoCancel(true);
         if (call) {
-            PendingIntent decline = notificationIntent(context, token, "decline");
-            PendingIntent accept = notificationIntent(context, token, "accept");
+            PendingIntent decline = actions.apply("decline");
+            PendingIntent accept = actions.apply("accept");
             incomingStyle(builder, body.isEmpty() ? title : body, decline, accept, callTimeoutMs);
-            if (CallsConnectionService.remainingInvitation(token) > 0
+            if (tag != null && CallsConnectionService.remainingInvitation(tag) > 0
                     && (Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())) {
                 Intent screen = new Intent(context, IncomingCallActivity.class)
-                        .setData(Uri.parse("matterleast-incoming:" + token))
+                        .setData(Uri.parse("matterleast-incoming:" + tag))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, screen,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT), true);
@@ -148,7 +155,7 @@ public final class CallNotifications {
         }
         Notification notification = builder.build();
         try {
-            notifications.notify(token, NOTIFICATION_ID, notification);
+            notifications.notify(tag, id, notification);
             return true;
         } catch (SecurityException denied) {
             // Permission can change between the check and notify().
@@ -156,7 +163,7 @@ public final class CallNotifications {
         }
     }
 
-    static void incomingStyle(Notification.Builder builder, String caller, PendingIntent decline,
+    private static void incomingStyle(Notification.Builder builder, String caller, PendingIntent decline,
                               PendingIntent accept, long remaining) {
         builder.setTimeoutAfter(remaining).setOnlyAlertOnce(true);
         if (Build.VERSION.SDK_INT >= 31)
