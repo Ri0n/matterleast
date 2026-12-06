@@ -103,6 +103,7 @@ public final class CallsForegroundService extends Service {
         running = null;
         if (token != null && token.equals(requested)) {
             requested = null;
+            CallsConnectionService.finish(token);
             CallsWebView.serviceFailed(token, "Android call foreground service stopped");
         }
         super.onDestroy();
