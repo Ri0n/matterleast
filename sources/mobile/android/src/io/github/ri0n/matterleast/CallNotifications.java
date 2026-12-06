@@ -172,7 +172,7 @@ public final class CallNotifications {
         if (!(context instanceof Activity))
             return;
         Activity activity = (Activity) context;
-        SharedPreferences permissionState = activity.getSharedPreferences("notification_ui", MODE_PRIVATE);
+        SharedPreferences permissionState = activity.getSharedPreferences("notification_ui", Context.MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33
                 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                    != PackageManager.PERMISSION_GRANTED
