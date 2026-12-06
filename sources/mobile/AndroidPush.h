@@ -136,7 +136,7 @@ public:
     bool markRealtime(const NotificationTarget& target)
     {
         auto* backend = qobject_cast<Backend*>(target.accountSession.data());
-        if (!eligible(backend)) return false;
+        if (!backend || eligibleBackend() != backend) return false;
         if (!target.callId.isEmpty() && calls_ && !calls_->active() && !calls_->pending()) {
             const auto existing = calls_->currentInvitation();
             if (!existing.isValid() || (existing.accountSession == target.accountSession
@@ -178,11 +178,15 @@ private:
             ? record->serverUserId : QString();
     }
 
-    bool eligible(Backend* backend) const
+    Backend* eligibleBackend() const
     {
         const auto user = uniqueRecipient();
-        return !user.isEmpty() && backend && backend->loggedIn() && !accounts_.isRetiring(backend)
-            && sameServer(backend->serverDomain()) && backend->getLoginUser().id == user;
+        if (!user.isEmpty())
+            for (auto* backend : accounts_.registeredBackends())
+                if (backend && backend->loggedIn() && !accounts_.isRetiring(backend)
+                    && sameServer(backend->serverDomain()) && backend->getLoginUser().id == user)
+                    return backend;
+        return nullptr;
     }
 
     void bindRecipient(const QString& user)
@@ -253,8 +257,7 @@ private:
         if (!hintTimeout_.isActive()) hintTimeout_.start(int(budget - hintAge_.elapsed()));
         const auto user = pendingHint_.value(QStringLiteral("user")).toString();
         if (user.isEmpty() || user != uniqueRecipient()) { clearHint(); return; }
-        for (auto* backend : accounts_.registeredBackends()) {
-            if (!eligible(backend) || backend->getLoginUser().id != user) continue;
+        if (auto* backend = eligibleBackend()) {
             NotificationTarget target;
             target.accountSession = backend;
             target.channelId = pendingHint_.value(QStringLiteral("channel")).toString();
@@ -289,13 +292,8 @@ private:
     void refresh()
     {
         if (server_.isEmpty() || !catalogReady_) return;
-        QString user;
-        for (auto* backend : accounts_.registeredBackends()) {
-            if (eligible(backend)) {
-                user = backend->getLoginUser().id;
-                break;
-            }
-        }
+        const auto* backend = eligibleBackend();
+        const auto user = backend ? backend->getLoginUser().id : QString();
         {
             QMutexLocker lock(&mutex_);
             liveRecipient_ = user;
@@ -325,11 +323,9 @@ private:
         QMutexLocker lock(&mutex_);
         if (!receiver_ || user.isEmpty() || receiver_->liveRecipient_ != user) return false;
         QMetaObject::invokeMethod(receiver_, [owner = receiver_, user, channel, post] {
-            if (user != owner->uniqueRecipient()) return;
-            for (auto* backend : owner->accounts_.registeredBackends()) {
-                if (owner->eligible(backend) && backend->getLoginUser().id == user)
-                    owner->plugins_.reconcileIncomingCall(owner->plugins_.accountId(*backend), channel, post);
-            }
+            auto* backend = owner->eligibleBackend();
+            if (backend && backend->getLoginUser().id == user)
+                owner->plugins_.reconcileIncomingCall(owner->plugins_.accountId(*backend), channel, post);
         }, Qt::QueuedConnection);
         return true;
     }
@@ -350,8 +346,7 @@ private:
                     owner->bindRecipient({});
                     return;
                 }
-                for (auto* backend : owner->accounts_.registeredBackends())
-                    owner->attach(backend);
+                owner->attach(owner->eligibleBackend());
             }, Qt::QueuedConnection);
     }
 
@@ -365,7 +360,7 @@ private:
 
     void attach(Backend* backend)
     {
-        if (!eligible(backend) || token_.isEmpty() || tokenUser_ != backend->getLoginUser().id) return;
+        if (!backend || token_.isEmpty() || tokenUser_ != backend->getLoginUser().id) return;
         if (registrationSession_ != backend) {
             resetRegistration();
             registrationSession_ = backend;
@@ -385,7 +380,7 @@ private:
             if (!owner || !session || owner->registrationGeneration_ != generation
                 || owner->inflightToken_ != token) return;
             owner->inflightToken_.clear();
-            if (!owner->eligible(session.data())) return;
+            if (owner->eligibleBackend() != session.data()) return;
             if (ok && owner->token_ == token) {
                 owner->attachedToken_ = token;
                 owner->bindRecipient(session->getLoginUser().id);
