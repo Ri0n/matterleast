@@ -20,6 +20,8 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Locate pinned NDK in runner image
         id: preinstalled-ndk
         run: |
@@ -133,6 +135,44 @@ jobs:
           name: matterleast-android-arm64-debug
           path: dist/matterleast-android-arm64-debug.apk
           if-no-files-found: error
+
+      # Compile the optional transport only when its implementation/build
+      # wiring changes, after publishing the normal installable APK.
+      - name: Compile opt-in Firebase variant (no real project or credentials)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+              sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/main.cpp \
+              sources/mobile/CMakeLists.txt .github/workflows/android-debug.yml; then
+            exit 0
+          fi
+          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+          test -x "$qt_cmake"
+          cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          cat > "$RUNNER_TEMP/fcm-smoke.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="google_app_id" translatable="false">1:123456789012:android:0000000000000000000000</string>
+              <string name="google_api_key" translatable="false">compile-only-not-a-real-key</string>
+              <string name="project_id" translatable="false">matterleast-compile-only</string>
+              <string name="gcm_defaultSenderId" translatable="false">123456789012</string>
+              <string name="matterleast_push_server" translatable="false">https://example.invalid</string>
+          </resources>
+          EOF
+          "$qt_cmake" -S . -B build-android \
+            -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
+            -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
+          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          test -s "$apk"
+          # Verify actual merged manifest, not just a successful C++ build.
+          aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.FcmPushService' "$RUNNER_TEMP/fcm-manifest.txt"
 
   quick-startup:
     name: Qt Quick startup / Linux
