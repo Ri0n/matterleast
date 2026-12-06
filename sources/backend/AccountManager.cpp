@@ -164,7 +164,7 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     }
     const QString oldViewId = _layout.activeViewId;
     const QString oldSelectedId = _selectedId;
-    const QStringList oldProfileAccounts = activeProfileAccountIds();
+    const QStringList oldProfileAccounts = _layout.activeProfileAccountIds();
     const QSet<QString> oldProfileIds(oldProfileAccounts.cbegin(),
                                      oldProfileAccounts.cend());
     _layout = proposed;
@@ -205,7 +205,7 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     }
     if (oldSelectedId != _selectedId)
         emit activeBackendChanged(activeBackend());
-    const QStringList nextProfileAccounts = activeProfileAccountIds();
+    const QStringList nextProfileAccounts = _layout.activeProfileAccountIds();
     const QSet<QString> newProfileIds(nextProfileAccounts.cbegin(),
                                      nextProfileAccounts.cend());
     if (oldProfileIds != newProfileIds) {
@@ -380,20 +380,6 @@ bool AccountManager::applySelection(const QString& viewId, const QString& reques
     return true;
 }
 
-QStringList AccountManager::activeProfileAccountIds() const
-{
-    for (const auto& view : _layout.views) {
-        if (view.id != _layout.activeViewId)
-            continue;
-        for (const auto& profile : _layout.profiles) {
-            if (profile.id == view.profileId)
-                return profile.accountIds;
-        }
-        break;
-    }
-    return {};
-}
-
 void AccountManager::restoreActiveProfile()
 {
     qCInfo(accountRestoreLog) << "Restoring active profile";
@@ -402,7 +388,7 @@ void AccountManager::restoreActiveProfile()
 
 void AccountManager::reconcileActiveProfile()
 {
-    const QStringList admittedIds = activeProfileAccountIds();
+    const QStringList admittedIds = _layout.activeProfileAccountIds();
     const QSet<QString> admitted(admittedIds.cbegin(), admittedIds.cend());
     // An unavailable account outside the new profile must not keep retrying.
     // Reset its state so a later profile activation can restore it afresh.
@@ -817,13 +803,13 @@ void AccountManager::restoreAccount(const QString& id)
     // A direct Retry action must not bypass exclusive profile policy.
     // The caller first activates a view admitting the requested account.
     if (_invalidCatalog || !record || !record->hasConnectionIdentity()
-        || !activeProfileAccountIds().contains(id)
+        || !_layout.activeProfileAccountIds().contains(id)
         || !_suspendingProfileAccounts.isEmpty()
         || item->backend() || item->pendingBackend()) {
         qCInfo(accountRestoreLog) << "RESTORE_REJECTED" << id
             << "invalidCatalog=" << _invalidCatalog
             << "hasIdentity=" << (record && record->hasConnectionIdentity())
-            << "admitted=" << activeProfileAccountIds().contains(id)
+            << "admitted=" << _layout.activeProfileAccountIds().contains(id)
             << "retirementPending=" << !_suspendingProfileAccounts.isEmpty()
             << "backend=" << bool(item && item->backend())
             << "pending=" << bool(item && item->pendingBackend());
