@@ -67,23 +67,12 @@ public:
         const auto layout = WorkspaceLayout::fromJson(MLOptions::instance()->value<QByteArray>(
             QStringLiteral("workspaces/layout")));
         if (server.isEmpty() || !layout) { finish({}); return; }
-        const WorkspaceLayout::Account* record = nullptr;
-        for (const auto& candidate : layout->accounts) {
-            if (canonicalServer(candidate.serverBaseUrl) != server) continue;
-            if (record) { finish({}); return; }
-            record = &candidate;
-        }
-        if (!record || !record->hasConnectionIdentity() || record->serverUserId != user_) {
+        const auto* record = layout->uniqueAccountForServer(server.toString());
+        if (!record || record->serverUserId != user_) {
             finish({});
             return;
         }
-        bool admitted = false;
-        for (const auto& view : layout->views)
-            if (view.id == layout->activeViewId)
-                for (const auto& profile : layout->profiles)
-                    if (profile.id == view.profileId)
-                        admitted = profile.accountIds.contains(record->id);
-        if (!admitted) { finish({}); return; }
+        if (!layout->activeProfileAccountIds().contains(record->id)) { finish({}); return; }
         session_.setHost(record->serverBaseUrl);
         SessionTokenStore::read(this, record->serverBaseUrl, record->loginName,
             [this](SessionTokenStore::ReadStatus status, const QString& token) {
