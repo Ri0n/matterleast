@@ -13,7 +13,7 @@ import android.os.Looper;
 import org.qtproject.qt.android.bindings.QtService;
 
 // Runs in :call_verifier. No Activity, WebView, credentials or account data
-// are passed across processes. Only the private request nonce and outcome.
+// are passed across processes except the opaque IDs needed for verification.
 public final class ColdCallVerifierService extends QtService {
     private static final int ID = 7123;
     private static final String CHANNEL = "call_verification";
