@@ -7,6 +7,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QJniObject>
@@ -139,6 +140,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
             QJniObject::fromString(token).object<jstring>(),
             QJniObject::fromString(title.left(240)).object<jstring>(),
             QJniObject::fromString(text.left(400)).object<jstring>(), jint(callTimeoutMs));
+        qInfo() << "CALL_TELECOM_ADMISSION" << telecom;
         if (telecom == 2) {
             emit callActionRequested(target, QStringLiteral("decline"));
             return;

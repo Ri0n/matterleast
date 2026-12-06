@@ -5,6 +5,7 @@
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <QDebug>
 #include <QJniObject>
 #include <QDateTime>
 #include <QPermissions>
@@ -73,6 +74,7 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
         ringing_ = true;
         incomingCaller_ = caller;
         ringDeadlineMs_ = QDateTime::currentMSecsSinceEpoch() + AccountNotifications::RingingDurationMs;
+        qInfo() << "CALL_INVITATION_RECEIVED" << "appState=" << qGuiApp->applicationState();
         localError_.clear();
         answering_ = false;
         emit changed();
@@ -108,6 +110,7 @@ void MobileCalls::publishBackgroundInvitation()
 {
     const qint64 remaining = ringDeadlineMs_ - QDateTime::currentMSecsSinceEpoch();
     if (!incoming() || !ringing_ || answering_ || remaining <= 0) return;
+    qInfo() << "CALL_BACKGROUND_INVITATION" << "remainingMs=" << remaining;
     emit backgroundInvitation(tr("Incoming audio call"), incomingCaller_, incoming_,
                               int(qMin<qint64>(remaining, AccountNotifications::RingingDurationMs)));
 }

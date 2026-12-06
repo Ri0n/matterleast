@@ -110,8 +110,10 @@ public final class CallsConnectionService extends ConnectionService {
             return;
         }
         if (!CallNotifications.postNotification(entry.context, entry.token, entry.title,
-                entry.caller, (int) remaining))
+                entry.caller, (int) remaining)) {
+            android.util.Log.w("MatterLeast", "Incoming call notification not posted");
             reject(entry, "decline");
+        }
     }
 
     private static PhoneAccountHandle handle(Context context) {
@@ -203,17 +205,27 @@ public final class CallsConnectionService extends ConnectionService {
                                            String title, String caller, int timeout, ColdActions cold) {
         if (context == null || timeout <= 0) return 2;
         TelecomManager manager = context.getSystemService(TelecomManager.class);
-        if (manager == null) return 0;
-        if (current != null) return 2;
+        if (manager == null) {
+            android.util.Log.i("MatterLeast", "Incoming call: Telecom unavailable");
+            return 0;
+        }
+        if (current != null) {
+            android.util.Log.i("MatterLeast", "Incoming call: another Telecom call exists");
+            return 2;
+        }
         try {
             PhoneAccountHandle account = register(context, manager);
-            if (!manager.isIncomingCallPermitted(account)) return 2;
+            if (!manager.isIncomingCallPermitted(account)) {
+                android.util.Log.w("MatterLeast", "Incoming call: Telecom admission denied");
+                return 2;
+            }
             Entry entry = new Entry(context, token, title, caller, timeout);
             entry.cold = cold;
             current = entry;
             Bundle extras = new Bundle();
             extras.putString(TOKEN, token);
             manager.addNewIncomingCall(account, extras);
+            android.util.Log.i("MatterLeast", "Incoming call submitted to Telecom");
             MAIN.postDelayed(() -> expire(entry), timeout);
             return 1;
         } catch (RuntimeException failed) {
@@ -256,10 +268,19 @@ public final class CallsConnectionService extends ConnectionService {
 
     @Override
     public void onCreateIncomingConnectionFailed(PhoneAccountHandle account, ConnectionRequest request) {
+        android.util.Log.w("MatterLeast", "Telecom failed to create incoming connection");
         synchronized (CallsConnectionService.class) {
             if (current != null && !current.outgoing && current.token.equals(requestToken(request)))
                 reject(current, "decline");
         }
+    }
+
+    // The Android 13+ CallStyle permission exemption applies only to
+    // Telecom-admitted self-managed calls, not generic push notifications.
+    static synchronized boolean isAdmittedIncoming(String token) {
+        return current != null && current.token.equals(token) && !current.outgoing
+                && current.phase == Phase.RINGING && current.connection != null
+                && current.uiAdmitted;
     }
 
     static synchronized long remainingInvitation(String token) {
@@ -441,6 +462,7 @@ public final class CallsConnectionService extends ConnectionService {
             synchronized (CallsConnectionService.class) {
                 if (current != entry || entry.phase != Phase.RINGING) return;
                 entry.uiAdmitted = true;
+                android.util.Log.i("MatterLeast", "Telecom incoming UI admitted; foreground=" + entry.foreground);
                 if (!entry.foreground) postIncoming(entry);
             }
         }

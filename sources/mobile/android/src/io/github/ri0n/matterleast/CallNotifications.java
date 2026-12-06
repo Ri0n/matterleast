@@ -118,16 +118,28 @@ public final class CallNotifications {
         if (context == null)
             return false;
         NotificationManager notifications = manager(context);
-        if (notifications == null || !notifications.areNotificationsEnabled())
+        if (notifications == null)
             return false;
-        if (Build.VERSION.SDK_INT >= 33
-                && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                   != PackageManager.PERMISSION_GRANTED)
+        boolean selfManagedCall = call && Build.VERSION.SDK_INT >= 33
+                && CallsConnectionService.isAdmittedIncoming(tag);
+        // Android exempts admitted self-managed CallStyle notifications from
+        // POST_NOTIFICATIONS. The OS still enforces channel/ringer settings.
+        if (!selfManagedCall && (!notifications.areNotificationsEnabled()
+                || (Build.VERSION.SDK_INT >= 33
+                    && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                       != PackageManager.PERMISSION_GRANTED))) {
+            if (call) android.util.Log.w("MatterLeast", "Incoming call: notification permission unavailable");
             return false;
+        }
         String channelId = call ? CALL_CHANNEL : CHANNEL;
         NotificationChannel channel = notifications.getNotificationChannel(channelId);
-        if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE)
+        if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+            if (call) android.util.Log.w("MatterLeast", "Incoming call: notification channel unavailable or blocked");
             return false;
+        }
+        if (call)
+            android.util.Log.i("MatterLeast", "Incoming call channel: importance=" + channel.getImportance()
+                    + " sound=" + (channel.getSound() != null) + " selfManaged=" + selfManagedCall);
 
         PendingIntent tap = actions.apply("");
         Notification.Builder builder = new Notification.Builder(context, channelId)
@@ -154,11 +166,16 @@ public final class CallNotifications {
             builder.setStyle(new Notification.BigTextStyle().bigText(body));
         }
         Notification notification = builder.build();
+        // Let Android ring until the invitation is removed or its timeout
+        // expires. No second player, background audio service or DND bypass.
+        if (call) notification.flags |= Notification.FLAG_INSISTENT;
         try {
             notifications.notify(tag, id, notification);
+            if (call) android.util.Log.i("MatterLeast", "Incoming call notification posted");
             return true;
         } catch (SecurityException denied) {
             // Permission can change between the check and notify().
+            if (call) android.util.Log.w("MatterLeast", "Incoming call notification rejected by Android");
             return false;
         }
     }
