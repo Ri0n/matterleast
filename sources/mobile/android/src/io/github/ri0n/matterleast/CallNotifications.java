@@ -38,7 +38,7 @@ public final class CallNotifications {
         return context.getSystemService(NotificationManager.class);
     }
 
-    public static void initializeNotifications(Context context) {
+    static void ensureChannels(Context context) {
         if (context == null)
             return;
         NotificationManager notifications = manager(context);
@@ -54,8 +54,19 @@ public final class CallNotifications {
         calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
         notifications.createNotificationChannel(calls);
-        // A new Qt process cannot authenticate an old in-memory target.
-        notifications.cancelAll();
+    }
+
+    public static void initializeNotifications(Context context) {
+        ensureChannels(context);
+        NotificationManager notifications = manager(context);
+        if (notifications == null) return;
+        // Remove only old process-local notification entries. Preserve a
+        // verified cold invitation and its existing Telecom Connection.
+        for (android.service.notification.StatusBarNotification entry : notifications.getActiveNotifications()) {
+            if (entry.getId() == NOTIFICATION_ID && entry.getTag() != null
+                    && !CallsConnectionService.isCold(entry.getTag()))
+                notifications.cancel(entry.getTag(), entry.getId());
+        }
     }
 
     // A decline is a private broadcast, not a notification-to-Activity trampoline.
@@ -78,6 +89,8 @@ public final class CallNotifications {
     }
 
     static PendingIntent notificationIntent(Context context, String token, String action) {
+        PendingIntent cold = CallsConnectionService.coldIntent(token, action);
+        if (cold != null) return cold;
         if ("decline".equals(action)) {
             Intent reject = new Intent(context, DeclineReceiver.class)
                     .setAction(ACTION_OPEN)
