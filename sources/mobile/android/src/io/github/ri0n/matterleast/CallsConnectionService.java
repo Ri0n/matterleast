@@ -66,14 +66,21 @@ public final class CallsConnectionService extends ConnectionService {
         return isCold(token) ? current.cold.intent(action) : null;
     }
 
-    public static synchronized int adoptCold(String token) {
+    public static synchronized int adoptCold(String token, boolean visible) {
         if (!isCold(token) || current.deadline <= SystemClock.elapsedRealtime()) return 0;
         current.cold = null;
         MAIN.post(() -> {
-            IncomingCallActivity.close(token);
             synchronized (CallsConnectionService.class) {
-                if (current != null && current.token.equals(token))
+                if (current == null || !current.token.equals(token) || current.joining || current.active) return;
+                if (visible) {
+                    IncomingCallActivity.close(token);
                     CallNotifications.cancelNotification(current.context, token);
+                } else if (current.connection != null) {
+                    long remaining = current.deadline - SystemClock.elapsedRealtime();
+                    if (remaining > 0)
+                        CallNotifications.postNotification(current.context, token, current.title,
+                                current.caller, (int) remaining);
+                }
             }
         });
         return (int) Math.max(1, current.deadline - SystemClock.elapsedRealtime());
