@@ -313,6 +313,15 @@ public final class CallsConnectionService extends ConnectionService {
             end(current, DisconnectCause.LOCAL);
     }
 
+    // A queued expiry from FCM must not destroy a handle already adopted by Qt.
+    public static void finishCold(String token) {
+        MAIN.post(() -> {
+            synchronized (CallsConnectionService.class) {
+                if (isCold(token)) end(current, DisconnectCause.MISSED);
+            }
+        });
+    }
+
     public static void finish(String token) {
         MAIN.post(() -> {
             synchronized (CallsConnectionService.class) {
