@@ -39,6 +39,16 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
         if (data.value(QStringLiteral("userID")).toString() != backend->getLoginUser().id) {
             return;
         }
+        // A dismiss event can precede the REST reconciliation response.
+        if (!channelId.isEmpty()) {
+            callReconciliations_.remove(incomingKey(accountId, channelId));
+        } else {
+            for (auto it = callReconciliations_.begin(); it != callReconciliations_.end();) {
+                if (it.key().startsWith(accountId + QChar(0x1f)))
+                    it = callReconciliations_.erase(it);
+                else ++it;
+            }
+        }
         const QString id = data.value(QStringLiteral("callID")).toString();
         for (const auto& invitation : std::as_const(incomingCalls_)) {
             if (invitation.call.accountId == accountId && invitation.call.id == id) {
@@ -228,8 +238,8 @@ bool PluginManager::activateCallCard(const QString& accountId, const QString& ch
             return;
         }
         bool ok = false;
-        if (owner && backendForAccount(accountId) == owner.data() && callsAvailable()
-            && callsSnapshot().state == CallsState::Idle && status >= 200 && status < 300) {
+        if (owner && backendForAccount(accountId) == owner.data() && status >= 200 && status < 300
+            && callCardAction(accountId, channelId, postId, action == QLatin1String("callback")) == action) {
             const auto active = response.value(QStringLiteral("call")).toObject();
             const auto id = active.value(QStringLiteral("id")).toString();
             if (action == QLatin1String("join") && !id.isEmpty()
