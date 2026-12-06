@@ -85,15 +85,15 @@ public final class ColdCallVerifierService extends QtService {
         return START_NOT_STICKY;
     }
 
-    public static void complete(Context context, String nonce, boolean verified) {
+    public static void complete(Context context, String nonce, String callId) {
         if (!(context instanceof ColdCallVerifierService)) return;
         ColdCallVerifierService service = (ColdCallVerifierService) context;
         service.main.post(() -> {
             if (!nonce.equals(service.nonce)) return;
             // Explicit private receiver in the main process. No server,
-            // session credentials, caller or call content in the result.
+            // session credentials or caller content in the result.
             Intent result = new Intent(service, FcmPushService.VerifiedCallReceiver.class)
-                    .putExtra("nonce", nonce).putExtra("verified", verified);
+                    .putExtra("nonce", nonce).putExtra("call_id", callId);
             service.sendBroadcast(result);
             service.stopSelf();
         });
