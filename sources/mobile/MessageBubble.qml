@@ -10,7 +10,7 @@ Item {
     required property string message
     property string author: ""
     property var media: []
-    readonly property var markdownProjection: MobileMarkdown.project(message, media, body.font,
+    readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
@@ -151,7 +151,7 @@ Item {
                 id: body
                 objectName: "messageBody"
                 font: MobileTheme.chatFont
-                visible: root.message.length > 0 && root.markdownProjection.parts.length === 0
+                visible: root.callAction.length === 0 && root.message.length > 0 && root.markdownProjection.parts.length === 0
                 width: parent.width
                 text: root.markdownProjection.html
                 textFormat: Text.RichText
@@ -203,7 +203,8 @@ Item {
                 Button {
                     Layout.fillWidth: true
                     text: root.callAction === "accept" ? qsTr("Accept")
-                        : root.callAction === "callback" ? qsTr("Call back") : qsTr("Join call")
+                        : root.callAction === "callback" ? (root.outgoing ? qsTr("Call again") : qsTr("Call back"))
+                        : qsTr("Join call")
                     icon.source: "qrc:/sidebar-icons/call-start.svg"
                     onClicked: root.callActionRequested(root.callAction)
                 }

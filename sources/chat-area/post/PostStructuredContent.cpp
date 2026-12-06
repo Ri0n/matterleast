@@ -194,6 +194,12 @@ void refreshStructuredContent(PostWidget& postWidget)
     if (!props.value(QStringLiteral("poll_id")).toString().isEmpty()) {
         return;
     }
+    // Calls already have a dedicated card and a textual wire fallback.
+    // Do not additionally render the plugin's duplicate status attachment.
+    if (postWidget.post.type == QLatin1String("custom_calls")
+        && !postWidget.post.message.isEmpty()) {
+        return;
+    }
     if (attachments.isEmpty() && !hasBlocks) {
         return;
     }

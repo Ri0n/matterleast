@@ -142,7 +142,8 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
             QJniObject::fromString(text.left(400)).object<jstring>(), jint(callTimeoutMs));
         qInfo() << "CALL_TELECOM_ADMISSION" << telecom;
         if (telecom == 2) {
-            emit callActionRequested(target, QStringLiteral("decline"));
+            // Telecom declined admission, not the user. The shared pending
+            // invitation remains available for foreground presentation.
             return;
         }
         if (telecom == 1) {
@@ -279,6 +280,12 @@ void AndroidNotifications::opened(const QString& value)
     const auto action = value.section(QLatin1Char(':'), 1);
     if (expiredCall(token)) { remove(token); return; }
     const auto target = targets_.value(token);
+    if (action == QLatin1String("unavailable")) {
+        // Release only the failed native presentation, never dismiss the call.
+        if (target.isValid() && !target.callId.isEmpty() && !telecomJoining_)
+            remove(token);
+        return;
+    }
     if (token == telecomToken_ && telecomJoining_
         && (action == QLatin1String("hangup") || action == QLatin1String("decline"))) {
         remove(token);

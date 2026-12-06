@@ -1967,13 +1967,16 @@ void PostWidget::refreshCallActions()
     const bool visible = !action.isEmpty();
     const bool decline = action == QLatin1String("accept");
     const auto label = decline ? tr("Accept") : action == QLatin1String("callback")
-        ? tr("Call back") : tr("Join call");
+        ? (post.isOwnPost() ? tr("Call again") : tr("Call back")) : tr("Join call");
     const bool geometryChanged = visible != !callActions_->isHidden()
         || decline != !callDecline_->isHidden() || callPrimary_->text() != label;
     callPrimary_->setProperty("callAction", action);
     callPrimary_->setText(label);
     callDecline_->setVisible(decline);
     callActions_->setVisible(visible);
+    // The actionable card replaces the server's generic status text. Keep
+    // the fallback when offline or no action is currently available.
+    messageContent->setVisible(!visible);
     if (geometryChanged) emit dimensionsChanged();
 }
 

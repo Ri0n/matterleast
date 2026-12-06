@@ -372,7 +372,12 @@ public final class CallsConnectionService extends ConnectionService {
         end(entry, DisconnectCause.REJECTED);
         if (entry.mediaToken != null) CallsWebView.requestHangup(entry.mediaToken);
         else if (entry.cold != null) MAIN.post(() -> entry.cold.rejected(userAction));
-        else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
+        else {
+            // A platform presentation failure is not the user's decision to
+            // dismiss an authenticated invitation. Keep it available in Qt.
+            String result = !userAction && "decline".equals(action) ? "unavailable" : action;
+            CallNotifications.dispatchNotificationAction(entry.token + ":" + result);
+        }
     }
 
     public static void showAudioRoutes(Context context) {
