@@ -147,12 +147,15 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
               sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/AndroidColdCallVerifier.* sources/mobile/main.cpp \
-              sources/mobile/CMakeLists.txt .github/workflows/android-debug.yml; then
+              sources/mobile/CMakeLists.txt sources/mobile/android sources/plugins/IncomingCallState.h .github/workflows/android-debug.yml; then
             exit 0
           fi
           qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
           test -x "$qt_cmake"
           cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          # Do not reuse AGP resource/manifest intermediates across variants.
+          # CMake native objects and the Gradle dependency cache are retained.
+          mv build-android/sources/mobile/android-build "$RUNNER_TEMP/android-package-default"
           cat > "$RUNNER_TEMP/fcm-smoke.xml" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
