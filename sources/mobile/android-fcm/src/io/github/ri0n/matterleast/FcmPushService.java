@@ -2,25 +2,42 @@
 package io.github.ri0n.matterleast;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.util.LinkedHashMap;
+import java.util.UUID;
+import org.json.JSONObject;
 
-// Optional transport. Push content is not an authenticated Mattermost event.
-// Until account reconciliation exists, show only a coalesced generic hint.
+// A push is a navigation hint, never an authenticated event. Keep one
+// coalesced, opaque notification and no message content or server credentials.
 public final class FcmPushService extends FirebaseMessagingService {
     private static final String CHANNEL = "push_activity";
+    private static final String OPEN = "io.github.ri0n.matterleast.OPEN_PUSH";
     private static final int ID = 7122;
+    private static final long MAX_AGE = 24L * 60 * 60 * 1000;
+    private static final LinkedHashMap<String, Boolean> realtime = new LinkedHashMap<>();
     private static volatile boolean foreground;
     private static native void nativeTokenChanged(String token);
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("push_hint", Context.MODE_PRIVATE);
+    }
+
+    private static boolean validId(String id) {
+        return id != null && id.matches("[a-z0-9]{26}");
+    }
 
     public static String configuredServer(Context context) {
         int id = context.getResources().getIdentifier("matterleast_push_server", "string",
@@ -40,20 +57,23 @@ public final class FcmPushService extends FirebaseMessagingService {
     }
 
     private static void publishToken(String token) {
-        if (token == null || token.isEmpty()) return;
+        if (token == null) return;
         try {
             nativeTokenChanged(token);
         } catch (UnsatisfiedLinkError notReady) {
-            // Qt may not be loaded. getToken on the next authenticated startup
-            // obtains the latest value again; do not store server credentials.
+            // Qt can be absent; the next authenticated startup asks again.
         }
     }
 
     public static void refreshToken(Context context) {
-        if (!allowed(context) || configuredServer(context).isEmpty()) return;
+        if (!allowed(context) || configuredServer(context).isEmpty()) {
+            publishToken("");
+            return;
+        }
         try {
-            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(FcmPushService::publishToken)
-                .addOnFailureListener(error -> android.util.Log.w("MatterLeast",
+            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
+                publishToken(allowed(context) ? token : "");
+            }).addOnFailureListener(error -> android.util.Log.w("MatterLeast",
                         "FCM token retrieval failed"));
         } catch (RuntimeException error) {
             android.util.Log.w("MatterLeast", "FCM not initialized");
@@ -61,29 +81,100 @@ public final class FcmPushService extends FirebaseMessagingService {
     }
 
     @Override public void onNewToken(String token) {
-        publishToken(token);
+        publishToken(allowed(this) ? token : "");
+    }
+
+    // Only the single unambiguous, successfully registered recipient is
+    // admitted. Mattermost sender_id identifies the AUTHOR, not the recipient.
+    public static synchronized void bindRecipient(Context context, String user) {
+        SharedPreferences p = prefs(context);
+        if (user.equals(p.getString("recipient", ""))) return;
+        p.edit().clear().putString("recipient", user).commit();
+        realtime.clear();
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(ID);
+    }
+
+    public static synchronized boolean markRealtime(Context context, String user, String post) {
+        SharedPreferences p = prefs(context);
+        if (!user.equals(p.getString("recipient", "")) || !validId(post)) return false;
+        realtime.put(post, true);
+        while (realtime.size() > 64) realtime.remove(realtime.keySet().iterator().next());
+        // If push already won, keep its notification rather than ringing twice.
+        return post.equals(p.getString("post", ""));
+    }
+
+    public static synchronized String takeOpenedHint(Context context) {
+        if (!(context instanceof Activity)) return "";
+        Activity activity = (Activity) context;
+        Intent intent = activity.getIntent();
+        if (intent == null || !OPEN.equals(intent.getAction()) || intent.getData() == null) return "";
+        SharedPreferences p = prefs(context);
+        String nonce = intent.getData().getSchemeSpecificPart();
+        if (nonce == null || !nonce.equals(p.getString("nonce", ""))) return "";
+        String user = p.getString("recipient", "");
+        String post = p.getString("post", "");
+        String channel = p.getString("channel", "");
+        long timestamp = p.getLong("timestamp", 0);
+        p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+        long age = System.currentTimeMillis() - timestamp;
+        if (!validId(user) || !validId(post) || !validId(channel) || age < 0 || age > MAX_AGE) return "";
+        try {
+            return new JSONObject().put("user", user).put("post", post)
+                    .put("channel", channel).toString();
+        } catch (org.json.JSONException invalid) {
+            return "";
+        }
     }
 
     @Override public void onMessageReceived(RemoteMessage message) {
-        if (foreground || !allowed(this) || configuredServer(this).isEmpty()
-                || !"message".equals(message.getData().get("type"))) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Push activity",
-                NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-        manager.createNotificationChannel(channel);
-        Intent open = new Intent().setClassName(this, "io.github.ri0n.matterleast.MatterLeastActivity")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent tap = PendingIntent.getActivity(this, ID, open, PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle("MatterLeast")
-                .setContentText("New activity. Open MatterLeast to synchronize.")
-                .setContentIntent(tap).setAutoCancel(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setCategory(Notification.CATEGORY_MESSAGE).build();
-        try {
-            manager.notify(ID, notification);
-        } catch (SecurityException denied) {}
+        synchronized (FcmPushService.class) {
+            SharedPreferences p = prefs(this);
+            if (!validId(p.getString("recipient", "")) || !allowed(this)
+                    || configuredServer(this).isEmpty()) return;
+            String type = message.getData().get("type");
+            String channel = message.getData().get("channel_id");
+            String post = message.getData().get("post_id");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if ("clear".equals(type)) {
+                if (validId(channel) && channel.equals(p.getString("channel", ""))) {
+                    p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+                    manager.cancel(ID);
+                }
+                return;
+            }
+            // Calls must be verified against the active call on the server.
+            // Do not synthesize a Telecom invitation from a push.
+            if (foreground || !"message".equals(type) || !validId(channel) || !validId(post)
+                    || realtime.containsKey(post) || post.equals(p.getString("post", ""))) return;
+            long now = System.currentTimeMillis();
+            long sent = message.getSentTime();
+            if (sent <= 0 || sent > now + 60000 || now - sent > MAX_AGE) return;
+            String nonce = UUID.randomUUID().toString();
+            if (!p.edit().putString("nonce", nonce).putString("post", post)
+                    .putString("channel", channel).putLong("timestamp", now).commit()) return;
+            NotificationChannel notificationChannel = new NotificationChannel(CHANNEL, "Push activity",
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            notificationChannel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(notificationChannel);
+            Intent open = new Intent().setClassName(this, "io.github.ri0n.matterleast.MatterLeastActivity")
+                    .setAction(OPEN).setData(Uri.parse("matterleast-push:" + nonce))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent tap = PendingIntent.getActivity(this, ID, open,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+            Notification notification = new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle("MatterLeast")
+                    .setContentText("New activity")
+                    .setContentIntent(tap).setAutoCancel(true)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setCategory(Notification.CATEGORY_MESSAGE).build();
+            try {
+                manager.notify(ID, notification);
+            } catch (SecurityException denied) {
+                p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+            }
+        }
     }
 }
