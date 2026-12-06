@@ -284,7 +284,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         for (const auto& participant : snapshot_.participants)
             sessionsPresent.insert(participant.sessionId);
         speaking_.intersect(sessionsPresent);
+        const auto generation = generation_;
         changed();
+        // A shared observer may reject a mismatched conference and leave.
+        if (generation != generation_) return;
         for (const auto& entry : sessions.toArray()) {
             const QJsonObject session = entry.toObject();
             const QString sessionId = session.value(QStringLiteral("session_id")).toString();
