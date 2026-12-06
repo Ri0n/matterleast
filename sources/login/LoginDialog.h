@@ -65,6 +65,7 @@ private:
     QCheckBox* _tokenMode = nullptr;
     QLineEdit* _displayName = nullptr;
     QLabel* _serverUserInfo = nullptr;
+    QString _originalServer;
     bool _editingExisting = false;
     bool _editingConnected = false;
     bool _credentialsSubmitted = false;
