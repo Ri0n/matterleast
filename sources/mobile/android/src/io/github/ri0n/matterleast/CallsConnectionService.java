@@ -33,12 +33,15 @@ public final class CallsConnectionService extends ConnectionService {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Entry current;
 
+    private enum Phase { RINGING, JOINING, ACTIVE }
+
     private static final class Entry {
         final Context context;
         final String token, title, caller;
         final long deadline;
         CallConnection connection;
-        boolean joining, active;
+        Phase phase = Phase.RINGING;
+        String mediaToken;
         boolean foreground, uiAdmitted;
         boolean outgoing;
         ColdActions cold;
@@ -89,7 +92,7 @@ public final class CallsConnectionService extends ConnectionService {
     private static void updatePresentation(Entry entry) {
         MAIN.post(() -> {
             synchronized (CallsConnectionService.class) {
-                if (current != entry || entry.joining || entry.active) return;
+                if (current != entry || entry.phase != Phase.RINGING) return;
                 if (entry.foreground) {
                     IncomingCallActivity.close(entry.token);
                     CallNotifications.cancelNotification(entry.context, entry.token);
@@ -127,7 +130,13 @@ public final class CallsConnectionService extends ConnectionService {
 
     // 0: Telecom unavailable or incoming handle reused; 1: await admission; 2: rejected.
     static synchronized int reportMedia(Context context, String token) {
-        if (current != null) return !current.outgoing && current.joining && current.connection != null ? 0 : 2;
+        if (current != null) {
+            // The incoming notification capability and media instance have
+            // different tokens. Bind once, only after Qt admitted this call.
+            if (current.outgoing || current.phase != Phase.JOINING || current.mediaToken != null) return 2;
+            current.mediaToken = token;
+            return current.connection != null ? 0 : 1;
+        }
         TelecomManager manager = context.getSystemService(TelecomManager.class);
         if (manager == null) return 0;
         try {
@@ -135,6 +144,8 @@ public final class CallsConnectionService extends ConnectionService {
             if (!manager.isOutgoingCallPermitted(account)) return 2;
             Entry entry = new Entry(context, token, "MatterLeast", "MatterLeast", 25000);
             entry.outgoing = true;
+            entry.mediaToken = token;
+            entry.phase = Phase.JOINING;
             current = entry;
             Bundle extras = new Bundle();
             extras.putString(TOKEN, token);
@@ -166,12 +177,11 @@ public final class CallsConnectionService extends ConnectionService {
                 return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.CANCELED));
             CallConnection connection = new CallConnection(entry);
             entry.connection = connection;
-            entry.joining = true;
             connection.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
             connection.setAudioModeIsVoip(true);
             connection.setAddress(request.getAddress(), TelecomManager.PRESENTATION_ALLOWED);
             connection.setDialing();
-            MAIN.post(() -> CallsWebView.serviceReady(entry.token));
+            MAIN.post(() -> CallsWebView.serviceReady(entry.mediaToken));
             return connection;
         }
     }
@@ -229,15 +239,17 @@ public final class CallsConnectionService extends ConnectionService {
         synchronized (CallsConnectionService.class) {
             Entry entry = current;
             if (entry == null || entry.outgoing || !entry.token.equals(requestToken(request))
-                    || entry.deadline <= SystemClock.elapsedRealtime() || entry.connection != null)
+                    || (entry.phase == Phase.RINGING && entry.deadline <= SystemClock.elapsedRealtime())
+                    || entry.connection != null)
                 return Connection.createFailedConnection(new DisconnectCause(DisconnectCause.CANCELED));
             CallConnection connection = new CallConnection(entry);
             entry.connection = connection;
             connection.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
             connection.setAudioModeIsVoip(true);
             connection.setCallerDisplayName(entry.caller, TelecomManager.PRESENTATION_ALLOWED);
-            connection.setRinging();
-            if (entry.active) MAIN.post(() -> connected(entry.token));
+            if (entry.phase == Phase.ACTIVE) connection.setActive();
+            else connection.setRinging();
+            if (entry.mediaToken != null) MAIN.post(() -> CallsWebView.serviceReady(entry.mediaToken));
             return connection;
         }
     }
@@ -252,12 +264,12 @@ public final class CallsConnectionService extends ConnectionService {
 
     static synchronized long remainingInvitation(String token) {
         return current != null && current.token.equals(token) && !current.outgoing
-                && !current.joining && !current.active
+                && current.phase == Phase.RINGING
                 ? Math.max(0, current.deadline - SystemClock.elapsedRealtime()) : 0;
     }
 
     private static synchronized void expire(Entry entry) {
-        if (current == entry && !entry.joining && !entry.active)
+        if (current == entry && entry.phase == Phase.RINGING)
             end(entry, DisconnectCause.MISSED);
     }
 
@@ -265,7 +277,7 @@ public final class CallsConnectionService extends ConnectionService {
         MAIN.post(() -> {
             synchronized (CallsConnectionService.class) {
                 if (current != null && current.token.equals(token)) {
-                    current.joining = true;
+                    if (current.phase == Phase.RINGING) current.phase = Phase.JOINING;
                     IncomingCallActivity.close(token);
                     CallNotifications.cancelNotification(current.context, token);
                 }
@@ -278,11 +290,27 @@ public final class CallsConnectionService extends ConnectionService {
         MAIN.post(() -> {
             synchronized (CallsConnectionService.class) {
                 if (current == null || !current.token.equals(token)) return;
-                current.active = true;
+                current.phase = Phase.ACTIVE;
                 CallNotifications.cancelNotification(current.context, token);
                 if (current.connection != null) current.connection.setActive();
             }
         });
+    }
+
+    // Outgoing has no notification-side identity. For incoming, the
+    // shared CallsSession snapshot still confirms the expected call ID.
+    public static void mediaConnected(String token) {
+        MAIN.post(() -> {
+            synchronized (CallsConnectionService.class) {
+                if (current != null && current.outgoing && token.equals(current.mediaToken))
+                    connected(current.token);
+            }
+        });
+    }
+
+    static synchronized void finishMedia(String token) {
+        if (current != null && token.equals(current.mediaToken))
+            end(current, DisconnectCause.LOCAL);
     }
 
     public static void finish(String token) {
@@ -312,7 +340,7 @@ public final class CallsConnectionService extends ConnectionService {
     private static void reject(Entry entry, String action, boolean userAction) {
         if (current != entry) return;
         end(entry, DisconnectCause.REJECTED);
-        if (entry.outgoing) CallsWebView.requestHangup(entry.token);
+        if (entry.mediaToken != null) CallsWebView.requestHangup(entry.mediaToken);
         else if (entry.cold != null) MAIN.post(() -> entry.cold.rejected(userAction));
         else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
     }
@@ -402,7 +430,7 @@ public final class CallsConnectionService extends ConnectionService {
 
         @Override public void onShowIncomingCallUi() {
             synchronized (CallsConnectionService.class) {
-                if (current != entry || entry.active || entry.joining) return;
+                if (current != entry || entry.phase != Phase.RINGING) return;
                 entry.uiAdmitted = true;
                 if (!entry.foreground) postIncoming(entry);
             }
@@ -410,7 +438,7 @@ public final class CallsConnectionService extends ConnectionService {
 
         @Override public void onAnswer() {
             synchronized (CallsConnectionService.class) {
-                if (current != entry || entry.active || entry.joining) return;
+                if (current != entry || entry.phase != Phase.RINGING) return;
                 // Accept must still resume Qt and obtain microphone permission.
                 try {
                     CallNotifications.notificationIntent(entry.context, entry.token, "accept").send();
@@ -425,7 +453,7 @@ public final class CallsConnectionService extends ConnectionService {
         @Override public void onAbort() { onDisconnect(); }
         @Override public void onDisconnect() {
             synchronized (CallsConnectionService.class) {
-                reject(entry, entry.active || entry.joining ? "hangup" : "decline", true);
+                reject(entry, entry.phase != Phase.RINGING ? "hangup" : "decline", true);
             }
         }
     }
