@@ -146,7 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
-              sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/main.cpp \
+              sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/AndroidColdCallVerifier.* sources/mobile/main.cpp \
               sources/mobile/CMakeLists.txt .github/workflows/android-debug.yml; then
             exit 0
           fi
@@ -173,6 +173,9 @@ jobs:
           aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F 'io.github.ri0n.matterleast.FcmPushService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
 
   quick-startup:
     name: Qt Quick startup / Linux
