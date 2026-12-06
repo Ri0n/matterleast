@@ -689,7 +689,7 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
 
 bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                       const QString& userId, const QString& loginName,
-                                      const QString& displayName)
+                                      const QString& displayName, bool allowServerChange)
 {
     if (!item || account(item->id()) != item)
         return false;
@@ -704,12 +704,23 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
     if (previous && !previous->hasConnectionIdentity()) {
         if (!updated.resolveUnconfiguredAccount(item->id(), server, userId, loginName))
             return false;
-    } else {
-        if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key)
+    } else if (previous && accountIdentityKey(previous->serverBaseUrl, previous->serverUserId) != key) {
+        // Explicit reauthentication at a new endpoint may move the same
+        // remote user, never replace the account with a different user.
+        if (!allowServerChange || previous->serverUserId != userId)
             return false;
-        if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
-                                                item->id()) != item->id())
+        for (auto& record : updated.accounts) {
+            if (record.id == item->id()) {
+                record.serverBaseUrl = server;
+                record.loginName = loginName;
+                break;
+            }
+        }
+        if (!updated.validate())
             return false;
+    } else if (updated.upsertAuthenticatedAccount(server, userId, loginName, displayName,
+                                                   item->id()) != item->id()) {
+        return false;
     }
     for (auto& record : updated.accounts)
         if (record.id == item->id() && !displayName.isEmpty())
