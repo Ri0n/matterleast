@@ -8,6 +8,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -236,39 +237,79 @@ public final class FcmPushService extends FirebaseMessagingService {
             if (!"message".equals(type) || !validId(channel) || !validId(post)
                     || realtime.containsKey(post) || post.equals(p.getString("post", ""))) return;
             boolean call = "calls".equals(message.getData().get("sub_type"));
+            boolean nativeAvailable = false;
             if (call) {
                 if (now - sent > 30000) return;
                 // Qt may be alive even when the Activity is not visible. The
                 // authenticated Calls API, not FCM data, admits the invitation.
                 try {
-                    nativeCallHint(p.getString("recipient", ""), channel, post);
+                    nativeAvailable = nativeCallHint(p.getString("recipient", ""), channel, post);
                 } catch (UnsatisfiedLinkError notReady) {}
             }
             if (foreground) return;
             String nonce = UUID.randomUUID().toString();
             if (!p.edit().putString("nonce", nonce).putString("post", post)
                     .putString("channel", channel).putBoolean("call", call).putLong("timestamp", now).commit()) return;
-            NotificationChannel notificationChannel = new NotificationChannel(CHANNEL, "Push activity",
-                    NotificationManager.IMPORTANCE_DEFAULT);
-            notificationChannel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
-            manager.createNotificationChannel(notificationChannel);
-            Intent open = new Intent().setClassName(this, "io.github.ri0n.matterleast.MatterLeastActivity")
-                    .setAction(OPEN).setData(Uri.parse("matterleast-push:" + nonce))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent tap = PendingIntent.getActivity(this, ID, open,
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
-            Notification notification = new Notification.Builder(this, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_notify_chat)
-                    .setContentTitle("MatterLeast")
-                    .setContentText(call ? "Call activity. Open to check." : "New activity")
-                    .setContentIntent(tap).setAutoCancel(true)
-                    .setVisibility(Notification.VISIBILITY_PRIVATE)
-                    .setCategory(Notification.CATEGORY_MESSAGE).build();
-            try {
-                manager.notify(ID, notification);
-            } catch (SecurityException denied) {
+            if (!postHint(this, nonce, call, false, 0)) {
                 p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
+                return;
+            }
+            if (call && !nativeAvailable && message.getPriority() == RemoteMessage.PRIORITY_HIGH)
+                ColdCallVerifierService.request(this, nonce, p.getString("recipient", ""), channel, post);
+        }
+    }
+
+    // A verified notification replaces the same generic push. Do not grant
+    // microphone, Telecom or accept authority from the verifier result.
+    private static boolean postHint(Context context, String nonce, boolean call,
+                                    boolean verified, long remaining) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        String channelId = verified ? "verified_call_activity" : CHANNEL;
+        NotificationChannel channel = new NotificationChannel(channelId,
+                verified ? "Verified incoming calls" : "Push activity",
+                verified ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        manager.createNotificationChannel(channel);
+        Intent open = new Intent().setClassName(context, "io.github.ri0n.matterleast.MatterLeastActivity")
+                .setAction(OPEN).setData(Uri.parse("matterleast-push:" + nonce))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent tap = PendingIntent.getActivity(context, ID, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
+        Notification.Builder builder = new Notification.Builder(context, channelId)
+                .setSmallIcon(verified ? android.R.drawable.sym_call_incoming : android.R.drawable.stat_notify_chat)
+                .setContentTitle("MatterLeast")
+                .setContentText(verified ? "Incoming audio call. Open to answer."
+                        : call ? "Call activity. Open to check." : "New activity")
+                .setContentIntent(tap).setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setCategory(verified ? Notification.CATEGORY_CALL : Notification.CATEGORY_MESSAGE);
+        if (verified) builder.setTimeoutAfter(remaining);
+        try {
+            if (verified) manager.cancel(ID);
+            manager.notify(ID, builder.build());
+            return true;
+        } catch (SecurityException denied) {
+            return false;
+        }
+    }
+
+    public static final class VerifiedCallReceiver extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent result) {
+            synchronized (FcmPushService.class) {
+                SharedPreferences p = prefs(context);
+                String nonce = result.getStringExtra("nonce");
+                String user = p.getString("recipient", "");
+                if (nonce == null || !nonce.equals(p.getString("nonce", ""))
+                        || !p.getBoolean("call", false) || !validId(user) || !allowed(context)) return;
+                long age = System.currentTimeMillis() - p.getLong("timestamp", 0);
+                if (age < 0 || age >= 30000 || !result.getBooleanExtra("verified", false)) return;
+                // If Qt started during verification, route to its live
+                // authenticated invitation owner instead of a second alert.
+                try {
+                    if (nativeCallHint(user, p.getString("channel", ""), p.getString("post", ""))) return;
+                } catch (UnsatisfiedLinkError notReady) {}
+                if (!foreground) postHint(context, nonce, true, true, 30000 - age);
             }
         }
     }
