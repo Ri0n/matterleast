@@ -39,6 +39,7 @@ public final class CallsForegroundService extends Service {
         if (!token.equals(requested)) return;
         requested = null;
         running = null;
+        CallsConnectionService.finish(token);
         context.stopService(new Intent(context, CallsForegroundService.class));
     }
 
@@ -85,7 +86,10 @@ public final class CallsForegroundService extends Service {
             else
                 startForeground(ID, notification);
             running = token;
-            CallsWebView.serviceReady(token);
+            int admission = CallsConnectionService.reportMedia(this, token);
+            if (admission == 0) CallsWebView.serviceReady(token);
+            else if (admission == 2)
+                throw new IllegalStateException("Telecom refused the call");
         } catch (RuntimeException error) {
             running = null;
             CallsWebView.serviceFailed(token, "Could not start microphone foreground service");
