@@ -195,7 +195,7 @@ MobileController::MobileController(AccountManager& manager)
         });
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
-        [this, catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this,
         [this](const QString& id, const QString&) {
             if (_visibleAccountIds.contains(id)) {
@@ -656,11 +656,12 @@ void MobileController::openNotificationTarget(const NotificationTarget& target)
     _account->navigation().openPost(target.postId);
 }
 
-void MobileController::setStatus(const QString& status, bool busy)
+void MobileController::setStatus(const QString& status, bool busy, const QString& details)
 {
-    if (_status == status && _busy == busy)
+    if (_status == status && _busy == busy && _statusDetails == details)
         return;
     _status = status;
+    _statusDetails = details;
     _busy = busy;
     emit statusChanged();
 }
@@ -700,10 +701,12 @@ void MobileController::login(const QString& address, const QString& user, const 
             return;
         auto& manager = guard->_manager;
         const QString selected = ok ? attempt->id() : duplicate;
+        const auto failure = attempt->lastLoginFailure();
         if (!ok)
             manager.discardUnconfiguredAccount(attempt.data());
         if (selected.isEmpty()) {
-            guard->setStatus(tr("Sign-in failed. Check credentials, connection and server certificate."));
+            guard->setStatus(failure.summary.isEmpty() ? tr("Sign-in failed.") : failure.summary,
+                             false, failure.details);
             return;
         }
         guard->setStatus({});
@@ -846,8 +849,15 @@ void MobileSidebarProxy::selectTeam(const TeamKey& team)
 {
     if (_selectedTeam == team)
         return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+#endif
     _selectedTeam = team;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    endFilterChange(Direction::Rows);
+#else
     invalidateFilter();
+#endif
 }
 
 bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const

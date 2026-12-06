@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "MobileCalls.h"
 #include "plugins/PluginManager.h"
+#include "backend/Backend.h"
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <QDebug>
+#include <QJniObject>
+#include <QDateTime>
 #include <QPermissions>
 #include <QSoundEffect>
 #include <QUrl>
@@ -15,6 +19,19 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     : manager_(manager), session_(&session)
 {
     connect(&manager_, &PluginManager::callsSnapshotChanged, this, &MobileCalls::refresh);
+    connect(&manager_, &PluginManager::incomingCallStarted, this, &MobileCalls::changed);
+    connect(&manager_, &PluginManager::incomingCallClosed, this, &MobileCalls::changed);
+    connect(&manager_, &PluginManager::incomingCallAnswerFailed, this,
+            [this](const QString& account, const QString& id) {
+        auto* backend = qobject_cast<Backend*>(incoming_.accountSession.data());
+        if (!backend || manager_.accountId(*backend) != account || incoming_.callId != id) return;
+        answering_ = false;
+        localError_ = tr("Could not accept the call. Check the server connection.");
+        updateRingtone();
+        emit changed();
+        if (qGuiApp->applicationState() != Qt::ApplicationActive) publishBackgroundInvitation();
+    });
+    connect(&manager_, &PluginManager::callsAvailabilityChanged, this, &MobileCalls::changed);
     connect(&session, &CallsSession::callOpened, this, &MobileCalls::showRequested);
     connect(&session, &CallsSession::participantSpeakingChanged, this,
             [this](const QString& id, bool) {
@@ -26,12 +43,16 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
-        // No foreground service/background-capture contract in this MVP.
+        // Continue audio only when Android has actually promoted our
+        // call-scoped microphone service. Never start capture from resume.
         if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden) {
-            if (active()) leave();
+            const bool protectedMedia = active() && QJniObject::callStaticMethod<jboolean>(
+                "io/github/ri0n/matterleast/CallsForegroundService", "running", "()Z");
+            if ((active() && !protectedMedia) || (pending_ && !incoming())) leave();
         }
         updateRingtone();
-        if (state == Qt::ApplicationActive && incoming()) emit showRequested();
+        if (state == Qt::ApplicationActive && (incoming() || active())) emit showRequested();
+        else if (state != Qt::ApplicationActive) publishBackgroundInvitation();
     });
     refresh();
 }
@@ -40,20 +61,26 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
 {
     Q_ASSERT(!notifications_);
     notifications_ = &notifications;
-    connect(&notifications, &AccountNotifications::ringingChanged, this, [this](bool ringing) {
-        ringing_ = ringing;
+    connect(&notifications, &AccountNotifications::invitationRingingStopped, this,
+            [this](QObject& source, const QString& id) {
+        if (incoming_.accountSession != &source || incoming_.callId != id) return;
+        ringing_ = false;
         updateRingtone();
     });
     connect(&notifications, &AccountNotifications::notificationRequested, this,
         [this](const QString&, const QString& caller, const NotificationTarget& target, bool) {
         if (target.callId.isEmpty() || !target.isValid() || active() || pending_ || incoming()) return;
         incoming_ = target;
+        ringing_ = true;
         incomingCaller_ = caller;
+        ringDeadlineMs_ = QDateTime::currentMSecsSinceEpoch() + AccountNotifications::RingingDurationMs;
+        qInfo() << "CALL_INVITATION_RECEIVED" << "appState=" << qGuiApp->applicationState();
         localError_.clear();
         answering_ = false;
         emit changed();
         updateRingtone();
         if (qGuiApp->applicationState() == Qt::ApplicationActive) emit showRequested();
+        else publishBackgroundInvitation();
     });
     connect(&notifications, &AccountNotifications::callClosed, this,
         [this](QObject& source, const QString& id) {
@@ -79,9 +106,19 @@ void MobileCalls::notificationAction(const NotificationTarget& target, const QSt
     else emit showRequested();
 }
 
+void MobileCalls::publishBackgroundInvitation()
+{
+    const qint64 remaining = ringDeadlineMs_ - QDateTime::currentMSecsSinceEpoch();
+    if (!incoming() || !ringing_ || answering_ || remaining <= 0) return;
+    qInfo() << "CALL_BACKGROUND_INVITATION" << "remainingMs=" << remaining;
+    emit backgroundInvitation(tr("Incoming audio call"), incomingCaller_, incoming_,
+                              int(qMin<qint64>(remaining, AccountNotifications::RingingDurationMs)));
+}
+
 void MobileCalls::updateRingtone()
 {
     const bool play = incoming() && ringing_ && !answering_
+        && QDateTime::currentMSecsSinceEpoch() < ringDeadlineMs_
         && qGuiApp->applicationState() == Qt::ApplicationActive;
     if (!play) {
         if (ringtone_) ringtone_->stop();
@@ -101,6 +138,8 @@ void MobileCalls::clearIncoming()
     if (incoming_.callId.isEmpty()) return;
     incoming_ = {};
     incomingCaller_.clear();
+    ringDeadlineMs_ = 0;
+    ringing_ = false;
     answering_ = false;
     ++requestGeneration_;
     pending_ = false;
@@ -117,7 +156,7 @@ void MobileCalls::answerIncoming(bool accept)
         notifications_->answerIncomingCall(target, false);
         return;
     }
-    if (pending_) return;
+    if (pending_ || answering_) return;
     answering_ = true;
     localError_.clear();
     updateRingtone();
@@ -232,7 +271,44 @@ void MobileCalls::refresh()
     emit changed();
 }
 
+QString MobileCalls::cardAction(const QString& account, const QString& channel,
+                                const QString& post, bool ended) const
+{
+    if (pending_ || active()) return {};
+    const auto action = manager_.callCardAction(account, channel, post, ended);
+    if (incoming()) {
+        auto* source = qobject_cast<Backend*>(incoming_.accountSession.data());
+        if (!source || manager_.accountId(*source) != account || incoming_.postId != post
+            || incoming_.channelId != channel || action != QLatin1String("accept")) return {};
+    }
+    return action;
+}
+
+void MobileCalls::activateCard(const QString& account, const QString& channel,
+                               const QString& title, const QString& post, const QString& action)
+{
+    if (post.isEmpty() || pending_ || active()) return;
+    if (action == QLatin1String("decline")) {
+        if (cardAction(account, channel, post, false) != QLatin1String("accept")) return;
+        manager_.activateCallCard(account, channel, post, action, this);
+        return;
+    }
+    if (cardAction(account, channel, post, action == QLatin1String("callback")) != action
+        || action.isEmpty()) return;
+    if (incoming()) {
+        if (action == QLatin1String("accept")) answerIncoming(true);
+        return;
+    }
+    requestJoin(account, channel, title, post, action);
+}
+
 void MobileCalls::join(const QString& account, const QString& channel, const QString& title)
+{
+    requestJoin(account, channel, title);
+}
+
+void MobileCalls::requestJoin(const QString& account, const QString& channel, const QString& title,
+                              const QString& post, const QString& action)
 {
     if (active() || pending_ || incoming()) {
         emit showRequested();
@@ -245,7 +321,7 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     localError_.clear();
     QMicrophonePermission permission;
     if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
-        beginJoin(account, channel);
+        beginJoin(account, channel, post, action);
         return;
     }
     pending_ = true;
@@ -253,11 +329,11 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     emit changed();
     emit showRequested();
     qGuiApp->requestPermission(permission, this,
-        [this, generation, account, channel](const QPermission& result) {
+        [this, generation, account, channel, post, action](const QPermission& result) {
         if (generation != requestGeneration_) return;
         pending_ = false;
         if (result.status() == Qt::PermissionStatus::Granted)
-            beginJoin(account, channel);
+            beginJoin(account, channel, post, action);
         else {
             localError_ = tr("Microphone permission was denied. Allow it in Android app settings.");
             emit changed();
@@ -265,11 +341,27 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
     });
 }
 
-void MobileCalls::beginJoin(const QString& account, const QString& channel)
+void MobileCalls::beginJoin(const QString& account, const QString& channel,
+                            const QString& post, const QString& action)
 {
     if (qGuiApp->applicationState() == Qt::ApplicationSuspended
         || qGuiApp->applicationState() == Qt::ApplicationHidden) {
         localError_ = tr("Return to MatterLeast before starting a call.");
+    } else if (!post.isEmpty()) {
+        const auto generation = ++requestGeneration_;
+        pending_ = true;
+        if (!manager_.activateCallCard(account, channel, post, action, this,
+            [this, generation] { return generation == requestGeneration_
+                && qGuiApp->applicationState() == Qt::ApplicationActive; },
+            [this, generation](bool ok) {
+                if (generation != requestGeneration_) return;
+                pending_ = false;
+                if (!ok) localError_ = tr("This call is no longer available.");
+                emit changed();
+            })) {
+            pending_ = false;
+            localError_ = tr("This call is no longer available.");
+        }
     } else if (!manager_.joinCall(account, channel) && !active()) {
         localError_ = tr("Could not join this call. Check the server connection.");
     }
@@ -289,6 +381,17 @@ void MobileCalls::leave()
     if (active())
         manager_.leaveCall(snapshot_.accountId);
     emit changed();
+}
+
+void MobileCalls::showAudioRoutes()
+{
+    if (!connected()) return;
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        QJniObject::callStaticMethod<void>(
+            "io/github/ri0n/matterleast/CallsConnectionService", "showAudioRoutes",
+            "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
+        return {};
+    });
 }
 
 void MobileCalls::toggleMute()

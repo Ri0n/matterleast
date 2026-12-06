@@ -571,3 +571,7 @@ and alternate attachment path have been removed. The MainWindow constructor
 installs the navigation surface once, before its first show; there is no
 application-level Show event filter or shared-presentation mode switch.
 Startup tests exercise the real Servers tab.
+
+## Explicit server endpoint migration
+
+A disconnected account can change its URL in the desktop Edit server credential form. Require fresh credentials for the edited URL; the saved token is never forwarded automatically. Only the explicit endpoint-change login may construct its expected identity from that URL and the existing remote user ID. The backend verifies that identity before attaching retained Storage. On success AccountManager validates and updates the existing record, retaining its local ID, profiles, views and navigation; duplicates and different remote users are rejected. Ordinary saved-session restoration and topology edits still require the original identity. The existing best-effort keychain write stores the new token and removes the previous entry only after successful persistence. Connected accounts must first disconnect, not log out. Device and desktop acceptance are pending CI.

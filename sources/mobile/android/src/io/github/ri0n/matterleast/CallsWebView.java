@@ -21,6 +21,7 @@ public final class CallsWebView {
     private final RtcWebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean ready;
+    private boolean loading;
     private boolean closed;
     private boolean disposed;
     private final java.util.ArrayList<String> queued = new java.util.ArrayList<>();
@@ -56,12 +57,38 @@ public final class CallsWebView {
         try {
             current = new CallsWebView((Activity) context, token);
             current.queued.add(command);
-            current.web.load();
+            if (!CallsForegroundService.start(context, token)) {
+                current.close();
+                error(token, "Could not start call foreground service");
+            }
         } catch (RuntimeException failure) {
             if (current != null && token.equals(current.token))
                 current.close();
             error(token, "Could not create system WebView: " + failure);
         }
+    }
+
+    static void serviceReady(String token) {
+        if (current != null && current.token.equals(token) && !current.closed && !current.loading) {
+            current.loading = true;
+            current.web.load();
+        }
+    }
+
+    static void serviceFailed(String token, String reason) {
+        if (current != null && current.token.equals(token)) {
+            current.close();
+            error(token, reason);
+        }
+    }
+
+    public static void mediaConnected(String token) {
+        CallsConnectionService.mediaConnected(token);
+    }
+
+    static void requestHangup(String token) {
+        if (current != null && current.token.equals(token) && !current.closed)
+            nativeEvent(token, "{\"type\":\"hangup\"}");
     }
 
     private static void error(String token, String message) {
@@ -105,6 +132,7 @@ public final class CallsWebView {
         if (!closed) {
             closed = true;
             if (current == this) current = null;
+            CallsForegroundService.stop(web.getContext(), token);
             error(token, reason);
         }
         dispose();
@@ -114,6 +142,7 @@ public final class CallsWebView {
         if (closed) return;
         closed = true;
         if (current == this) current = null;
+        CallsForegroundService.stop(web.getContext(), token);
         queued.clear();
         web.removeJavascriptInterface("CallsNative");
         // Stop tracks/PC before destruction. Bound cleanup even if the

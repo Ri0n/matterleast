@@ -62,6 +62,12 @@ Popup {
             text: qsTr("Android notification settings")
             onClicked: popup.nativeNotifications.requestPermission()
         }
+        Button {
+            Layout.fillWidth: true
+            visible: popup.notificationPage && !!popup.nativeNotifications
+            text: qsTr("Full-screen incoming calls")
+            onClicked: popup.nativeNotifications.requestFullScreenPermission()
+        }
         ColumnLayout {
             id: downloadFolder
             Layout.fillWidth: true

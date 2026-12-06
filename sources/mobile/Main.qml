@@ -1089,9 +1089,7 @@ ApplicationWindow {
                     onClicked: {
                         // Keep the form mounted until the login callback completes.
                         window.showLogin = true
-                        const password = passwordField.text
-                        passwordField.clear()
-                        window.controller.login(serverField.text, userField.text, password)
+                        window.controller.login(serverField.text, userField.text, passwordField.text)
                     }
                 }
                 BusyIndicator {
@@ -1105,6 +1103,22 @@ ApplicationWindow {
                     wrapMode: Text.WordWrap
                     text: window.controller.status
                     textFormat: Text.PlainText
+                }
+                Button {
+                    id: loginDetails
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: window.controller.statusDetails.length > 0
+                    checkable: true
+                    text: checked ? qsTr("Hide details") : qsTr("Details")
+                    onVisibleChanged: if (!visible) checked = false
+                }
+                Label {
+                    width: serverField.width
+                    visible: loginDetails.visible && loginDetails.checked
+                    text: window.controller.statusDetails
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    color: MobileTheme.secondaryText
                 }
             }
         }
@@ -1818,6 +1832,15 @@ ApplicationWindow {
                         previews: rowData.previews || []
                         structured: rowData.structured || []
                         poll: rowData.poll || ({})
+                        callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
+                            && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
+                            ? window.mobileCalls.cardAction(window.controller.accountId,
+                                window.controller.channelId, rowKey, rowData.call.ended) : ""
+                        onCallActionRequested: function(action) {
+                            if (window.mobileCalls)
+                                window.mobileCalls.activateCard(window.controller.accountId,
+                                    window.controller.channelId, window.controller.channelTitle, rowKey, action)
+                        }
                         onPollRequested: pollPopup.showPoll(rowKey)
                         structuredInteractive: window.controller.canSend && !rowData.delivery
                             && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)

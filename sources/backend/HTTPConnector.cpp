@@ -34,6 +34,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
 #include <QNetworkReply>
+#include <QSslError>
+#include <QStringList>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 #include <QPointer>
@@ -566,6 +568,13 @@ void HTTPConnector::setProcessReply (QNetworkReply* reply,
 {
     QPointer<HTTPConnector> connectorGuard(this);
     QPointer<QNetworkReply> replyGuard(reply);
+    connect(reply, &QNetworkReply::sslErrors, reply,
+            [reply](const QList<QSslError>& errors) {
+        QStringList details;
+        for (const auto& error : errors)
+            details.append(error.errorString());
+        reply->setProperty("matterleastSslErrors", details);
+    });
 
 	connect(reply, &QNetworkReply::finished, this,
 		[connectorGuard, replyGuard,

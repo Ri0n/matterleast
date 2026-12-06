@@ -425,7 +425,7 @@ void UserProfileService::autocompleteUsers(
 
     NetworkRequest request(backend.networkSession(), url);
     httpConnector.get(request, HttpResponseCallback(
-        [this, callback = std::move(callback)](const QJsonDocument& doc) mutable {
+        [callback = std::move(callback)](const QJsonDocument& doc) mutable {
             UserAutocompleteResult result;
             const QJsonObject object = doc.object();
 

@@ -2,6 +2,7 @@
 
 #include "Settings.h"
 #include "notifications/RootNotificationPolicy.h"
+#include "plugins/IncomingCallState.h"
 
 using namespace Mattermost;
 
@@ -78,6 +79,36 @@ private slots:
         QVERIFY(!shouldSuppressVisibleNotification(true, false));
         QVERIFY(!shouldSuppressVisibleNotification(false, true));
         QVERIFY(!shouldSuppressVisibleNotification(false, false));
+    }
+
+    void verifiedCallRequiresCurrentMatchingUnansweredInvitation()
+    {
+        const QString user = QStringLiteral("recipient");
+        const QString post = QStringLiteral("post");
+        const QJsonObject active{
+            {QStringLiteral("id"), QStringLiteral("call")},
+            {QStringLiteral("owner_id"), QStringLiteral("caller")},
+            {QStringLiteral("post_id"), post},
+            {QStringLiteral("start_at"), double(QDateTime::currentMSecsSinceEpoch())},
+            {QStringLiteral("sessions"), QJsonArray{}}
+        };
+        QVERIFY(verifiedIncomingCallState(active, user, post));
+        QVERIFY(!verifiedIncomingCallState(active, user, QStringLiteral("old-post")));
+        QVERIFY(!verifiedIncomingCallState(active, QStringLiteral("caller"), post));
+        QJsonObject changed = active;
+        changed.insert(QStringLiteral("dismissed_notification"), QJsonObject{{user, true}});
+        QVERIFY(!verifiedIncomingCallState(changed, user, post));
+        changed = active;
+        changed.insert(QStringLiteral("sessions"), QJsonArray{
+            QJsonObject{{QStringLiteral("user_id"), user}}
+        });
+        QVERIFY(!verifiedIncomingCallState(changed, user, post));
+        changed = active;
+        changed.insert(QStringLiteral("start_at"),
+            double(QDateTime::currentMSecsSinceEpoch() - 2 * IncomingCallFreshnessMs));
+        QVERIFY(!verifiedIncomingCallState(changed, user, post));
+        changed.remove(QStringLiteral("sessions"));
+        QVERIFY(!verifiedIncomingCallState(changed, user, post));
     }
 
     void directAndGroupMessagesUnchanged()

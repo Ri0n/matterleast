@@ -10,7 +10,7 @@ Item {
     required property string message
     property string author: ""
     property var media: []
-    readonly property var markdownProjection: MobileMarkdown.project(message, media, body.font,
+    readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
@@ -18,6 +18,8 @@ Item {
     property var previews: []
     property var structured: []
     property var poll: ({})
+    property string callAction: ""
+    signal callActionRequested(string action)
     signal pollRequested()
     property bool structuredInteractive: false
     signal structuredActionRequested(string action)
@@ -95,7 +97,7 @@ Item {
                                  senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
-                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options ? 260 + 2 * inset : 0,
+                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? 600 + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
@@ -149,7 +151,7 @@ Item {
                 id: body
                 objectName: "messageBody"
                 font: MobileTheme.chatFont
-                visible: root.message.length > 0 && root.markdownProjection.parts.length === 0
+                visible: root.callAction.length === 0 && root.message.length > 0 && root.markdownProjection.parts.length === 0
                 width: parent.width
                 text: root.markdownProjection.html
                 textFormat: Text.RichText
@@ -193,6 +195,24 @@ Item {
                     width: content.width
                     reference: modelData
                     onActivated: root.referenceActivated(String(modelData.id))
+                }
+            }
+            RowLayout {
+                width: parent.width
+                visible: root.callAction.length > 0
+                Button {
+                    Layout.fillWidth: true
+                    text: root.callAction === "accept" ? qsTr("Accept")
+                        : root.callAction === "callback" ? (root.outgoing ? qsTr("Call again") : qsTr("Call back"))
+                        : qsTr("Join call")
+                    icon.source: "qrc:/sidebar-icons/call-start.svg"
+                    onClicked: root.callActionRequested(root.callAction)
+                }
+                Button {
+                    visible: root.callAction === "accept"
+                    Layout.fillWidth: true
+                    text: qsTr("Decline")
+                    onClicked: root.callActionRequested("decline")
                 }
             }
             Column {

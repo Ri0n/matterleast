@@ -86,7 +86,7 @@ public:
 
     const QString& token() const { return token_; }
 
-    void event(const QString& payload)
+    void handleMediaEvent(const QString& payload)
     {
         if (!active_) return;
         const QJsonObject message = QJsonDocument::fromJson(payload.toUtf8()).object();
@@ -99,7 +99,11 @@ public:
         } else if (type == QLatin1String("connected") && !connected_) {
             connected_ = true;
             deadline_.stop();
+            QJniObject::callStaticMethod<void>(javaClass, "mediaConnected", "(Ljava/lang/String;)V",
+                QJniObject::fromString(token_).object<jstring>());
             cb_.connected();
+        } else if (type == QLatin1String("hangup")) {
+            if (cb_.hangup) cb_.hangup();
         } else if (type == QLatin1String("error")) {
             failed(value.toString());
         }
@@ -153,7 +157,7 @@ void nativeEvent(JNIEnv*, jclass, jstring tokenValue, jstring eventValue)
     QMutexLocker lock(&receiverMutex);
     if (receiver && receiver->token() == token)
         QMetaObject::invokeMethod(receiver, [owner = receiver, event] {
-            owner->event(event);
+            owner->handleMediaEvent(event);
         }, Qt::QueuedConnection);
 }
 

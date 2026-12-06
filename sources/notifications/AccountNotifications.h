@@ -22,6 +22,7 @@ class AccountNotifications final : public QObject
 {
     Q_OBJECT
 public:
+    static constexpr int RingingDurationMs = 30000;
     using Visibility = std::function<bool(Backend&, const QString&, const QString&)>;
     explicit AccountNotifications(PluginManager& plugins,
                                   Visibility visible = {}, QObject* parent = nullptr);
@@ -37,12 +38,13 @@ signals:
     void sessionCleared(QObject& session);
     void callClosed(QObject& session, const QString& callId);
     void ringingChanged(bool ringing);
+    void invitationRingingStopped(QObject& source, const QString& callId);
 
 private:
     void notify(Account& owner, Backend& source, BackendChannel& channel, const BackendPost& post);
     Backend* sourceForAccount(const QString& accountId) const;
     void incomingCall(const IncomingCall& call);
-    void stopRinging(const Backend* source, const QString& callId, quint64 generation = 0);
+    void stopRinging(Backend* source, const QString& callId, quint64 generation = 0);
     PluginManager& plugins_;
     Visibility visible_;
     struct Subscription {

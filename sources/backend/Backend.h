@@ -41,6 +41,7 @@
 #include <QStringList>
 
 #include "backend/types/BackendLoginData.h"
+#include "backend/LoginResponsePolicy.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
 #include "backend/WebSocketConnector.h"
@@ -74,6 +75,7 @@ public:
 
 	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
+    const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -112,6 +114,8 @@ public:
 	void deleteUserPreferences (const BackendUserPreferences& preferences);
 
     using StatusUpdateResult = std::function<void(bool success, const QString& error)>;
+    // Attach a mobile push address to this authenticated session, not the account catalog.
+    void attachPushDevice(const QString& deviceId, StatusUpdateResult callback);
     void setOwnAvailability(const QString& status, StatusUpdateResult callback);
     void setOwnCustomStatus(const QString& emoji, const QString& text,
                             const QString& duration, const QString& expiresAt,
@@ -524,6 +528,7 @@ private:
     quint64 _gapRecoveryGeneration = 0;
     quint64 _catalogEventRevision = 0;
     bool _lastLoginFailureTransient = false;
+    LoginFailure _lastLoginFailure;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
     bool _sessionEndingNotified = false;

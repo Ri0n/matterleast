@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: MIT
+if(ANDROID)
+    qt_policy(SET QTP0002 NEW)
+endif()
+
 qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
     MobileHistoryNavigation.cpp
     MobileTimelineModel.cpp MobileTimelineModel.h MobileCollectionModel.cpp MobileCollectionModel.h
@@ -69,19 +73,90 @@ if(ANDROID)
         qt_add_android_permission(matterleast-mobile NAME android.permission.CAMERA)
     endif()
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
-    set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Pinned android_openssl checkout")
+    set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Override the Android OpenSSL bundle root")
     set(_tls_abi "${CMAKE_ANDROID_ARCH_ABI}")
     if(NOT _tls_abi)
         set(_tls_abi "${ANDROID_ABI}")
     endif()
-    set(_tls_dir "${MATTERLEAST_ANDROID_OPENSSL_DIR}/ssl_3/${_tls_abi}")
-    if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
-        message(FATAL_ERROR "Provide the locked Android OpenSSL checkout for Qt TLS")
+    set(_tls_bundle "${MATTERLEAST_ANDROID_OPENSSL_DIR}")
+    if(NOT _tls_bundle)
+        # Qt Creator installs this bundle under the Android SDK.
+        foreach(_sdk_root IN ITEMS "${ANDROID_SDK_ROOT}" "$ENV{ANDROID_HOME}" "$ENV{ANDROID_SDK_ROOT}")
+            set(_sdk_tls "${_sdk_root}/android_openssl/ssl_3/${_tls_abi}")
+            if(_sdk_root AND EXISTS "${_sdk_tls}/libssl_3.so" AND EXISTS "${_sdk_tls}/libcrypto_3.so")
+                set(_tls_bundle "${_sdk_root}/android_openssl")
+                break()
+            endif()
+        endforeach()
     endif()
+    if(NOT _tls_bundle)
+        include(FetchContent)
+        matterleast_load_dependency(android_openssl MATTERLEAST_ANDROID_OPENSSL_LOCK COMMIT_ONLY)
+        FetchContent_Declare(matterleast_android_openssl
+            URL https://codeload.github.com/KDAB/android_openssl/tar.gz/${MATTERLEAST_ANDROID_OPENSSL_LOCK_COMMIT}
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            # This bundle supplies runtime files only.
+            SOURCE_SUBDIR ssl_3/${_tls_abi})
+        FetchContent_MakeAvailable(matterleast_android_openssl)
+        set(_tls_bundle "${matterleast_android_openssl_SOURCE_DIR}")
+    endif()
+    set(_tls_dir "${_tls_bundle}/ssl_3/${_tls_abi}")
+    if(NOT EXISTS "${_tls_dir}/libssl_3.so" OR NOT EXISTS "${_tls_dir}/libcrypto_3.so")
+        message(FATAL_ERROR "Android OpenSSL runtime for ${_tls_abi} was not found in ${_tls_dir}. "
+            "Set MATTERLEAST_ANDROID_OPENSSL_DIR to a bundle containing both libssl_3.so and libcrypto_3.so.")
+    endif()
+    message(STATUS "MatterLeast Android OpenSSL: ${_tls_dir}")
     set_property(TARGET matterleast-mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
         "${_tls_dir}/libcrypto_3.so" "${_tls_dir}/libssl_3.so")
-    set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
-        "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    # Optional Firebase package overlay; preserve the installed Qt Gradle
+    # template instead of maintaining a second Qt build system.
+    set(MATTERLEAST_FCM_CONFIG "" CACHE FILEPATH "Operator-supplied Firebase Android resources XML (empty disables FCM)")
+    set(MATTERLEAST_FCM_GRADLE_TEMPLATE "" CACHE FILEPATH "Installed Qt Android build.gradle template")
+    set(_android_package "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    if(MATTERLEAST_FCM_CONFIG)
+        if(NOT MATTERLEAST_USE_KEYCHAIN)
+            message(FATAL_ERROR "FCM requires saved authenticated sessions in QtKeychain")
+        endif()
+        if(NOT EXISTS "${MATTERLEAST_FCM_CONFIG}" OR NOT EXISTS "${MATTERLEAST_FCM_GRADLE_TEMPLATE}")
+            message(FATAL_ERROR "FCM requires a resources XML file and the installed Qt Android build.gradle template")
+        endif()
+        set(_android_package "${CMAKE_CURRENT_BINARY_DIR}/android-fcm-package")
+        file(GLOB_RECURSE _package_files CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/android"
+            "${CMAKE_CURRENT_SOURCE_DIR}/android/*")
+        foreach(_file IN LISTS _package_files)
+            configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android/${_file}" "${_android_package}/${_file}" COPYONLY)
+        endforeach()
+        set(_fcm_java "src/io/github/ri0n/matterleast/FcmPushService.java")
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-fcm/${_fcm_java}" "${_android_package}/${_fcm_java}" COPYONLY)
+        set(_cold_java "src/io/github/ri0n/matterleast/ColdCallVerifierService.java")
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/android-fcm/${_cold_java}" "${_android_package}/${_cold_java}" COPYONLY)
+        configure_file("${MATTERLEAST_FCM_CONFIG}" "${_android_package}/res/values/matterleast_fcm.xml" COPYONLY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MATTERLEAST_FCM_GRADLE_TEMPLATE}")
+        file(READ "${MATTERLEAST_FCM_GRADLE_TEMPLATE}" _gradle)
+        file(WRITE "${_android_package}/build.gradle" "${_gradle}\n dependencies { implementation 'com.google.firebase:firebase-messaging:25.0.1' }\n")
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml" _manifest)
+        string(REPLACE "</application>" "
+        <meta-data android:name=\"firebase_messaging_auto_init_enabled\" android:value=\"false\" />
+        <meta-data android:name=\"firebase_analytics_collection_enabled\" android:value=\"false\" />
+        <service android:name=\"io.github.ri0n.matterleast.FcmPushService\" android:exported=\"false\">
+            <intent-filter><action android:name=\"com.google.firebase.MESSAGING_EVENT\" /></intent-filter>
+        </service>
+        <service android:name=\"io.github.ri0n.matterleast.ColdCallVerifierService\"
+                 android:exported=\"false\" android:process=\":call_verifier\"
+                 android:foregroundServiceType=\"shortService\">
+            <meta-data android:name=\"android.app.lib_name\" android:value=\"-- %%INSERT_APP_LIB_NAME%% --\" />
+            <meta-data android:name=\"android.app.arguments\" android:value=\"--cold-call-verifier\" />
+            <meta-data android:name=\"android.app.background_running\" android:value=\"true\" />
+        </service>
+        <receiver android:name=\"io.github.ri0n.matterleast.FcmPushService$VerifiedCallReceiver\" android:exported=\"false\" />
+    </application>" _manifest "${_manifest}")
+        file(WRITE "${_android_package}/AndroidManifest.xml" "${_manifest}")
+        find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+        target_link_libraries(matterleast-mobile PRIVATE Qt6::CorePrivate)
+        target_sources(matterleast-mobile PRIVATE AndroidPush.h AndroidColdCallVerifier.cpp AndroidColdCallVerifier.h)
+        target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_FCM)
+    endif()
+    set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package}")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
     qt_add_android_permission(matterleast-mobile NAME android.permission.RECORD_AUDIO)
     qt_add_android_permission(matterleast-mobile NAME android.permission.MODIFY_AUDIO_SETTINGS)

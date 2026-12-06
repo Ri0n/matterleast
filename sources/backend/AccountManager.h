@@ -130,7 +130,8 @@ private:
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
-                         const QString& loginName, const QString& displayName);
+                         const QString& loginName, const QString& displayName,
+                         bool allowServerChange);
     void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);
@@ -145,7 +146,7 @@ private:
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
     void ensureViewSessions();
-    QStringList activeProfileAccountIds() const;
+    QStringList activeProfileAccountIds() const { return _layout.activeProfileAccountIds(); }
 
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;

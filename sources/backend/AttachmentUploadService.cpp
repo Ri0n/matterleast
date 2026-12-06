@@ -383,7 +383,7 @@ void AttachmentUploadService::resolveBatch(
         if (guard)
             guard->deleteLater();
     });
-    connect(&channel, &QObject::destroyed, observer, [finish, this] {
+    connect(&channel, &QObject::destroyed, observer, [finish] {
         finish(tr("Conversation is no longer available"));
     });
     const auto evaluate = [this, pending, completion, channelGuard, finish] {

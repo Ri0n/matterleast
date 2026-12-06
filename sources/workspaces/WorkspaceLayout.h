@@ -67,6 +67,9 @@ public:
     // Pure, transactional catalog operations. They create no network clients,
     // widgets or account managers; the runtime AccountManager owns that state.
     const Account* account(const QString& accountId) const;
+    QStringList activeProfileAccountIds() const;
+    // Return no account if the origin is ambiguous anywhere in the catalog.
+    const Account* uniqueAccountForServer(const QString& serverBaseUrl) const;
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,
                                        const QString& serverUserId,
                                        const QString& loginName,

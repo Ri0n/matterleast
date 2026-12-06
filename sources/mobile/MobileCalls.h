@@ -33,9 +33,9 @@ class MobileCalls final : public QAbstractListModel
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
     void bindNotifications(AccountNotifications& notifications);
-    bool presentsIncoming(const NotificationTarget& target) const;
     void notificationAction(const NotificationTarget& target, const QString& action);
     bool incoming() const { return incoming_.isValid(); }
+    NotificationTarget currentInvitation() const { return incoming_; }
     Q_INVOKABLE void answerIncoming(bool accept);
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -51,26 +51,39 @@ public:
     QString status() const;
     QString error() const;
     Q_INVOKABLE void join(const QString& account, const QString& channel, const QString& title);
+    Q_INVOKABLE QString cardAction(const QString& account, const QString& channel,
+                                   const QString& post, bool ended) const;
+    Q_INVOKABLE void activateCard(const QString& account, const QString& channel,
+                                  const QString& title, const QString& post, const QString& action);
     Q_INVOKABLE void leave();
     Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void showAudioRoutes();
     Q_INVOKABLE int elapsedSeconds() const;
 
 signals:
     void changed();
     void countChanged();
     void showRequested();
+    void backgroundInvitation(const QString& title, const QString& caller,
+                              const NotificationTarget& target, int remainingMs);
 
 private:
     void refresh();
+    bool presentsIncoming(const NotificationTarget& target) const;
+    void publishBackgroundInvitation();
     void clearIncoming();
     void updateRingtone();
-    void beginJoin(const QString& account, const QString& channel);
+    void requestJoin(const QString& account, const QString& channel, const QString& title,
+                     const QString& post = {}, const QString& action = {});
+    void beginJoin(const QString& account, const QString& channel,
+                   const QString& post, const QString& action);
     enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
     QPointer<AccountNotifications> notifications_;
     NotificationTarget incoming_;
     QString incomingCaller_;
+    qint64 ringDeadlineMs_ = 0;
     QSoundEffect* ringtone_ = nullptr;
     bool ringing_ = false;
     bool answering_ = false;

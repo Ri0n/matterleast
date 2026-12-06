@@ -284,7 +284,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         for (const auto& participant : snapshot_.participants)
             sessionsPresent.insert(participant.sessionId);
         speaking_.intersect(sessionsPresent);
+        const auto generation = generation_;
         changed();
+        // A shared observer may reject a mismatched conference and leave.
+        if (generation != generation_) return;
         for (const auto& entry : sessions.toArray()) {
             const QJsonObject session = entry.toObject();
             const QString sessionId = session.value(QStringLiteral("session_id")).toString();
@@ -372,8 +375,11 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 continue;
             }
             if (voiceOn || voiceOff) {
-                if (voiceOn) speaking_.insert(sessionId);
-                else speaking_.remove(sessionId);
+                if (voiceOn) {
+                    speaking_.insert(sessionId);
+                } else {
+                    speaking_.remove(sessionId);
+                }
                 emit participantSpeakingChanged(sessionId, voiceOn);
             } else if (handRaised || handLowered) {
                 emit participantHandChanged(sessionId, handRaised);
@@ -542,6 +548,14 @@ void CallsSession::beginMedia()
                 videoAvailable_ && !id.isEmpty(),
                 id.isEmpty() ? tr("Camera media could not be initialized")
                              : videoUnavailableReason_);
+        },
+        [this] {
+            // Platform hangup may arrive inside a media callback. Destroy the
+            // engine only after the callback returns, and fence newer calls.
+            const auto generation = generation_;
+            QMetaObject::invokeMethod(this, [this, generation] {
+                if (generation == generation_) leaveCall();
+            }, Qt::QueuedConnection);
         }});
     engine_->start();
     engine_->requestDevices();

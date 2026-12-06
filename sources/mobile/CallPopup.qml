@@ -164,7 +164,7 @@ Popup {
         }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 28
+            spacing: 16
             ColumnLayout {
                 visible: !!popup.calls && popup.calls.incoming
                 spacing: 6
@@ -204,6 +204,20 @@ Popup {
                     Layout.alignment: Qt.AlignHCenter
                     text: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
                 }
+            }
+            ColumnLayout {
+                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 62
+                    implicitHeight: 62
+                    enabled: !!popup.calls && popup.calls.connected
+                    text: qsTr("Audio")
+                    background: Rectangle { radius: width / 2; color: MobileTheme.surface }
+                    onClicked: popup.calls.showAudioRoutes()
+                }
+                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Output") }
             }
             ColumnLayout {
                 spacing: 6

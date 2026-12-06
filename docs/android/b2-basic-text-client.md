@@ -16,6 +16,14 @@ Status: initial Android text client accepted and merged in #473; B2/B3 parity wo
 
 - Iteration: 640×640 periodic scatter (irregular placement and scales, wrapped edge motifs), avatar outer margin/gap 3 dp. Sidebar search delegates to the shared ConversationsManager and filters the shared search-excluded role without changing server order. Category collapse uses the same shared backend operation on mobile and desktop, with failure rollback. Added visible DM/personal avatars and presence, favorite marker and mention dot. Still missing merged multi-account navigation, queue pages and full interaction parity.
 
+## Android dependencies in Qt Creator
+
+Configure the Android kit with its Qt installation, SDK and NDK. Android CMake builds enable saved sessions by default and fetch the locked QtKeychain source when an Android system package is unavailable. Desktop package builds still require system QtKeychain by default. `MATTERLEAST_USE_KEYCHAIN=OFF` explicitly disables saved sessions, and `MATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON` requires the matching system package.
+
+For Qt Network TLS, CMake first honors `MATTERLEAST_ANDROID_OPENSSL_DIR`, then checks the Android SDK for both OpenSSL runtime libraries for the target ABI. If the SDK has no complete bundle, CMake downloads the revision in `dependencies.lock.json` into the build directory. CI continues to pass an explicit sparse checkout of the same locked TLS revision. A first configure needs network access for dependencies missing from the SDK and the build cache. In Qt Creator, **Run CMake** reconfigures the Android kit after a failed configure.
+
+The Android target uses Qt policy `QTP0002=NEW`. Pass Android deployment paths in CMake format with forward slashes so Qt can write valid deployment-settings JSON.
+
 ## Persistent signing for installable debug APKs
 
 As in AnyKeep, sign the final aligned APK with a persistent keystore supplied via repository Actions secrets. The debug Gradle build is only an intermediate product. Configure `ANDROID_SIGNING_KEYSTORE_BASE64`, `ANDROID_SIGNING_KEY_ALIAS`, `ANDROID_SIGNING_STORE_PASSWORD` and `ANDROID_SIGNING_KEY_PASSWORD`. Use a MatterLeast-specific key and retain an offline backup; do not commit it. The signing script verifies alignment and APK signatures and prints the certificate fingerprint. Missing secrets fail the signing step instead of silently publishing an incompatible APK. Fork PRs build but do not sign or publish installable artifacts. Previously installed APKs signed with a transient runner key cannot be updated with the new certificate; reinstall once (local data will be removed on uninstall). Subsequent APKs must use the same key to retain update compatibility.

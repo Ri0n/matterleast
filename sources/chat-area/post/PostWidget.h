@@ -241,6 +241,7 @@ private:
     void refreshMentionLinks();
     void refreshPermalinkPreviews();
     void refreshForwardedInfo();
+    void refreshCallActions();
     void openUserProfile(const QString& username);
     void openGroupMention(const QString& groupId);
     void applyChatFont(const QString& serializedFont,
@@ -266,6 +267,9 @@ private:
     QPointer<ChatArea>                  parentChatArea;
     PresentationMode                    presentationMode_ = PresentationMode::Interactive;
     ThreadSummaryWidget*                threadSummary = nullptr;
+    QWidget*                            callActions_ = nullptr;
+    QPushButton*                        callPrimary_ = nullptr;
+    QPushButton*                        callDecline_ = nullptr;
     QWidget*                            engagementRow_ = nullptr;
     QHBoxLayout*                        engagementLayout_ = nullptr;
     QCheckBox*                         wholeMessageCheck_ = nullptr;

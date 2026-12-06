@@ -162,8 +162,9 @@ void NetworkSessionContext::applyClientProfile(QNetworkRequest& request)
     }
 
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-        static_cast<int>(QNetworkRequest::NoLessSafeRedirectPolicy));
+    if (!request.attribute(QNetworkRequest::RedirectPolicyAttribute).isValid())
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+            static_cast<int>(QNetworkRequest::NoLessSafeRedirectPolicy));
     QSslConfiguration ssl = request.sslConfiguration();
     ssl.setProtocol(QSsl::TlsV1_2OrLater);
     request.setSslConfiguration(ssl);

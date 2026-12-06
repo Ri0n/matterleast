@@ -27,6 +27,11 @@
 #include "MobileController.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
+#ifdef MATTERLEAST_ANDROID_FCM
+#include "AndroidPush.h"
+#include "AndroidColdCallVerifier.h"
+#include <cstring>
+#endif
 #include "AndroidDownloadFolder.h"
 #include "AndroidRtcProbe.h"
 #include "AndroidCallsMedia.h"
@@ -295,6 +300,11 @@ public:
 
 int main(int argc, char** argv)
 {
+#if defined(Q_OS_ANDROID) && defined(MATTERLEAST_ANDROID_FCM)
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--cold-call-verifier") == 0)
+            return runAndroidColdCallVerifier(argc, argv);
+#endif
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
@@ -320,7 +330,12 @@ int main(int argc, char** argv)
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
 #ifdef Q_OS_ANDROID
-    Mattermost::AndroidNotifications nativeNotifications(controller);
+    Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
+#ifdef MATTERLEAST_ANDROID_FCM
+    Mattermost::AndroidPush push(runtime.accounts(), controller, runtime.plugins(), nativeNotifications, mobileCalls.get());
+    QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::pushOpened,
+                     &push, &Mattermost::AndroidPush::queueOpen);
+#endif
     Mattermost::AndroidDownloadFolder nativeDownloads;
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
     Mattermost::AndroidRtcProbe rtcProbe;
@@ -331,7 +346,17 @@ int main(int argc, char** argv)
             return controller.notificationDestinationVisible(session, channel, root);
         });
 #ifdef Q_OS_ANDROID
+#ifdef MATTERLEAST_ANDROID_FCM
+    // Adopt a verified cold Telecom handle before MobileCalls presents
+    // the authenticated invitation or attempts background delivery.
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &push,
+        [&push](const QString&, const QString&, const Mattermost::NotificationTarget& target, bool) {
+            if (!target.callId.isEmpty()) push.markRealtime(target);
+        });
+#endif
     if (mobileCalls) {
+        QObject::connect(mobileCalls.get(), &Mattermost::MobileCalls::backgroundInvitation,
+                         &nativeNotifications, &Mattermost::AndroidNotifications::deliver);
         mobileCalls->bindNotifications(notifications);
         QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::callActionRequested,
                          mobileCalls.get(), &Mattermost::MobileCalls::notificationAction);
@@ -348,13 +373,14 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
-            if (!target.callId.isEmpty()) {
-                if (mobileCalls && mobileCalls->presentsIncoming(target)
-                    && QGuiApplication::applicationState() != Qt::ApplicationActive)
-                    nativeNotifications.deliver(title, body, target);
-                return;
-            }
+            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
+#ifdef MATTERLEAST_ANDROID_FCM
+            const bool pushAlreadyDelivered = push.markRealtime(target);
+#endif
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+#ifdef MATTERLEAST_ANDROID_FCM
+                if (pushAlreadyDelivered) return;
+#endif
                 nativeNotifications.deliver(title, body, target);
                 return;
             }
@@ -425,6 +451,10 @@ int main(int argc, char** argv)
                 controller.restoreWorkspaceSelection();
             window->setProperty("catalogReady", true);
         });
+#if defined(Q_OS_ANDROID) && defined(MATTERLEAST_ANDROID_FCM)
+    QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, &push,
+                     &Mattermost::AndroidPush::catalogLoaded);
+#endif
     runtime.startup().start();
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
     if (smokeTest)
