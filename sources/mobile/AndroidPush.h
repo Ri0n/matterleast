@@ -20,6 +20,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPointer>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 
@@ -66,6 +67,7 @@ public:
         const auto retire = [this](Backend* backend) {
             if (registrationSession_ == backend) resetRegistration();
             if (backend && sameServer(backend->serverDomain())) {
+                clearHint();
                 token_.clear();
                 tokenUser_.clear();
                 registrationStarted_ = true;
@@ -94,6 +96,8 @@ public:
         });
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V",
             jboolean(qGuiApp->applicationState() == Qt::ApplicationActive));
+        hintTimeout_.setSingleShot(true);
+        connect(&hintTimeout_, &QTimer::timeout, this, [this] { clearHint(); });
         if (calls_) connect(calls_, &MobileCalls::changed, this, [this] {
             if (!pendingHint_.isEmpty()) queueOpen();
         });
@@ -104,6 +108,8 @@ public:
     {
         QMutexLocker lock(&mutex_);
         if (receiver_ == this) receiver_ = nullptr;
+        lock.unlock();
+        clearHint();
         QJniObject::callStaticMethod<void>(javaClass, "setForeground", "(Z)V", jboolean(false));
     }
 
@@ -117,6 +123,7 @@ public:
                 liveRecipient_.clear();
             }
             bindRecipient({});
+            clearHint();
         }
         queueOpen();
     }
@@ -189,6 +196,8 @@ private:
     void reconcileCatalog()
     {
         const auto user = uniqueRecipient();
+        if (!pendingHint_.isEmpty() && pendingHint_.value(QStringLiteral("user")).toString() != user)
+            clearHint();
         QJniObject::callStaticMethod<void>(javaClass, "validateRecipient",
             "(Landroid/content/Context;Ljava/lang/String;)V",
             QNativeInterface::QAndroidApplication::context().object(),
@@ -210,6 +219,17 @@ private:
             && hintAge_.elapsed() < pendingHint_.value(QStringLiteral("remaining_ms")).toInt();
     }
 
+    void clearHint()
+    {
+        hintTimeout_.stop();
+        const auto nonce = pendingHint_.value(QStringLiteral("nonce")).toString();
+        pendingHint_ = {};
+        hintReconciled_ = false;
+        if (!nonce.isEmpty())
+            QJniObject::callStaticMethod<void>("io/github/ri0n/matterleast/CallsConnectionService",
+                "finishCold", "(Ljava/lang/String;)V", QJniObject::fromString(nonce).object<jstring>());
+    }
+
     void openHint()
     {
         if (server_.isEmpty() || !catalogReady_ || qGuiApp->applicationState() != Qt::ApplicationActive) return;
@@ -217,9 +237,9 @@ private:
             "(Landroid/content/Context;)Ljava/lang/String;",
             QNativeInterface::QAndroidApplication::context().object()).toString();
         if (!raw.isEmpty()) {
+            clearHint();
             pendingHint_ = QJsonDocument::fromJson(raw.toUtf8()).object();
             hintAge_.start();
-            hintReconciled_ = false;
         }
         if (pendingHint_.isEmpty()) return;
         const bool accept = pendingHint_.value(QStringLiteral("accept")).toBool();
@@ -227,11 +247,12 @@ private:
             && !pendingHint_.value(QStringLiteral("call_id")).toString().isEmpty();
         const auto budget = verifiedCall ? pendingHint_.value(QStringLiteral("remaining_ms")).toInt() : 60000;
         if (hintAge_.elapsed() >= budget) {
-            pendingHint_ = {};
+            clearHint();
             return;
         }
+        if (!hintTimeout_.isActive()) hintTimeout_.start(int(budget - hintAge_.elapsed()));
         const auto user = pendingHint_.value(QStringLiteral("user")).toString();
-        if (user.isEmpty() || user != uniqueRecipient()) return;
+        if (user.isEmpty() || user != uniqueRecipient()) { clearHint(); return; }
         for (auto* backend : accounts_.registeredBackends()) {
             if (!eligible(backend) || backend->getLoginUser().id != user) continue;
             NotificationTarget target;
@@ -243,11 +264,12 @@ private:
                 const auto invitation = calls_->currentInvitation();
                 if (invitation.accountSession == backend && hintMatches(invitation, *backend)) {
                     const auto token = pendingHint_.value(QStringLiteral("nonce")).toString();
-                    pendingHint_ = {};
+                    const bool navigate = !hintReconciled_;
                     nativeNotifications_.adoptCold(token, invitation);
+                    clearHint();
                     if (accept) calls_->notificationAction(invitation, QStringLiteral("accept"));
                     else calls_->notificationAction(invitation, {});
-                    if (!hintReconciled_) controller_.openNotificationTarget(target);
+                    if (navigate) controller_.openNotificationTarget(target);
                     return;
                 }
                 if (!hintReconciled_) {
@@ -257,7 +279,7 @@ private:
                 }
                 return; // Retain the nonce for either Open or Accept until the matching invitation.
             }
-            pendingHint_ = {};
+            clearHint();
             if (call) plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
             controller_.openNotificationTarget(target);
             return;
@@ -387,6 +409,7 @@ private:
     bool registrationStarted_ = false;
     QJsonObject pendingHint_;
     QElapsedTimer hintAge_;
+    QTimer hintTimeout_;
     bool hintReconciled_ = false;
     QPointer<Backend> registrationSession_;
     QString attachedToken_, inflightToken_;
