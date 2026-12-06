@@ -60,14 +60,17 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
 {
     Q_ASSERT(!notifications_);
     notifications_ = &notifications;
-    connect(&notifications, &AccountNotifications::ringingChanged, this, [this](bool ringing) {
-        ringing_ = ringing;
+    connect(&notifications, &AccountNotifications::invitationRingingStopped, this,
+            [this](QObject& source, const QString& id) {
+        if (incoming_.accountSession != &source || incoming_.callId != id) return;
+        ringing_ = false;
         updateRingtone();
     });
     connect(&notifications, &AccountNotifications::notificationRequested, this,
         [this](const QString&, const QString& caller, const NotificationTarget& target, bool) {
         if (target.callId.isEmpty() || !target.isValid() || active() || pending_ || incoming()) return;
         incoming_ = target;
+        ringing_ = true;
         incomingCaller_ = caller;
         ringDeadlineMs_ = QDateTime::currentMSecsSinceEpoch() + AccountNotifications::RingingDurationMs;
         localError_.clear();
@@ -133,6 +136,7 @@ void MobileCalls::clearIncoming()
     incoming_ = {};
     incomingCaller_.clear();
     ringDeadlineMs_ = 0;
+    ringing_ = false;
     answering_ = false;
     ++requestGeneration_;
     pending_ = false;
