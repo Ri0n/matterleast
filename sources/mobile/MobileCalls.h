@@ -56,6 +56,7 @@ public:
                                   const QString& title, const QString& post, const QString& action);
     Q_INVOKABLE void leave();
     Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void showAudioRoutes();
     Q_INVOKABLE int elapsedSeconds() const;
 
 signals:
