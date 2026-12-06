@@ -26,6 +26,7 @@ public:
     void clearSession(const QObject& session);
     void clearCall(const QObject& session, const QString& callId);
     Q_INVOKABLE void requestPermission();
+    Q_INVOKABLE void requestFullScreenPermission();
     void opened(const QString& token);
 
 signals:
