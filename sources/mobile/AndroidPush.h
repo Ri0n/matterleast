@@ -6,6 +6,7 @@
 #include "backend/Backend.h"
 #include "backend/types/BackendUser.h"
 #include "notifications/NotificationTarget.h"
+#include "plugins/PluginManager.h"
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -26,15 +27,17 @@ namespace Mattermost {
 class AndroidPush final : public QObject
 {
 public:
-    AndroidPush(AccountManager& accounts, MobileController& controller)
-        : accounts_(accounts), controller_(controller)
+    AndroidPush(AccountManager& accounts, MobileController& controller, PluginManager& plugins)
+        : accounts_(accounts), controller_(controller), plugins_(plugins)
     {
         const JNINativeMethod methods[] = {
             {const_cast<char*>("nativeTokenChanged"), const_cast<char*>("(Ljava/lang/String;)V"),
-             reinterpret_cast<void*>(tokenChanged)}
+             reinterpret_cast<void*>(tokenChanged)},
+            {const_cast<char*>("nativeCallHint"), const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),
+             reinterpret_cast<void*>(callHint)}
         };
         QJniEnvironment env;
-        if (!env.registerNativeMethods(javaClass, methods, 1)) {
+        if (!env.registerNativeMethods(javaClass, methods, 2)) {
             qWarning("Could not initialize FCM token bridge");
             return;
         }
@@ -162,7 +165,9 @@ private:
             target.accountSession = backend;
             target.channelId = pendingHint_.value(QStringLiteral("channel")).toString();
             target.postId = pendingHint_.value(QStringLiteral("post")).toString();
+            const bool call = pendingHint_.value(QStringLiteral("call")).toBool();
             pendingHint_ = {};
+            if (call) plugins_.reconcileIncomingCall(plugins_.accountId(*backend), target.channelId, target.postId);
             // Existing navigation resolves the post using the same account
             // transport, and refuses retired sessions and inactive profiles.
             controller_.openNotificationTarget(target);
@@ -182,6 +187,23 @@ private:
                 QNativeInterface::QAndroidApplication::context().object());
             return {};
         });
+    }
+
+    static jboolean callHint(JNIEnv*, jclass, jstring userValue, jstring channelValue, jstring postValue)
+    {
+        const auto user = QJniObject(userValue).toString();
+        const auto channel = QJniObject(channelValue).toString();
+        const auto post = QJniObject(postValue).toString();
+        QMutexLocker lock(&mutex_);
+        if (!receiver_) return false;
+        QMetaObject::invokeMethod(receiver_, [owner = receiver_, user, channel, post] {
+            if (user != owner->uniqueRecipient()) return;
+            for (auto* backend : owner->accounts_.registeredBackends()) {
+                if (owner->eligible(backend) && backend->getLoginUser().id == user)
+                    owner->plugins_.reconcileIncomingCall(owner->plugins_.accountId(*backend), channel, post);
+            }
+        }, Qt::QueuedConnection);
+        return true;
     }
 
     static void tokenChanged(JNIEnv*, jclass, jstring raw)
@@ -232,6 +254,7 @@ private:
 
     AccountManager& accounts_;
     MobileController& controller_;
+    PluginManager& plugins_;
     QUrl server_;
     QString token_;
     QJsonObject pendingHint_;
