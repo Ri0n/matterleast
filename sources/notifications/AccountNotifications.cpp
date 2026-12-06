@@ -120,7 +120,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
                                 call.id, source}, false);
 }
 
-void AccountNotifications::stopRinging(const Backend* source, const QString& callId,
+void AccountNotifications::stopRinging(Backend* source, const QString& callId,
                                             quint64 generation)
 {
     auto account = ringing_.find(source);
@@ -132,7 +132,7 @@ void AccountNotifications::stopRinging(const Backend* source, const QString& cal
     if (account->isEmpty())
         ringing_.erase(account);
     if (ringing_.isEmpty()) emit ringingChanged(false);
-    emit invitationRingingStopped(*const_cast<Backend*>(source), callId);
+    emit invitationRingingStopped(*source, callId);
 }
 
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,
