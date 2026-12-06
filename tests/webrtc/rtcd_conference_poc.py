@@ -21,6 +21,7 @@ from rtcd_signaling import register
 
 
 MIXED = bool(os.environ.get("RTCD_WEBVIEW_PORT"))
+VIDEO = MIXED and os.environ.get("RTCD_VIDEO", "0") == "1"
 CLIENT_ID = "matterleast-ci-conference" + ("-mixed" if MIXED else "")
 RTCD_CONTAINER = "matterleast-rtcd-poc"
 PHASE_TIMEOUT = 40
@@ -110,6 +111,16 @@ def sfu_has_track(name):
     )
 
 
+def sfu_has_video_registration(participant):
+    # Internal RTCD test API lacks Mattermost's video_on echo.
+    stream_id = participant.marker("camera-stream").read_text().strip()
+    result = subprocess.run(["docker", "logs", RTCD_CONTAINER],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, check=True)
+    return bool(stream_id) and any("received video stream ID" in line and stream_id in line
+                                   for line in result.stdout.splitlines())
+
+
 def main():
     participants = []
     try:
@@ -181,6 +192,31 @@ def main():
                 wait_for("%s continued original audio after late join" % original.name,
                          lambda original=original:
                          original.marker("original-continued").exists(), participants)
+
+            if VIDEO:
+                # Only Alice and Charlie publish video; Bob remains audio-only.
+                # The original Opus checks above are unchanged.
+                alice.signal("video-on")
+                wait_for("Android decoded desktop VP8", lambda: charlie.marker("video-received").exists(), participants)
+                charlie.signal("video-prepare")
+                wait_for("Android captured camera without publishing",
+                         lambda: charlie.marker("camera-ready").exists(), participants)
+                charlie.signal("video-on")
+                wait_for("RTCD registered Android video stream",
+                         lambda: charlie.marker("camera-publishing").exists() and sfu_has_video_registration(charlie), participants)
+                charlie.signal("publish-ack")
+                wait_for("desktop decoded Android VP8", lambda: alice.marker("video-received").exists(), participants)
+                charlie.signal("video-off")
+                wait_for("Android camera released", lambda: charlie.marker("camera-off").exists(), participants)
+                charlie.signal("video-on-again")
+                wait_for("Android camera reopened", lambda: charlie.marker("camera-reopened").exists(), participants)
+                wait_for("desktop decoded resumed Android VP8", lambda: alice.marker("video-resumed").exists(), participants)
+                # Check fresh audio buffers again after video renegotiation.
+                for original in (alice, bob):
+                    original.marker("original-continued").unlink()
+                for original in (alice, bob):
+                    wait_for("audio continued after camera toggle", lambda original=original:
+                             original.marker("original-continued").exists(), participants)
 
             for participant in participants:
                 participant.signal("finish")
