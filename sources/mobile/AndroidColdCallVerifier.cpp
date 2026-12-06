@@ -51,9 +51,9 @@ public:
         if (started_) return;
         started_ = true;
         nonce_ = std::move(nonce);
-        QTimer::singleShot(12000, this, [this] { finish(false); });
+        QTimer::singleShot(12000, this, [this] { finish({}); });
         if (nonce_.size() != 36 || !validId(user) || !validId(channel) || !validId(post)) {
-            finish(false);
+            finish({});
             return;
         }
         user_ = std::move(user);
@@ -64,15 +64,15 @@ public:
             QNativeInterface::QAndroidApplication::context().object()).toString());
         const auto layout = WorkspaceLayout::fromJson(MLOptions::instance()->value<QByteArray>(
             QStringLiteral("workspaces/layout")));
-        if (server.isEmpty() || !layout) { finish(false); return; }
+        if (server.isEmpty() || !layout) { finish({}); return; }
         const WorkspaceLayout::Account* record = nullptr;
         for (const auto& candidate : layout->accounts) {
             if (canonicalServer(candidate.serverBaseUrl) != server) continue;
-            if (record) { finish(false); return; }
+            if (record) { finish({}); return; }
             record = &candidate;
         }
         if (!record || !record->hasConnectionIdentity() || record->serverUserId != user_) {
-            finish(false);
+            finish({});
             return;
         }
         bool admitted = false;
@@ -81,31 +81,43 @@ public:
                 for (const auto& profile : layout->profiles)
                     if (profile.id == view.profileId)
                         admitted = profile.accountIds.contains(record->id);
-        if (!admitted) { finish(false); return; }
+        if (!admitted) { finish({}); return; }
         session_.setHost(record->serverBaseUrl);
         SessionTokenStore::read(this, record->serverBaseUrl, record->loginName,
             [this](SessionTokenStore::ReadStatus status, const QString& token) {
                 if (finished_) return;
                 if (status != SessionTokenStore::ReadStatus::Found || token.isEmpty()) {
-                    finish(false);
+                    finish({});
                     return;
                 }
                 session_.setToken(token);
                 get(NetworkRequest(session_, QStringLiteral("users/me")), [this](const QJsonObject& data) {
-                    if (data.value(QStringLiteral("id")).toString() != user_) { finish(false); return; }
+                    if (data.value(QStringLiteral("id")).toString() != user_) { finish({}); return; }
                     get(NetworkRequest(session_, QStringLiteral("channels/") + channel_),
                         [this](const QJsonObject& data) {
                             const auto type = data.value(QStringLiteral("type")).toString();
                             if (data.value(QStringLiteral("id")).toString() != channel_
                                 || (type != QLatin1String("D") && type != QLatin1String("G"))) {
-                                finish(false);
+                                finish({});
                                 return;
                             }
-                            get(NetworkRequest(session_, QString(),
-                                    QStringLiteral("plugins/com.mattermost.calls/") + channel_),
-                                [this](const QJsonObject& data) {
-                                    finish(verifiedIncomingCallState(data.value(QStringLiteral("call")).toObject(),
-                                                                     user_, post_));
+                            get(NetworkRequest(session_, QStringLiteral("channels/") + channel_
+                                    + QStringLiteral("/members/") + user_),
+                                [this](const QJsonObject& member) {
+                                    if (member.value(QStringLiteral("user_id")).toString() != user_
+                                        || member.value(QStringLiteral("channel_id")).toString() != channel_
+                                        || member.value(QStringLiteral("notify_props")).toObject()
+                                               .value(QStringLiteral("mark_unread")).toString() == QLatin1String("mention")) {
+                                        finish({});
+                                        return;
+                                    }
+                                    get(NetworkRequest(session_, QString(),
+                                            QStringLiteral("plugins/com.mattermost.calls/") + channel_),
+                                        [this](const QJsonObject& data) {
+                                            const auto call = data.value(QStringLiteral("call")).toObject();
+                                            finish(verifiedIncomingCallState(call, user_, post_)
+                                                ? call.value(QStringLiteral("id")).toString() : QString());
+                                        });
                                 });
                         });
                 });
@@ -124,20 +136,20 @@ private:
                 if (finished_) return;
                 const auto status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 if (reply.error() != QNetworkReply::NoError || status < 200 || status >= 300
-                    || !doc.isObject()) { finish(false); return; }
+                    || !doc.isObject()) { finish({}); return; }
                 done(doc.object());
             }));
     }
 
-    void finish(bool verified)
+    void finish(const QString& callId)
     {
         if (finished_) return;
         finished_ = true;
         session_.clearToken();
         QJniObject::callStaticMethod<void>(javaClass, "complete",
-            "(Landroid/content/Context;Ljava/lang/String;Z)V",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
             QNativeInterface::QAndroidApplication::context().object(),
-            QJniObject::fromString(nonce_).object<jstring>(), jboolean(verified));
+            QJniObject::fromString(nonce_).object<jstring>(), QJniObject::fromString(callId).object<jstring>());
         // Java stops the isolated service. QtServiceBase then terminates its
         // own Qt runtime; no application quit or shared state write here.
     }
