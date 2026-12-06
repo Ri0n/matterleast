@@ -35,6 +35,7 @@ public:
     void bindNotifications(AccountNotifications& notifications);
     void notificationAction(const NotificationTarget& target, const QString& action);
     bool incoming() const { return incoming_.isValid(); }
+    NotificationTarget currentInvitation() const { return incoming_; }
     Q_INVOKABLE void answerIncoming(bool accept);
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
