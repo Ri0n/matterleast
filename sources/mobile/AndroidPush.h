@@ -5,6 +5,7 @@
 #include "MobileCalls.h"
 #include "AndroidNotifications.h"
 #include "backend/AccountManager.h"
+#include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
 #include "backend/types/BackendUser.h"
 #include "notifications/NotificationTarget.h"
@@ -70,6 +71,10 @@ public:
                 token_.clear();
                 tokenUser_.clear();
                 registrationStarted_ = true;
+                {
+                    QMutexLocker lock(&mutex_);
+                    liveRecipient_.clear();
+                }
                 bindRecipient({});
                 QMetaObject::invokeMethod(this, [this] { refresh(); }, Qt::QueuedConnection);
             }
@@ -108,7 +113,13 @@ public:
     {
         catalogReady_ = valid;
         if (valid) reconcileCatalog();
-        else bindRecipient({});
+        else {
+            {
+                QMutexLocker lock(&mutex_);
+                liveRecipient_.clear();
+            }
+            bindRecipient({});
+        }
         queueOpen();
     }
 
@@ -149,8 +160,8 @@ public:
 private:
     bool sameServer(const QString& value) const
     {
-        return !server_.isEmpty() && QUrl(value).adjusted(QUrl::StripTrailingSlash)
-            == server_.adjusted(QUrl::StripTrailingSlash);
+        return !server_.isEmpty()
+            && accountIdentityKey(value, QStringLiteral("push")) == accountIdentityKey(server_.toString(), QStringLiteral("push"));
     }
 
     QString uniqueRecipient() const
@@ -265,6 +276,10 @@ private:
                 break;
             }
         }
+        {
+            QMutexLocker lock(&mutex_);
+            liveRecipient_ = user;
+        }
         // Do not destroy a valid persisted notification while the initial
         // keychain/session restore has not yet completed.
         if (user.isEmpty() && !registrationStarted_ && !uniqueRecipient().isEmpty()) return;
@@ -288,7 +303,7 @@ private:
         const auto channel = QJniObject(channelValue).toString();
         const auto post = QJniObject(postValue).toString();
         QMutexLocker lock(&mutex_);
-        if (!receiver_) return false;
+        if (!receiver_ || user.isEmpty() || receiver_->liveRecipient_ != user) return false;
         QMetaObject::invokeMethod(receiver_, [owner = receiver_, user, channel, post] {
             if (user != owner->uniqueRecipient()) return;
             for (auto* backend : owner->accounts_.registeredBackends()) {
@@ -356,6 +371,7 @@ private:
     QPointer<MobileCalls> calls_;
     QUrl server_;
     QString token_, tokenUser_;
+    QString liveRecipient_; // JNI reads only under mutex_; no Backend access from Java threads.
     bool catalogReady_ = false;
     bool registrationStarted_ = false;
     QJsonObject pendingHint_;
