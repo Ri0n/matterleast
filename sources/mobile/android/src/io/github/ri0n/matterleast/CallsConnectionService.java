@@ -2,6 +2,15 @@
 package io.github.ri0n.matterleast;
 
 import android.app.PendingIntent;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Build;
+import android.os.OutcomeReceiver;
+import android.telecom.CallAudioState;
+import android.telecom.CallEndpoint;
+import android.telecom.CallEndpointException;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Bundle;
@@ -57,7 +66,7 @@ public final class CallsConnectionService extends ConnectionService {
 
     // 0: Telecom unavailable or incoming handle reused; 1: await admission; 2: rejected.
     static synchronized int reportMedia(Context context, String token) {
-        if (current != null) return !current.outgoing && current.joining ? 0 : 2;
+        if (current != null) return !current.outgoing && current.joining && current.connection != null ? 0 : 2;
         TelecomManager manager = context.getSystemService(TelecomManager.class);
         if (manager == null) return 0;
         try {
@@ -236,10 +245,88 @@ public final class CallsConnectionService extends ConnectionService {
         else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
     }
 
+    public static void showAudioRoutes(Context context) {
+        if (!(context instanceof Activity)) return;
+        Activity activity = (Activity) context;
+        CallConnection connection;
+        synchronized (CallsConnectionService.class) {
+            connection = current == null ? null : current.connection;
+        }
+        if (connection == null) return;
+        if (Build.VERSION.SDK_INT >= 34) connection.showEndpoints(activity);
+        else connection.showLegacyRoutes(activity);
+    }
+
     private static final class CallConnection extends Connection {
         final Entry entry;
 
+        private List<CallEndpoint> endpoints = new ArrayList<>();
+        private CallEndpoint selectedEndpoint;
+
         CallConnection(Entry entry) { this.entry = entry; }
+
+        @Override public void onAvailableCallEndpointsChanged(List<CallEndpoint> available) {
+            endpoints = new ArrayList<>(available);
+        }
+
+        @Override public void onCallEndpointChanged(CallEndpoint endpoint) {
+            selectedEndpoint = endpoint;
+        }
+
+        void showEndpoints(Activity activity) {
+            List<CallEndpoint> choices = new ArrayList<>(endpoints);
+            if (choices.isEmpty()) return;
+            String[] labels = new String[choices.size()];
+            int checked = -1;
+            for (int i = 0; i < choices.size(); i++) {
+                CallEndpoint endpoint = choices.get(i);
+                labels[i] = endpoint.getEndpointName().toString();
+                if (selectedEndpoint != null
+                        && endpoint.getIdentifier().equals(selectedEndpoint.getIdentifier())) checked = i;
+            }
+            new AlertDialog.Builder(activity).setTitle("Audio output")
+                    .setSingleChoiceItems(labels, checked, (dialog, index) -> {
+                        dialog.dismiss();
+                        CallEndpoint endpoint = choices.get(index);
+                        synchronized (CallsConnectionService.class) {
+                            if (current != entry || !endpoints.contains(endpoint)) return;
+                            requestCallEndpointChange(endpoint, activity.getMainExecutor(),
+                                    new OutcomeReceiver<Void, CallEndpointException>() {
+                                @Override public void onResult(Void result) {}
+                                @Override public void onError(CallEndpointException error) {
+                                    android.widget.Toast.makeText(activity,
+                                            "Could not change audio output", android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        }
+                    }).setNegativeButton(android.R.string.cancel, null).show();
+        }
+
+        @SuppressWarnings("deprecation")
+        void showLegacyRoutes(Activity activity) {
+            CallAudioState state = getCallAudioState();
+            if (state == null) return;
+            int[] routes = { CallAudioState.ROUTE_EARPIECE, CallAudioState.ROUTE_SPEAKER,
+                    CallAudioState.ROUTE_WIRED_HEADSET, CallAudioState.ROUTE_BLUETOOTH };
+            String[] names = { "Earpiece", "Speaker", "Wired headset", "Bluetooth" };
+            ArrayList<Integer> choices = new ArrayList<>();
+            ArrayList<String> labels = new ArrayList<>();
+            int checked = -1;
+            for (int i = 0; i < routes.length; i++) {
+                if ((state.getSupportedRouteMask() & routes[i]) == 0) continue;
+                if (state.getRoute() == routes[i]) checked = choices.size();
+                choices.add(routes[i]);
+                labels.add(names[i]);
+            }
+            if (choices.isEmpty()) return;
+            new AlertDialog.Builder(activity).setTitle("Audio output")
+                    .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, index) -> {
+                        dialog.dismiss();
+                        synchronized (CallsConnectionService.class) {
+                            if (current == entry) setAudioRoute(choices.get(index));
+                        }
+                    }).setNegativeButton(android.R.string.cancel, null).show();
+        }
 
         @Override public void onShowIncomingCallUi() {
             synchronized (CallsConnectionService.class) {
