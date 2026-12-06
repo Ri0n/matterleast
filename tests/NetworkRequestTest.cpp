@@ -62,11 +62,15 @@ private slots:
             QUrl(QStringLiteral("https://chat.example.test/api/v4/files")));
         request.setRawHeader("Accept", "application/json");
         request.setRawHeader("User-Agent", "custom-agent");
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::SameOriginRedirectPolicy);
 
         session.applyDesktopProfile(request);
 
         QCOMPARE(request.rawHeader("Accept"), QByteArray("application/json"));
         QCOMPARE(request.rawHeader("User-Agent"), QByteArray("custom-agent"));
+        QCOMPARE(request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 static_cast<int>(QNetworkRequest::SameOriginRedirectPolicy));
     }
 
     void mirrorsSessionCookiesAndCsrf()
