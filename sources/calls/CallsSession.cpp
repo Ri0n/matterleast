@@ -542,6 +542,14 @@ void CallsSession::beginMedia()
                 videoAvailable_ && !id.isEmpty(),
                 id.isEmpty() ? tr("Camera media could not be initialized")
                              : videoUnavailableReason_);
+        },
+        [this] {
+            // Platform hangup may arrive inside a media callback. Destroy the
+            // engine only after the callback returns, and fence newer calls.
+            const auto generation = generation_;
+            QMetaObject::invokeMethod(this, [this, generation] {
+                if (generation == generation_) leaveCall();
+            }, Qt::QueuedConnection);
         }});
     engine_->start();
     engine_->requestDevices();
