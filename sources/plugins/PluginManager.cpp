@@ -337,7 +337,13 @@ void PluginManager::connectBackendSignals(Backend& backend)
     connect(&backend, &Backend::callPostEnded, this,
             [this, id, owner = &backend](const QString& channelId, const QString& postId) {
         if (backendForAccount(id) != owner) return;
-        const auto invitation = incomingCalls_.constFind(incomingKey(id, channelId));
+        const auto key = incomingKey(id, channelId);
+        const auto reconciliation = callReconciliations_.constFind(key);
+        if (reconciliation != callReconciliations_.cend() && reconciliation->postId == postId)
+            callReconciliations_.remove(key);
+        if (joiningCall_.accountId == id && joiningCall_.channelId == channelId && joiningCall_.postId == postId)
+            cancelExpectedJoin(id, channelId);
+        const auto invitation = incomingCalls_.constFind(key);
         if (invitation != incomingCalls_.cend() && invitation->call.postId == postId) {
             endIncomingCall(id, channelId);
         }
