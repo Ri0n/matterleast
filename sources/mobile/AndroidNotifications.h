@@ -11,6 +11,7 @@
 namespace Mattermost {
 
 class MobileController;
+class PluginManager;
 
 // Process-local OS delivery and bounded call actions. Tokens never contain server identifiers,
 // and cannot survive replacement of the originating authenticated session.
@@ -18,7 +19,7 @@ class AndroidNotifications final : public QObject
 {
     Q_OBJECT
 public:
-    explicit AndroidNotifications(MobileController& controller);
+    AndroidNotifications(MobileController& controller, PluginManager& plugins);
     ~AndroidNotifications() override;
     void deliver(const QString& title, const QString& body, const NotificationTarget& target,
                  int callTimeoutMs = 0);
@@ -33,8 +34,12 @@ signals:
 private:
     void remove(const QString& token);
     void consumeOpen();
+    void syncTelecom();
     bool expiredCall(const QString& token) const;
     MobileController& controller_;
+    PluginManager& plugins_;
+    QString telecomToken_;
+    bool telecomJoining_ = false;
     QMap<QString, NotificationTarget> targets_;
     QMap<QString, qint64> callDeadlines_;
     QList<QString> order_;
