@@ -31,7 +31,7 @@ public:
         : accounts_(accounts), controller_(controller), plugins_(plugins)
     {
         const JNINativeMethod methods[] = {
-            {const_cast<char*>("nativeTokenChanged"), const_cast<char*>("(Ljava/lang/String;)V"),
+            {const_cast<char*>("nativeTokenChanged"), const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;)V"),
              reinterpret_cast<void*>(tokenChanged)},
             {const_cast<char*>("nativeCallHint"), const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),
              reinterpret_cast<void*>(callHint)}
@@ -62,13 +62,22 @@ public:
         const auto retire = [this](Backend* backend) {
             attached_.remove(backend);
             inflight_.remove(backend);
-            if (backend && sameServer(backend->serverDomain())) bindRecipient({});
+            if (backend && sameServer(backend->serverDomain())) {
+                token_.clear();
+                tokenUser_.clear();
+                bindRecipient({});
+                QMetaObject::invokeMethod(this, [this] { refresh(); }, Qt::QueuedConnection);
+            }
         };
         connect(&accounts_, &AccountManager::sessionRetirementRequested, this,
                 [retire](Account*, Backend* backend) { retire(backend); });
         connect(&accounts_, &AccountManager::accountUnregistered, this, retire);
         connect(&accounts_, &AccountManager::layoutChanged, this, [this] {
-            if (uniqueRecipient().isEmpty()) bindRecipient({});
+            if (uniqueRecipient() != tokenUser_) {
+                token_.clear();
+                tokenUser_.clear();
+                bindRecipient({});
+            }
             refresh();
         });
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
@@ -177,14 +186,22 @@ private:
 
     void refresh()
     {
-        bool needed = false;
-        for (auto* backend : accounts_.registeredBackends())
-            needed |= eligible(backend);
-        if (!needed) return;
-        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        QString user;
+        for (auto* backend : accounts_.registeredBackends()) {
+            if (eligible(backend)) {
+                user = backend->getLoginUser().id;
+                break;
+            }
+        }
+        if (user != tokenUser_) {
+            token_.clear();
+            tokenUser_.clear();
+        }
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([user]() -> QVariant {
             QJniObject::callStaticMethod<void>(javaClass, "refreshToken",
-                "(Landroid/content/Context;)V",
-                QNativeInterface::QAndroidApplication::context().object());
+                "(Landroid/content/Context;Ljava/lang/String;)V",
+                QNativeInterface::QAndroidApplication::context().object(),
+                QJniObject::fromString(user).object<jstring>());
             return {};
         });
     }
@@ -206,13 +223,16 @@ private:
         return true;
     }
 
-    static void tokenChanged(JNIEnv*, jclass, jstring raw)
+    static void tokenChanged(JNIEnv*, jclass, jstring userValue, jstring raw)
     {
+        const auto user = QJniObject(userValue).toString();
         const auto token = QJniObject(raw).toString();
         if (token.size() > 4096) return;
         QMutexLocker lock(&mutex_);
         if (receiver_)
-            QMetaObject::invokeMethod(receiver_, [owner = receiver_, token] {
+            QMetaObject::invokeMethod(receiver_, [owner = receiver_, user, token] {
+                if (!user.isEmpty() && user != owner->uniqueRecipient()) return;
+                owner->tokenUser_ = user;
                 owner->token_ = token;
                 if (token.isEmpty()) {
                     owner->attached_.clear();
@@ -227,7 +247,8 @@ private:
 
     void attach(Backend* backend)
     {
-        if (!eligible(backend) || token_.isEmpty() || inflight_.contains(backend)) return;
+        if (!eligible(backend) || token_.isEmpty() || tokenUser_ != backend->getLoginUser().id
+            || inflight_.contains(backend)) return;
         if (attached_.value(backend) == token_) {
             bindRecipient(backend->getLoginUser().id);
             return;
@@ -256,7 +277,7 @@ private:
     MobileController& controller_;
     PluginManager& plugins_;
     QUrl server_;
-    QString token_;
+    QString token_, tokenUser_;
     QJsonObject pendingHint_;
     QElapsedTimer hintAge_;
     QHash<Backend*, QString> attached_, inflight_;
