@@ -60,7 +60,8 @@ public:
         channel_ = std::move(channel);
         post_ = std::move(post);
         expectedCall_ = std::move(expectedCall);
-        const auto server = canonicalServer(QJniObject::callStaticObjectMethod(javaClass,
+        const auto server = canonicalServer(QJniObject::callStaticObjectMethod(
+            "io/github/ri0n/matterleast/FcmPushService",
             "configuredServer", "(Landroid/content/Context;)Ljava/lang/String;",
             QNativeInterface::QAndroidApplication::context().object()).toString());
         const auto layout = WorkspaceLayout::fromJson(MLOptions::instance()->value<QByteArray>(
