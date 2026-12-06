@@ -117,6 +117,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
         if (telecom == 1) {
             telecomToken_ = token;
             telecomJoining_ = false;
+            telecomConnected_ = false;
         }
     }
     const bool posted = telecom == 1 || QJniObject::callStaticMethod<jboolean>(activityClass, "postNotification",
@@ -132,13 +133,15 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
     order_.append(token);
     if (!target.callId.isEmpty()) {
         callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + callTimeoutMs);
-        QTimer::singleShot(callTimeoutMs, this, [this, token] {
+        QTimer::singleShot(callTimeoutMs, Qt::PreciseTimer, this, [this, token] {
             if (expiredCall(token)) remove(token);
         });
     }
     // Bound both the process-local navigation capabilities and OS entries.
-    while (order_.size() > 32)
-        remove(order_.front());
+    while (order_.size() > 32) {
+        // Ordinary message bursts must not evict the live Telecom handle.
+        remove(order_.front() == telecomToken_ ? order_.at(1) : order_.front());
+    }
 }
 
 void AndroidNotifications::remove(const QString& token)
@@ -148,6 +151,7 @@ void AndroidNotifications::remove(const QString& token)
         telecomAction("finish", key);
         telecomToken_.clear();
         telecomJoining_ = false;
+        telecomConnected_ = false;
     }
     targets_.remove(key);
     callDeadlines_.remove(key);
@@ -202,8 +206,11 @@ void AndroidNotifications::syncTelecom()
             cancelNotification(token);
             telecomAction("connecting", token);
         }
-        if (snapshot.state == CallsState::Connected)
+        if (snapshot.state == CallsState::Connected && snapshot.callId == target.callId
+            && !telecomConnected_) {
+            telecomConnected_ = true;
             telecomAction("connected", token);
+        }
     } else if (telecomJoining_) {
         remove(token);
     }
