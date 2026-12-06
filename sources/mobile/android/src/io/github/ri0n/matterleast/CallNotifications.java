@@ -19,7 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
-final class CallNotifications {
+public final class CallNotifications {
     private static final String CHANNEL = "messages";
     private static final String CALL_CHANNEL = "incoming_calls";
     static final String ACTION_OPEN = "io.github.ri0n.matterleast.OPEN_NOTIFICATION";
