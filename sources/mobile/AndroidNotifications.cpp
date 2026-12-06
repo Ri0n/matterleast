@@ -129,19 +129,7 @@ void AndroidNotifications::deliver(const QString& title, const QString& body,
         jint(callTimeoutMs));
     if (!posted)
         return;
-    targets_.insert(token, target);
-    order_.append(token);
-    if (!target.callId.isEmpty()) {
-        callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + callTimeoutMs);
-        QTimer::singleShot(callTimeoutMs, Qt::PreciseTimer, this, [this, token] {
-            if (expiredCall(token)) remove(token);
-        });
-    }
-    // Bound both the process-local navigation capabilities and OS entries.
-    while (order_.size() > 32) {
-        // Ordinary message bursts must not evict the live Telecom handle.
-        remove(order_.front() == telecomToken_ ? order_.at(1) : order_.front());
-    }
+    remember(token, target, callTimeoutMs);
 }
 
 bool AndroidNotifications::adoptCold(const QString& token, const NotificationTarget& target)
@@ -159,15 +147,23 @@ bool AndroidNotifications::adoptCold(const QString& token, const NotificationTar
     telecomToken_ = token;
     telecomJoining_ = false;
     telecomConnected_ = false;
+    remember(token, target, remaining);
+    return true;
+}
+
+void AndroidNotifications::remember(const QString& token, const NotificationTarget& target, int remaining)
+{
     targets_.insert(token, target);
     order_.append(token);
-    callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + remaining);
-    QTimer::singleShot(remaining, Qt::PreciseTimer, this, [this, token] {
-        if (expiredCall(token)) remove(token);
-    });
+    if (!target.callId.isEmpty()) {
+        callDeadlines_.insert(token, QDateTime::currentMSecsSinceEpoch() + remaining);
+        QTimer::singleShot(remaining, Qt::PreciseTimer, this, [this, token] {
+            if (expiredCall(token)) remove(token);
+        });
+    }
+    // Ordinary message bursts must not evict the live Telecom handle.
     while (order_.size() > 32)
         remove(order_.front() == telecomToken_ ? order_.at(1) : order_.front());
-    return true;
 }
 
 void AndroidNotifications::remove(const QString& token)
