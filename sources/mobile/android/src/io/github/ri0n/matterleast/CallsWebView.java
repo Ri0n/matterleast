@@ -21,6 +21,7 @@ public final class CallsWebView {
     private final RtcWebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean ready;
+    private boolean loading;
     private boolean closed;
     private boolean disposed;
     private final java.util.ArrayList<String> queued = new java.util.ArrayList<>();
@@ -68,8 +69,10 @@ public final class CallsWebView {
     }
 
     static void serviceReady(String token) {
-        if (current != null && current.token.equals(token) && !current.closed)
+        if (current != null && current.token.equals(token) && !current.closed && !current.loading) {
+            current.loading = true;
             current.web.load();
+        }
     }
 
     static void serviceFailed(String token, String reason) {
@@ -77,6 +80,10 @@ public final class CallsWebView {
             current.close();
             error(token, reason);
         }
+    }
+
+    public static void mediaConnected(String token) {
+        CallsConnectionService.connected(token);
     }
 
     static void requestHangup(String token) {
