@@ -1089,9 +1089,7 @@ ApplicationWindow {
                     onClicked: {
                         // Keep the form mounted until the login callback completes.
                         window.showLogin = true
-                        const password = passwordField.text
-                        passwordField.clear()
-                        window.controller.login(serverField.text, userField.text, password)
+                        window.controller.login(serverField.text, userField.text, passwordField.text)
                     }
                 }
                 BusyIndicator {
