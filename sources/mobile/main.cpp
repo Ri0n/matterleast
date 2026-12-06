@@ -27,6 +27,9 @@
 #include "MobileController.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
+#ifdef MATTERLEAST_ANDROID_FCM
+#include "AndroidPush.h"
+#endif
 #include "AndroidDownloadFolder.h"
 #include "AndroidRtcProbe.h"
 #include "AndroidCallsMedia.h"
@@ -321,6 +324,9 @@ int main(int argc, char** argv)
     Mattermost::MobileController controller(runtime.accounts());
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
+#ifdef MATTERLEAST_ANDROID_FCM
+    Mattermost::AndroidPush push(runtime.accounts());
+#endif
     Mattermost::AndroidDownloadFolder nativeDownloads;
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
     Mattermost::AndroidRtcProbe rtcProbe;
