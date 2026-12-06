@@ -164,14 +164,11 @@ private:
 
     QString uniqueRecipient() const
     {
-        QString user;
-        int count = 0;
-        for (const auto& record : accounts_.layout().accounts) {
-            if (!sameServer(record.serverBaseUrl)) continue;
-            if (++count != 1 || record.serverUserId.isEmpty()) return {};
-            user = record.serverUserId;
-        }
-        return user;
+        if (server_.isEmpty()) return {};
+        const auto& layout = accounts_.layout();
+        const auto* record = layout.uniqueAccountForServer(server_.toString());
+        return record && layout.activeProfileAccountIds().contains(record->id)
+            ? record->serverUserId : QString();
     }
 
     bool eligible(Backend* backend) const
