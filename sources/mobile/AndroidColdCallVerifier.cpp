@@ -14,6 +14,10 @@
 #include <QJniObject>
 #include <QJsonDocument>
 #include <QNetworkReply>
+#include <QMutex>
+#include <QMutexLocker>
+#include <functional>
+#include <utility>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
@@ -145,6 +149,7 @@ private:
     bool finished_ = false;
 };
 
+QMutex verifierMutex;
 Verifier* verifier = nullptr;
 void verify(JNIEnv*, jclass, jstring nonce, jstring user, jstring channel, jstring post)
 {
@@ -154,9 +159,10 @@ void verify(JNIEnv*, jclass, jstring nonce, jstring user, jstring channel, jstri
     const auto p = QJniObject(post).toString();
     // Native calls arrive on the Android service thread; the verifier and
     // every network/keychain callback belong to the Qt thread.
+    QMutexLocker lock(&verifierMutex);
     if (verifier)
-        QMetaObject::invokeMethod(verifier, [n, u, c, p] {
-            if (verifier) verifier->start(n, u, c, p);
+        QMetaObject::invokeMethod(verifier, [owner = verifier, n, u, c, p] {
+            owner->start(n, u, c, p);
         }, Qt::QueuedConnection);
 }
 } // namespace
@@ -167,7 +173,10 @@ int runAndroidColdCallVerifier(int argc, char** argv)
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
     Verifier service;
-    verifier = &service;
+    {
+        QMutexLocker lock(&verifierMutex);
+        verifier = &service;
+    }
     const JNINativeMethod methods[] = {
         {const_cast<char*>("nativeVerify"),
          const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
@@ -177,6 +186,9 @@ int runAndroidColdCallVerifier(int argc, char** argv)
     if (!env.registerNativeMethods(javaClass, methods, 1))
         qWarning("Cold call verifier JNI unavailable");
     const int result = app.exec();
-    verifier = nullptr;
+    {
+        QMutexLocker lock(&verifierMutex);
+        verifier = nullptr;
+    }
     return result;
 }
