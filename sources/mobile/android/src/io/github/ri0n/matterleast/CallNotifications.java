@@ -134,8 +134,7 @@ public final class CallNotifications {
         if (call) {
             PendingIntent decline = notificationIntent(context, token, "decline");
             PendingIntent accept = notificationIntent(context, token, "accept");
-            builder.setTimeoutAfter(callTimeoutMs);
-            builder.setOnlyAlertOnce(true);
+            incomingStyle(builder, body.isEmpty() ? title : body, decline, accept, callTimeoutMs);
             if (CallsConnectionService.remainingInvitation(token) > 0
                     && (Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())) {
                 Intent screen = new Intent(context, IncomingCallActivity.class)
@@ -143,13 +142,6 @@ public final class CallNotifications {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, screen,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT), true);
-            }
-            if (Build.VERSION.SDK_INT >= 31) {
-                Person caller = new Person.Builder().setName(body.isEmpty() ? title : body).build();
-                builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, accept));
-            } else {
-                builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
-                builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
             }
         } else {
             builder.setStyle(new Notification.BigTextStyle().bigText(body));
@@ -161,6 +153,18 @@ public final class CallNotifications {
         } catch (SecurityException denied) {
             // Permission can change between the check and notify().
             return false;
+        }
+    }
+
+    static void incomingStyle(Notification.Builder builder, String caller, PendingIntent decline,
+                              PendingIntent accept, long remaining) {
+        builder.setTimeoutAfter(remaining).setOnlyAlertOnce(true);
+        if (Build.VERSION.SDK_INT >= 31)
+            builder.setStyle(Notification.CallStyle.forIncomingCall(
+                    new Person.Builder().setName(caller).build(), decline, accept));
+        else {
+            builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
+            builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
         }
     }
 
