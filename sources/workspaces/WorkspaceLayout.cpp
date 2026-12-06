@@ -90,6 +90,26 @@ const WorkspaceLayout::Account* WorkspaceLayout::account(const QString& accountI
     return nullptr;
 }
 
+QStringList WorkspaceLayout::activeProfileAccountIds() const
+{
+    const auto* view = findView(activeViewId);
+    const auto* profile = view ? findProfile(view->profileId) : nullptr;
+    return profile ? profile->accountIds : QStringList{};
+}
+
+const WorkspaceLayout::Account* WorkspaceLayout::uniqueAccountForServer(const QString& serverBaseUrl) const
+{
+    const auto key = accountIdentityKey(serverBaseUrl, QStringLiteral("origin"));
+    if (key.isEmpty()) return nullptr;
+    const Account* found = nullptr;
+    for (const auto& record : accounts) {
+        if (accountIdentityKey(record.serverBaseUrl, QStringLiteral("origin")) != key) continue;
+        if (found || !record.hasConnectionIdentity()) return nullptr;
+        found = &record;
+    }
+    return found;
+}
+
 QString WorkspaceLayout::upsertAuthenticatedAccount(
     const QString& serverBaseUrl, const QString& serverUserId,
     const QString& loginName, const QString& displayName, const QString& newId)

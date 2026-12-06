@@ -5,6 +5,11 @@ on:
   push:
     branches: [feat/android-quick]
   workflow_dispatch:
+    inputs:
+      firebase_apk:
+        description: 'Publish a signed APK using the operator Firebase Android client resources'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,6 +25,8 @@ jobs:
       CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Locate pinned NDK in runner image
         id: preinstalled-ndk
         run: |
@@ -117,7 +124,7 @@ jobs:
       # Fork PRs can validate the build but must not receive the signing key.
       # Publish only APKs signed with the persistent project certificate.
       - name: Sign installable Android APK
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
         env:
           ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
           ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
@@ -128,10 +135,81 @@ jobs:
             build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
             dist/matterleast-android-arm64-debug.apk
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
         with:
           name: matterleast-android-arm64-debug
           path: dist/matterleast-android-arm64-debug.apk
+          if-no-files-found: error
+
+      # Compile the optional transport only when its implementation/build
+      # wiring changes, after publishing the normal installable APK.
+      - name: Compile opt-in Firebase variant
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        env:
+          FCM_CLIENT_RESOURCES: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk && secrets.MATTERLEAST_FCM_RESOURCES_XML || '' }}
+          PUBLISH_FCM: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk }}
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+              sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/AndroidColdCallVerifier.* sources/mobile/main.cpp \
+              sources/mobile/CMakeLists.txt sources/mobile/android sources/plugins/IncomingCallState.h .github/workflows/android-debug.yml; then
+            exit 0
+          fi
+          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+          test -x "$qt_cmake"
+          cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          # Do not reuse AGP resource/manifest intermediates across variants.
+          # CMake native objects and the Gradle dependency cache are retained.
+          mv build-android/sources/mobile/android-build "$RUNNER_TEMP/android-package-default"
+          if [[ "$PUBLISH_FCM" == true ]]; then
+            if [[ -z "$FCM_CLIENT_RESOURCES" ]]; then
+              echo 'Set MATTERLEAST_FCM_RESOURCES_XML to the operator Android client resources before requesting a Firebase APK.'
+              exit 1
+            fi
+            printf '%s\n' "$FCM_CLIENT_RESOURCES" > "$RUNNER_TEMP/fcm-smoke.xml"
+          else
+          cat > "$RUNNER_TEMP/fcm-smoke.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="google_app_id" translatable="false">1:123456789012:android:0000000000000000000000</string>
+              <string name="google_api_key" translatable="false">compile-only-not-a-real-key</string>
+              <string name="project_id" translatable="false">matterleast-compile-only</string>
+              <string name="gcm_defaultSenderId" translatable="false">123456789012</string>
+              <string name="matterleast_push_server" translatable="false">https://example.invalid</string>
+          </resources>
+          EOF
+          fi
+          "$qt_cmake" -S . -B build-android \
+            -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
+            -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
+          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          test -s "$apk"
+          # Verify actual merged manifest, not just a successful C++ build.
+          aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.FcmPushService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+      - name: Sign operator Firebase APK
+        if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          bash .github/scripts/sign-android-apk.sh \
+            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
+            dist/matterleast-android-arm64-fcm.apk
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
+        with:
+          name: matterleast-android-arm64-fcm
+          path: dist/matterleast-android-arm64-fcm.apk
           if-no-files-found: error
 
   quick-startup:

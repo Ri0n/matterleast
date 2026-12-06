@@ -145,7 +145,7 @@ private:
     bool applySelection(const QString& viewId, const QString& accountId);
     void reconcileActiveProfile();
     void ensureViewSessions();
-    QStringList activeProfileAccountIds() const;
+    QStringList activeProfileAccountIds() const { return _layout.activeProfileAccountIds(); }
 
     WorkspaceLayout _layout;
     QHash<QString, Account*> _byId;

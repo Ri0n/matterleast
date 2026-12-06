@@ -9,6 +9,10 @@ on:
       - 'sources/mobile/android/src/**/RtcProbeActivity.java'
       - 'sources/mobile/android/src/**/RtcWebView.java'
       - 'sources/mobile/android/src/**/CallsWebView.java'
+      - 'sources/mobile/android/src/**/CallsForegroundService.java'
+      - 'sources/mobile/android/src/**/CallsConnectionService.java'
+      - 'sources/mobile/android/src/**/CallNotifications.java'
+      - 'sources/mobile/android/src/**/IncomingCallActivity.java'
       - 'sources/mobile/android/assets/rtc-probe/**'
       - 'tests/android-rtc-probe/**'
       - 'tests/webrtc/**'
@@ -161,6 +165,10 @@ jobs:
           javac --release 8 -classpath "$jarfile" -d build-rtc/classes \
             sources/mobile/android/src/io/github/ri0n/matterleast/RtcWebView.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/CallsWebView.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsForegroundService.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsConnectionService.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallNotifications.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/IncomingCallActivity.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/RtcProbeActivity.java \
             tests/android-rtc-probe/RtcProbeTest.java
           jar cf build-rtc/classes.jar -C build-rtc/classes .

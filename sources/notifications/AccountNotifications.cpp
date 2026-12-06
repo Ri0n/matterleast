@@ -111,7 +111,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     ringing_[source].insert(call.id, generation);
     if (!wasRinging) emit ringingChanged(true);
     QPointer<Backend> guard(source);
-    QTimer::singleShot(30000, this, [this, guard, id = call.id, generation] {
+    QTimer::singleShot(RingingDurationMs, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
     });
     emit notificationRequested(tr("Incoming audio call"), callerName,
@@ -120,7 +120,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
                                 call.id, source}, false);
 }
 
-void AccountNotifications::stopRinging(const Backend* source, const QString& callId,
+void AccountNotifications::stopRinging(Backend* source, const QString& callId,
                                             quint64 generation)
 {
     auto account = ringing_.find(source);
@@ -132,6 +132,7 @@ void AccountNotifications::stopRinging(const Backend* source, const QString& cal
     if (account->isEmpty())
         ringing_.erase(account);
     if (ringing_.isEmpty()) emit ringingChanged(false);
+    emit invitationRingingStopped(*source, callId);
 }
 
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,

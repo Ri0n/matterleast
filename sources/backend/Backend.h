@@ -112,6 +112,8 @@ public:
 	void deleteUserPreferences (const BackendUserPreferences& preferences);
 
     using StatusUpdateResult = std::function<void(bool success, const QString& error)>;
+    // Attach a mobile push address to this authenticated session, not the account catalog.
+    void attachPushDevice(const QString& deviceId, StatusUpdateResult callback);
     void setOwnAvailability(const QString& status, StatusUpdateResult callback);
     void setOwnCustomStatus(const QString& emoji, const QString& text,
                             const QString& duration, const QString& expiresAt,

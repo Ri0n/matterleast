@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 #include <vector>
 
 #include <QHash>
@@ -86,8 +87,18 @@ public:
     bool joinCall(const QString& accountId, const QString& channelId);
     bool leaveCall(const QString& accountId);
     bool setCallMicrophoneMuted(bool muted);
+    // Card actions distinguish the server post lifecycle from a pending invitation.
+    QString callCardAction(const QString& accountId, const QString& channelId,
+                           const QString& postId, bool ended) const;
+    bool activateCallCard(const QString& accountId, const QString& channelId,
+                          const QString& postId, const QString& action,
+                          QObject* context, std::function<bool()> stillWanted = {},
+                          std::function<void(bool)> completed = {});
     QString incomingCallForPost(const QString& accountId,
                                 const QString& postId) const;
+    // A push can only request reconciliation of an authenticated live call.
+    void reconcileIncomingCall(const QString& accountId, const QString& channelId,
+                               const QString& postId);
     void answerIncomingCall(const QString& accountId,
                             const QString& callId, bool accept);
 
@@ -97,6 +108,7 @@ signals:
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
     void incomingCallClosed(const QString& accountId, const QString& callId);
+    void incomingCallAnswerFailed(const QString& accountId, const QString& callId);
 
 private:
     class ConversationHost;
@@ -119,8 +131,12 @@ private:
     void endIncomingCall(const QString& accountId, const QString& channelId);
     void clearIncomingCalls(const QString& accountId = {});
     void handleIncomingCallSnapshot();
+    void cancelExpectedJoin(const QString& accountId, const QString& channelId);
     QHash<QString, IncomingInvitation> incomingCalls_;
-    QString joiningIncomingCallId_;
+    IncomingCall joiningCall_;
+    struct CallReconciliation { QString postId; quint64 serial; };
+    QHash<QString, CallReconciliation> callReconciliations_;
+    quint64 callReconciliationSerial_ = 0;
     quint64 incomingCallsGeneration_ = 0; // Global plugin disable.
     QHash<QString, quint64> incomingCallsAccountGeneration_;
 
