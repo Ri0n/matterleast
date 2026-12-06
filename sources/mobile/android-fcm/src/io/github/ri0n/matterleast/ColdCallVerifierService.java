@@ -25,12 +25,6 @@ public final class ColdCallVerifierService extends QtService {
     private boolean dismiss;
     private static native void nativeVerify(String nonce, String user, String channel, String post, String expectedCall);
 
-    public static String configuredServer(Context context) {
-        int id = context.getResources().getIdentifier("matterleast_push_server", "string",
-                context.getPackageName());
-        return id == 0 ? "" : context.getString(id);
-    }
-
     static void request(Context context, String nonce, String user, String channel, String post) {
         request(context, nonce, user, channel, post, "");
     }
