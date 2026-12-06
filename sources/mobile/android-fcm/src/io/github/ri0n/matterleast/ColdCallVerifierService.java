@@ -20,7 +20,8 @@ public final class ColdCallVerifierService extends QtService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean started;
     private String nonce;
-    private static native void nativeVerify(String nonce, String user, String channel, String post);
+    private boolean dismiss;
+    private static native void nativeVerify(String nonce, String user, String channel, String post, String expectedCall);
 
     public static String configuredServer(Context context) {
         int id = context.getResources().getIdentifier("matterleast_push_server", "string",
@@ -29,9 +30,15 @@ public final class ColdCallVerifierService extends QtService {
     }
 
     static void request(Context context, String nonce, String user, String channel, String post) {
+        request(context, nonce, user, channel, post, "");
+    }
+
+    static void request(Context context, String nonce, String user, String channel, String post,
+                        String expectedCall) {
         Intent intent = new Intent(context, ColdCallVerifierService.class)
                 .putExtra("nonce", nonce).putExtra("user", user)
-                .putExtra("channel", channel).putExtra("post", post);
+                .putExtra("channel", channel).putExtra("post", post)
+                .putExtra("expected_call", expectedCall);
         try {
             context.startForegroundService(intent);
         } catch (RuntimeException denied) {
@@ -77,8 +84,11 @@ public final class ColdCallVerifierService extends QtService {
             return START_NOT_STICKY;
         }
         try {
+            String expected = intent.getStringExtra("expected_call");
+            if (expected == null) expected = "";
+            dismiss = !expected.isEmpty();
             nativeVerify(nonce, intent.getStringExtra("user"),
-                    intent.getStringExtra("channel"), intent.getStringExtra("post"));
+                    intent.getStringExtra("channel"), intent.getStringExtra("post"), expected);
         } catch (UnsatisfiedLinkError notReady) {
             stopSelf();
         }
@@ -94,7 +104,7 @@ public final class ColdCallVerifierService extends QtService {
             // session credentials or caller content in the result.
             Intent result = new Intent(service, FcmPushService.VerifiedCallReceiver.class)
                     .putExtra("nonce", nonce).putExtra("call_id", callId);
-            service.sendBroadcast(result);
+            if (!service.dismiss) service.sendBroadcast(result);
             service.stopSelf();
         });
     }
