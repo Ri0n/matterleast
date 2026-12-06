@@ -332,7 +332,7 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
 #ifdef MATTERLEAST_ANDROID_FCM
-    Mattermost::AndroidPush push(runtime.accounts(), controller, runtime.plugins());
+    Mattermost::AndroidPush push(runtime.accounts(), controller, runtime.plugins(), nativeNotifications, mobileCalls.get());
     QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::pushOpened,
                      &push, &Mattermost::AndroidPush::queueOpen);
 #endif
@@ -346,6 +346,14 @@ int main(int argc, char** argv)
             return controller.notificationDestinationVisible(session, channel, root);
         });
 #ifdef Q_OS_ANDROID
+#ifdef MATTERLEAST_ANDROID_FCM
+    // Adopt a verified cold Telecom handle before MobileCalls presents
+    // the authenticated invitation or attempts background delivery.
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &push,
+        [&push](const QString&, const QString&, const Mattermost::NotificationTarget& target, bool) {
+            if (!target.callId.isEmpty()) push.markRealtime(target);
+        });
+#endif
     if (mobileCalls) {
         QObject::connect(mobileCalls.get(), &Mattermost::MobileCalls::backgroundInvitation,
                          &nativeNotifications, &Mattermost::AndroidNotifications::deliver);
@@ -365,10 +373,10 @@ int main(int argc, char** argv)
     QObject::connect(&notifications, &Mattermost::AccountNotifications::notificationRequested, &controller,
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
+            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
 #ifdef MATTERLEAST_ANDROID_FCM
             const bool pushAlreadyDelivered = push.markRealtime(target);
 #endif
-            if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
 #ifdef MATTERLEAST_ANDROID_FCM
                 if (pushAlreadyDelivered) return;
