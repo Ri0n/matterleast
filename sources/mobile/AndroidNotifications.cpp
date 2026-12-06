@@ -224,6 +224,10 @@ bool AndroidNotifications::expiredCall(const QString& token) const
 
 void AndroidNotifications::opened(const QString& value)
 {
+    if (value == QLatin1String("push")) {
+        emit pushOpened();
+        return;
+    }
     const auto token = value.section(QLatin1Char(':'), 0, 0);
     const auto action = value.section(QLatin1Char(':'), 1);
     if (expiredCall(token)) { remove(token); return; }
