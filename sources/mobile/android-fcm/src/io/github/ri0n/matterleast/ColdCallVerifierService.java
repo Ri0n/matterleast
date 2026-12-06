@@ -19,6 +19,8 @@ public final class ColdCallVerifierService extends QtService {
     private static final String CHANNEL = "call_verification";
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean started;
+    private boolean ready;
+    private Intent pending;
     private String nonce;
     private boolean dismiss;
     private static native void nativeVerify(String nonce, String user, String channel, String post, String expectedCall);
@@ -83,6 +85,24 @@ public final class ColdCallVerifierService extends QtService {
             stopSelf();
             return START_NOT_STICKY;
         }
+        pending = intent;
+        dispatch();
+        return START_NOT_STICKY;
+    }
+
+    public static void nativeReady(Context context) {
+        if (!(context instanceof ColdCallVerifierService)) return;
+        ColdCallVerifierService service = (ColdCallVerifierService) context;
+        service.main.post(() -> {
+            service.ready = true;
+            service.dispatch();
+        });
+    }
+
+    private void dispatch() {
+        if (!started || !ready || pending == null) return;
+        Intent intent = pending;
+        pending = null;
         try {
             String expected = intent.getStringExtra("expected_call");
             if (expected == null) expected = "";
@@ -92,7 +112,6 @@ public final class ColdCallVerifierService extends QtService {
         } catch (UnsatisfiedLinkError notReady) {
             stopSelf();
         }
-        return START_NOT_STICKY;
     }
 
     public static void complete(Context context, String nonce, String callId) {
