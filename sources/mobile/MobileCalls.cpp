@@ -20,6 +20,16 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     connect(&manager_, &PluginManager::callsSnapshotChanged, this, &MobileCalls::refresh);
     connect(&manager_, &PluginManager::incomingCallStarted, this, &MobileCalls::changed);
     connect(&manager_, &PluginManager::incomingCallClosed, this, &MobileCalls::changed);
+    connect(&manager_, &PluginManager::incomingCallAnswerFailed, this,
+            [this](const QString& account, const QString& id) {
+        auto* backend = qobject_cast<Backend*>(incoming_.accountSession.data());
+        if (!backend || manager_.accountId(*backend) != account || incoming_.callId != id) return;
+        answering_ = false;
+        localError_ = tr("Could not accept the call. Check the server connection.");
+        updateRingtone();
+        emit changed();
+        if (qGuiApp->applicationState() != Qt::ApplicationActive) publishBackgroundInvitation();
+    });
     connect(&manager_, &PluginManager::callsAvailabilityChanged, this, &MobileCalls::changed);
     connect(&session, &CallsSession::callOpened, this, &MobileCalls::showRequested);
     connect(&session, &CallsSession::participantSpeakingChanged, this,
@@ -139,7 +149,7 @@ void MobileCalls::answerIncoming(bool accept)
         notifications_->answerIncomingCall(target, false);
         return;
     }
-    if (pending_) return;
+    if (pending_ || answering_) return;
     answering_ = true;
     localError_.clear();
     updateRingtone();
