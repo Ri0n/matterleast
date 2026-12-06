@@ -18,7 +18,6 @@
 #include <QNetworkReply>
 #include <QMutex>
 #include <QMutexLocker>
-#include <functional>
 #include <utility>
 #include <QRegularExpression>
 #include <QTimer>
@@ -82,46 +81,52 @@ public:
                     return;
                 }
                 session_.setToken(token);
-                get(NetworkRequest(session_, QStringLiteral("users/me")), [this](const QJsonObject& data) {
-                    if (data.value(QStringLiteral("id")).toString() != user_) { finish({}); return; }
-                    get(NetworkRequest(session_, QStringLiteral("channels/") + channel_),
-                        [this](const QJsonObject& data) {
-                            const auto type = data.value(QStringLiteral("type")).toString();
-                            if (data.value(QStringLiteral("id")).toString() != channel_
-                                || (type != QLatin1String("D") && type != QLatin1String("G"))) {
-                                finish({});
-                                return;
-                            }
-                            get(NetworkRequest(session_, QStringLiteral("channels/") + channel_
-                                    + QStringLiteral("/members/") + user_),
-                                [this](const QJsonObject& member) {
-                                    if (member.value(QStringLiteral("user_id")).toString() != user_
-                                        || member.value(QStringLiteral("channel_id")).toString() != channel_
-                                        || member.value(QStringLiteral("notify_props")).toObject()
-                                               .value(QStringLiteral("mark_unread")).toString() == QLatin1String("mention")) {
-                                        finish({});
-                                        return;
-                                    }
-                                    get(NetworkRequest(session_, QString(),
-                                            QStringLiteral("plugins/com.mattermost.calls/") + channel_),
-                                        [this](const QJsonObject& data) {
-                                            const auto call = data.value(QStringLiteral("call")).toObject();
-                                            if (!verifiedIncomingCallState(call, user_, post_)) {
-                                                finish({});
-                                                return;
-                                            }
-                                            const auto id = call.value(QStringLiteral("id")).toString();
-                                            if (expectedCall_.isEmpty()) finish(id);
-                                            else if (id == expectedCall_) dismiss();
-                                            else finish({});
-                                        });
-                                });
-                        });
-                });
+                get(QStringLiteral("users/me"), &Verifier::verifyUser);
             });
     }
 
 private:
+    void verifyUser(const QJsonObject& data)
+    {
+        if (data.value(QStringLiteral("id")).toString() != user_) { finish({}); return; }
+        get(QStringLiteral("channels/") + channel_, &Verifier::verifyChannel);
+    }
+
+    void verifyChannel(const QJsonObject& data)
+    {
+        const auto type = data.value(QStringLiteral("type")).toString();
+        if (data.value(QStringLiteral("id")).toString() != channel_
+            || (type != QLatin1String("D") && type != QLatin1String("G"))) {
+            finish({});
+            return;
+        }
+        get(QStringLiteral("channels/") + channel_ + QStringLiteral("/members/") + user_,
+            &Verifier::verifyMembership);
+    }
+
+    void verifyMembership(const QJsonObject& member)
+    {
+        if (member.value(QStringLiteral("user_id")).toString() != user_
+            || member.value(QStringLiteral("channel_id")).toString() != channel_
+            || member.value(QStringLiteral("notify_props")).toObject()
+                   .value(QStringLiteral("mark_unread")).toString() == QLatin1String("mention")) {
+            finish({});
+            return;
+        }
+        get(NetworkRequest(session_, QString(), QStringLiteral("plugins/com.mattermost.calls/") + channel_),
+            &Verifier::verifyCall);
+    }
+
+    void verifyCall(const QJsonObject& data)
+    {
+        const auto call = data.value(QStringLiteral("call")).toObject();
+        if (!verifiedIncomingCallState(call, user_, post_)) { finish({}); return; }
+        const auto id = call.value(QStringLiteral("id")).toString();
+        if (expectedCall_.isEmpty()) finish(id);
+        else if (id == expectedCall_) dismiss();
+        else finish({});
+    }
+
     static void restrictRequest(NetworkRequest& request)
     {
         request.setTransferTimeout(5000);
@@ -145,17 +150,23 @@ private:
             }));
     }
 
-    void get(NetworkRequest request, std::function<void(const QJsonObject&)> done)
+    using Step = void (Verifier::*)(const QJsonObject&);
+    void get(const QString& path, Step done)
+    {
+        get(NetworkRequest(session_, path), done);
+    }
+
+    void get(NetworkRequest request, Step done)
     {
         if (finished_) return;
         restrictRequest(request);
         http_.get(request, HttpResponseCallback(
-            [this, done = std::move(done)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            [this, done](const QJsonDocument& doc, const QNetworkReply& reply) {
                 if (finished_) return;
                 const auto status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 if (reply.error() != QNetworkReply::NoError || status < 200 || status >= 300
                     || !doc.isObject()) { finish({}); return; }
-                done(doc.object());
+                (this->*done)(doc.object());
             }));
     }
 
