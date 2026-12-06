@@ -178,7 +178,11 @@ bool PluginManager::activateCallCard(const QString& accountId, const QString& ch
         {}, context, [this, owner, lifetime, accountId, channelId, postId, action,
                       stillWanted = std::move(stillWanted), completed = std::move(completed)]
                      (int status, const QJsonObject& response) {
-        if (!lifetime || (stillWanted && !stillWanted())) return;
+        if (!lifetime) return;
+        if (stillWanted && !stillWanted()) {
+            if (completed) completed(false);
+            return;
+        }
         bool ok = false;
         if (owner && backendForAccount(accountId) == owner.data() && callsAvailable()
             && callsSnapshot().state == CallsState::Idle && status >= 200 && status < 300) {
