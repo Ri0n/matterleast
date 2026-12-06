@@ -75,6 +75,20 @@ QString failureMessage(const QNetworkReply& reply)
 
 } // namespace
 
+void Backend::attachPushDevice(const QString& deviceId, StatusUpdateResult callback)
+{
+    if (!loggedIn() || _networkSession.retired() || deviceId.isEmpty()) {
+        if (callback) callback(false, {});
+        return;
+    }
+    NetworkRequest request(_networkSession, QStringLiteral("users/sessions/device"));
+    const QJsonObject payload{{QStringLiteral("device_id"), deviceId}};
+    httpConnector.put(request, payload, HttpResponseCallback(
+        [callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
+            if (callback) callback(succeeded(reply), {});
+        }));
+}
+
 void Backend::reportUserActivity(bool active)
 {
     if (isLoggedIn)
