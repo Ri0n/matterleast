@@ -55,11 +55,15 @@ public final class CallsConnectionService extends ConnectionService {
     // claimed by Qt, all subsequent actions use its normal live tokens.
     interface ColdActions {
         PendingIntent intent(String action);
-        void rejected();
+        void rejected(boolean userAction);
     }
 
     static synchronized boolean isCold(String token) {
         return current != null && current.token.equals(token) && current.cold != null;
+    }
+
+    static synchronized boolean isClaimedIncoming(String token) {
+        return current != null && current.token.equals(token) && !current.outgoing && current.cold == null;
     }
 
     static synchronized PendingIntent coldIntent(String token, String action) {
@@ -281,10 +285,14 @@ public final class CallsConnectionService extends ConnectionService {
     }
 
     private static void reject(Entry entry, String action) {
+        reject(entry, action, false);
+    }
+
+    private static void reject(Entry entry, String action, boolean userAction) {
         if (current != entry) return;
         end(entry, DisconnectCause.REJECTED);
         if (entry.outgoing) CallsWebView.requestHangup(entry.token);
-        else if (entry.cold != null) MAIN.post(entry.cold::rejected);
+        else if (entry.cold != null) MAIN.post(() -> entry.cold.rejected(userAction));
         else CallNotifications.dispatchNotificationAction(entry.token + ":" + action);
     }
 
@@ -402,7 +410,7 @@ public final class CallsConnectionService extends ConnectionService {
         @Override public void onAbort() { onDisconnect(); }
         @Override public void onDisconnect() {
             synchronized (CallsConnectionService.class) {
-                reject(entry, entry.active || entry.joining ? "hangup" : "decline");
+                reject(entry, entry.active || entry.joining ? "hangup" : "decline", true);
             }
         }
     }
