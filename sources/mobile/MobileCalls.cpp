@@ -366,6 +366,17 @@ void MobileCalls::leave()
     emit changed();
 }
 
+void MobileCalls::showAudioRoutes()
+{
+    if (!connected()) return;
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        QJniObject::callStaticMethod<void>(
+            "io/github/ri0n/matterleast/CallsConnectionService", "showAudioRoutes",
+            "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
+        return {};
+    });
+}
+
 void MobileCalls::toggleMute()
 {
     if (connected()) manager_.setCallMicrophoneMuted(!muted());
