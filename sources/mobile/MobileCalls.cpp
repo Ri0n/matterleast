@@ -51,6 +51,11 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
         cameraBusy_ = false;
         emit changed();
     });
+    connect(&session, &CallsSession::devicesChanged, this,
+            [this](const QList<CallsMediaDevice>&, const QString&, const QString&) {
+        cameraBusy_ = false;
+        emit changed();
+    });
     connect(&session, &CallsSession::cameraError, this, [this](const QString& error) {
         localError_ = error;
         cameraBusy_ = false;
@@ -439,15 +444,20 @@ void MobileCalls::toggleCamera()
     if (!session_ || !connected() || !cameraAvailable_ || cameraBusy_) return;
     localError_.clear();
     if (cameraEnabled_) {
-        cameraBusy_ = session_->setCameraEnabled(false);
+        cameraBusy_ = true;
+        if (!session_->setCameraEnabled(false)) cameraBusy_ = false;
         emit changed();
         return;
     }
-    const auto enable = [this, generation = requestGeneration_](bool granted) {
-        if (generation != requestGeneration_ || !session_ || !connected()) return;
+    const auto enable = [this, generation = requestGeneration_, call = snapshot_.callId,
+                         account = snapshot_.accountId, channel = snapshot_.channelId](bool granted) {
+        if (generation != requestGeneration_ || !session_ || !connected()
+            || snapshot_.callId != call || snapshot_.accountId != account || snapshot_.channelId != channel) return;
         cameraBusy_ = false;
-        if (granted && qGuiApp->applicationState() == Qt::ApplicationActive)
-            cameraBusy_ = session_->setCameraEnabled(true);
+        if (granted && qGuiApp->applicationState() == Qt::ApplicationActive) {
+            cameraBusy_ = true;
+            if (!session_->setCameraEnabled(true)) cameraBusy_ = false;
+        }
         else if (!granted)
             localError_ = tr("Camera permission was denied. Allow it in Android app settings.");
         emit changed();
@@ -466,8 +476,12 @@ void MobileCalls::toggleCamera()
 
 void MobileCalls::switchCamera()
 {
-    if (session_ && connected() && cameraEnabled_ && !cameraBusy_)
+    if (session_ && connected() && cameraEnabled_ && !cameraBusy_
+        && qGuiApp->applicationState() == Qt::ApplicationActive) {
+        cameraBusy_ = true;
         session_->setVideoInputDevice(QStringLiteral("switch"));
+        emit changed();
+    }
 }
 
 void MobileCalls::toggleMute()

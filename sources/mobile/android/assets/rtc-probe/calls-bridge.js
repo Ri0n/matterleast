@@ -32,8 +32,10 @@ function callsCommand(encoded) {
     const command = JSON.parse(encoded);
     // A visibility loss must invalidate pending camera capture immediately,
     // even when a permission/capture promise is still waiting.
-    if (command.type === "cameraAllowed" && callsPeer && !command.value)
+    if (command.type === "cameraAllowed" && callsPeer && !command.value) {
         void callsPeer.setCameraAllowed(false);
+        return;
+    }
     callsQueue = callsQueue.then(async () => {
         if (callsClosed) return;
         callsBusy = true;

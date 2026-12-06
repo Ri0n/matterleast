@@ -24,6 +24,9 @@ class WebViewPeer(RTCDSignaling):
         self.video = os.environ.get("RTCD_VIDEO", "0") == "1"
         self.video_stream = ""
         self.camera_state = None
+        self.camera_prepared = False
+        self.camera_switch_requested = False
+        self.camera_reopen_requested = False
 
     def log(self, message):
         print("[rtcd-webview] " + message, flush=True)
@@ -137,12 +140,18 @@ class WebViewPeer(RTCDSignaling):
                             if value["error"]:
                                 raise RuntimeError("Android camera: " + value["error"])
                             self.camera_state = value["enabled"]
+                        elif kind == "cameraSwitched":
+                            self.mark("camera-switched")
                         elif kind == "videoFrame" and value["mid"] != "#local" and value["nonempty"]:
                             self.mark("video-received")
-                    if self.requested("video-prepare") and not self.requested("camera-ready"):
+                    if self.requested("video-prepare") and not self.camera_prepared:
                         if not self.video_stream:
                             raise RuntimeError("camera has no negotiated stream identity")
                         self.invoke("setCamera", True)
+                        self.camera_prepared = True
+                    if self.camera_prepared and self.camera_state is True and not self.requested("camera-ready"):
+                        if state["cameraPublishing"] or state["videoPacketsSent"]:
+                            raise RuntimeError("Camera RTP sent before video_on authorization")
                         self.mark("camera-ready")
                     if self.requested("video-on") and not self.requested("camera-publishing"):
                         if self.camera_state is not True:
@@ -155,12 +164,21 @@ class WebViewPeer(RTCDSignaling):
                     if self.requested("camera-publishing") and self.requested("publish-ack") and not self.requested("camera-published"):
                         self.invoke("publishCamera", True)
                         self.mark("camera-published")
+                    if self.requested("switch-camera") and not self.camera_switch_requested:
+                        self.invoke("switchCamera")
+                        self.camera_switch_requested = True
                     if self.requested("video-off") and not self.requested("camera-off"):
                         self.invoke("setCamera", False)
                         self.send_rtc(10, {})
+                        stopped = self.invoke("state")
+                        if stopped["cameraLive"] or stopped["cameraPublishing"]:
+                            raise RuntimeError("Camera still live after disable")
                         self.mark("camera-off")
-                    if self.requested("video-on-again") and not self.requested("camera-reopened"):
+                    if self.requested("video-on-again") and not self.camera_reopen_requested:
                         self.invoke("setCamera", True)
+                        self.camera_reopen_requested = True
+                    if self.camera_reopen_requested and self.camera_state is True and not self.requested("camera-reopened"):
+                        # RTCD retains the registered stream ID on VideoOff.
                         self.send_rtc(9, {"videoStreamID": self.video_stream})
                         self.invoke("publishCamera", True)
                         self.mark("camera-reopened")

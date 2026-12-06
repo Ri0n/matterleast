@@ -477,7 +477,8 @@ class RTCDWebRTCPoC(RTCDSignaling):
             "videotestsrc is-live=true pattern=ball ! video/x-raw,width=320,height=240,framerate=15/1 ! "
             "videoconvert ! vp8enc deadline=1 keyframe-max-dist=15 ! "
             "rtpvp8pay name=pay pt=96 ssrc=%d ! "
-            "application/x-rtp,media=video,encoding-name=VP8,clock-rate=90000,payload=96,ssrc=(uint)%d"
+            'capsfilter caps="application/x-rtp,media=(string)video,encoding-name=(string)VP8,'
+            'clock-rate=(int)90000,payload=(int)96,ssrc=(uint)%d"'
             % (ssrc, ssrc), True)
         self.pipeline.add(self.video_bin)
         self.video_bin.get_by_name("pay").get_static_pad("src").add_probe(
@@ -681,10 +682,12 @@ class RTCDWebRTCPoC(RTCDSignaling):
             if self.video_buffers >= 10:
                 self.mark("video-received")
             if (PARTICIPANT == "alice" and (STATE_DIR / "charlie-camera-off").exists()
-                    and not self.video_gap):
+                    and not self.video_gap and self.video_last_buffer > 0
+                    and time.monotonic() - self.video_last_buffer >= 1.5):
                 self.video_gap = True
                 self.video_resume_baseline = self.video_buffers
-            if self.video_gap and self.video_buffers >= self.video_resume_baseline + 10:
+                self.mark("video-stopped")
+            if self.video_gap and (STATE_DIR / "charlie-camera-reopened").exists() and self.video_buffers >= self.video_resume_baseline + 10:
                 self.mark("video-resumed")
         if CONFERENCE:
             # The original Alice↔Bob track must continue *after* Charlie's

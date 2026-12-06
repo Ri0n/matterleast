@@ -246,6 +246,7 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
             updateVideoTimer();
         },
         setCameraAllowed: value => {
+            if (cameraAllowed === value) return;
             cameraAllowed = value;
             if (!value) return stopCamera();
         },
@@ -269,7 +270,10 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
         state: async () => {
             const stats = await pc.getStats();
             const tracks = [];
+            let videoPacketsSent = 0;
             for (const item of stats.values()) {
+                if (item.type === "outbound-rtp" && item.kind === "video")
+                    videoPacketsSent += item.packetsSent || 0;
                 if (item.type !== "inbound-rtp" || item.kind !== "audio") continue;
                 const codec = stats.get(item.codecId);
                 if (!codec || codec.mimeType.toLowerCase() !== "audio/opus") continue;
@@ -278,7 +282,9 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
                 if (received >= 9600) tracks.push(String(item.trackIdentifier || item.mid));
             }
             return {dc: channel.readyState, state: pc.signalingState,
-                candidates: outgoing.splice(0), tracks: [...new Set(tracks)], error};
+                candidates: outgoing.splice(0), tracks: [...new Set(tracks)], error,
+                videoPacketsSent, cameraLive: !!camera && camera.readyState === "live",
+                cameraPublishing: cameraPublished};
         },
         close: () => {
             closed = true;

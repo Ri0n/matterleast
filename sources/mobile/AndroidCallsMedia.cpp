@@ -127,6 +127,8 @@ public:
             const auto object = value.toObject();
             if (cb_.camera) cb_.camera(object.value(QStringLiteral("enabled")).toBool(),
                                       object.value(QStringLiteral("error")).toString());
+        } else if (type == QLatin1String("cameraSwitched")) {
+            if (cb_.devices) cb_.devices({}, {}, value.toString());
         } else if (type == QLatin1String("videoStream")) {
             if (cb_.videoStream) cb_.videoStream(value.toString());
         } else if (type == QLatin1String("mediaMap")) {
