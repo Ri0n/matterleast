@@ -17,7 +17,6 @@
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
-#include "IncomingCallState.h"
 #include "backend/types/BackendUser.h"
 #include "backend/types/BackendPost.h"
 #include "backend/Storage.h"
@@ -333,14 +332,6 @@ void PluginManager::connectBackendSignals(Backend& backend)
         if (backendForAccount(id) != owner) return;
         if (post.type == QLatin1String("custom_calls")) {
             announceIncomingCall(id, channel.id);
-            // A post can precede, or outlive a lost call_start event.
-            // Only a recent, non-ended DM/GM post can trigger recovery.
-            if ((channel.type == BackendChannel::directChannel || channel.type == BackendChannel::groupChannel)
-                && !post.isDeleted && !post.isOwnPost()
-                && post.props.toObject().value(QStringLiteral("end_at")).toVariant().toLongLong() <= 0
-                && recentIncomingCallStart(static_cast<qint64>(post.create_at))) {
-                reconcileIncomingCall(id, channel.id, post.id);
-            }
         }
     });
     connect(&backend, &Backend::callPostEnded, this,

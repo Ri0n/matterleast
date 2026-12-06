@@ -134,7 +134,7 @@ void Backend::requestCallsPlugin(const QString& method,
     // Retain the backend authentication while selecting the correct route.
     NetworkRequest request(_networkSession, QString(), relativePath);
     const HttpResponseCallback handler(
-        [lifetime, pending, method, relativePath](QVariant, QByteArray payload,
+        [lifetime, pending, method](QVariant, QByteArray payload,
                                     const QNetworkReply& reply) {
             if (!lifetime || !*pending) {
                 return; // Callbacks were cleared before plugin unload.
@@ -154,13 +154,7 @@ void Backend::requestCallsPlugin(const QString& method,
                     << "contentType=" << reply.header(
                            QNetworkRequest::ContentTypeHeader).toString();
             }
-            const auto document = QJsonDocument::fromJson(payload);
-            // The legacy Calls channels endpoint returns an array, unlike
-            // the channel-specific object response. Keep the callback ABI.
-            if (relativePath == QLatin1String("plugins/com.mattermost.calls/channels") && document.isArray())
-                (*pending)(status, QJsonObject{{QStringLiteral("channels"), document.array()}});
-            else
-                (*pending)(status, document.object());
+            (*pending)(status, QJsonDocument::fromJson(payload).object());
         });
     if (method == QLatin1String("GET")) {
         httpConnector.get(request, handler);

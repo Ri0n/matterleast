@@ -99,8 +99,6 @@ public:
     // A push can only request reconciliation of an authenticated live call.
     void reconcileIncomingCall(const QString& accountId, const QString& channelId,
                                const QString& postId);
-    // One-shot active call discovery on return to the foreground.
-    void recoverIncomingCalls();
     void answerIncomingCall(const QString& accountId,
                             const QString& callId, bool accept);
 

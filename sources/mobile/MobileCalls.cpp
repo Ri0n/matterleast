@@ -51,12 +51,8 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
             if ((active() && !protectedMedia) || (pending_ && !incoming())) leave();
         }
         updateRingtone();
-        if (state == Qt::ApplicationActive) {
-            if (incoming() || active()) emit showRequested();
-            else manager_.recoverIncomingCalls();
-        } else {
-            publishBackgroundInvitation();
-        }
+        if (state == Qt::ApplicationActive && (incoming() || active())) emit showRequested();
+        else if (state != Qt::ApplicationActive) publishBackgroundInvitation();
     });
     refresh();
 }

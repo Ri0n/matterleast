@@ -120,11 +120,11 @@ public final class CallNotifications {
         NotificationManager notifications = manager(context);
         if (notifications == null)
             return false;
-        boolean selfManagedCall = call && Build.VERSION.SDK_INT >= 33
-                && CallsConnectionService.isAdmittedIncoming(tag);
+        boolean admittedCall = call && CallsConnectionService.isAdmittedIncoming(tag);
+        boolean callStyle = admittedCall && Build.VERSION.SDK_INT >= 31;
         // Android exempts admitted self-managed CallStyle notifications from
         // POST_NOTIFICATIONS. The OS still enforces channel/ringer settings.
-        if (!selfManagedCall && (!notifications.areNotificationsEnabled()
+        if (!(callStyle && Build.VERSION.SDK_INT >= 33) && (!notifications.areNotificationsEnabled()
                 || (Build.VERSION.SDK_INT >= 33
                     && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                        != PackageManager.PERMISSION_GRANTED))) {
@@ -139,7 +139,7 @@ public final class CallNotifications {
         }
         if (call)
             android.util.Log.i("MatterLeast", "Incoming call channel: importance=" + channel.getImportance()
-                    + " sound=" + (channel.getSound() != null) + " selfManaged=" + selfManagedCall);
+                    + " sound=" + (channel.getSound() != null) + " callStyle=" + callStyle);
 
         PendingIntent tap = actions.apply("");
         Notification.Builder builder = new Notification.Builder(context, channelId)
@@ -153,14 +153,23 @@ public final class CallNotifications {
         if (call) {
             PendingIntent decline = actions.apply("decline");
             PendingIntent accept = actions.apply("accept");
-            incomingStyle(builder, body.isEmpty() ? title : body, decline, accept, callTimeoutMs);
-            if (tag != null && CallsConnectionService.remainingInvitation(tag) > 0
-                    && (Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())) {
+            builder.setTimeoutAfter(callTimeoutMs).setOnlyAlertOnce(true);
+            if (admittedCall) {
+                // CallStyle needs a full-screen intent outside a foreground
+                // service. Android 14+ decides whether to launch it or show
+                // the heads-up notification when special access is denied.
                 Intent screen = new Intent(context, IncomingCallActivity.class)
                         .setData(Uri.parse("matterleast-incoming:" + tag))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, screen,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT), true);
+            }
+            if (callStyle) {
+                builder.setStyle(Notification.CallStyle.forIncomingCall(
+                        new Person.Builder().setName(body.isEmpty() ? title : body).build(), decline, accept));
+            } else {
+                builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
+                builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
             }
         } else {
             builder.setStyle(new Notification.BigTextStyle().bigText(body));
@@ -173,22 +182,11 @@ public final class CallNotifications {
             notifications.notify(tag, id, notification);
             if (call) android.util.Log.i("MatterLeast", "Incoming call notification posted");
             return true;
-        } catch (SecurityException denied) {
-            // Permission can change between the check and notify().
-            if (call) android.util.Log.w("MatterLeast", "Incoming call notification rejected by Android");
+        } catch (SecurityException | IllegalArgumentException rejected) {
+            // Platform rejection must leave the invitation available in Qt.
+            if (call) android.util.Log.w("MatterLeast", "Incoming call notification rejected by Android: "
+                    + rejected.getClass().getSimpleName());
             return false;
-        }
-    }
-
-    private static void incomingStyle(Notification.Builder builder, String caller, PendingIntent decline,
-                              PendingIntent accept, long remaining) {
-        builder.setTimeoutAfter(remaining).setOnlyAlertOnce(true);
-        if (Build.VERSION.SDK_INT >= 31)
-            builder.setStyle(Notification.CallStyle.forIncomingCall(
-                    new Person.Builder().setName(caller).build(), decline, accept));
-        else {
-            builder.addAction(new Notification.Action.Builder(null, "Decline", decline).build());
-            builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build());
         }
     }
 
