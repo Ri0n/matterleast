@@ -130,9 +130,10 @@ public:
                     token = pendingHint_.value(QStringLiteral("nonce")).toString();
                 if (token.isEmpty())
                     token = QJniObject::callStaticObjectMethod(javaClass, "matchingColdToken",
-                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                         QNativeInterface::QAndroidApplication::context().object(),
                         QJniObject::fromString(backend->getLoginUser().id).object<jstring>(),
+                        QJniObject::fromString(target.channelId).object<jstring>(),
                         QJniObject::fromString(target.postId).object<jstring>(),
                         QJniObject::fromString(target.callId).object<jstring>()).toString();
                 if (!token.isEmpty()) nativeNotifications_.adoptCold(token, target);
