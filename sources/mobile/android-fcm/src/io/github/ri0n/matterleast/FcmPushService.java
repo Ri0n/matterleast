@@ -30,6 +30,7 @@ public final class FcmPushService extends FirebaseMessagingService {
     private static final LinkedHashMap<String, Boolean> realtime = new LinkedHashMap<>();
     private static volatile boolean foreground;
     private static native void nativeTokenChanged(String token);
+    private static native boolean nativeCallHint(String user, String channel, String post);
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("push_hint", Context.MODE_PRIVATE);
@@ -116,12 +117,13 @@ public final class FcmPushService extends FirebaseMessagingService {
         String post = p.getString("post", "");
         String channel = p.getString("channel", "");
         long timestamp = p.getLong("timestamp", 0);
+        boolean call = p.getBoolean("call", false);
         p.edit().remove("nonce").remove("post").remove("channel").remove("timestamp").commit();
         long age = System.currentTimeMillis() - timestamp;
         if (!validId(user) || !validId(post) || !validId(channel) || age < 0 || age > MAX_AGE) return "";
         try {
             return new JSONObject().put("user", user).put("post", post)
-                    .put("channel", channel).toString();
+                    .put("channel", channel).put("call", call && age <= 30000).toString();
         } catch (org.json.JSONException invalid) {
             return "";
         }
@@ -145,14 +147,24 @@ public final class FcmPushService extends FirebaseMessagingService {
             }
             // Calls must be verified against the active call on the server.
             // Do not synthesize a Telecom invitation from a push.
-            if (foreground || !"message".equals(type) || !validId(channel) || !validId(post)
+            if (!"message".equals(type) || !validId(channel) || !validId(post)
                     || realtime.containsKey(post) || post.equals(p.getString("post", ""))) return;
             long now = System.currentTimeMillis();
             long sent = message.getSentTime();
             if (sent <= 0 || sent > now + 60000 || now - sent > MAX_AGE) return;
+            boolean call = "calls".equals(message.getData().get("sub_type"));
+            if (call) {
+                if (now - sent > 30000) return;
+                // Qt may be alive even when the Activity is not visible. The
+                // authenticated Calls API, not FCM data, admits the invitation.
+                try {
+                    nativeCallHint(p.getString("recipient", ""), channel, post);
+                } catch (UnsatisfiedLinkError notReady) {}
+            }
+            if (foreground) return;
             String nonce = UUID.randomUUID().toString();
             if (!p.edit().putString("nonce", nonce).putString("post", post)
-                    .putString("channel", channel).putLong("timestamp", now).commit()) return;
+                    .putString("channel", channel).putBoolean("call", call).putLong("timestamp", now).commit()) return;
             NotificationChannel notificationChannel = new NotificationChannel(CHANNEL, "Push activity",
                     NotificationManager.IMPORTANCE_DEFAULT);
             notificationChannel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
@@ -166,7 +178,7 @@ public final class FcmPushService extends FirebaseMessagingService {
             Notification notification = new Notification.Builder(this, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_notify_chat)
                     .setContentTitle("MatterLeast")
-                    .setContentText("New activity")
+                    .setContentText(call ? "Call activity. Open to check." : "New activity")
                     .setContentIntent(tap).setAutoCancel(true)
                     .setVisibility(Notification.VISIBILITY_PRIVATE)
                     .setCategory(Notification.CATEGORY_MESSAGE).build();
