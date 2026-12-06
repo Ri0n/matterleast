@@ -325,7 +325,9 @@ int main(int argc, char** argv)
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
 #ifdef MATTERLEAST_ANDROID_FCM
-    Mattermost::AndroidPush push(runtime.accounts());
+    Mattermost::AndroidPush push(runtime.accounts(), controller);
+    QObject::connect(&nativeNotifications, &Mattermost::AndroidNotifications::pushOpened,
+                     &push, &Mattermost::AndroidPush::queueOpen);
 #endif
     Mattermost::AndroidDownloadFolder nativeDownloads;
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
@@ -357,7 +359,13 @@ int main(int argc, char** argv)
         [&](const QString& title, const QString& body, const Mattermost::NotificationTarget& target, bool) {
 #ifdef Q_OS_ANDROID
             if (!target.callId.isEmpty()) return; // MobileCalls owns the call presentation handoff.
+#ifdef MATTERLEAST_ANDROID_FCM
+            const bool pushAlreadyDelivered = push.markRealtime(target);
+#endif
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
+#ifdef MATTERLEAST_ANDROID_FCM
+                if (pushAlreadyDelivered) return;
+#endif
                 nativeNotifications.deliver(title, body, target);
                 return;
             }
