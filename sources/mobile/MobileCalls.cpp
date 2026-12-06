@@ -5,6 +5,7 @@
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <QJniObject>
 #include <QDateTime>
 #include <QPermissions>
 #include <QSoundEffect>
@@ -31,12 +32,15 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
-        // No foreground service/background-capture contract in this MVP.
+        // Continue audio only when Android has actually promoted our
+        // call-scoped microphone service. Never start capture from resume.
         if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden) {
-            if (active() || (pending_ && !incoming())) leave();
+            const bool protectedMedia = active() && QJniObject::callStaticMethod<jboolean>(
+                "io/github/ri0n/matterleast/CallsForegroundService", "running", "()Z");
+            if ((active() && !protectedMedia) || (pending_ && !incoming())) leave();
         }
         updateRingtone();
-        if (state == Qt::ApplicationActive && incoming()) emit showRequested();
+        if (state == Qt::ApplicationActive && (incoming() || active())) emit showRequested();
         else if (state != Qt::ApplicationActive) publishBackgroundInvitation();
     });
     refresh();
