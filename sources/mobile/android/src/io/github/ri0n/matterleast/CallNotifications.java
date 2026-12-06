@@ -135,6 +135,7 @@ public final class CallNotifications {
             PendingIntent decline = notificationIntent(context, token, "decline");
             PendingIntent accept = notificationIntent(context, token, "accept");
             builder.setTimeoutAfter(callTimeoutMs);
+            builder.setOnlyAlertOnce(true);
             if (CallsConnectionService.remainingInvitation(token) > 0
                     && (Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent())) {
                 Intent screen = new Intent(context, IncomingCallActivity.class)
