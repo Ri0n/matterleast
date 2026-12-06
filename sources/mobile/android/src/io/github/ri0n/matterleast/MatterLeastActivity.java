@@ -36,6 +36,14 @@ public class MatterLeastActivity extends QtActivity {
     private static final int NOTIFICATION_ID = 1;
     private static native void nativeOpened(String token);
 
+    static void dispatchNotificationAction(String token) {
+        try {
+            nativeOpened(token);
+        } catch (UnsatisfiedLinkError notReady) {
+            // No Qt runtime means no authenticated process-local call.
+        }
+    }
+
     private static NotificationManager manager(Context context) {
         return context.getSystemService(NotificationManager.class);
     }
@@ -79,7 +87,7 @@ public class MatterLeastActivity extends QtActivity {
         }
     }
 
-    private static PendingIntent notificationIntent(Context context, String token, String action) {
+    static PendingIntent notificationIntent(Context context, String token, String action) {
         if ("decline".equals(action)) {
             Intent reject = new Intent(context, DeclineReceiver.class)
                     .setAction(ACTION_OPEN)
