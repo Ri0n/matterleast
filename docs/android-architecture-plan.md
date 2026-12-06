@@ -366,6 +366,8 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 
 - B5.2: Android-only local system notifications for existing live WebSocket events; shared policy and authenticated tap route, user-controlled OS permission, bounded process-local tokens, session retirement invalidation. Foreground in-app banner unchanged. Process suspension/death still prevents guaranteed delivery; FCM/operator decision and device validation remain open. See B5 detailed plan.
 
+- B5 / PR #486: on Android 15, a real DM call reproduced a process crash in CallStyle publication on signed `7f3175e`. The signed fix passed background and screen-off delivery, system ringtone, foreground takeover and hangup on the same device. Invite ownership stays shared with desktop. Cold FCM and other device configurations remain open. See [B5 evidence and reproduction](android/b5-mobile-lifecycle.md#incoming-call-delivery-on-android-15).
+
 - B6: Android download destination implemented via SAF persisted document-tree permission, with common ask-location option and explicit Save as fallback. Platform grant separate from portable filesystem path; no storage permission, no provider URI in account cache. Device/CI verification pending.
 
 - Calls port audit: Widgets coupling is in CallsPlugin presentation calls, not the shared authenticated host or GLib media engine. The existing Linux-only CMake target cannot simply be enabled on Android. Added ordered capability extraction, Android SDK/package verification and Quick UI/device gates to docs/calls-architecture.md; implementation remains open.
