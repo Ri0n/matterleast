@@ -37,13 +37,14 @@ signals:
                                const NotificationTarget& target, bool taskbarAttention);
     void sessionCleared(QObject& session);
     void callClosed(QObject& session, const QString& callId);
+    void missedCallRequested(const QString& title, const QString& body, const NotificationTarget& target);
     void ringingChanged(bool ringing);
     void invitationRingingStopped(QObject& source, const QString& callId);
 
 private:
     void notify(Account& owner, Backend& source, BackendChannel& channel, const BackendPost& post);
     Backend* sourceForAccount(const QString& accountId) const;
-    void incomingCall(const IncomingCall& call);
+    void incomingCall(const IncomingCall& call, bool missed = false);
     void stopRinging(Backend* source, const QString& callId, quint64 generation = 0);
     PluginManager& plugins_;
     Visibility visible_;

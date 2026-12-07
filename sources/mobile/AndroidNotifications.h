@@ -23,6 +23,7 @@ public:
     ~AndroidNotifications() override;
     void deliver(const QString& title, const QString& body, const NotificationTarget& target,
                  int callTimeoutMs = 0);
+    void deliverMissedCall(const QString& title, const QString& body, const NotificationTarget& target);
     bool adoptCold(const QString& token, const NotificationTarget& target);
     void clearSession(const QObject& session);
     void clearCall(const QObject& session, const QString& callId);

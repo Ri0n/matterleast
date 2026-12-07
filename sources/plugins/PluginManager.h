@@ -108,6 +108,7 @@ signals:
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
     void incomingCallClosed(const QString& accountId, const QString& callId);
+    void incomingCallMissed(const IncomingCall& call);
     void incomingCallAnswerFailed(const QString& accountId, const QString& callId);
 
 private:
@@ -128,7 +129,7 @@ private:
                                  const QJsonObject& broadcast);
     void announceIncomingCall(const QString& accountId, const QString& channelId);
     void closeIncomingCall(const QString& accountId, const QString& channelId);
-    void endIncomingCall(const QString& accountId, const QString& channelId);
+    void endIncomingCall(const QString& accountId, const QString& channelId, bool serverEnded = false);
     void clearIncomingCalls(const QString& accountId = {});
     void handleIncomingCallSnapshot();
     void cancelExpectedJoin(const QString& accountId, const QString& channelId);

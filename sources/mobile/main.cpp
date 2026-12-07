@@ -363,6 +363,8 @@ int main(int argc, char** argv)
     }
     QObject::connect(&notifications, &Mattermost::AccountNotifications::callClosed,
                      &nativeNotifications, &Mattermost::AndroidNotifications::clearCall);
+    QObject::connect(&notifications, &Mattermost::AccountNotifications::missedCallRequested,
+                     &nativeNotifications, &Mattermost::AndroidNotifications::deliverMissedCall);
 #endif
     QObject::connect(&runtime.accounts(), &Mattermost::AccountManager::accountConnected, &notifications,
         [&notifications](Mattermost::Account* owner, Mattermost::Backend*) { if (owner) notifications.watch(*owner); });

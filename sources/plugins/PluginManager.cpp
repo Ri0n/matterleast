@@ -345,7 +345,7 @@ void PluginManager::connectBackendSignals(Backend& backend)
             cancelExpectedJoin(id, channelId);
         const auto invitation = incomingCalls_.constFind(key);
         if (invitation != incomingCalls_.cend() && invitation->call.postId == postId) {
-            endIncomingCall(id, channelId);
+            endIncomingCall(id, channelId, true);
         }
     });
     connect(&backend, &Backend::onWebSocketConnect, this, [this, id, owner = &backend] {
