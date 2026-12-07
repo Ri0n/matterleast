@@ -63,7 +63,20 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     });
     connect(&session, &CallsSession::participantVideoChanged, this, &MobileCalls::setVideoFrame);
     connect(&session, &CallsSession::participantCameraChanged, this,
-            [this](const QString& id, bool enabled) { if (!enabled) setVideoFrame(id, {}); });
+            [this](const QString& id, bool enabled) {
+        if (enabled) cameraSessions_.insert(id);
+        else {
+            cameraSessions_.remove(id);
+            setVideoFrame(id, {});
+        }
+        updatePresentation();
+    });
+    connect(&session, &CallsSession::participantScreenChanged, this,
+            [this](const QString& id, bool enabled) {
+        if (enabled) screenSessions_.insert(id);
+        else screenSessions_.remove(id);
+        updatePresentation();
+    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
         // Continue audio only when Android has actually promoted our
@@ -225,6 +238,10 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
     case Muted: return participant.microphoneMuted;
     case Speaking: return session_ && session_->participantSpeaking(participant.sessionId);
     case VideoFrame: return videoFrames_.value(participant.sessionId);
+    case SessionId: return participant.sessionId;
+    case LocalParticipant: return session_ && participant.sessionId == session_->localSessionId();
+    case ScreenSharing: return screenSessions_.contains(participant.sessionId);
+    case TileIndex: return tileIndices_.value(participant.sessionId, index.row());
     default: return {};
     }
 }
@@ -232,7 +249,9 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> MobileCalls::roleNames() const
 {
     return {{UserId, "userId"}, {DisplayName, "displayName"}, {Muted, "microphoneMuted"},
-            {Speaking, "speaking"}, {VideoFrame, "videoFrame"}};
+            {Speaking, "speaking"}, {VideoFrame, "videoFrame"}, {SessionId, "sessionId"},
+            {LocalParticipant, "localParticipant"}, {ScreenSharing, "screenSharing"},
+            {TileIndex, "tileIndex"}};
 }
 
 bool MobileCalls::active() const { return snapshot_.state != CallsState::Idle; }
@@ -275,6 +294,43 @@ void MobileCalls::setVideoFrame(const QString& sessionId, const QImage& frame)
     }
 }
 
+void MobileCalls::updatePresentation()
+{
+    QStringList order;
+    QSet<QString> present;
+    const QString local = session_ ? session_->localSessionId() : QString();
+    QString featured;
+    for (const auto& row : rows_) {
+        present.insert(row.sessionId);
+        order.append(row.sessionId);
+        if (featured.isEmpty() && screenSessions_.contains(row.sessionId))
+            featured = row.sessionId;
+    }
+    cameraSessions_.intersect(present);
+    screenSessions_.intersect(present);
+    // A DM uses the remote participant as the main tile; a group uses
+    // the screen presenter, otherwise stable camera-first ordering.
+    if (featured.isEmpty() && rows_.size() == 2) {
+        for (const QString& id : order)
+            if (id != local) { featured = id; break; }
+    }
+    std::stable_sort(order.begin(), order.end(), [&](const QString& a, const QString& b) {
+        const auto priority = [&](const QString& id) {
+            if (id == featured) return 0;
+            if (cameraSessions_.contains(id)) return 1;
+            return 2;
+        };
+        return priority(a) < priority(b);
+    });
+    tileIndices_.clear();
+    for (int i = 0; i < order.size(); ++i) tileIndices_.insert(order.at(i), i);
+    featuredSessionId_ = featured;
+    if (!rows_.isEmpty())
+        emit dataChanged(index(0), index(rows_.size() - 1),
+                         {LocalParticipant, ScreenSharing, TileIndex});
+    emit presentationChanged();
+}
+
 void MobileCalls::refresh()
 {
     const auto next = manager_.callsSnapshot();
@@ -313,6 +369,7 @@ void MobileCalls::refresh()
             }
         }
     }
+    updatePresentation();
     emit changed();
 }
 

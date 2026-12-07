@@ -42,6 +42,7 @@ public:
     void requestDevices();
     bool setCameraEnabled(bool enabled);
     QString conversationTitle() const;
+    QString localSessionId() const { return originalConnectionId_; }
     bool participantSpeaking(const QString& sessionId) const { return speaking_.contains(sessionId); }
 
 signals:

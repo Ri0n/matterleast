@@ -180,3 +180,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Production desktop video receive regression integrated into existing CallsGStreamerTest/native GStreamer CI with real RTCD, reused synthetic publisher and participant tile assertions. Full Android UI and Mattermost server acceptance remain manual; CI pending.
 
 - Native RTCD integration exposed a real offer collision and premature camera RTP. Production GStreamer negotiates the initial local offer once, serializes SFU offers and validates SDP promise results; VP8 packet gate includes buffer lists. Re-run the production integration before merging #490.
+
+- Mobile call layout: equal controls, DM remote focus/local PiP, stable camera-first group tiles, voice highlight and screen presenter priority. Screen stream rendering and receiver-driven video quality remain open; Android visual/device verification pending.
