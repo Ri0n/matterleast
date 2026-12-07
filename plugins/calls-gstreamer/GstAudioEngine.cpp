@@ -1345,7 +1345,7 @@ struct GstAudioEngine::Impl
         if (fake) {
             return gst_parse_bin_from_description(
                 "videotestsrc is-live=true pattern=white ! "
-                "video/x-raw,width=640,height=480,pixel-aspect-ratio=1/1,framerate=30/1",
+                "video/x-raw,width=640,height=480,pixel-aspect-ratio=1/1,framerate=30/1 ! identity",
                 TRUE, nullptr);
         }
         if (id.isEmpty() || !deviceCache_.contains(id)) scanMediaDevices();
