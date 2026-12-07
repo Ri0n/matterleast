@@ -33,6 +33,7 @@ from rtcd_signaling import (
 # Default: offer Opus and SCTP together using max-compat BUNDLE.
 SINGLE_STAGE = os.environ.get("RTCD_SINGLE_STAGE", "1") == "1"
 VIDEO = CONFERENCE and os.environ.get("RTCD_VIDEO", "0") == "1"
+NATIVE_RECEIVER = VIDEO and os.environ.get("RTCD_NATIVE_RECEIVER", "0") == "1"
 TIMEOUT_SECONDS = 150 if VIDEO else 90 if CONFERENCE else 45
 
 
@@ -482,7 +483,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
             % (ssrc, ssrc), True)
         self.pipeline.add(self.video_bin)
         self.video_bin.get_by_name("pay").get_static_pad("src").add_probe(
-            Gst.PadProbeType.BUFFER, lambda _p, _i:
+            Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST, lambda _p, _i:
             Gst.PadProbeReturn.OK if self.video_publishing else Gst.PadProbeReturn.DROP)
         self.video_sink = self.pc.request_pad_simple("sink_%u")
         if self.video_sink is None:
@@ -678,7 +679,9 @@ class RTCDWebRTCPoC(RTCDSignaling):
         if VIDEO:
             if (self.video_sink is not None and self.answer_received and self.video_stream_id
                     and (STATE_DIR / (PARTICIPANT + "-video-on")).exists()):
-                self.video_publishing = True
+                self.video_publishing = not (STATE_DIR / (PARTICIPANT + "-video-off")).exists()
+                if NATIVE_RECEIVER and not self.video_publishing:
+                    self.mark("native-video-off")
             if self.video_buffers >= 10:
                 self.mark("video-received")
             if (PARTICIPANT == "alice" and (STATE_DIR / "charlie-camera-off").exists()
@@ -707,6 +710,15 @@ class RTCDWebRTCPoC(RTCDSignaling):
                     and self.pc.get_property("signaling-state")
                     == GstWebRTC.WebRTCSignalingState.STABLE):
                 self.start_audio()
+            if (NATIVE_RECEIVER and (STATE_DIR / (PARTICIPANT + "-finish")).exists()
+                    and self.audio_negotiated and self.dc_open
+                    and len(self.remote_audio_complete) >= 1
+                    and not self.video_publishing
+                    and (STATE_DIR / (PARTICIPANT + "-original-continued")).exists()):
+                self.log("PASS: native receiver peer retained Opus after video-off")
+                self.mark("native-finished")
+                self.loop.quit()
+                return GLib.SOURCE_REMOVE
             if ((STATE_DIR / (PARTICIPANT + "-finish")).exists()
                     and self.audio_negotiated and self.dc_open
                     and len(self.remote_audio_complete) >= 2

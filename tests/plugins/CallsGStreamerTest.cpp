@@ -7,6 +7,11 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QToolButton>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QFile>
+#include <QPixmap>
+#include <functional>
 
 #include "plugins/PluginHost.h"
 #include "plugins/api/CallsHostInterface.h"
@@ -36,7 +41,7 @@ public:
     QString selectedAccountId() const override
     { return QStringLiteral("account-A"); }
     QString connectionId(const QString&) const override
-    { return QStringLiteral("conn-A"); }
+    { return localConnection; }
     QString conversationDisplayName(const QString&, const QString& channelId) const override
     { return channelId; }
     QString userDisplayName(const QString&, const QString& userId) const override
@@ -71,7 +76,7 @@ public:
         lastAccountId = accountId;
         actions.append(action);
         lastActionData = body;
-        return true;
+        return !forwardAction || forwardAction(action, body);
     }
 
     bool sendSdp(const QString& accountId, const QJsonObject& description) override
@@ -81,11 +86,14 @@ public:
             && !description.value(QStringLiteral("sdp")).toString().isEmpty()) {
             offers.append(description);
         }
-        return true;
+        return !forwardSdp || forwardSdp(description);
     }
 
     void providerChanged() override { ++changed; }
 
+    QString localConnection = QStringLiteral("conn-A");
+    std::function<bool(const QString&, const QJsonObject&)> forwardAction;
+    std::function<bool(const QJsonObject&)> forwardSdp;
     bool signedIn = true;
     bool enableVideo = true;
     int configStatus = 200;
@@ -407,6 +415,172 @@ private slots:
         QCOMPARE(cameraDevices->toolTip(), camera->toolTip());
         QVERIFY(provider->leaveCall());
         QVERIFY(loader.disableAndUnload());
+    }
+
+    void realRtcdIncomingVideoInCorrectParticipantTile()
+    {
+        const QString script = qEnvironmentVariable("MATTERLEAST_CALLS_RTCD_RELAY");
+        if (script.isEmpty()) QSKIP("Set MATTERLEAST_CALLS_RTCD_RELAY to run live RTCD integration");
+        using MatterLeast::PluginApi::CallsState;
+        QTemporaryDir state;
+        QVERIFY(state.isValid());
+        QProcess relay;
+        relay.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        struct StopRelay {
+            QProcess& process;
+            ~StopRelay() {
+                process.closeWriteChannel();
+                if (!process.waitForFinished(5000)) {
+                    process.kill();
+                    process.waitForFinished(5000);
+                }
+            }
+        } stopRelay{relay};
+
+        EmptyConversationHost conversations;
+        FakeCallsHost calls;
+        calls.localConnection = QStringLiteral("matterleast-poc-session-native-bob");
+        Mattermost::PluginHost loader(
+            qEnvironmentVariable("MATTERLEAST_CALLS_PLUGIN_PATH"), conversations, &calls);
+        QVERIFY(loader.loadAndEnable());
+        auto* provider = qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(loader.instance());
+        QVERIFY(provider);
+        struct Cleanup {
+            QProcess& relay;
+            MatterLeast::PluginApi::CallsProviderInterface* provider;
+            Mattermost::PluginHost& loader;
+            FakeCallsHost& calls;
+            ~Cleanup() {
+                QObject::disconnect(&relay, nullptr, nullptr, nullptr);
+                // The test callbacks capture local variables declared after
+                // this guard. Clear them before any failure-path leave.
+                calls.forwardAction = {};
+                calls.forwardSdp = {};
+                if (provider->snapshot().state != CallsState::Idle) provider->leaveCall();
+                loader.disableAndUnload();
+            }
+        } cleanup{relay, provider, loader, calls};
+        const QString account = QStringLiteral("account-A");
+        const QString peer = QStringLiteral("matterleast-poc-session-native-alice");
+        const QString prefix = QStringLiteral("custom_com.mattermost.calls_");
+        const QJsonObject channel{{QStringLiteral("channel_id"), QStringLiteral("channel-A")}};
+        bool ready = false;
+        QString relayError;
+        const auto send = [&](const QJsonObject& message) {
+            const QByteArray bytes = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
+            return relay.write(bytes) == bytes.size();
+        };
+        const auto rtc = [&](int type, const QJsonObject& data) {
+            return send({{QStringLiteral("command"), QStringLiteral("rtc")},
+                         {QStringLiteral("type"), type}, {QStringLiteral("data"), data}});
+        };
+        calls.forwardSdp = [&](const QJsonObject& description) { return rtc(2, description); };
+        calls.forwardAction = [&](const QString& action, const QJsonObject& data) {
+            if (action == prefix + QStringLiteral("ice"))
+                return rtc(1, QJsonDocument::fromJson(data.value(QStringLiteral("data")).toString().toUtf8()).object());
+            if (action == prefix + QStringLiteral("unmute")) return rtc(4, {});
+            return true;
+        };
+        connect(&relay, &QProcess::readyReadStandardOutput, this, [&] {
+            while (relay.canReadLine()) {
+                const auto event = QJsonDocument::fromJson(relay.readLine()).object();
+                const auto kind = event.value(QStringLiteral("event")).toString();
+                if (kind == QLatin1String("ready")) ready = true;
+                else if (kind == QLatin1String("error")) {
+                    relayError = event.value(QStringLiteral("message")).toString();
+                    qWarning() << relayError;
+                } else if (kind == QLatin1String("rtc")) {
+                    provider->onServerEvent(account, prefix + QStringLiteral("signal"),
+                        {{QStringLiteral("connID"), calls.localConnection},
+                         {QStringLiteral("data"), QString::fromUtf8(QJsonDocument(
+                             event.value(QStringLiteral("data")).toObject()).toJson(QJsonDocument::Compact))}}, {});
+                }
+            }
+        });
+        relay.start(QStringLiteral("/usr/bin/python3"),
+                    {script, QStringLiteral("--native-relay"), state.path()});
+        QVERIFY(relay.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(ready || !relayError.isEmpty(), 15000);
+        QVERIFY2(relayError.isEmpty(), qPrintable(relayError));
+        QVERIFY(provider->joinCall(account, QStringLiteral("channel-A")));
+        QTRY_VERIFY(calls.actions.contains(prefix + QStringLiteral("join")));
+        provider->onServerEvent(account, prefix + QStringLiteral("join"),
+                               {{QStringLiteral("connID"), calls.localConnection}}, {});
+        const auto participant = [](const QString& session, const QString& user) {
+            return QJsonObject{{QStringLiteral("session_id"), session},
+                               {QStringLiteral("user_id"), user},
+                               {QStringLiteral("unmuted"), true}};
+        };
+        const QJsonObject call{{QStringLiteral("id"), QStringLiteral("native-rtcd-call")},
+                               {QStringLiteral("sessions"), QJsonArray{
+                                   participant(calls.localConnection, QStringLiteral("user-A")),
+                                   participant(peer, QStringLiteral("remote-user"))}}};
+        QJsonObject stateEvent = channel;
+        stateEvent.insert(QStringLiteral("call"), QString::fromUtf8(
+            QJsonDocument(call).toJson(QJsonDocument::Compact)));
+        provider->onServerEvent(account, prefix + QStringLiteral("call_state"), stateEvent, {});
+        QTRY_COMPARE_WITH_TIMEOUT(provider->snapshot().state, CallsState::Connected, 20000);
+        QWidget* window = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == QLatin1String("callsWindow")) window = widget;
+        QVERIFY(window);
+        const auto videoLabel = [&](const QString& id) -> QLabel* {
+            for (auto* tile : window->findChildren<QFrame*>(QStringLiteral("callsParticipantTile")))
+                if (tile->property("sessionId").toString() == id)
+                    return tile->findChild<QLabel*>(QStringLiteral("callsParticipantVideo"));
+            return nullptr;
+        };
+        auto* remoteVideo = videoLabel(peer);
+        auto* localVideo = videoLabel(calls.localConnection);
+        QVERIFY(remoteVideo);
+        QVERIFY(localVideo);
+        const auto hasFrame = [](QLabel* label) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+            return !label->pixmap(Qt::ReturnByValue).isNull();
+#else
+            return !label->pixmap().isNull();
+#endif
+        };
+        const auto marker = [&](const QString& name) {
+            return state.filePath(QStringLiteral("alice-") + name);
+        };
+        const auto signalPeer = [&](const QString& name) {
+            QFile file(marker(name));
+            return file.open(QIODevice::WriteOnly);
+        };
+        QVERIFY(send({{QStringLiteral("command"), QStringLiteral("start-peer")}}));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("remote-1"))), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("publishing"))), 10000);
+        const QJsonObject remoteIdentity{{QStringLiteral("userID"), QStringLiteral("remote-user")},
+                                         {QStringLiteral("session_id"), peer}};
+        provider->onServerEvent(account, prefix + QStringLiteral("user_video_on"), remoteIdentity, channel);
+        QVERIFY(signalPeer(QStringLiteral("video-on")));
+        // The remote tile must contain an actual decoded pixmap, not just
+        // the "Camera on" placeholder. A self-referential MediaMap must not
+        // put incoming frames in the local preview.
+        QTRY_VERIFY_WITH_TIMEOUT(remoteVideo->isVisible() && hasFrame(remoteVideo), 30000);
+        QVERIFY(!hasFrame(localVideo));
+        const auto cacheKey = [](QLabel* label) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+            return label->pixmap(Qt::ReturnByValue).cacheKey();
+#else
+            return label->pixmap().cacheKey();
+#endif
+        };
+        const auto firstFrame = cacheKey(remoteVideo);
+        QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != firstFrame, 10000);
+
+        QVERIFY(signalPeer(QStringLiteral("video-off")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-video-off"))), 10000);
+        provider->onServerEvent(account, prefix + QStringLiteral("user_video_off"), remoteIdentity, channel);
+        QTRY_VERIFY(!remoteVideo->isVisible());
+        QVERIFY(signalPeer(QStringLiteral("check-continuity")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("original-continued"))), 10000);
+        QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        QVERIFY(signalPeer(QStringLiteral("finish")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-finished"))), 10000);
+        QVERIFY2(relayError.isEmpty(), qPrintable(relayError));
+        QVERIFY(provider->leaveCall());
     }
 
     void missingSessionIsNotAConnection()

@@ -172,3 +172,11 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - B6.2 Android video: first receive-side implementation after #486. Shared RTCD media map decoder moved without changing its license or wire behavior; WebView decoded video to bounded QImage bridge, session-ID participant tiles, no capture enabled. See Calls architecture for remaining sender, camera permission/selection, mixed audio/video test and physical-device gates. CI pending.
 
 - B6.2 camera send/preview, explicit camera permission, switching and foreground-only lifecycle implemented in #489; existing audio transport retained. Mixed VP8 interoperability and device validation remain open.
+
+- Video device acceptance: Android camera activation reportedly terminates the desktop call on Mattermost 12.1.1. Desktop receive pipeline diagnosis pending; production GStreamer bus and pad diagnostics added. Mixed RTCD probe success is not full client acceptance.
+
+- Found RTCD 1.2.6 incorrect sender_id in DataChannel MediaMap. Shared CallsSession now prefers the forwarded SDP source identity and ignores self-referential DC mappings; parser regression test added. Device retest and CI pending.
+
+- Production desktop video receive regression integrated into existing CallsGStreamerTest/native GStreamer CI with real RTCD, reused synthetic publisher and participant tile assertions. Full Android UI and Mattermost server acceptance remain manual; CI pending.
+
+- Native RTCD integration exposed a real offer collision and premature camera RTP. Production GStreamer negotiates the initial local offer once, serializes SFU offers and validates SDP promise results; VP8 packet gate includes buffer lists. Re-run the production integration before merging #490.

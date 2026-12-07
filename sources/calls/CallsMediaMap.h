@@ -9,3 +9,7 @@
 // scalar followed by a map: mid -> {type, sender_id}. Only video
 // sender IDs are exposed to the Qt call window.
 QHash<QString, QString> decodeRtcdVideoMediaMap(const QByteArray& payload);
+
+// RTCD 1.2.6 incorrectly puts the receiving session ID in MediaMap.sender_id.
+// Its forwarded SDP identifies the actual source by stream and track IDs.
+QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp);

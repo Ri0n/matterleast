@@ -102,3 +102,55 @@ QHash<QString, QString> decodeRtcdVideoMediaMap(const QByteArray& payload)
     }
     return senders;
 }
+
+QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp)
+{
+    QHash<QString, QString> senders;
+    bool video = false;
+    bool receivingOnly = false;
+    QString mid;
+    QString sender;
+    bool ambiguous = false;
+    const auto finish = [&] {
+        if (video && !receivingOnly && !ambiguous && !mid.isEmpty() && !sender.isEmpty())
+            senders.insert(mid, sender);
+    };
+    for (const QString& raw : sdp.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1String("m="))) {
+            finish();
+            video = line.startsWith(QLatin1String("m=video "));
+            receivingOnly = false;
+            mid.clear();
+            sender.clear();
+            ambiguous = false;
+            continue;
+        }
+        if (!video) continue;
+        if (line == QLatin1String("a=recvonly") || line == QLatin1String("a=inactive"))
+            receivingOnly = true;
+        if (line.startsWith(QLatin1String("a=mid:"))) {
+            mid = line.mid(6);
+            continue;
+        }
+        // RTCD creates the forwarded track with stream ID = source session
+        // and track ID = video_<source session>_<random suffix>. Validate both,
+        // so screen sharing and unrelated SDP streams cannot be misattributed.
+        int offset = -1;
+        if (line.startsWith(QLatin1String("a=msid:"))) offset = 7;
+        else if (line.startsWith(QLatin1String("a=ssrc:"))) {
+            const int pos = line.indexOf(QLatin1String(" msid:"));
+            if (pos >= 0) offset = pos + 6;
+        }
+        if (offset < 0) continue;
+        const auto fields = line.mid(offset).simplified().split(QLatin1Char(' '));
+        if (fields.size() != 2 || fields.at(0).isEmpty()) continue;
+        const QString prefix = QStringLiteral("video_") + fields.at(0) + QLatin1Char('_');
+        if (!fields.at(1).startsWith(prefix) || fields.at(1).size() != prefix.size() + 8)
+            continue;
+        if (!sender.isEmpty() && sender != fields.at(0)) ambiguous = true;
+        sender = fields.at(0);
+    }
+    finish();
+    return senders;
+}

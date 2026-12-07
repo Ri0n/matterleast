@@ -74,6 +74,7 @@ private:
     QJsonObject iceConfig_;
     QString videoStreamId_;
     QHash<QString, QString> videoMidToSession_;
+    QHash<QString, QString> videoSdpMidToSession_;
     QSet<QString> speaking_;
     bool videoAvailable_ = false;
     QString videoUnavailableReason_;

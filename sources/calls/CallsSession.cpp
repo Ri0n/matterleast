@@ -1,4 +1,5 @@
 #include "CallsSession.h"
+#include "CallsMediaMap.h"
 
 #include <utility>
 #include <QDebug>
@@ -151,6 +152,7 @@ bool CallsSession::leaveCall()
     cameraPending_ = false;
     videoStreamId_.clear();
     videoMidToSession_.clear();
+    videoSdpMidToSession_.clear();
     speaking_.clear();
     emit cameraStateChanged(false);
     emit cameraAvailableChanged(false, tr("No active call"));
@@ -224,6 +226,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         const QJsonObject decoded = QJsonDocument::fromJson(message).object();
         const QString type = decoded.value(QStringLiteral("type")).toString();
         if (type == QLatin1String("offer") || type == QLatin1String("answer")) {
+            videoSdpMidToSession_ = decodeRtcdVideoSdpMap(
+                decoded.value(QStringLiteral("sdp")).toString());
+            if (!videoSdpMidToSession_.isEmpty())
+                qDebug() << "MatterLeast Calls SDP video sources:" << videoSdpMidToSession_;
             engine_->receiveDescription(decoded);
         } else if (type == QLatin1String("candidate")) {
             const QJsonValue candidate = decoded.value(QStringLiteral("candidate"));
@@ -535,11 +541,20 @@ void CallsSession::beginMedia()
         },
         [this](const QString& mid, const QImage& frame) {
             const QString sessionId = mid == QLatin1String("#local")
-                ? originalConnectionId_ : videoMidToSession_.value(mid);
+                ? originalConnectionId_
+                : videoSdpMidToSession_.value(mid, videoMidToSession_.value(mid));
             if (!sessionId.isEmpty()) emit participantVideoChanged(sessionId, frame);
         },
         [this](const QHash<QString, QString>& mapping) {
             for (auto it = mapping.cbegin(); it != mapping.cend(); ++it) {
+                // A remote video MID can never refer to our own local preview.
+                // RTCD 1.2.6 is known to send the receiver's ID here. Prefer
+                // validated remote SDP identity over even a non-local DC ID.
+                if (it.value() == originalConnectionId_) {
+                    videoMidToSession_.remove(it.key());
+                    qDebug() << "MatterLeast Calls ignored self-referential video MediaMap MID" << it.key();
+                    continue;
+                }
                 videoMidToSession_.insert(it.key(), it.value());
             }
         },

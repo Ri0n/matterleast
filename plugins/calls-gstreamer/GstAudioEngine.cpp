@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include <QDebug>
 #include <QHash>
 #include <QJsonValue>
+#include <QList>
 #include <QImage>
 #include <QUuid>
 #include <QRandomGenerator>
@@ -261,6 +263,16 @@ struct GstAudioEngine::Impl
             GError* error = nullptr;
             gchar* debug = nullptr;
             gst_message_parse_error(message, &error, &debug);
+            gchar* source = GST_MESSAGE_SRC(message)
+                ? gst_object_get_path_string(GST_MESSAGE_SRC(message)) : nullptr;
+            const char* domain = error ? g_quark_to_string(error->domain) : nullptr;
+            qWarning().noquote() << "MatterLeast Calls GStreamer:"
+                << (source ? source : "<unknown source>")
+                << (domain ? domain : "<unknown domain>")
+                << (error ? error->code : 0) << gstError(error);
+            if (debug && *debug)
+                qWarning().noquote() << "MatterLeast Calls GStreamer details:" << debug;
+            g_free(source);
             self->notifyError(gstError(error));
             if (error) g_error_free(error);
             g_free(debug);
@@ -297,8 +309,18 @@ struct GstAudioEngine::Impl
         // This MUST be synchronous: deferring pad linking to the Qt/GLib
         // idle queue loses the first RTP packet and can produce NOT_LINKED.
         auto* self = static_cast<Impl*>(userData);
+        if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) return;
+        GstCaps* caps = gst_pad_get_current_caps(pad);
+        if (!caps) caps = gst_pad_query_caps(pad, nullptr);
+        gchar* capsText = caps ? gst_caps_to_string(caps) : nullptr;
+        qDebug().noquote() << "MatterLeast Calls remote pad:" << GST_PAD_NAME(pad)
+            << (capsText ? capsText : "<no caps>") << "video enabled:" << self->enableVideo_;
+        g_free(capsText);
+        if (caps) gst_caps_unref(caps);
         self->attachRemoteAudio(pad);
         if (self->enableVideo_) self->attachRemoteVideo(pad);
+        qDebug() << "MatterLeast Calls remote pad linked:" << GST_PAD_NAME(pad)
+                 << bool(gst_pad_is_linked(pad));
     }
 
     static void onDataChannelMessage(GstWebRTCDataChannel*, GBytes* bytes,
@@ -339,6 +361,11 @@ struct GstAudioEngine::Impl
                     if (!image.isNull()
                         && (id == nullptr || g_strcmp0(id, "#local") != 0
                             || self->cameraEnabled_)) {
+                        if (!g_object_get_data(G_OBJECT(sink), "calls-first-frame")) {
+                            g_object_set_data(G_OBJECT(sink), "calls-first-frame", GINT_TO_POINTER(1));
+                            qDebug() << "MatterLeast Calls first decoded video frame:"
+                                     << (id ? id : "#local") << image.size();
+                        }
                         self->notifyVideoFrame(
                             id ? QString::fromUtf8(id) : QStringLiteral("#local"),
                             image.copy());
@@ -497,25 +524,22 @@ struct GstAudioEngine::Impl
         makeOffer();
     }
 
-    static GstPadProbeReturn onFirstVideoRtp(GstPad*, GstPadProbeInfo* info,
-                                             gpointer userData)
+    static GstPadProbeReturn onVideoRtp(GstPad*, GstPadProbeInfo*, gpointer userData)
     {
         auto* self = static_cast<Impl*>(userData);
-        if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)
-            || self->videoPrimed_.exchange(true)) {
-            return GST_PAD_PROBE_OK;
+        if (!self->videoPrimed_.exchange(true)) {
+            // Caps and SSRC events pass the probe; even the first standby
+            // packet must not reach webrtcbin (which can queue it until ICE
+            // connects). Close the upstream valve to avoid idle encoding.
+            self->post([self] {
+                if (self->cameraValve_ && !self->cameraPublishing_) {
+                    g_object_set(self->cameraValve_, "drop", TRUE, nullptr);
+                }
+                self->makeOffer();
+            });
         }
-        // The first synthetic RTP buffer is harmless before ICE/DTLS has
-        // connected. It primes the RTP payloader's SSRC/caps before the
-        // offer is created. Then the media gate remains closed until
-        // Mattermost accepts video_on and the user opens the real camera.
-        self->post([self] {
-            if (self->cameraValve_ && !self->cameraEnabled_) {
-                g_object_set(self->cameraValve_, "drop", TRUE, nullptr);
-            }
-            self->makeOffer();
-        });
-        return GST_PAD_PROBE_OK;
+        // VP8 RTP may arrive as a buffer list as well as individual buffers.
+        return self->cameraPublishing_ ? GST_PAD_PROBE_OK : GST_PAD_PROBE_DROP;
     }
 
     void buildVideoPipeline()
@@ -563,6 +587,7 @@ struct GstAudioEngine::Impl
         videoSsrc_ = QRandomGenerator::global()->generate();
         if (!videoSsrc_) videoSsrc_ = 1;
         g_object_set(payloader, "ssrc", videoSsrc_, nullptr);
+        g_object_set(encoder, "deadline", gint64(1), "keyframe-max-dist", 15, nullptr);
         GstCaps* rawCaps = gst_caps_from_string(
             "video/x-raw,width=(int)640,height=(int)360,framerate=(fraction)15/1");
         GstCaps* rtpCaps = gst_caps_new_simple(
@@ -605,8 +630,9 @@ struct GstAudioEngine::Impl
             notifyError(QStringLiteral("Could not attach camera to webrtcbin"));
             return;
         }
-        gst_pad_add_probe(src, GST_PAD_PROBE_TYPE_BUFFER,
-                          onFirstVideoRtp, this, nullptr);
+        gst_pad_add_probe(src, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER
+                                              | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+                          onVideoRtp, this, nullptr);
         gst_object_unref(src);
         videoStreamId_ = QStringLiteral("matterleast-video-")
             + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -743,12 +769,44 @@ struct GstAudioEngine::Impl
         for (auto* element : elements) gst_element_sync_state_with_parent(element);
     }
 
+    static QString descriptionError(GstPromise* promise)
+    {
+        if (gst_promise_wait(promise) != GST_PROMISE_RESULT_REPLIED)
+            return QStringLiteral("GStreamer SDP promise did not reply");
+        const GstStructure* reply = gst_promise_get_reply(promise);
+        const GValue* value = reply ? gst_structure_get_value(reply, "error") : nullptr;
+        if (value && G_VALUE_HOLDS(value, G_TYPE_ERROR))
+            return gstError(static_cast<GError*>(g_value_get_boxed(value)));
+        if (value) return QStringLiteral("Unknown GStreamer SDP error");
+        return {};
+    }
+
+    static void onLocalApplied(GstPromise* promise, gpointer userData)
+    {
+        auto* self = static_cast<Impl*>(userData);
+        const QString error = descriptionError(promise);
+        gst_promise_unref(promise);
+        self->post([self, error] {
+            if (!error.isEmpty()) {
+                self->notifyError(QStringLiteral("Could not apply local SDP: %1").arg(error));
+                return;
+            }
+            const bool offer = self->localDescriptionType_ == QLatin1String("offer");
+            self->localOfferPending_ = offer;
+            self->creatingDescription_ = false;
+            self->notifyDescription(self->localDescriptionType_, self->localDescriptionSdp_);
+            self->localDescriptionSdp_.clear();
+            self->processRemoteDescriptions();
+        });
+    }
+
     static void onCreatedDescription(GstPromise* promise, gpointer userData)
     {
         auto* self = static_cast<Impl*>(userData);
+        const QString error = descriptionError(promise);
         const GstStructure* reply = gst_promise_get_reply(promise);
         GstWebRTCSessionDescription* description = nullptr;
-        if (reply) {
+        if (error.isEmpty() && reply) {
             const char* name = gst_structure_has_field(reply, "offer")
                 ? "offer" : "answer";
             gst_structure_get(reply, name, GST_TYPE_WEBRTC_SESSION_DESCRIPTION,
@@ -756,32 +814,34 @@ struct GstAudioEngine::Impl
         }
         gst_promise_unref(promise);
         if (!description) {
-            self->notifyError(QStringLiteral("GStreamer could not create SDP"));
+            self->notifyError(QStringLiteral("GStreamer could not create SDP: %1")
+                                  .arg(error.isEmpty() ? QStringLiteral("missing description") : error));
             return;
         }
-        self->post([self, description] {
-            GstPromise* pending = gst_promise_new();
-            g_signal_emit_by_name(self->webrtc_, "set-local-description",
-                                  description, pending);
-            gst_promise_unref(pending);
-            gchar* text = gst_sdp_message_as_text(description->sdp);
-            self->notifyDescription(
-                description->type == GST_WEBRTC_SDP_TYPE_OFFER
-                    ? QStringLiteral("offer") : QStringLiteral("answer"),
-                QString::fromUtf8(text ? text : ""));
+        // Keep ownership even if stop() races with this queued callback.
+        const auto owned = std::shared_ptr<GstWebRTCSessionDescription>(
+            description, gst_webrtc_session_description_free);
+        self->post([self, owned] {
+            gchar* text = gst_sdp_message_as_text(owned->sdp);
+            self->localDescriptionSdp_ = QString::fromUtf8(text ? text : "");
             g_free(text);
-            if (description->type == GST_WEBRTC_SDP_TYPE_OFFER) {
-                self->localOfferPending_ = true;
-            }
-            self->creatingDescription_ = false;
-            gst_webrtc_session_description_free(description);
+            self->localDescriptionType_ = owned->type == GST_WEBRTC_SDP_TYPE_OFFER
+                ? QStringLiteral("offer") : QStringLiteral("answer");
+            GstPromise* pending = gst_promise_new_with_change_func(
+                onLocalApplied, self, nullptr);
+            g_signal_emit_by_name(self->webrtc_, "set-local-description",
+                                  owned.get(), pending);
         });
     }
 
     void makeOffer()
     {
-        if (!webrtc_ || creatingDescription_ || localOfferPending_
-            || (enableVideo_ && !videoPrimed_)) return;
+        // All local send transceivers and the data channel are created before
+        // the initial offer. Camera/mic changes only gate or replace sources.
+        // Subsequent track offers belong to RTCD; answering one must never
+        // trigger another local offer via on-negotiation-needed.
+        if (!webrtc_ || initialOfferStarted_ || (enableVideo_ && !videoPrimed_)) return;
+        initialOfferStarted_ = true;
         creatingDescription_ = true;
         GstPromise* promise = gst_promise_new_with_change_func(
             onCreatedDescription, this, nullptr);
@@ -790,7 +850,6 @@ struct GstAudioEngine::Impl
 
     void makeAnswer()
     {
-        if (!webrtc_ || creatingDescription_) return;
         creatingDescription_ = true;
         GstPromise* promise = gst_promise_new_with_change_func(
             onCreatedDescription, this, nullptr);
@@ -800,55 +859,78 @@ struct GstAudioEngine::Impl
     static void onRemoteApplied(GstPromise* promise, gpointer userData)
     {
         auto* self = static_cast<Impl*>(userData);
-        const GstPromiseResult result = gst_promise_wait(promise);
+        const QString error = descriptionError(promise);
         gst_promise_unref(promise);
-        self->post([self, result] {
-            if (result != GST_PROMISE_RESULT_REPLIED) {
-                self->notifyError(QStringLiteral("Remote SDP was rejected"));
+        self->post([self, error] {
+            if (!error.isEmpty()) {
+                self->notifyError(QStringLiteral("Remote SDP was rejected: %1").arg(error));
                 return;
             }
+            self->applyingRemote_ = false;
             self->remoteReady_ = true;
-            for (const PendingIce& ice : self->pendingIce_) {
-                self->addIce(ice);
-            }
+            for (const PendingIce& ice : self->pendingIce_) self->addIce(ice);
             self->pendingIce_.clear();
             if (self->answerRemoteOffer_) {
-                self->answerRemoteOffer_ = false;
                 self->makeAnswer();
             } else {
                 self->localOfferPending_ = false;
+                self->processRemoteDescriptions();
             }
         });
     }
 
     void receiveDescription(const QJsonObject& description)
     {
-        if (!webrtc_) return;
         const QString type = description.value(QStringLiteral("type")).toString();
-        QString content = description.value(QStringLiteral("sdp")).toString();
         if (type != QLatin1String("offer") && type != QLatin1String("answer")) {
             notifyError(QStringLiteral("Unknown remote SDP description type"));
             return;
         }
-        // Never mutate the local GStreamer SDP: normalize received Opus casing
-        // only where the server's SDP differs from GStreamer's caps.
+        if (pendingDescriptions_.size() >= 32) {
+            notifyError(QStringLiteral("Too many pending remote SDP descriptions"));
+            return;
+        }
+        pendingDescriptions_.append(description);
+        processRemoteDescriptions();
+    }
+
+    void processRemoteDescriptions()
+    {
+        if (!webrtc_ || creatingDescription_ || applyingRemote_ || pendingDescriptions_.isEmpty())
+            return;
+        // An answer to the initial local offer must be applied before any
+        // server-initiated offers, even if their messages arrive together.
+        int index = 0;
+        if (localOfferPending_) {
+            while (index < pendingDescriptions_.size()
+                   && pendingDescriptions_.at(index).value(QStringLiteral("type"))
+                          != QLatin1String("answer")) ++index;
+            if (index == pendingDescriptions_.size()) return;
+        }
+        const QJsonObject description = pendingDescriptions_.takeAt(index);
+        const bool offer = description.value(QStringLiteral("type")) == QLatin1String("offer");
+        if (!offer && !localOfferPending_) {
+            notifyError(QStringLiteral("Unexpected remote SDP answer"));
+            return;
+        }
+        QString content = description.value(QStringLiteral("sdp")).toString();
+        // Normalize only the received Opus codec spelling, not local SDP.
         content.replace(QStringLiteral("opus/48000/2"),
                         QStringLiteral("OPUS/48000/2"));
         GstSDPMessage* sdp = nullptr;
         gst_sdp_message_new(&sdp);
         const QByteArray bytes = content.toUtf8();
         const GstSDPResult parsed = gst_sdp_message_parse_buffer(
-            reinterpret_cast<const guint8*>(bytes.constData()),
-            guint(bytes.size()), sdp);
+            reinterpret_cast<const guint8*>(bytes.constData()), guint(bytes.size()), sdp);
         if (parsed != GST_SDP_OK) {
             notifyError(QStringLiteral("Invalid remote SDP"));
             gst_sdp_message_free(sdp);
             return;
         }
-        const bool offer = type == QLatin1String("offer");
         GstWebRTCSessionDescription* remote = gst_webrtc_session_description_new(
             offer ? GST_WEBRTC_SDP_TYPE_OFFER : GST_WEBRTC_SDP_TYPE_ANSWER, sdp);
         answerRemoteOffer_ = offer;
+        applyingRemote_ = true;
         remoteReady_ = false;
         GstPromise* promise = gst_promise_new_with_change_func(
             onRemoteApplied, this, nullptr);
@@ -1123,6 +1205,7 @@ struct GstAudioEngine::Impl
             cameraEnabled_ = true;
             notifyCamera(true);
         } else {
+            cameraPublishing_ = false;
             g_object_set(cameraValve_, "drop", TRUE, nullptr);
             cameraEnabled_ = false;
             if (!replaceCameraSource({}, false)) {
@@ -1135,9 +1218,9 @@ struct GstAudioEngine::Impl
 
     void setCameraPublishing(bool enabled)
     {
+        cameraPublishing_ = enabled && cameraEnabled_;
         if (cameraValve_) {
-            g_object_set(cameraValve_, "drop",
-                         gboolean(!enabled || !cameraEnabled_), nullptr);
+            g_object_set(cameraValve_, "drop", gboolean(!cameraPublishing_), nullptr);
         }
     }
 
@@ -1165,6 +1248,7 @@ struct GstAudioEngine::Impl
     QString selectedAudioId_;
     QString selectedVideoId_;
     std::atomic<bool> cameraEnabled_ {false};
+    std::atomic<bool> cameraPublishing_ {false};
     QString videoStreamId_;
     guint videoSsrc_ = 0;
     std::atomic<bool> videoPrimed_ {false};
@@ -1183,7 +1267,12 @@ struct GstAudioEngine::Impl
     GstElement* cameraConvert_ = nullptr;
     GstElement* cameraValve_ = nullptr;
     GstPad* videoSinkPad_ = nullptr;
+    bool initialOfferStarted_ = false;
     bool creatingDescription_ = false;
+    bool applyingRemote_ = false;
+    QString localDescriptionType_;
+    QString localDescriptionSdp_;
+    QList<QJsonObject> pendingDescriptions_;
     bool localOfferPending_ = false;
     bool answerRemoteOffer_ = false;
     bool remoteReady_ = false;
