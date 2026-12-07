@@ -1,9 +1,9 @@
 name: Android debug APK
 on:
   pull_request:
-    branches: [feat/android-quick]
+    branches: [master, feat/android-quick]
   push:
-    branches: [feat/android-quick]
+    branches: [master, feat/android-quick]
   workflow_dispatch:
     inputs:
       firebase_apk:

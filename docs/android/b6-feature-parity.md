@@ -204,3 +204,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - #496 physical retest: desktop camera geometry appears corrected; Android preview flicker reported. Replace painted video item with scene graph texture updates and separate frame/readiness notifications; existing Quick smoke covers frame replacement and aspect fit. See calls-architecture.md. Device retest pending.
 
 - #496: supersede the custom scene graph video renderer with Qt Multimedia VideoOutput via QVideoSink (existing Qt 6.8 baseline). Remove obsolete renderer; Quick smoke checks actual sink and aspect geometry. CI and Android flicker verification pending.
+
+- #496 merged into feat/android-quick: maintainer confirms corrected desktop image and working Android VideoOutput; all 14 checks passed on PR head. Master integration proposed; broader parity and device checks remain open.

@@ -4,7 +4,7 @@ name: RTCD / GStreamer WebRTC PoC
 # scenario using the same server and existing conference harness.
 on:
   pull_request:
-    branches: [feat/android-quick]
+    branches: [master, feat/android-quick]
     paths:
       - 'sources/mobile/android/src/**/RtcProbeActivity.java'
       - 'sources/mobile/android/src/**/RtcWebView.java'
