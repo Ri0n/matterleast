@@ -194,3 +194,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Native long-GOP CI reproduced missing video after successful RTP arrival. RTCD only forwards PLI; GStreamer prefers FIR for all-headers requests. Prefer PLI for incoming VP8 recovery and re-run unchanged long-GOP test. #493 geometry incorporated into the same test branch as #496 per maintainer request.
 
 - #496 long-GOP PLI regression passes in CI. #495 desktop capture failure is isolated from audio and existing incoming video; actual PipeWire camera format negotiation still requires physical retest. Same integration branch.
+
+- #497: desktop maintainer confirms Multimedia enabled yet hears periodic short beep only when foreground. Bind ringtone compilation directly to the Widgets target's Multimedia option and log the real QSoundEffect state/resource/playback. No device playback claim; physical test pending.
