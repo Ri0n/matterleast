@@ -570,6 +570,21 @@ private slots:
         const auto firstFrame = cacheKey(remoteVideo);
         QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != firstFrame, 10000);
 
+        // A nested camera element posting a real bus error must not
+        // destroy the call or its existing remote video/audio.
+        auto* camera = window->findChild<QToolButton*>(QStringLiteral("callsCamera"));
+        QVERIFY(camera);
+        QTRY_VERIFY(camera->isEnabled());
+        qputenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO", "1");
+        qputenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE", "1");
+        camera->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!camera->isChecked(), 5000);
+        qunsetenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE");
+        qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO");
+        QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        const auto afterCameraFailure = cacheKey(remoteVideo);
+        QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != afterCameraFailure, 10000);
+
         QVERIFY(signalPeer(QStringLiteral("video-off")));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-video-off"))), 10000);
         provider->onServerEvent(account, prefix + QStringLiteral("user_video_off"), remoteIdentity, channel);

@@ -192,3 +192,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Physical-device feedback after #491: controls still unequal and clustered. Replace nested layouts with equal-width slots over the entire available width and explicitly square hit targets and backgrounds. Reuse Quick smoke to assert actual sizes and centers for two/four controls at multiple widths; Android visual verification remains pending.
 
 - Native long-GOP CI reproduced missing video after successful RTP arrival. RTCD only forwards PLI; GStreamer prefers FIR for all-headers requests. Prefer PLI for incoming VP8 recovery and re-run unchanged long-GOP test. #493 geometry incorporated into the same test branch as #496 per maintainer request.
+
+- #496 long-GOP PLI regression passes in CI. #495 desktop capture failure is isolated from audio and existing incoming video; actual PipeWire camera format negotiation still requires physical retest. Same integration branch.

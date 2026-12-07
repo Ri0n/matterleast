@@ -273,7 +273,29 @@ struct GstAudioEngine::Impl
             if (debug && *debug)
                 qWarning().noquote() << "MatterLeast Calls GStreamer details:" << debug;
             g_free(source);
-            self->notifyError(gstError(error));
+            const QString reason = gstError(error);
+            // The bus sync callback can run inside source startup or a
+            // streaming thread. Identify the failing camera by ancestry,
+            // then recover on the media worker, never in this callback.
+            GstObject* object = GST_MESSAGE_SRC(message)
+                ? GST_OBJECT(gst_object_ref(GST_MESSAGE_SRC(message))) : nullptr;
+            while (object && !g_object_get_data(G_OBJECT(object), "calls-live-camera")) {
+                GstObject* parent = gst_object_get_parent(object);
+                gst_object_unref(object);
+                object = parent;
+            }
+            if (object) {
+                // Keep the failing source alive until the worker has checked
+                // its identity; late errors from a replaced source are stale.
+                const auto camera = std::shared_ptr<GstObject>(object,
+                    [](GstObject* value) { gst_object_unref(value); });
+                self->post([self, camera, reason] {
+                    if (GST_OBJECT(self->cameraSource_) == camera.get())
+                        self->recoverCamera(reason);
+                });
+            } else {
+                self->notifyError(reason);
+            }
             if (error) g_error_free(error);
             g_free(debug);
         }
@@ -1181,6 +1203,11 @@ struct GstAudioEngine::Impl
         }
         const bool fake = qEnvironmentVariable("MATTERLEAST_CALLS_TEST_FAKE_VIDEO")
             == QLatin1String("1");
+        if (fake && qEnvironmentVariable("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE") == QLatin1String("1")) {
+            // Exercise a nested source's real asynchronous GST_MESSAGE_ERROR.
+            return gst_parse_bin_from_description(
+                "videotestsrc is-live=true ! identity error-after=1", TRUE, nullptr);
+        }
         GstElement* source = gst_element_factory_make(
             fake ? "videotestsrc" : "autovideosrc", nullptr);
         if (source && fake) g_object_set(source, "is-live", TRUE, nullptr);
@@ -1192,6 +1219,8 @@ struct GstAudioEngine::Impl
         if (!pipeline_ || !cameraSource_ || !cameraConvert_) return false;
         GstElement* replacement = createCameraSource(id, live);
         if (!replacement) return false;
+        if (live)
+            g_object_set_data(G_OBJECT(replacement), "calls-live-camera", GINT_TO_POINTER(1));
 
         GstElement* previous = cameraSource_;
         gst_object_ref(previous);
@@ -1220,6 +1249,21 @@ struct GstAudioEngine::Impl
             notifyError(QStringLiteral("Could not restore the previous camera"));
         }
         return false;
+    }
+
+    void recoverCamera(const QString& reason)
+    {
+        cameraPublishing_ = false;
+        if (cameraValve_) g_object_set(cameraValve_, "drop", TRUE, nullptr);
+        cameraEnabled_ = false;
+        // On a failed live source, returning to standby preserves the
+        // negotiated transceiver and avoids a fresh SDP offer.
+        if (!replaceCameraSource({}, false)) {
+            qWarning() << "MatterLeast Calls: could not restore camera standby";
+            // Even if standby is unavailable, release the failed device.
+            if (cameraSource_) gst_element_set_state(cameraSource_, GST_STATE_NULL);
+        }
+        notifyCamera(false, reason);
     }
 
     void selectVideoInput(const QString& id)
