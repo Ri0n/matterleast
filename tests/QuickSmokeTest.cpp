@@ -14,6 +14,8 @@
 #include <QQmlProperty>
 #include <QFile>
 #include <QQuickWindow>
+#include <QQuickItemGrabResult>
+#include "mobile/MobileCallVideo.h"
 #include <QKeyEvent>
 #include <QInputMethod>
 #include <QElapsedTimer>
@@ -190,6 +192,34 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         }
         return predicate();
     };
+    // Video readiness must remain stable across frame replacements. Grab
+    // the real item to verify that updated pixels and aspect fit reach Qt Quick.
+    {
+        Mattermost::MobileCallVideo video(mainWindow->contentItem());
+        video.setWidth(100);
+        video.setHeight(100);
+        int readinessChanges = 0;
+        QObject::connect(&video, &Mattermost::MobileCallVideo::readyChanged,
+                         &video, [&] { ++readinessChanges; });
+        const auto checkFrame = [&](const QColor& color) {
+            QImage image(80, 40, QImage::Format_RGB32);
+            image.fill(color);
+            video.setFrame(image);
+            const auto grab = video.grabToImage(QSize(100, 100));
+            if (!grab) return false;
+            if (!waitFor([&] { return !grab->image().isNull(); })) return false;
+            const QImage rendered = grab->image();
+            return rendered.pixelColor(50, 50) == color
+                && rendered.pixelColor(50, 5).alpha() == 0;
+        };
+        if (!checkFrame(Qt::red) || !checkFrame(Qt::green)
+            || !checkFrame(Qt::blue) || !video.ready() || readinessChanges != 1) {
+            qWarning("Call video smoke: frame replacement or aspect fit failed");
+            return 1;
+        }
+        video.setFrame({});
+        if (video.ready() || readinessChanges != 2) return 1;
+    }
     // Check real call button geometry rather than preferred layout sizes.
     {
         QQmlComponent component(&engine);

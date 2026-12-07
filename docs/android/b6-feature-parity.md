@@ -200,3 +200,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Desktop capture follow-up in #496: real V4L2 capture reaches Android; 4:3 input was stretched into the 16:9 encoded frame. Adopt PsiMedia-inspired concrete device/mode selection, optional compressed capture decode and square-pixel aspect-preserving output. See calls-architecture.md. Extend existing native regression for 4:3 preview; CI and physical retest pending.
 
 - Device retest of #496 confirms video in both directions, but PipeWire MJPEG capture still stretches; existing native regression now exercises the JPEG decoder path with malformed PAR and validates pillarboxing after input metadata normalization. See calls-architecture.md. Physical confirmation pending.
+
+- #496 physical retest: desktop camera geometry appears corrected; Android preview flicker reported. Replace painted video item with scene graph texture updates and separate frame/readiness notifications; existing Quick smoke covers frame replacement and aspect fit. See calls-architecture.md. Device retest pending.
