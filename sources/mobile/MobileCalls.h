@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QSet>
 
 #include "calls/CallsSession.h"
 #include "notifications/NotificationTarget.h"
