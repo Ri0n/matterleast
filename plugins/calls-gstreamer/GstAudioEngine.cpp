@@ -755,6 +755,22 @@ struct GstAudioEngine::Impl
         // A new SFU subscription often starts mid-GOP. Request a keyframe on
         // packet loss and wait for it instead of decoding broken deltas.
         g_object_set(depay, "request-keyframe", TRUE, "wait-for-keyframe", TRUE, nullptr);
+        // RTCD 1.2.6 forwards PLI but not FIR. GStreamer prefers FIR when
+        // both feedback types are negotiated and all-headers is true.
+        // A VP8 recovery request needs a keyframe, not a full FIR refresh.
+        GstPad* depaySink = gst_element_get_static_pad(depay, "sink");
+        gst_pad_add_probe(depaySink, GST_PAD_PROBE_TYPE_EVENT_UPSTREAM,
+            [](GstPad*, GstPadProbeInfo* info, gpointer) -> GstPadProbeReturn {
+                GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+                if (gst_video_event_is_force_key_unit(event)) {
+                    event = gst_event_make_writable(event);
+                    gst_structure_set(gst_event_writable_structure(event),
+                        "all-headers", G_TYPE_BOOLEAN, FALSE, nullptr);
+                    GST_PAD_PROBE_INFO_DATA(info) = event;
+                }
+                return GST_PAD_PROBE_OK;
+            }, nullptr, nullptr);
+        gst_object_unref(depaySink);
         traceFirstVideoBuffer(queue, "sink", "RTP packet:");
         traceFirstVideoBuffer(depay, "src", "depacketized VP8:");
         traceFirstVideoBuffer(decoder, "src", "decoded raw frame:");

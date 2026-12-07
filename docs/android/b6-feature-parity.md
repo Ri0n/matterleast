@@ -190,3 +190,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Device video retest after #491: incoming VP8 pad correctly mapped/linked, no decoded frame reported. Late receive recovery and stage diagnostics under review. Separate device findings: #493 call controls, #494 screen timeout/camera stop, #495 desktop PipeWire capture failure. CI and physical device verification pending.
 
 - Physical-device feedback after #491: controls still unequal and clustered. Replace nested layouts with equal-width slots over the entire available width and explicitly square hit targets and backgrounds. Reuse Quick smoke to assert actual sizes and centers for two/four controls at multiple widths; Android visual verification remains pending.
+
+- Native long-GOP CI reproduced missing video after successful RTP arrival. RTCD only forwards PLI; GStreamer prefers FIR for all-headers requests. Prefer PLI for incoming VP8 recovery and re-run unchanged long-GOP test. #493 geometry incorporated into the same test branch as #496 per maintainer request.
