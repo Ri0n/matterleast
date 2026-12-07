@@ -186,3 +186,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Moved camera switching onto the local preview, suppressed painting offscreen tiles. No claim of bandwidth or decoding savings from this layout change.
 
 - #492 first local optimization: stop WebView JPEG copies when the call popup is minimized; retain camera/audio and RTP. Extend the existing mixed video scenario to assert pause/resume. Per-tile frame budgets and upstream SFU subscription support remain open. CI pending.
+
+- Physical-device feedback after #491: controls still unequal and clustered. Replace nested layouts with equal-width slots over the entire available width and explicitly square hit targets and backgrounds. Reuse Quick smoke to assert actual sizes and centers for two/four controls at multiple widths; Android visual verification remains pending.
