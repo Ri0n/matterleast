@@ -483,7 +483,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
             % (ssrc, ssrc), True)
         self.pipeline.add(self.video_bin)
         self.video_bin.get_by_name("pay").get_static_pad("src").add_probe(
-            Gst.PadProbeType.BUFFER, lambda _p, _i:
+            Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST, lambda _p, _i:
             Gst.PadProbeReturn.OK if self.video_publishing else Gst.PadProbeReturn.DROP)
         self.video_sink = self.pc.request_pad_simple("sink_%u")
         if self.video_sink is None:

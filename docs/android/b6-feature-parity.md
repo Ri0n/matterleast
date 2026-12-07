@@ -178,3 +178,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Found RTCD 1.2.6 incorrect sender_id in DataChannel MediaMap. Shared CallsSession now prefers the forwarded SDP source identity and ignores self-referential DC mappings; parser regression test added. Device retest and CI pending.
 
 - Production desktop video receive regression integrated into existing CallsGStreamerTest/native GStreamer CI with real RTCD, reused synthetic publisher and participant tile assertions. Full Android UI and Mattermost server acceptance remain manual; CI pending.
+
+- Native RTCD integration exposed a real offer collision and premature camera RTP. Production GStreamer negotiates the initial local offer once, serializes SFU offers and validates SDP promise results; VP8 packet gate includes buffer lists. Re-run the production integration before merging #490.
