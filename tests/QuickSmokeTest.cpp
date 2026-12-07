@@ -190,6 +190,54 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         }
         return predicate();
     };
+    // Check real call button geometry rather than preferred layout sizes.
+    {
+        QQmlComponent component(&engine);
+        component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("CallControls"));
+        const auto state = [](bool incoming) {
+            return QVariantMap{{"incoming", incoming}, {"active", !incoming},
+                {"pending", false}, {"connected", !incoming}, {"muted", false},
+                {"cameraEnabled", false}, {"cameraAvailable", false}, {"cameraBusy", false}};
+        };
+        std::unique_ptr<QObject> item(component.createWithInitialProperties({
+            {QStringLiteral("calls"), state(false)}, {QStringLiteral("width"), 360}}));
+        auto* row = qobject_cast<QQuickItem*>(item.get());
+        if (!row) {
+            qWarning() << component.errorString();
+            return 1;
+        }
+        row->setParentItem(mainWindow->contentItem());
+        for (const bool incoming : {false, true}) {
+            row->setProperty("calls", state(incoming));
+            const QStringList names = incoming
+                ? QStringList{"acceptCallControl", "endCallControl"}
+                : QStringList{"muteCallControl", "cameraCallControl", "audioRouteCallControl", "endCallControl"};
+            for (const int width : {320, 360, 480, 720}) {
+                row->setWidth(width);
+                if (!waitFor([&] {
+                    const qreal slot = qreal(width) / names.size();
+                    const qreal diameter = qMin(62.0, slot - 12);
+                    for (int i = 0; i < names.size(); ++i) {
+                        auto* button = row->findChild<QQuickItem*>(names.at(i));
+                        if (!button || !button->isVisible()
+                            || qAbs(button->width() - diameter) > 0.5
+                            || qAbs(button->height() - diameter) > 0.5)
+                            return false;
+                        const auto center = button->mapToItem(row, QPointF(diameter / 2, diameter / 2));
+                        auto* bg = button->property("background").value<QQuickItem*>();
+                        if (!bg || qAbs(bg->width() - diameter) > 0.5
+                            || qAbs(bg->height() - diameter) > 0.5
+                            || qAbs(center.x() - (i + 0.5) * slot) > 0.5)
+                            return false;
+                    }
+                    return true;
+                })) {
+                    qWarning() << "Call control geometry smoke failed" << incoming << width;
+                    return 1;
+                }
+            }
+        }
+    }
     const auto topBackLayer = [window] {
         return window->property("activeBackPopup").value<QObject*>();
     };

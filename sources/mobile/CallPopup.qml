@@ -244,99 +244,11 @@ Popup {
             }
             ScrollBar.vertical: ScrollBar {}
         }
-        RowLayout {
-            id: controls
+        CallControls {
             Layout.fillWidth: true
-            Layout.maximumWidth: popup.calls && popup.calls.incoming ? 340 : 480
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 4
-            readonly property real buttonSize: Math.min(62, Math.max(44, (width - 16) / 4))
-            CallControl {
-                diameter: controls.buttonSize
-                visible: !!popup.calls && popup.calls.incoming
-                objectName: "acceptCallControl"
-                caption: qsTr("Accept")
-                glyph: "qrc:/sidebar-icons/call-start.svg"
-                tint: "white"
-                fill: "#24995d"
-                enabled: !!popup.calls && !popup.calls.pending
-                onActivated: popup.calls.answerIncoming(true)
-            }
-            CallControl {
-                diameter: controls.buttonSize
-                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
-                objectName: "muteCallControl"
-                caption: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
-                glyph: "qrc:/sidebar-icons/voice-microphone.svg"
-                fill: popup.calls && popup.calls.muted ? MobileTheme.accent : MobileTheme.surface
-                enabled: !!popup.calls && popup.calls.connected
-                onActivated: popup.calls.toggleMute()
-            }
-            CallControl {
-                diameter: controls.buttonSize
-                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
-                objectName: "cameraCallControl"
-                caption: qsTr("Camera")
-                glyph: Qt.resolvedUrl("icons/call-video.svg")
-                fill: popup.calls && popup.calls.cameraEnabled ? MobileTheme.accent : MobileTheme.surface
-                enabled: !!popup.calls && popup.calls.connected && popup.calls.cameraAvailable && !popup.calls.cameraBusy
-                onActivated: popup.calls.toggleCamera()
-            }
-            CallControl {
-                diameter: controls.buttonSize
-                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
-                objectName: "audioRouteCallControl"
-                caption: qsTr("Output")
-                glyph: Qt.resolvedUrl("icons/call-audio.svg")
-                enabled: !!popup.calls && popup.calls.connected
-                onActivated: popup.calls.showAudioRoutes()
-            }
-            CallControl {
-                diameter: controls.buttonSize
-                objectName: "endCallControl"
-                caption: popup.calls && popup.calls.incoming ? qsTr("Decline")
-                    : popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
-                glyph: "qrc:/sidebar-icons/call-end.svg"
-                tint: "white"
-                fill: "#cf464a"
-                onActivated: {
-                    if (popup.calls) popup.calls.leave()
-                    popup.close()
-                }
-            }
-        }
-    }
-    component CallControl: ColumnLayout {
-        id: control
-        required property real diameter
-        property string caption
-        property url glyph
-        property color tint: MobileTheme.primaryText
-        property color fill: MobileTheme.surface
-        signal activated()
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.minimumWidth: 0
-        spacing: 6
-        ToolButton {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: control.diameter
-            Layout.preferredHeight: control.diameter
-            Layout.minimumWidth: control.diameter
-            Layout.minimumHeight: control.diameter
-            icon.source: control.glyph
-            icon.width: 28
-            icon.height: 28
-            icon.color: control.tint
-            Accessible.name: control.caption
-            background: Rectangle { radius: width / 2; color: control.fill }
-            onClicked: control.activated()
-        }
-        Label {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: control.caption
+            Layout.minimumWidth: 0
+            calls: popup.calls
+            onCloseRequested: popup.close()
         }
     }
 }
