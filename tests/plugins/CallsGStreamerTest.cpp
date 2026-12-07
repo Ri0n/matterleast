@@ -581,7 +581,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!camera->isChecked(), 5000);
         qunsetenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE");
         QCOMPARE(provider->snapshot().state, CallsState::Connected);
-        // A 4:3 white capture must be pillarboxed, not stretched into 16:9.
+        // A 4:3 white MJPEG capture with invalid PAR must be pillarboxed,
+        // not stretched into 16:9. Exercise the real camera bin.
         camera->click();
         QTRY_VERIFY_WITH_TIMEOUT(camera->isChecked() && hasFrame(localVideo), 10000);
         const auto aspectPreserved = [&] {

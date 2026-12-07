@@ -68,6 +68,11 @@ GstCaps* cameraCaptureCaps(GstDevice* device, const char* factory)
             GstElementFactory* decoder = gst_element_factory_find(jpeg ? "jpegdec" : "avdec_h264");
             if (!decoder) continue;
             gst_object_unref(decoder);
+            if (jpeg) {
+                GstElementFactory* capssetter = gst_element_factory_find("capssetter");
+                if (!capssetter) continue;
+                gst_object_unref(capssetter);
+            }
             if (h264) {
                 GstElementFactory* parser = gst_element_factory_find("h264parse");
                 if (!parser) continue;
@@ -108,13 +113,15 @@ GstCaps* cameraCaptureCaps(GstDevice* device, const char* factory)
     return best ? best : gst_caps_new_empty_simple("video/x-raw");
 }
 
-GstElement* makeCameraBin(GstDevice* device)
+// Takes ownership of source and caps, including on failure.
+GstElement* makeCameraBin(GstElement* source, GstCaps* caps)
 {
-    GstElement* source = gst_device_create_element(device, nullptr);
-    if (!source) return nullptr;
+    if (!source) {
+        gst_caps_unref(caps);
+        return nullptr;
+    }
     GstElementFactory* factory = gst_element_get_factory(source);
-    const char* name = factory ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)) : "";
-    GstCaps* caps = cameraCaptureCaps(device, name);
+    const char* name = factory ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)) : "test-bin";
     const char* mime = gst_structure_get_name(gst_caps_get_structure(caps, 0));
     const bool jpeg = g_str_equal(mime, "image/jpeg");
     const bool h264 = g_str_equal(mime, "video/x-h264");
@@ -126,8 +133,13 @@ GstElement* makeCameraBin(GstDevice* device)
     GstElement* parser = h264 ? gst_element_factory_make("h264parse", nullptr) : nullptr;
     GstElement* decoder = jpeg ? gst_element_factory_make("jpegdec", nullptr)
         : h264 ? gst_element_factory_make("avdec_h264", nullptr) : nullptr;
-    if (!bin || !filter || (h264 && !parser) || ((jpeg || h264) && !decoder)) {
-        for (auto* element : {bin, source, filter, parser, decoder})
+    // Webcam MJPEG can contain bogus density/PAR metadata. For this
+    // camera-only path the captured raster has square pixels; correct its
+    // metadata before scaling, without changing width, height or buffers.
+    GstElement* par = jpeg ? gst_element_factory_make("capssetter", nullptr) : nullptr;
+    if (!bin || !filter || (h264 && !parser) || ((jpeg || h264) && !decoder)
+        || (jpeg && !par)) {
+        for (auto* element : {bin, source, filter, parser, decoder, par})
             if (element) gst_object_unref(element);
         gst_caps_unref(caps);
         return nullptr;
@@ -137,13 +149,36 @@ GstElement* makeCameraBin(GstDevice* device)
     gst_bin_add_many(GST_BIN(bin), source, filter, nullptr);
     if (parser) gst_bin_add(GST_BIN(bin), parser);
     if (decoder) gst_bin_add(GST_BIN(bin), decoder);
+    if (par) {
+        GstCaps* square = gst_caps_from_string("video/x-raw,pixel-aspect-ratio=1/1");
+        g_object_set(par, "caps", square, "replace", FALSE, "join", TRUE, nullptr);
+        gst_caps_unref(square);
+        gst_bin_add(GST_BIN(bin), par);
+        GstPad* decoderOutput = gst_element_get_static_pad(decoder, "src");
+        if (decoderOutput) {
+            gst_pad_add_probe(decoderOutput, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+                [](GstPad*, GstPadProbeInfo* info, gpointer) {
+                    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+                    if (GST_EVENT_TYPE(event) == GST_EVENT_CAPS) {
+                        GstCaps* decoded = nullptr;
+                        gst_event_parse_caps(event, &decoded);
+                        gchar* description = gst_caps_to_string(decoded);
+                        qDebug() << "MatterLeast Calls MJPEG decoded caps before PAR normalization:" << description;
+                        g_free(description);
+                    }
+                    return GST_PAD_PROBE_OK;
+                }, nullptr, nullptr);
+            gst_object_unref(decoderOutput);
+        }
+    }
     if (!gst_element_link(source, filter)
         || (parser && !gst_element_link(filter, parser))
-        || (decoder && !gst_element_link(parser ? parser : filter, decoder))) {
+        || (decoder && !gst_element_link(parser ? parser : filter, decoder))
+        || (par && !gst_element_link(decoder, par))) {
         gst_object_unref(bin);
         return nullptr;
     }
-    GstPad* output = gst_element_get_static_pad(decoder ? decoder : filter, "src");
+    GstPad* output = gst_element_get_static_pad(par ? par : decoder ? decoder : filter, "src");
     GstPad* ghost = output ? gst_ghost_pad_new("src", output) : nullptr;
     if (output) gst_object_unref(output);
     if (!ghost || !gst_element_add_pad(bin, ghost)) {
@@ -1343,14 +1378,24 @@ struct GstAudioEngine::Impl
                 "videotestsrc is-live=true ! identity error-after=1", TRUE, nullptr);
         }
         if (fake) {
-            return gst_parse_bin_from_description(
+            // Exercise the real MJPEG capture bin with deliberately broken
+            // PAR metadata: this makes videoscale unable to calculate borders.
+            GstElement* source = gst_parse_bin_from_description(
                 "videotestsrc is-live=true pattern=white ! "
-                "video/x-raw,width=640,height=480,pixel-aspect-ratio=1/1,framerate=30/1 ! identity",
+                "video/x-raw,width=640,height=480,pixel-aspect-ratio=1/1,framerate=30/1 ! "
+                "jpegenc ! capssetter caps=\"image/jpeg,pixel-aspect-ratio=2147483647/1\"",
                 TRUE, nullptr);
+            return makeCameraBin(source, gst_caps_from_string(
+                "image/jpeg,width=640,height=480,framerate=30/1"));
         }
         if (id.isEmpty() || !deviceCache_.contains(id)) scanMediaDevices();
         const auto device = deviceCache_.constFind(id.isEmpty() ? defaultVideoId_ : id);
-        return device == deviceCache_.cend() ? nullptr : makeCameraBin(device.value());
+        if (device == deviceCache_.cend()) return nullptr;
+        GstElement* source = gst_device_create_element(device.value(), nullptr);
+        if (!source) return nullptr;
+        GstElementFactory* factory = gst_element_get_factory(source);
+        const char* name = factory ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)) : "";
+        return makeCameraBin(source, cameraCaptureCaps(device.value(), name));
     }
 
     bool replaceCameraSource(const QString& id, bool live)
