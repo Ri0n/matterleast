@@ -5,6 +5,7 @@
 #include "notifications/AccountNotifications.h"
 
 #include <QGuiApplication>
+#include <algorithm>
 #include <QDebug>
 #include <QJniObject>
 #include <QDateTime>
@@ -41,6 +42,28 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
                 break;
             }
     });
+    connect(&session, &CallsSession::cameraAvailableChanged, this, [this](bool available, const QString&) {
+        cameraAvailable_ = available;
+        emit changed();
+    });
+    connect(&session, &CallsSession::cameraStateChanged, this, [this](bool enabled) {
+        cameraEnabled_ = enabled;
+        cameraBusy_ = false;
+        emit changed();
+    });
+    connect(&session, &CallsSession::devicesChanged, this,
+            [this](const QList<CallsMediaDevice>&, const QString&, const QString&) {
+        cameraBusy_ = false;
+        emit changed();
+    });
+    connect(&session, &CallsSession::cameraError, this, [this](const QString& error) {
+        localError_ = error;
+        cameraBusy_ = false;
+        emit changed();
+    });
+    connect(&session, &CallsSession::participantVideoChanged, this, &MobileCalls::setVideoFrame);
+    connect(&session, &CallsSession::participantCameraChanged, this,
+            [this](const QString& id, bool enabled) { if (!enabled) setVideoFrame(id, {}); });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
         // Continue audio only when Android has actually promoted our
@@ -201,6 +224,7 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
     case DisplayName: return participant.displayName.isEmpty() ? participant.userId : participant.displayName;
     case Muted: return participant.microphoneMuted;
     case Speaking: return session_ && session_->participantSpeaking(participant.sessionId);
+    case VideoFrame: return videoFrames_.value(participant.sessionId);
     default: return {};
     }
 }
@@ -208,7 +232,7 @@ QVariant MobileCalls::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> MobileCalls::roleNames() const
 {
     return {{UserId, "userId"}, {DisplayName, "displayName"}, {Muted, "microphoneMuted"},
-            {Speaking, "speaking"}};
+            {Speaking, "speaking"}, {VideoFrame, "videoFrame"}};
 }
 
 bool MobileCalls::active() const { return snapshot_.state != CallsState::Idle; }
@@ -237,11 +261,26 @@ int MobileCalls::elapsedSeconds() const
     return elapsed_.isValid() ? int(elapsed_.elapsed() / 1000) : 0;
 }
 
+void MobileCalls::setVideoFrame(const QString& sessionId, const QImage& frame)
+{
+    for (int i = 0; i < rows_.size(); ++i) {
+        if (rows_.at(i).sessionId != sessionId) continue;
+        if (frame.isNull()) {
+            if (!videoFrames_.remove(sessionId)) return;
+        } else {
+            videoFrames_.insert(sessionId, frame);
+        }
+        emit dataChanged(index(i), index(i), {VideoFrame});
+        return;
+    }
+}
+
 void MobileCalls::refresh()
 {
     const auto next = manager_.callsSnapshot();
     if (next.state == CallsState::Idle) {
         elapsed_.invalidate();
+        cameraAvailable_ = cameraEnabled_ = cameraBusy_ = false;
         if (!pending_ && localError_.isEmpty()) title_.clear();
     } else {
         if (next.state == CallsState::Connected && !elapsed_.isValid()) elapsed_.start();
@@ -256,6 +295,12 @@ void MobileCalls::refresh()
     if (!same) {
         beginResetModel();
         rows_ = next.participants;
+        for (auto it = videoFrames_.begin(); it != videoFrames_.end();) {
+            const bool retained = std::any_of(rows_.cbegin(), rows_.cend(),
+                [&it](const auto& row) { return row.sessionId == it.key(); });
+            if (!retained) it = videoFrames_.erase(it);
+            else ++it;
+        }
         endResetModel();
         emit countChanged();
     } else {
@@ -392,6 +437,51 @@ void MobileCalls::showAudioRoutes()
             "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context().object());
         return {};
     });
+}
+
+void MobileCalls::toggleCamera()
+{
+    if (!session_ || !connected() || !cameraAvailable_ || cameraBusy_) return;
+    localError_.clear();
+    if (cameraEnabled_) {
+        cameraBusy_ = true;
+        if (!session_->setCameraEnabled(false)) cameraBusy_ = false;
+        emit changed();
+        return;
+    }
+    const auto enable = [this, generation = requestGeneration_, call = snapshot_.callId,
+                         account = snapshot_.accountId, channel = snapshot_.channelId](bool granted) {
+        if (generation != requestGeneration_ || !session_ || !connected()
+            || snapshot_.callId != call || snapshot_.accountId != account || snapshot_.channelId != channel) return;
+        cameraBusy_ = false;
+        if (granted && qGuiApp->applicationState() == Qt::ApplicationActive) {
+            cameraBusy_ = true;
+            if (!session_->setCameraEnabled(true)) cameraBusy_ = false;
+        }
+        else if (!granted)
+            localError_ = tr("Camera permission was denied. Allow it in Android app settings.");
+        emit changed();
+    };
+    const QCameraPermission permission;
+    if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
+        enable(true);
+        return;
+    }
+    cameraBusy_ = true;
+    emit changed();
+    qGuiApp->requestPermission(permission, this, [enable](const QPermission& result) {
+        enable(result.status() == Qt::PermissionStatus::Granted);
+    });
+}
+
+void MobileCalls::switchCamera()
+{
+    if (session_ && connected() && cameraEnabled_ && !cameraBusy_
+        && qGuiApp->applicationState() == Qt::ApplicationActive) {
+        cameraBusy_ = true;
+        session_->setVideoInputDevice(QStringLiteral("switch"));
+        emit changed();
+    }
 }
 
 void MobileCalls::toggleMute()

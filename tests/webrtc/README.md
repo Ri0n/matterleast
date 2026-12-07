@@ -122,3 +122,7 @@ hangup. Listen on the device
 to confirm audibility and repeat with full-screen access enabled to
 exercise lock-screen Activity presentation. This test uses the live
 WebSocket connection and does not test FCM delivery after process death.
+
+### Mixed Android video extension
+
+The existing mixed three-peer conference additionally uses the emulator camera and a GStreamer VP8 test source. It checks decoded frames in both directions, registers the actual WebView MSID before releasing camera RTP, toggles camera off/on and checks fresh audio continuity. This exercises the production JavaScript media implementation but not the complete Qt/JNI/Telecom UI or Mattermost video_on echo; physical-device acceptance remains separate. Set RTCD_VIDEO=0 for audio-only diagnosis.

@@ -24,6 +24,9 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(bool pending READ pending NOTIFY changed)
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
     Q_PROPERTY(bool muted READ muted NOTIFY changed)
+    Q_PROPERTY(bool cameraAvailable READ cameraAvailable NOTIFY changed)
+    Q_PROPERTY(bool cameraEnabled READ cameraEnabled NOTIFY changed)
+    Q_PROPERTY(bool cameraBusy READ cameraBusy NOTIFY changed)
     Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
     Q_PROPERTY(QString channelId READ channelId NOTIFY changed)
     Q_PROPERTY(QString title READ title NOTIFY changed)
@@ -45,6 +48,9 @@ public:
     bool pending() const { return pending_; }
     bool connected() const;
     bool muted() const { return snapshot_.microphoneMuted; }
+    bool cameraAvailable() const { return cameraAvailable_; }
+    bool cameraEnabled() const { return cameraEnabled_; }
+    bool cameraBusy() const { return cameraBusy_; }
     QString accountId() const { return snapshot_.accountId; }
     QString channelId() const { return snapshot_.channelId; }
     QString title() const { return incoming() ? incomingCaller_ : title_; }
@@ -57,6 +63,8 @@ public:
                                   const QString& title, const QString& post, const QString& action);
     Q_INVOKABLE void leave();
     Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void toggleCamera();
+    Q_INVOKABLE void switchCamera();
     Q_INVOKABLE void showAudioRoutes();
     Q_INVOKABLE int elapsedSeconds() const;
 
@@ -77,7 +85,8 @@ private:
                      const QString& post = {}, const QString& action = {});
     void beginJoin(const QString& account, const QString& channel,
                    const QString& post, const QString& action);
-    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking };
+    void setVideoFrame(const QString& sessionId, const QImage& frame);
+    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking, VideoFrame };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
     QPointer<AccountNotifications> notifications_;
@@ -89,6 +98,7 @@ private:
     bool answering_ = false;
     MatterLeast::PluginApi::CallsSnapshot snapshot_;
     QList<MatterLeast::PluginApi::CallsParticipant> rows_;
+    QHash<QString, QImage> videoFrames_;
     QString title_;
     QString localError_;
     QString requestedAccount_;
@@ -96,5 +106,8 @@ private:
     QElapsedTimer elapsed_;
     quint64 requestGeneration_ = 0;
     bool pending_ = false;
+    bool cameraAvailable_ = false;
+    bool cameraEnabled_ = false;
+    bool cameraBusy_ = false;
 };
 } // namespace Mattermost

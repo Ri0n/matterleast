@@ -21,6 +21,12 @@ class WebViewPeer(RTCDSignaling):
         self.published = False
         self.server_offers = []
         self.server_answers = 0
+        self.video = os.environ.get("RTCD_VIDEO", "0") == "1"
+        self.video_stream = ""
+        self.camera_state = None
+        self.camera_prepared = False
+        self.camera_switch_requested = False
+        self.camera_reopen_requested = False
 
     def log(self, message):
         print("[rtcd-webview] " + message, flush=True)
@@ -86,14 +92,21 @@ class WebViewPeer(RTCDSignaling):
                         "https://appassets.androidplatform.net/rtc-probe/index.html")
             self.cdp = websocket.create_connection(page["webSocketDebuggerUrl"],
                                                    timeout=15, suppress_origin=True)
-            self.evaluate("window.rtcdPeer = createCallsPeer([], true); true")
+            if self.video:
+                self.evaluate("""window.rtcdEvents = [];
+                    window.rtcdPeer = createCallsPeer([], true, (type, value) => {
+                        if (type === 'videoFrame') value = {mid: value.mid, nonempty: !!value.jpeg};
+                        rtcdEvents.push({type, value});
+                    }, true); true""")
+            else:
+                self.evaluate("window.rtcdPeer = createCallsPeer([], true); true")
             # Capture and prepare the initial offer before joining RTCD:
             # permission dialogs must not consume its join SDP deadline.
             offer = self.invoke("start")
             self.connect_rtcd()
             self.ws.settimeout(0.1)
             self.description(offer)
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + (150 if self.video else 90)
             while time.monotonic() < deadline:
                 try:
                     frame = self.ws.recv()
@@ -113,6 +126,62 @@ class WebViewPeer(RTCDSignaling):
                     self.send_rtc(1, candidate)
                 if state["dc"] == "open":
                     self.mark("dc-ready")
+                if self.video:
+                    events = self.evaluate("rtcdEvents.splice(0)")
+                    for event in events:
+                        kind, value = event["type"], event["value"]
+                        if kind == "candidate":
+                            self.send_rtc(1, value)
+                        elif kind == "videoStream":
+                            self.video_stream = value
+                            if not value:
+                                raise RuntimeError("Android video transceiver has no MSID")
+                        elif kind == "camera":
+                            if value["error"]:
+                                raise RuntimeError("Android camera: " + value["error"])
+                            self.camera_state = value["enabled"]
+                        elif kind == "cameraSwitched":
+                            self.mark("camera-switched")
+                        elif kind == "videoFrame" and value["mid"] != "#local" and value["nonempty"]:
+                            self.mark("video-received")
+                    if self.requested("video-prepare") and not self.camera_prepared:
+                        if not self.video_stream:
+                            raise RuntimeError("camera has no negotiated stream identity")
+                        self.invoke("setCamera", True)
+                        self.camera_prepared = True
+                    if self.camera_prepared and self.camera_state is True and not self.requested("camera-ready"):
+                        if state["cameraPublishing"] or state["videoPacketsSent"]:
+                            raise RuntimeError("Camera RTP sent before video_on authorization")
+                        self.mark("camera-ready")
+                    if self.requested("video-on") and not self.requested("camera-publishing"):
+                        if self.camera_state is not True:
+                            raise RuntimeError("camera capture was not confirmed")
+                        self.send_rtc(9, {"videoStreamID": self.video_stream})
+                        (STATE_DIR / (PARTICIPANT + "-camera-stream")).write_text(self.video_stream)
+                        # The production client waits for the Mattermost video_on
+                        # echo. Here the RTCD internal API has no such echo.
+                        self.mark("camera-publishing")
+                    if self.requested("camera-publishing") and self.requested("publish-ack") and not self.requested("camera-published"):
+                        self.invoke("publishCamera", True)
+                        self.mark("camera-published")
+                    if self.requested("switch-camera") and not self.camera_switch_requested:
+                        self.invoke("switchCamera")
+                        self.camera_switch_requested = True
+                    if self.requested("video-off") and not self.requested("camera-off"):
+                        self.invoke("setCamera", False)
+                        self.send_rtc(10, {})
+                        stopped = self.invoke("state")
+                        if stopped["cameraLive"] or stopped["cameraPublishing"]:
+                            raise RuntimeError("Camera still live after disable")
+                        self.mark("camera-off")
+                    if self.requested("video-on-again") and not self.camera_reopen_requested:
+                        self.invoke("setCamera", True)
+                        self.camera_reopen_requested = True
+                    if self.camera_reopen_requested and self.camera_state is True and not self.requested("camera-reopened"):
+                        # RTCD retains the registered stream ID on VideoOff.
+                        self.send_rtc(9, {"videoStreamID": self.video_stream})
+                        self.invoke("publishCamera", True)
+                        self.mark("camera-reopened")
                 for count in range(1, len(state["tracks"]) + 1):
                     self.mark("remote-%d" % count)
                 if (self.requested("finish") and self.published and self.server_answers

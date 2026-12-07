@@ -25,6 +25,7 @@ qt_add_qml_module(matterleast-mobile
         ../settings-form/FontCodec.h MobileMarkdown.h MobileMarkdown.cpp
         MobileImageLayout.h MobileImageLayout.cpp
         MobileAttachmentImage.h MobileAttachmentImage.cpp
+        MobileCallVideo.h
         MobileFileSource.h MobileFileSource.cpp
     QML_FILES Main.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml CallPopup.qml
@@ -65,12 +66,12 @@ if(ANDROID)
     target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
         AndroidDownloadFolder.cpp AndroidDownloadFolder.h
         AndroidCallsMedia.cpp AndroidCallsMedia.h MobileCalls.cpp MobileCalls.h
-        ../calls/CallsSession.cpp ../calls/CallsSession.h)
+        ../calls/CallsSession.cpp ../calls/CallsSession.h
+        ../calls/CallsMediaMap.cpp)
     option(MATTERLEAST_ANDROID_RTC_PROBE "Expose the experimental Android WebView RTC diagnostic" ON)
     if(MATTERLEAST_ANDROID_RTC_PROBE)
         target_sources(matterleast-mobile PRIVATE AndroidRtcProbe.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_RTC_PROBE)
-        qt_add_android_permission(matterleast-mobile NAME android.permission.CAMERA)
     endif()
     # QCA uses native Android cryptography. Qt Network still needs TLS libraries.
     set(MATTERLEAST_ANDROID_OPENSSL_DIR "" CACHE PATH "Override the Android OpenSSL bundle root")
@@ -159,6 +160,7 @@ if(ANDROID)
     set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package}")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)
     qt_add_android_permission(matterleast-mobile NAME android.permission.RECORD_AUDIO)
+    qt_add_android_permission(matterleast-mobile NAME android.permission.CAMERA)
     qt_add_android_permission(matterleast-mobile NAME android.permission.MODIFY_AUDIO_SETTINGS)
     qt_add_android_permission(matterleast-mobile NAME android.permission.POST_NOTIFICATIONS)
 endif()

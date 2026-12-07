@@ -95,7 +95,7 @@ add_test(NAME calls-messagepack-test COMMAND calls-messagepack-test)
 # incoming video track; exercise its bounded parser without GStreamer.
 add_executable(calls-media-map-test
     CallsMediaMapTest.cpp
-    "${CMAKE_SOURCE_DIR}/plugins/calls-gstreamer/CallsMediaMap.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/calls/CallsMediaMap.cpp"
 )
 target_include_directories(calls-media-map-test PRIVATE "${CMAKE_SOURCE_DIR}")
 target_link_libraries(calls-media-map-test PRIVATE

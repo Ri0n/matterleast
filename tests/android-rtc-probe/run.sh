@@ -29,7 +29,7 @@ for i in $(seq 1 60); do
     sleep 1
 done
 test -n "$port"
-RTCD_WEBVIEW_PORT="$port" /usr/bin/python3 tests/webrtc/rtcd_conference_poc.py | tee build-rtc/conference.log
+RTCD_VIDEO=1 RTCD_WEBVIEW_PORT="$port" /usr/bin/python3 tests/webrtc/rtcd_conference_poc.py | tee build-rtc/conference.log
 wait "$instrument"
 cat build-rtc/result.log
 grep -F 'result=RTC_PROBE_PASS' build-rtc/result.log

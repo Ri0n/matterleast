@@ -111,6 +111,7 @@ Popup {
                 required property string displayName
                 required property bool microphoneMuted
                 required property bool speaking
+                required property var videoFrame
                 width: participants.cellWidth
                 height: participants.cellHeight
                 Rectangle {
@@ -120,7 +121,26 @@ Popup {
                     color: MobileTheme.surface
                     border.width: speaking ? 2 : 0
                     border.color: "#75d6a4"
+                    MobileCallVideo {
+                        id: video
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        frame: videoFrame
+                        visible: ready
+                    }
+                    Label {
+                        visible: video.ready
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 16
+                        text: displayName
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        color: "white"
+                        background: Rectangle { color: "#99000000"; radius: 4 }
+                    }
                     Column {
+                        visible: !video.ready
                         anchors.centerIn: parent
                         width: parent.width - 16
                         spacing: 10
@@ -162,9 +182,16 @@ Popup {
             }
             ScrollBar.vertical: ScrollBar {}
         }
+        Button {
+            Layout.alignment: Qt.AlignHCenter
+            visible: !!popup.calls && popup.calls.cameraEnabled
+            enabled: visible && !popup.calls.cameraBusy
+            text: qsTr("Switch camera")
+            onClicked: popup.calls.switchCamera()
+        }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 16
+            spacing: 8
             ColumnLayout {
                 visible: !!popup.calls && popup.calls.incoming
                 spacing: 6
@@ -204,6 +231,21 @@ Popup {
                     Layout.alignment: Qt.AlignHCenter
                     text: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
                 }
+            }
+            ColumnLayout {
+                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming && popup.calls.cameraAvailable
+                spacing: 6
+                ToolButton {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 52
+                    implicitHeight: 52
+                    enabled: !!popup.calls && popup.calls.connected && !popup.calls.cameraBusy
+                    text: qsTr("Video")
+                    background: Rectangle { radius: width / 2; color: popup.calls && popup.calls.cameraEnabled
+                        ? MobileTheme.accent : MobileTheme.surface }
+                    onClicked: popup.calls.toggleCamera()
+                }
+                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Camera") }
             }
             ColumnLayout {
                 visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
