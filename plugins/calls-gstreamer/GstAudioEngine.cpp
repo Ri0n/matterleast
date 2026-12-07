@@ -2,6 +2,8 @@
 #include "sources/calls/CallsMediaMap.h"
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -16,7 +18,6 @@
 #include <QImage>
 #include <QUuid>
 #include <QRandomGenerator>
-#include <QHash>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
@@ -34,6 +35,124 @@ struct PendingIce {
     int mline = -1;
     QString candidate;
 };
+
+// Camera capture modes and encoded output geometry are separate. Device
+// caps may contain memory features and driver-specific fields that are not
+// safe to feed back to a freshly created source (notably PipeWire).
+GstCaps* cameraCaptureCaps(GstDevice* device, const char* factory)
+{
+    GstCaps* native = gst_device_get_caps(device);
+    if (!native || gst_caps_is_any(native) || gst_caps_is_empty(native)) {
+        if (native) gst_caps_unref(native);
+        return gst_caps_new_empty_simple("video/x-raw");
+    }
+    const bool pipewire = g_strcmp0(factory, "pipewiresrc") == 0;
+    bool hasRaw = false;
+    bool hasFixedRaw = false;
+    GstCaps* best = nullptr;
+    double bestScore = std::numeric_limits<double>::infinity();
+    for (guint i = 0; i < gst_caps_get_size(native); ++i) {
+        const GstStructure* mode = gst_caps_get_structure(native, i);
+        const char* mime = gst_structure_get_name(mode);
+        const bool raw = g_str_equal(mime, "video/x-raw");
+        const bool jpeg = g_str_equal(mime, "image/jpeg");
+        const bool h264 = g_str_equal(mime, "video/x-h264");
+        if (!raw && !jpeg && !h264) continue;
+        if (raw) {
+            hasRaw = true;
+            int width, height, n, d;
+            hasFixedRaw |= gst_structure_get_int(mode, "width", &width)
+                && gst_structure_get_int(mode, "height", &height)
+                && gst_structure_get_fraction(mode, "framerate", &n, &d);
+        } else {
+            GstElementFactory* decoder = gst_element_factory_find(jpeg ? "jpegdec" : "avdec_h264");
+            if (!decoder) continue;
+            gst_object_unref(decoder);
+            if (h264) {
+                GstElementFactory* parser = gst_element_factory_find("h264parse");
+                if (!parser) continue;
+                gst_object_unref(parser);
+            }
+        }
+        GstStructure* fixed = gst_structure_copy(mode);
+        gst_structure_fixate_field_nearest_int(fixed, "width", 640);
+        gst_structure_fixate_field_nearest_int(fixed, "height", 360);
+        gst_structure_fixate_field_nearest_fraction(fixed, "framerate", 15, 1);
+        int w = 0, h = 0, n = 0, d = 0;
+        const bool valid = gst_structure_get_int(fixed, "width", &w)
+            && gst_structure_get_int(fixed, "height", &h)
+            && gst_structure_get_fraction(fixed, "framerate", &n, &d)
+            && w > 0 && h > 0 && n > 0 && d > 0;
+        gst_structure_free(fixed);
+        if (!valid) continue;
+        const double fps = double(n) / d;
+        // Prioritize sufficient cadence, then aspect/size; avoid unnecessary
+        // decoding when otherwise comparable modes are available.
+        const double score = (fps < 15 ? (15 - fps) * 10 : (fps - 15) * 0.25)
+            + 20 * std::abs(double(w) / h / (640.0 / 360) - 1)
+            + 10 * (std::abs(w / 640.0 - 1) + std::abs(h / 360.0 - 1))
+            + (raw ? 0 : jpeg ? 0.1 : 0.2);
+        if (score >= bestScore) continue;
+        if (best) gst_caps_unref(best);
+        best = gst_caps_new_simple(mime, "width", G_TYPE_INT, w,
+            "height", G_TYPE_INT, h, "framerate", GST_TYPE_FRACTION, n, d, nullptr);
+        bestScore = score;
+    }
+    gst_caps_unref(native);
+    // Like the PsiMedia capture path, do not fixate discovery ranges for
+    // PipeWire: let the source select its own concrete raw capture mode.
+    if (pipewire && hasRaw && !hasFixedRaw) {
+        if (best) gst_caps_unref(best);
+        return gst_caps_new_empty_simple("video/x-raw");
+    }
+    return best ? best : gst_caps_new_empty_simple("video/x-raw");
+}
+
+GstElement* makeCameraBin(GstDevice* device)
+{
+    GstElement* source = gst_device_create_element(device, nullptr);
+    if (!source) return nullptr;
+    GstElementFactory* factory = gst_element_get_factory(source);
+    const char* name = factory ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)) : "";
+    GstCaps* caps = cameraCaptureCaps(device, name);
+    const char* mime = gst_structure_get_name(gst_caps_get_structure(caps, 0));
+    const bool jpeg = g_str_equal(mime, "image/jpeg");
+    const bool h264 = g_str_equal(mime, "video/x-h264");
+    gchar* mode = gst_caps_to_string(caps);
+    qDebug() << "MatterLeast Calls camera source:" << name << "capture caps:" << mode;
+    g_free(mode);
+    GstElement* bin = gst_bin_new(nullptr);
+    GstElement* filter = gst_element_factory_make("capsfilter", nullptr);
+    GstElement* parser = h264 ? gst_element_factory_make("h264parse", nullptr) : nullptr;
+    GstElement* decoder = jpeg ? gst_element_factory_make("jpegdec", nullptr)
+        : h264 ? gst_element_factory_make("avdec_h264", nullptr) : nullptr;
+    if (!bin || !filter || (h264 && !parser) || ((jpeg || h264) && !decoder)) {
+        for (auto* element : {bin, source, filter, parser, decoder})
+            if (element) gst_object_unref(element);
+        gst_caps_unref(caps);
+        return nullptr;
+    }
+    g_object_set(filter, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+    gst_bin_add_many(GST_BIN(bin), source, filter, nullptr);
+    if (parser) gst_bin_add(GST_BIN(bin), parser);
+    if (decoder) gst_bin_add(GST_BIN(bin), decoder);
+    if (!gst_element_link(source, filter)
+        || (parser && !gst_element_link(filter, parser))
+        || (decoder && !gst_element_link(parser ? parser : filter, decoder))) {
+        gst_object_unref(bin);
+        return nullptr;
+    }
+    GstPad* output = gst_element_get_static_pad(decoder ? decoder : filter, "src");
+    GstPad* ghost = output ? gst_ghost_pad_new("src", output) : nullptr;
+    if (output) gst_object_unref(output);
+    if (!ghost || !gst_element_add_pad(bin, ghost)) {
+        if (ghost) gst_object_unref(ghost);
+        gst_object_unref(bin);
+        return nullptr;
+    }
+    return bin;
+}
 
 QString gstError(GError* error)
 {
@@ -607,6 +726,7 @@ struct GstAudioEngine::Impl
             return;
         }
         g_object_set(cameraSource_, "is-live", TRUE, nullptr);
+        g_object_set(scale, "add-borders", TRUE, nullptr);
         g_object_set(cameraValve_, "drop", FALSE, nullptr);
         // Use a fixed nonzero SSRC for the lifetime of this peer connection.
         // Incoming RTCD tracks are matched to the media-stream ID in SDP.
@@ -615,7 +735,7 @@ struct GstAudioEngine::Impl
         g_object_set(payloader, "ssrc", videoSsrc_, nullptr);
         g_object_set(encoder, "deadline", gint64(1), "keyframe-max-dist", 15, nullptr);
         GstCaps* rawCaps = gst_caps_from_string(
-            "video/x-raw,width=(int)640,height=(int)360,framerate=(fraction)15/1");
+            "video/x-raw,width=(int)640,height=(int)360,framerate=(fraction)15/1,pixel-aspect-ratio=(fraction)1/1");
         GstCaps* rtpCaps = gst_caps_new_simple(
             "application/x-rtp",
             "media", G_TYPE_STRING, "video",
@@ -1036,15 +1156,17 @@ struct GstAudioEngine::Impl
             gst_object_unref(it.value());
         }
         deviceCache_.clear();
+        defaultVideoId_.clear();
+        int defaultVideoPriority = -1;
+        QString defaultVideoName;
         QList<CallsMediaDevice> devices;
-        // More than one GstDeviceProvider may enumerate the same physical
-        // device, with different properties and IDs. Group those aliases by
-        // device kind and normalized user-visible name. Pick a stable source
-        // with a platform media provider preferred over raw ALSA.
+        // Deduplicate audio aliases as before. Keep distinct camera sources:
+        // different providers can expose different working capture modes.
         QHash<QString, int> logicalDeviceIndex;
         QHash<QString, int> logicalDevicePriority;
         GstDeviceMonitor* monitor = gst_device_monitor_new();
         if (monitor) {
+            gst_device_monitor_set_show_all_devices(monitor, TRUE);
             gst_device_monitor_add_filter(monitor, "Audio/Source", nullptr);
             gst_device_monitor_add_filter(monitor, "Video/Source", nullptr);
             if (gst_device_monitor_start(monitor)) {
@@ -1069,7 +1191,7 @@ struct GstAudioEngine::Impl
                         + QString::fromLatin1(
                         QCryptographicHash::hash(identity, QCryptographicHash::Sha256)
                             .toHex().left(20));
-                    const QString displayName = label.isEmpty()
+                    QString displayName = label.isEmpty()
                         ? (isCamera ? QStringLiteral("Camera")
                                     : QStringLiteral("Microphone"))
                         : label;
@@ -1081,6 +1203,23 @@ struct GstAudioEngine::Impl
                          + QLatin1Char(' ')
                          + QString::fromUtf8(serialized ? serialized : ""))
                             .toCaseFolded();
+                    if (isCamera) {
+                        // The direct Linux camera provider is the preferred
+                        // default; PipeWire remains explicitly selectable.
+                        const bool v4l2 = provider.contains(QLatin1String("v4l2"));
+                        const bool pw = provider.contains(QLatin1String("pipewire"));
+                        const int priority = v4l2 ? 2 : pw ? 0 : 1;
+                        if (priority > defaultVideoPriority
+                            || (priority == defaultVideoPriority
+                                && (displayName < defaultVideoName
+                                    || (displayName == defaultVideoName && id < defaultVideoId_)))) {
+                            defaultVideoPriority = priority;
+                            defaultVideoName = displayName;
+                            defaultVideoId_ = id;
+                        }
+                        if (v4l2) displayName += QStringLiteral(" (V4L2)");
+                        else if (pw) displayName += QStringLiteral(" (PipeWire)");
+                    }
                     // An existing user choice wins over backend preference
                     // when the same logical device is enumerated twice.
                     const int score =
@@ -1089,10 +1228,10 @@ struct GstAudioEngine::Impl
                            : provider.contains(QLatin1String("pulse")) ? 60
                            : provider.contains(QLatin1String("wasapi")) ? 60
                            : provider.contains(QLatin1String("alsa")) ? 20 : 0);
-                    const auto existing = logicalDeviceIndex.constFind(logicalKey);
+                    const auto existing = logicalDeviceIndex.constFind(isCamera ? id : logicalKey);
                     if (existing != logicalDeviceIndex.cend()) {
                         const int index = existing.value();
-                        const int oldScore = logicalDevicePriority.value(logicalKey);
+                        const int oldScore = logicalDevicePriority.value(isCamera ? id : logicalKey);
                         const QString previousId = devices.at(index).id;
                         if (score < oldScore
                             || (score == oldScore && id >= previousId)) {
@@ -1104,10 +1243,10 @@ struct GstAudioEngine::Impl
                         }
                         gst_object_unref(deviceCache_.take(previousId));
                         devices[index] = {id, displayName, kind};
-                        logicalDevicePriority[logicalKey] = score;
+                        logicalDevicePriority[isCamera ? id : logicalKey] = score;
                     } else {
-                        logicalDeviceIndex.insert(logicalKey, devices.size());
-                        logicalDevicePriority.insert(logicalKey, score);
+                        logicalDeviceIndex.insert(isCamera ? id : logicalKey, devices.size());
+                        logicalDevicePriority.insert(isCamera ? id : logicalKey, score);
                         devices.append({id, displayName, kind});
                     }
                     deviceCache_.insert(id, GST_DEVICE(gst_object_ref(device)));
@@ -1196,22 +1335,22 @@ struct GstAudioEngine::Impl
             }
             return standby;
         }
-        if (!id.isEmpty()) {
-            const auto device = deviceCache_.constFind(id);
-            return device == deviceCache_.cend() ? nullptr
-                : gst_device_create_element(device.value(), nullptr);
-        }
-        const bool fake = qEnvironmentVariable("MATTERLEAST_CALLS_TEST_FAKE_VIDEO")
+        const bool fake = id.isEmpty() && qEnvironmentVariable("MATTERLEAST_CALLS_TEST_FAKE_VIDEO")
             == QLatin1String("1");
         if (fake && qEnvironmentVariable("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE") == QLatin1String("1")) {
             // Exercise a nested source's real asynchronous GST_MESSAGE_ERROR.
             return gst_parse_bin_from_description(
                 "videotestsrc is-live=true ! identity error-after=1", TRUE, nullptr);
         }
-        GstElement* source = gst_element_factory_make(
-            fake ? "videotestsrc" : "autovideosrc", nullptr);
-        if (source && fake) g_object_set(source, "is-live", TRUE, nullptr);
-        return source;
+        if (fake) {
+            return gst_parse_bin_from_description(
+                "videotestsrc is-live=true pattern=white ! "
+                "video/x-raw,width=640,height=480,pixel-aspect-ratio=1/1,framerate=30/1",
+                TRUE, nullptr);
+        }
+        if (id.isEmpty() || !deviceCache_.contains(id)) scanMediaDevices();
+        const auto device = deviceCache_.constFind(id.isEmpty() ? defaultVideoId_ : id);
+        return device == deviceCache_.cend() ? nullptr : makeCameraBin(device.value());
     }
 
     bool replaceCameraSource(const QString& id, bool live)
@@ -1341,6 +1480,7 @@ struct GstAudioEngine::Impl
     QHash<QString, GstDevice*> deviceCache_;
     QString selectedAudioId_;
     QString selectedVideoId_;
+    QString defaultVideoId_;
     std::atomic<bool> cameraEnabled_ {false};
     std::atomic<bool> cameraPublishing_ {false};
     QString videoStreamId_;
@@ -1400,7 +1540,7 @@ QString GstAudioEngine::checkVideoRuntime()
         return reason;
     }
     static const char* required[] = {
-        "videotestsrc", "autovideosrc", "videoconvert", "videorate",
+        "videotestsrc", "videoconvert", "videorate",
         "videoscale", "tee", "vp8enc", "vp8dec", "rtpvp8pay",
         "rtpvp8depay", "appsink", "capsfilter", "queue", "valve"
     };

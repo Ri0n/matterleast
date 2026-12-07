@@ -580,8 +580,23 @@ private slots:
         camera->click();
         QTRY_VERIFY_WITH_TIMEOUT(!camera->isChecked(), 5000);
         qunsetenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE");
-        qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO");
         QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        // A 4:3 white capture must be pillarboxed, not stretched into 16:9.
+        camera->click();
+        QTRY_VERIFY_WITH_TIMEOUT(camera->isChecked() && hasFrame(localVideo), 10000);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        const QImage preview = localVideo->pixmap(Qt::ReturnByValue).toImage();
+#else
+        const QImage preview = localVideo->pixmap().toImage();
+#endif
+        QVERIFY(preview.width() > 16 && preview.height() > 16);
+        const auto center = preview.pixelColor(preview.width() / 2, preview.height() / 2);
+        const auto edge = preview.pixelColor(preview.width() / 32, preview.height() / 2);
+        QVERIFY(center.red() > 200 && center.green() > 200 && center.blue() > 200);
+        QVERIFY(edge.red() < 32 && edge.green() < 32 && edge.blue() < 32);
+        camera->click();
+        QTRY_VERIFY(!camera->isChecked());
+        qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO");
         const auto afterCameraFailure = cacheKey(remoteVideo);
         QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != afterCameraFailure, 10000);
 

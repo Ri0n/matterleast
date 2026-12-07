@@ -196,3 +196,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - #496 long-GOP PLI regression passes in CI. #495 desktop capture failure is isolated from audio and existing incoming video; actual PipeWire camera format negotiation still requires physical retest. Same integration branch.
 
 - #497: desktop maintainer confirms Multimedia enabled yet hears periodic short beep only when foreground. Bind ringtone compilation directly to the Widgets target's Multimedia option and log the real QSoundEffect state/resource/playback. No device playback claim; physical test pending.
+
+- Desktop capture follow-up in #496: real V4L2 capture reaches Android; 4:3 input was stretched into the 16:9 encoded frame. Adopt PsiMedia-inspired concrete device/mode selection, optional compressed capture decode and square-pixel aspect-preserving output. See calls-architecture.md. Extend existing native regression for 4:3 preview; CI and physical retest pending.
