@@ -4,6 +4,7 @@
 #include <QAbstractListModel>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QSet>
 
 #include "calls/CallsSession.h"
 #include "notifications/NotificationTarget.h"
@@ -33,6 +34,7 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QString featuredSessionId READ featuredSessionId NOTIFY presentationChanged)
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
     void bindNotifications(AccountNotifications& notifications);
@@ -44,6 +46,7 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     int count() const { return rows_.size(); }
+    QString featuredSessionId() const { return featuredSessionId_; }
     bool active() const;
     bool pending() const { return pending_; }
     bool connected() const;
@@ -65,12 +68,14 @@ public:
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void toggleCamera();
     Q_INVOKABLE void switchCamera();
+    Q_INVOKABLE void setPresentationVisible(bool visible);
     Q_INVOKABLE void showAudioRoutes();
     Q_INVOKABLE int elapsedSeconds() const;
 
 signals:
     void changed();
     void countChanged();
+    void presentationChanged();
     void showRequested();
     void backgroundInvitation(const QString& title, const QString& caller,
                               const NotificationTarget& target, int remainingMs);
@@ -86,7 +91,9 @@ private:
     void beginJoin(const QString& account, const QString& channel,
                    const QString& post, const QString& action);
     void setVideoFrame(const QString& sessionId, const QImage& frame);
-    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking, VideoFrame };
+    void updatePresentation();
+    enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking, VideoFrame,
+                SessionId, LocalParticipant, ScreenSharing, TileIndex };
     PluginManager& manager_;
     QPointer<CallsSession> session_;
     QPointer<AccountNotifications> notifications_;
@@ -99,6 +106,10 @@ private:
     MatterLeast::PluginApi::CallsSnapshot snapshot_;
     QList<MatterLeast::PluginApi::CallsParticipant> rows_;
     QHash<QString, QImage> videoFrames_;
+    QSet<QString> cameraSessions_;
+    QSet<QString> screenSessions_;
+    QHash<QString, int> tileIndices_;
+    QString featuredSessionId_;
     QString title_;
     QString localError_;
     QString requestedAccount_;

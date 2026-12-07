@@ -198,6 +198,12 @@ def main():
                 # The original Opus checks above are unchanged.
                 alice.signal("video-on")
                 wait_for("Android decoded desktop VP8", lambda: charlie.marker("video-received").exists(), participants)
+                charlie.signal("presentation-pause")
+                wait_for("Android stopped copying presentation frames",
+                         lambda: charlie.marker("presentation-paused").exists(), participants)
+                charlie.signal("presentation-resume")
+                wait_for("Android resumed fresh presentation frames",
+                         lambda: charlie.marker("presentation-resumed").exists(), participants)
                 charlie.signal("video-prepare")
                 wait_for("Android captured camera without publishing",
                          lambda: charlie.marker("camera-ready").exists(), participants)

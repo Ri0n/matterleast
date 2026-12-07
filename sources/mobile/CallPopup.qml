@@ -28,6 +28,9 @@ Popup {
         return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
     }
     onOpened: updateElapsed()
+    onVisibleChanged: {
+        if (popup.calls) popup.calls.setPresentationVisible(visible)
+    }
     Timer {
         interval: 1000
         repeat: true
@@ -97,192 +100,243 @@ Popup {
                 color: MobileTheme.secondaryText
             }
         }
-        GridView {
+        Flickable {
             id: participants
             visible: !popup.calls || !popup.calls.incoming
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: popup.calls
-            cellWidth: width / Math.min(2, Math.max(1, count))
-            cellHeight: Math.min(220, Math.max(142, height / Math.max(1, Math.ceil(count / 2))))
-            delegate: Item {
-                required property string userId
-                required property string displayName
-                required property bool microphoneMuted
-                required property bool speaking
-                required property var videoFrame
-                width: participants.cellWidth
-                height: participants.cellHeight
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    radius: 14
-                    color: MobileTheme.surface
-                    border.width: speaking ? 2 : 0
-                    border.color: "#75d6a4"
-                    MobileCallVideo {
-                        id: video
+            readonly property int participantCount: popup.calls ? popup.calls.count : 0
+            readonly property bool hasFocusTile: !!popup.calls && popup.calls.featuredSessionId.length > 0
+            readonly property bool pair: participantCount === 2 && hasFocusTile
+            readonly property int columns: width >= 700 ? 3 : 2
+            readonly property real featuredHeight: pair ? height : Math.max(180, height * 0.62)
+            readonly property real cellWidth: width / Math.min(columns, Math.max(1, participantCount - (hasFocusTile ? 1 : 0)))
+            readonly property real cellHeight: participantCount === 1 ? height : Math.min(220, Math.max(132, cellWidth * 0.9))
+            contentWidth: width
+            contentHeight: pair ? height : Math.max(height, (hasFocusTile ? featuredHeight : 0)
+                + Math.ceil(Math.max(0, participantCount - (hasFocusTile ? 1 : 0)) / columns) * cellHeight)
+            interactive: contentHeight > height
+            Repeater {
+                model: popup.calls
+                delegate: Item {
+                    id: tile
+                    required property string sessionId
+                    required property bool localParticipant
+                    required property bool screenSharing
+                    required property int tileIndex
+                    required property string userId
+                    required property string displayName
+                    required property bool microphoneMuted
+                    required property bool speaking
+                    required property var videoFrame
+                    readonly property bool featured: participants.hasFocusTile && sessionId === popup.calls.featuredSessionId
+                    readonly property bool pictureInPicture: participants.pair && !featured
+                    readonly property int gridIndex: tileIndex - (participants.hasFocusTile ? 1 : 0)
+                    width: featured ? participants.width : pictureInPicture
+                        ? Math.min(144, participants.width * 0.32) : participants.cellWidth
+                    height: featured ? participants.featuredHeight : pictureInPicture
+                        ? Math.min(116, participants.height * 0.30) : participants.cellHeight
+                    x: featured ? 0 : pictureInPicture ? participants.width - width - 8
+                        : (gridIndex % participants.columns) * participants.cellWidth
+                    y: featured ? 0 : pictureInPicture ? 8
+                        : (participants.hasFocusTile ? participants.featuredHeight : 0)
+                            + Math.floor(gridIndex / participants.columns) * participants.cellHeight
+                    z: pictureInPicture ? 1 : 0
+                    visible: y + height > participants.contentY
+                        && y < participants.contentY + participants.height
+                    Rectangle {
                         anchors.fill: parent
                         anchors.margins: 4
-                        frame: videoFrame
-                        visible: ready
-                    }
-                    Label {
-                        visible: video.ready
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 16
-                        text: displayName
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        color: "white"
-                        background: Rectangle { color: "#99000000"; radius: 4 }
-                    }
-                    Column {
-                        visible: !video.ready
-                        anchors.centerIn: parent
-                        width: parent.width - 16
-                        spacing: 10
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 72
-                            height: 72
-                            radius: width / 2
-                            color: MobileTheme.avatarPlaceholder
-                            Label {
-                                anchors.centerIn: parent
-                                text: displayName.slice(0, 2).toUpperCase()
-                                font.pixelSize: 24
-                            }
-                            Image {
-                                anchors.fill: parent
-                                sourceSize: Qt.size(72, 72)
-                                fillMode: Image.PreserveAspectFit
-                                source: popup.calls && userId
-                                    ? popup.controller.accountAvatarSource(popup.calls.accountId, userId, 0) : ""
-                                visible: status === Image.Ready
-                            }
+                        radius: 14
+                        color: MobileTheme.surface
+                        border.width: speaking ? 2 : 0
+                        border.color: "#75d6a4"
+                        MobileCallVideo {
+                            id: video
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            frame: videoFrame
+                            visible: ready
+                        }
+                        ToolButton {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 3
+                            width: 36
+                            height: 36
+                            visible: localParticipant && !!popup.calls && popup.calls.cameraEnabled
+                            enabled: visible && !popup.calls.cameraBusy
+                            icon.source: "qrc:/sidebar-icons/refresh.svg"
+                            icon.width: 18
+                            icon.height: 18
+                            icon.color: "white"
+                            Accessible.name: qsTr("Switch camera")
+                            background: Rectangle { radius: width / 2; color: "#99000000" }
+                            onClicked: popup.calls.switchCamera()
+                            z: 3
                         }
                         Label {
-                            width: parent.width
-                            text: displayName
-                            font.bold: true
+                            visible: video.ready
+                            anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width - 16
+                            text: localParticipant ? qsTr("You") : displayName
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
+                            color: "white"
+                            background: Rectangle { color: "#99000000"; radius: 4 }
                         }
                         Label {
-                            width: parent.width
-                            text: speaking ? qsTr("Speaking") : microphoneMuted ? qsTr("Muted") : ""
-                            color: speaking ? "#75d6a4" : MobileTheme.secondaryText
+                            visible: screenSharing
+                            anchors.top: parent.top
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width - 12
                             horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: qsTr("Sharing screen (screen video not yet supported)")
+                            color: "white"
+                            background: Rectangle { color: "#aa000000"; radius: 4 }
+                            z: 2
+                        }
+                        Column {
+                            visible: !video.ready
+                            anchors.centerIn: parent
+                            width: parent.width - 16
+                            spacing: 10
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: pictureInPicture ? 32 : 72
+                                height: width
+                                radius: width / 2
+                                color: MobileTheme.avatarPlaceholder
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: displayName.slice(0, 2).toUpperCase()
+                                    font.pixelSize: pictureInPicture ? 14 : 24
+                                }
+                                Image {
+                                    anchors.fill: parent
+                                    sourceSize: Qt.size(72, 72)
+                                    fillMode: Image.PreserveAspectFit
+                                    source: popup.calls && userId
+                                        ? popup.controller.accountAvatarSource(popup.calls.accountId, userId, 0) : ""
+                                    visible: status === Image.Ready
+                                }
+                            }
+                            Label {
+                                width: parent.width
+                                text: localParticipant ? qsTr("You") : displayName
+                                font.bold: true
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                width: parent.width
+                                visible: !pictureInPicture
+                                text: speaking ? qsTr("Speaking") : microphoneMuted ? qsTr("Muted") : ""
+                                color: speaking ? "#75d6a4" : MobileTheme.secondaryText
+                                horizontalAlignment: Text.AlignHCenter
+                            }
                         }
                     }
                 }
             }
             ScrollBar.vertical: ScrollBar {}
         }
-        Button {
-            Layout.alignment: Qt.AlignHCenter
-            visible: !!popup.calls && popup.calls.cameraEnabled
-            enabled: visible && !popup.calls.cameraBusy
-            text: qsTr("Switch camera")
-            onClicked: popup.calls.switchCamera()
-        }
         RowLayout {
+            id: controls
+            Layout.fillWidth: true
+            Layout.maximumWidth: popup.calls && popup.calls.incoming ? 340 : 480
             Layout.alignment: Qt.AlignHCenter
-            spacing: 8
-            ColumnLayout {
+            spacing: 4
+            readonly property real buttonSize: Math.min(62, Math.max(44, (width - 16) / 4))
+            CallControl {
+                diameter: controls.buttonSize
                 visible: !!popup.calls && popup.calls.incoming
-                spacing: 6
-                ToolButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 62
-                    implicitHeight: 62
-                    enabled: !!popup.calls && !popup.calls.pending
-                    icon.source: "qrc:/sidebar-icons/call-start.svg"
-                    icon.width: 28
-                    icon.height: 28
-                    icon.color: "white"
-                    background: Rectangle { radius: width / 2; color: "#24995d" }
-                    onClicked: popup.calls.answerIncoming(true)
-                }
-                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Accept") }
+                objectName: "acceptCallControl"
+                caption: qsTr("Accept")
+                glyph: "qrc:/sidebar-icons/call-start.svg"
+                tint: "white"
+                fill: "#24995d"
+                enabled: !!popup.calls && !popup.calls.pending
+                onActivated: popup.calls.answerIncoming(true)
             }
-            ColumnLayout {
+            CallControl {
+                diameter: controls.buttonSize
                 visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
-                spacing: 6
-                ToolButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 62
-                    implicitHeight: 62
-                    enabled: !!popup.calls && popup.calls.connected
-                    icon.source: "qrc:/sidebar-icons/voice-microphone.svg"
-                    icon.width: 28
-                    icon.height: 28
-                    icon.color: MobileTheme.primaryText
-                    background: Rectangle {
-                        radius: width / 2
-                        color: popup.calls && popup.calls.muted ? MobileTheme.accent : MobileTheme.surface
-                    }
-                    onClicked: popup.calls.toggleMute()
-                }
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
-                }
+                objectName: "muteCallControl"
+                caption: popup.calls && popup.calls.muted ? qsTr("Unmute") : qsTr("Mute")
+                glyph: "qrc:/sidebar-icons/voice-microphone.svg"
+                fill: popup.calls && popup.calls.muted ? MobileTheme.accent : MobileTheme.surface
+                enabled: !!popup.calls && popup.calls.connected
+                onActivated: popup.calls.toggleMute()
             }
-            ColumnLayout {
-                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming && popup.calls.cameraAvailable
-                spacing: 6
-                ToolButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 52
-                    implicitHeight: 52
-                    enabled: !!popup.calls && popup.calls.connected && !popup.calls.cameraBusy
-                    text: qsTr("Video")
-                    background: Rectangle { radius: width / 2; color: popup.calls && popup.calls.cameraEnabled
-                        ? MobileTheme.accent : MobileTheme.surface }
-                    onClicked: popup.calls.toggleCamera()
-                }
-                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Camera") }
-            }
-            ColumnLayout {
+            CallControl {
+                diameter: controls.buttonSize
                 visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
-                spacing: 6
-                ToolButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 62
-                    implicitHeight: 62
-                    enabled: !!popup.calls && popup.calls.connected
-                    text: qsTr("Audio")
-                    background: Rectangle { radius: width / 2; color: MobileTheme.surface }
-                    onClicked: popup.calls.showAudioRoutes()
-                }
-                Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Output") }
+                objectName: "cameraCallControl"
+                caption: qsTr("Camera")
+                glyph: Qt.resolvedUrl("icons/call-video.svg")
+                fill: popup.calls && popup.calls.cameraEnabled ? MobileTheme.accent : MobileTheme.surface
+                enabled: !!popup.calls && popup.calls.connected && popup.calls.cameraAvailable && !popup.calls.cameraBusy
+                onActivated: popup.calls.toggleCamera()
             }
-            ColumnLayout {
-                spacing: 6
-                ToolButton {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: 62
-                    implicitHeight: 62
-                    icon.source: "qrc:/sidebar-icons/call-end.svg"
-                    icon.width: 28
-                    icon.height: 28
-                    icon.color: "white"
-                    background: Rectangle { radius: width / 2; color: "#cf464a" }
-                    onClicked: {
-                        if (popup.calls) popup.calls.leave()
-                        popup.close()
-                    }
-                }
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: popup.calls && popup.calls.incoming ? qsTr("Decline")
-                        : popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
+            CallControl {
+                diameter: controls.buttonSize
+                visible: !!popup.calls && popup.calls.active && !popup.calls.incoming
+                objectName: "audioRouteCallControl"
+                caption: qsTr("Output")
+                glyph: Qt.resolvedUrl("icons/call-audio.svg")
+                enabled: !!popup.calls && popup.calls.connected
+                onActivated: popup.calls.showAudioRoutes()
+            }
+            CallControl {
+                diameter: controls.buttonSize
+                objectName: "endCallControl"
+                caption: popup.calls && popup.calls.incoming ? qsTr("Decline")
+                    : popup.calls && popup.calls.active ? qsTr("Leave") : qsTr("Close")
+                glyph: "qrc:/sidebar-icons/call-end.svg"
+                tint: "white"
+                fill: "#cf464a"
+                onActivated: {
+                    if (popup.calls) popup.calls.leave()
+                    popup.close()
                 }
             }
+        }
+    }
+    component CallControl: ColumnLayout {
+        id: control
+        required property real diameter
+        property string caption
+        property url glyph
+        property color tint: MobileTheme.primaryText
+        property color fill: MobileTheme.surface
+        signal activated()
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        spacing: 6
+        ToolButton {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: control.diameter
+            Layout.preferredHeight: control.diameter
+            Layout.minimumWidth: control.diameter
+            Layout.minimumHeight: control.diameter
+            icon.source: control.glyph
+            icon.width: 28
+            icon.height: 28
+            icon.color: control.tint
+            Accessible.name: control.caption
+            background: Rectangle { radius: width / 2; color: control.fill }
+            onClicked: control.activated()
+        }
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: control.caption
         }
     }
 }

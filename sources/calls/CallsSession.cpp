@@ -573,6 +573,7 @@ void CallsSession::beginMedia()
                 if (generation == generation_) leaveCall();
             }, Qt::QueuedConnection);
         }});
+    engine_->setVideoPresentationEnabled(videoPresentationEnabled_);
     engine_->start();
     engine_->requestDevices();
     emit cameraAvailableChanged(false, videoUnavailableReason_);
@@ -600,6 +601,13 @@ void CallsSession::changed()
 {
     emit snapshotChanged(snapshot_);
     if (host_) host_->providerChanged();
+}
+
+void CallsSession::setVideoPresentationEnabled(bool enabled)
+{
+    if (videoPresentationEnabled_ == enabled) return;
+    videoPresentationEnabled_ = enabled;
+    if (engine_) engine_->setVideoPresentationEnabled(enabled);
 }
 
 void CallsSession::setAudioInputDevice(const QString& id)

@@ -27,6 +27,8 @@ class WebViewPeer(RTCDSignaling):
         self.camera_prepared = False
         self.camera_switch_requested = False
         self.camera_reopen_requested = False
+        self.presentation_paused_at = None
+        self.presentation_resuming = False
 
     def log(self, message):
         print("[rtcd-webview] " + message, flush=True)
@@ -142,8 +144,25 @@ class WebViewPeer(RTCDSignaling):
                             self.camera_state = value["enabled"]
                         elif kind == "cameraSwitched":
                             self.mark("camera-switched")
-                        elif kind == "videoFrame" and value["mid"] != "#local" and value["nonempty"]:
-                            self.mark("video-received")
+                        elif kind == "videoFrame" and value["nonempty"]:
+                            if self.presentation_paused_at is not None and not self.presentation_resuming:
+                                raise RuntimeError("Video frame copied while presentation paused")
+                            if value["mid"] != "#local":
+                                self.mark("video-received")
+                                if self.presentation_resuming:
+                                    self.mark("presentation-resumed")
+                    if self.requested("presentation-pause") and self.presentation_paused_at is None:
+                        # Pause and discard already queued preview frames atomically
+                        # on the WebView JS thread; keep signaling/camera events.
+                        self.evaluate("""rtcdPeer.setVideoFrames(false);
+                            rtcdEvents = rtcdEvents.filter(e => e.type !== 'videoFrame'); true""")
+                        self.presentation_paused_at = time.monotonic()
+                    if (self.presentation_paused_at is not None and
+                            time.monotonic() - self.presentation_paused_at >= 1.0):
+                        self.mark("presentation-paused")
+                    if self.requested("presentation-resume") and not self.presentation_resuming:
+                        self.presentation_resuming = True
+                        self.invoke("setVideoFrames", True)
                     if self.requested("video-prepare") and not self.camera_prepared:
                         if not self.video_stream:
                             raise RuntimeError("camera has no negotiated stream identity")
