@@ -14,6 +14,7 @@
 #include <QQmlProperty>
 #include <QFile>
 #include <QQuickWindow>
+#include "mobile/MobileVideoFrameSource.h"
 #include <QKeyEvent>
 #include <QInputMethod>
 #include <QElapsedTimer>
@@ -190,6 +191,43 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         }
         return predicate();
     };
+    // Exercise the production VideoOutput and its actual sink, independent
+    // of the host smoke runner's software/offscreen rendering backend.
+    {
+        QQmlComponent component(&engine);
+        component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("MobileCallVideo"));
+        std::unique_ptr<QObject> item(component.createWithInitialProperties({
+            {QStringLiteral("width"), 100}, {QStringLiteral("height"), 100}}));
+        auto* video = qobject_cast<QQuickItem*>(item.get());
+        auto* source = video ? video->findChild<Mattermost::MobileVideoFrameSource*>() : nullptr;
+        if (!source || !source->sink()) {
+            qWarning() << "Call VideoOutput smoke: missing sink" << component.errorString();
+            return 1;
+        }
+        video->setParentItem(mainWindow->contentItem());
+        int readinessChanges = 0;
+        QObject::connect(source, &Mattermost::MobileVideoFrameSource::readyChanged,
+                         source, [&] { ++readinessChanges; });
+        for (const QColor color : {QColor(Qt::red), QColor(Qt::green), QColor(Qt::blue)}) {
+            QImage image(80, 40, QImage::Format_RGB32);
+            image.fill(color);
+            if (!video->setProperty("frame", QVariant::fromValue(image))
+                || !waitFor([&] {
+                    const QVideoFrame frame = source->sink()->videoFrame();
+                    const auto rect = video->property("contentRect").toRectF();
+                    return frame.isValid() && frame.size() == image.size()
+                        && frame.toImage().pixelColor(40, 20) == color
+                        && rect == QRectF(0, 25, 100, 50);
+                }) || !video->property("ready").toBool() || readinessChanges != 1) {
+                qWarning("Call VideoOutput smoke: frame replacement or aspect fit failed");
+                return 1;
+            }
+        }
+        if (!video->setProperty("frame", QVariant::fromValue(QImage()))
+            || !waitFor([&] { return !source->sink()->videoFrame().isValid(); })
+            || video->property("ready").toBool() || readinessChanges != 2)
+            return 1;
+    }
     // Check real call button geometry rather than preferred layout sizes.
     {
         QQmlComponent component(&engine);

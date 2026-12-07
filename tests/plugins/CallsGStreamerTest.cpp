@@ -570,6 +570,40 @@ private slots:
         const auto firstFrame = cacheKey(remoteVideo);
         QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != firstFrame, 10000);
 
+        // A nested camera element posting a real bus error must not
+        // destroy the call or its existing remote video/audio.
+        auto* camera = window->findChild<QToolButton*>(QStringLiteral("callsCamera"));
+        QVERIFY(camera);
+        QTRY_VERIFY(camera->isEnabled());
+        qputenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO", "1");
+        qputenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE", "1");
+        camera->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!camera->isChecked(), 5000);
+        qunsetenv("MATTERLEAST_CALLS_TEST_CAMERA_FAILURE");
+        QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        // A 4:3 white MJPEG capture with invalid PAR must be pillarboxed,
+        // not stretched into 16:9. Exercise the real camera bin.
+        camera->click();
+        QTRY_VERIFY_WITH_TIMEOUT(camera->isChecked() && hasFrame(localVideo), 10000);
+        const auto aspectPreserved = [&] {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+            const QImage preview = localVideo->pixmap(Qt::ReturnByValue).toImage();
+#else
+            const QImage preview = localVideo->pixmap().toImage();
+#endif
+            if (preview.width() <= 16 || preview.height() <= 16) return false;
+            const auto center = preview.pixelColor(preview.width() / 2, preview.height() / 2);
+            const auto edge = preview.pixelColor(preview.width() / 32, preview.height() / 2);
+            return center.red() > 200 && center.green() > 200 && center.blue() > 200
+                && edge.red() < 32 && edge.green() < 32 && edge.blue() < 32;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(aspectPreserved(), 10000);
+        camera->click();
+        QTRY_VERIFY(!camera->isChecked());
+        qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO");
+        const auto afterCameraFailure = cacheKey(remoteVideo);
+        QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != afterCameraFailure, 10000);
+
         QVERIFY(signalPeer(QStringLiteral("video-off")));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-video-off"))), 10000);
         provider->onServerEvent(account, prefix + QStringLiteral("user_video_off"), remoteIdentity, channel);

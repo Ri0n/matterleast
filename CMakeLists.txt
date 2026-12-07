@@ -595,7 +595,8 @@ if(NOT ANDROID)
     target_link_libraries(matterleast-widgets PUBLIC matterleast-qite matterleast-voice)
     # The voice recorder is a private optional implementation; Qt Multimedia
     # is not required by non-multimedia distribution builds.
-    target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_VOICE_RECORDING)
+    target_compile_definitions(matterleast-widgets PRIVATE
+      MATTERLEAST_VOICE_RECORDING MATTERLEAST_RINGTONE_MULTIMEDIA)
   endif()
   if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
     target_link_libraries(matterleast-widgets PUBLIC Qt${QT_VERSION_MAJOR}::DBus)
