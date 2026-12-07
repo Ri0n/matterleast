@@ -186,3 +186,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Moved camera switching onto the local preview, suppressed painting offscreen tiles. No claim of bandwidth or decoding savings from this layout change.
 
 - #492 first local optimization: stop WebView JPEG copies when the call popup is minimized; retain camera/audio and RTP. Extend the existing mixed video scenario to assert pause/resume. Per-tile frame budgets and upstream SFU subscription support remain open. CI pending.
+
+- Device video retest after #491: incoming VP8 pad correctly mapped/linked, no decoded frame reported. Late receive recovery and stage diagnostics under review. Separate device findings: #493 call controls, #494 screen timeout/camera stop, #495 desktop PipeWire capture failure. CI and physical device verification pending.

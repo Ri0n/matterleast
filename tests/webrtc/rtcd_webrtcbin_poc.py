@@ -474,13 +474,16 @@ class RTCDWebRTCPoC(RTCDSignaling):
 
     def start_video(self):
         ssrc = 0x49200001
+        # The native receiver must recover even when the first keyframe
+        # preceded publication; do not hide a missing PLI with a 1s GOP.
+        keyframe_distance = 3000 if NATIVE_RECEIVER else 15
         self.video_bin = Gst.parse_bin_from_description(
             "videotestsrc is-live=true pattern=ball ! video/x-raw,width=320,height=240,framerate=15/1 ! "
-            "videoconvert ! vp8enc deadline=1 keyframe-max-dist=15 ! "
+            "videoconvert ! vp8enc deadline=1 keyframe-max-dist=%d ! "
             "rtpvp8pay name=pay pt=96 ssrc=%d ! "
             'capsfilter caps="application/x-rtp,media=(string)video,encoding-name=(string)VP8,'
             'clock-rate=(int)90000,payload=(int)96,ssrc=(uint)%d"'
-            % (ssrc, ssrc), True)
+            % (keyframe_distance, ssrc, ssrc), True)
         self.pipeline.add(self.video_bin)
         self.video_bin.get_by_name("pay").get_static_pad("src").add_probe(
             Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST, lambda _p, _i:

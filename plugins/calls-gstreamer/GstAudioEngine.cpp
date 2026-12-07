@@ -312,10 +312,14 @@ struct GstAudioEngine::Impl
         if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) return;
         GstCaps* caps = gst_pad_get_current_caps(pad);
         if (!caps) caps = gst_pad_query_caps(pad, nullptr);
-        gchar* capsText = caps ? gst_caps_to_string(caps) : nullptr;
+        const GstStructure* structure = caps && !gst_caps_is_empty(caps)
+            && !gst_caps_is_any(caps) ? gst_caps_get_structure(caps, 0) : nullptr;
+        const char* media = structure ? gst_structure_get_string(structure, "media") : nullptr;
+        const char* encoding = structure ? gst_structure_get_string(structure, "encoding-name") : nullptr;
+        // Full RTP caps can include ICE credentials; log only media identity.
         qDebug().noquote() << "MatterLeast Calls remote pad:" << GST_PAD_NAME(pad)
-            << (capsText ? capsText : "<no caps>") << "video enabled:" << self->enableVideo_;
-        g_free(capsText);
+            << (media ? media : "<unknown media>") << (encoding ? encoding : "<unknown codec>")
+            << "video enabled:" << self->enableVideo_;
         if (caps) gst_caps_unref(caps);
         self->attachRemoteAudio(pad);
         if (self->enableVideo_) self->attachRemoteVideo(pad);
@@ -690,6 +694,21 @@ struct GstAudioEngine::Impl
         gst_element_sync_state_with_parent(convert);
     }
 
+    static void traceFirstVideoBuffer(GstElement* element, const char* padName, const char* stage)
+    {
+        GstPad* pad = gst_element_get_static_pad(element, padName);
+        if (!pad) return;
+        gst_pad_add_probe(pad, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
+            [](GstPad* pad, GstPadProbeInfo*, gpointer userData) -> GstPadProbeReturn {
+                gchar* path = gst_object_get_path_string(GST_OBJECT(pad));
+                qDebug().noquote() << "MatterLeast Calls first remote video"
+                    << static_cast<const char*>(userData) << (path ? path : "");
+                g_free(path);
+                return GST_PAD_PROBE_REMOVE;
+            }, const_cast<char*>(stage), nullptr);
+        gst_object_unref(pad);
+    }
+
     void attachRemoteVideo(GstPad* pad)
     {
         if (!pipeline_ || !enableVideo_) return;
@@ -729,8 +748,16 @@ struct GstAudioEngine::Impl
             "video/x-raw,format=(string)RGB");
         g_object_set(rgbFilter, "caps", rgbCaps, nullptr);
         gst_caps_unref(rgbCaps);
-        g_object_set(sink, "emit-signals", TRUE, "sync", FALSE,
+        // An optional video sink must not keep the live audio pipeline
+        // waiting in PAUSED for preroll when the sender has not sent a keyframe.
+        g_object_set(sink, "emit-signals", TRUE, "sync", FALSE, "async", FALSE,
                      "max-buffers", guint(2), "drop", TRUE, nullptr);
+        // A new SFU subscription often starts mid-GOP. Request a keyframe on
+        // packet loss and wait for it instead of decoding broken deltas.
+        g_object_set(depay, "request-keyframe", TRUE, "wait-for-keyframe", TRUE, nullptr);
+        traceFirstVideoBuffer(queue, "sink", "RTP packet:");
+        traceFirstVideoBuffer(depay, "src", "depacketized VP8:");
+        traceFirstVideoBuffer(decoder, "src", "decoded raw frame:");
 
         QString mid;
         if (g_object_class_find_property(G_OBJECT_GET_CLASS(pad),
@@ -766,7 +793,14 @@ struct GstAudioEngine::Impl
             notifyError(QStringLiteral("Could not link incoming VP8 video"));
             return;
         }
-        for (auto* element : elements) gst_element_sync_state_with_parent(element);
+        // Prepare downstream first so the first keyframe cannot race a
+        // decoder/sink still in NULL while the queue starts streaming.
+        for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+            if (!gst_element_sync_state_with_parent(*it)) {
+                notifyError(QStringLiteral("Could not start incoming VP8 video pipeline"));
+                return;
+            }
+        }
     }
 
     static QString descriptionError(GstPromise* promise)
