@@ -215,7 +215,7 @@ private slots:
     }
 
 
-    void serviceRejectsPrivateCrossConversationBeforeTransport()
+    void serviceRejectsUnavailableDestinationsBeforeTransport()
     {
         Backend backend;
         QVERIFY(addChannel(backend, QStringLiteral("source"),
@@ -238,7 +238,12 @@ private slots:
         };
         creator.forwardPost(source, QStringLiteral("target"), {}, {}, true, completion);
         creator.forwardPost(source, {}, QStringLiteral("another-user"), {}, false, completion);
-        QCOMPARE(rejected, 2);
+        const auto publicSource = creator.forwardSource(sourcePost(backend, QStringLiteral("target")), {});
+        creator.forwardPost(publicSource, QStringLiteral("missing"), {}, {}, true, completion);
+        creator.forwardPost(publicSource, {}, QStringLiteral("missing-user"), {}, true, completion);
+        backend.getStorage().getChannelById(QStringLiteral("source"))->delete_at = 1;
+        creator.forwardPost(publicSource, QStringLiteral("source"), {}, {}, true, completion);
+        QCOMPARE(rejected, 5);
     }
 
     void forwardingUsesCanonicalUrlInRealPostPayload_data()

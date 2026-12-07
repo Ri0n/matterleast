@@ -1336,6 +1336,7 @@ void ChannelPostSource::requestBeforeFirst(RequestReason reason, quint64 generat
         }
         guard->beforeRequestInFlight = false;
         if (!result.success) {
+            emit guard->beforeFirstRequestFinished();
             return;
         }
 
@@ -1355,6 +1356,7 @@ void ChannelPostSource::requestBeforeFirst(RequestReason reason, quint64 generat
         // for this compatibility walk. Keeping the flag set in that state would
         // cause every top-edge gesture to repeat the same request forever.
         guard->moreBeforeFirst = !result.prevPostId.isEmpty() && !discovered.isEmpty();
+        emit guard->beforeFirstRequestFinished();
     };
 
     if (postIds.isEmpty()) {

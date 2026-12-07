@@ -17,6 +17,7 @@
 
 #include "MessageContentWidget.h"
 #include "PostWidget.h"
+#include "PostStructuredProjection.h"
 #include "backend/Account.h"
 #include "navigation/AppNavigationService.h"
 
@@ -25,33 +26,6 @@ namespace {
 
 constexpr auto structuredObjectName = "mattermostStructuredPostContent";
 constexpr auto structuredSignatureProperty = "mattermostStructuredContentSignature";
-
-QString escapeMarkdownLabel(QString text)
-{
-    text.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    text.replace(QLatin1Char('['), QStringLiteral("\\["));
-    text.replace(QLatin1Char(']'), QStringLiteral("\\]"));
-    return text;
-}
-
-QString markdownLink(const QString& label, const QString& url)
-{
-    if (label.isEmpty()) {
-        return url;
-    }
-    if (url.isEmpty()) {
-        return label;
-    }
-    return QStringLiteral("[%1](<%2>)").arg(escapeMarkdownLabel(label), url);
-}
-
-void appendParagraph(QStringList& paragraphs, const QString& value)
-{
-    const QString text = value.trimmed();
-    if (!text.isEmpty()) {
-        paragraphs.push_back(text);
-    }
-}
 
 qreal lightnessDistance(const QColor& first, const QColor& second)
 {
@@ -90,66 +64,6 @@ QColor visibleAccent(QColor accent, const QPalette& palette)
     }
 
     return textColor;
-}
-
-QString attachmentCardMarkdown(const QJsonObject& attachment)
-{
-    QStringList paragraphs;
-
-    const QString authorName = attachment.value(QStringLiteral("author_name")).toString();
-    const QString authorLink = attachment.value(QStringLiteral("author_link")).toString();
-    appendParagraph(paragraphs, markdownLink(authorName, authorLink));
-
-    const QString title = attachment.value(QStringLiteral("title")).toString();
-    const QString titleLink = attachment.value(QStringLiteral("title_link")).toString();
-    if (!title.isEmpty()) {
-        appendParagraph(paragraphs,
-                        QStringLiteral("**%1**").arg(markdownLink(title, titleLink)));
-    }
-
-    appendParagraph(paragraphs, attachment.value(QStringLiteral("text")).toString());
-
-    for (const QJsonValue& fieldValue : attachment.value(QStringLiteral("fields")).toArray()) {
-        const QJsonObject field = fieldValue.toObject();
-        const QString fieldTitle = field.value(QStringLiteral("title")).toString().trimmed();
-        const QString fieldText = field.value(QStringLiteral("value")).toString().trimmed();
-        if (fieldTitle.isEmpty()) {
-            appendParagraph(paragraphs, fieldText);
-        } else if (fieldText.isEmpty()) {
-            appendParagraph(paragraphs, QStringLiteral("**%1**").arg(fieldTitle));
-        } else {
-            appendParagraph(paragraphs,
-                            QStringLiteral("**%1**\n%2").arg(fieldTitle, fieldText));
-        }
-    }
-
-    QStringList actionNames;
-    for (const QJsonValue& actionValue : attachment.value(QStringLiteral("actions")).toArray()) {
-        const QString name = actionValue.toObject().value(QStringLiteral("name")).toString().trimmed();
-        if (!name.isEmpty()) {
-            actionNames.push_back(name);
-        }
-    }
-    if (!actionNames.isEmpty()) {
-        appendParagraph(paragraphs,
-                        QObject::tr("**Actions:** %1").arg(actionNames.join(QStringLiteral(" · "))));
-    }
-
-    const QString imageUrl = attachment.value(QStringLiteral("image_url")).toString();
-    const QString thumbUrl = attachment.value(QStringLiteral("thumb_url")).toString();
-    if (!imageUrl.isEmpty()) {
-        appendParagraph(paragraphs, markdownLink(QObject::tr("Image"), imageUrl));
-    } else if (!thumbUrl.isEmpty()) {
-        appendParagraph(paragraphs, markdownLink(QObject::tr("Image"), thumbUrl));
-    }
-
-    appendParagraph(paragraphs, attachment.value(QStringLiteral("footer")).toString());
-
-    if (paragraphs.isEmpty()) {
-        appendParagraph(paragraphs, attachment.value(QStringLiteral("fallback")).toString());
-    }
-
-    return paragraphs.join(QStringLiteral("\n\n"));
 }
 
 void wireLinks(MessageContentWidget& content, PostWidget& postWidget)
@@ -224,48 +138,8 @@ QWidget* createAttachmentWidget(PostWidget& postWidget, const QJsonObject& attac
     return container;
 }
 
-void collectBlockText(const QJsonValue& value, QStringList& output, QSet<QString>& seen)
-{
-    if (value.isArray()) {
-        for (const QJsonValue& child : value.toArray()) {
-            collectBlockText(child, output, seen);
-        }
-        return;
-    }
-    if (!value.isObject()) {
-        return;
-    }
-
-    const QJsonObject object = value.toObject();
-    static const QStringList textKeys {
-        QStringLiteral("text"),
-        QStringLiteral("title"),
-        QStringLiteral("label"),
-        QStringLiteral("value"),
-        QStringLiteral("name"),
-        QStringLiteral("description"),
-    };
-    for (const QString& key : textKeys) {
-        const QString text = object.value(key).toString().trimmed();
-        if (!text.isEmpty() && !seen.contains(text)) {
-            seen.insert(text);
-            output.push_back(text);
-        }
-    }
-
-    for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
-        if (it.value().isArray() || it.value().isObject()) {
-            collectBlockText(it.value(), output, seen);
-        }
-    }
-}
-
 QWidget* createBlocksFallback(PostWidget& postWidget, const QJsonValue& blocks)
 {
-    QStringList texts;
-    QSet<QString> seen;
-    collectBlockText(blocks, texts, seen);
-
     auto* frame = new QFrame(&postWidget);
     frame->setObjectName(QString::fromLatin1(structuredObjectName));
     frame->setFrameShape(QFrame::StyledPanel);
@@ -276,9 +150,7 @@ QWidget* createBlocksFallback(PostWidget& postWidget, const QJsonValue& blocks)
     layout->setSpacing(2);
 
     auto* content = new MessageContentWidget(frame);
-    content->setMessage(texts.isEmpty()
-        ? QObject::tr("[Unsupported structured Mattermost message]")
-        : texts.join(QStringLiteral("\n\n")));
+    content->setMessage(structuredBlocksMarkdown(blocks));
     wireLinks(*content, postWidget);
     layout->addWidget(content);
     return frame;
@@ -320,6 +192,12 @@ void refreshStructuredContent(PostWidget& postWidget)
     // Matterpoll also stores its definition in props.attachments. A real poll
     // has a poll_id; those attachments belong to PostPoll, not this renderer.
     if (!props.value(QStringLiteral("poll_id")).toString().isEmpty()) {
+        return;
+    }
+    // Calls already have a dedicated card and a textual wire fallback.
+    // Do not additionally render the plugin's duplicate status attachment.
+    if (postWidget.post.type == QLatin1String("custom_calls")
+        && !postWidget.post.message.isEmpty()) {
         return;
     }
     if (attachments.isEmpty() && !hasBlocks) {

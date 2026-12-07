@@ -1,0 +1,708 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#include "MobileTimelineModel.h"
+
+#include <QTimer>
+#include <algorithm>
+#include <QtMath>
+#include <QSet>
+#include "backend/PostRepository.h"
+#include "backend/PostProps.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/post/PostForwardPolicy.h"
+#include "chat-area/post/PostStructuredProjection.h"
+#include "chat-area/post/PostTimestampPresentation.h"
+
+#include "backend/PendingPostService.h"
+#include "backend/types/BackendPost.h"
+#include "backend/types/BackendPoll.h"
+#include "chat-area/OutboxPostSource.h"
+#include "chat-area/ThreadPostSource.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
+
+namespace Mattermost {
+
+MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent)
+{
+    _timestampRefresh.setSingleShot(true);
+    const auto refreshTime = [this] {
+        auto next = _rows;
+        updateTimestamps(next);
+        reconcile(next);
+    };
+    connect(&_timestampRefresh, &QTimer::timeout, this, refreshTime);
+    auto* option = MLOptions::instance()->optionObject<bool>(
+        THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
+    connect(option, &MLOptionObject::changed, this, refreshTime);
+}
+
+bool MobileTimelineModel::relativeThreadTimestamps() const
+{
+    return _source && qobject_cast<const ThreadPostSource*>(_source->authoritativeSource())
+        && MLOptions::instance()->value<bool>(
+            THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
+}
+
+MobileTimelineModel::~MobileTimelineModel()
+{
+    _leases.clear();
+    // Tear down callbacks while the geometry and model are still alive.
+    if (_source) {
+        disconnect(_source, nullptr, this, nullptr);
+        delete _source.data();
+    }
+}
+
+void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
+                                    const QString& loginUserId, const Storage* storage)
+{
+    if (_source == source && _repository == repository) {
+        if (_loginUserId != loginUserId || _storage != storage) {
+            _storage = storage;
+            _loginUserId = loginUserId;
+            scheduleRefresh();
+        }
+        return;
+    }
+    _timestampRefresh.stop();
+    _leases.clear();
+    if (_source) {
+        disconnect(_source, nullptr, this, nullptr);
+        delete _source.data();
+    }
+    beginResetModel();
+    _rows.clear();
+    _source = source;
+    _repository = repository;
+    _loginUserId = loginUserId;
+    _storage = storage;
+    _pendingRanges.clear();
+    _thumbDragging = false;
+    _serverUnreadCount = 0;
+    _firstUnreadId.clear();
+    _observedReadId.clear();
+    _observedReadAt = 0;
+    _observedTail = false;
+    _restoreAnchor.reset();
+    _lockedAnchor.reset();
+    _manualUnreadGate.clear();
+    _residentMeasurements.clear();
+    _tail = true;
+    _offset = 0;
+    resetGeometry();
+    endResetModel();
+    if (source) {
+        source->setParent(this);
+        source->authoritativeSource()->setRecoveryDemand(true);
+        connect(source, &AbstractPostSource::itemsInserted, this, [this](int first, int count) {
+            insertGeometry(first, count);
+        });
+        connect(source, &AbstractPostSource::itemsRemoved, this, [this](int first, int count) {
+            removeGeometry(first, count);
+        });
+        connect(source, &AbstractPostSource::itemCountChanged, this, [this](int count) {
+            if (count != _geometry.size())
+                remapGeometry();
+        });
+        connect(source, &AbstractPostSource::layoutChanged, this, [this] { remapGeometry(); });
+        connect(source, &AbstractPostSource::rangeAvailable, this, [this] {
+            if (_restoreAnchor)
+                tryRestoreViewport();
+            scheduleRefresh();
+        });
+        connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
+        connect(source, &AbstractPostSource::rangeRequestFinished, this, &MobileTimelineModel::finishDemand);
+        connect(source, &AbstractPostSource::beforeFirstRequestFinished, this, [this] {
+            emit extentChanged(); // canLoadEarlier may change without a prepend.
+            scheduleRefresh();
+        });
+        connect(source, &AbstractPostSource::seekTargetResolved, this, [this](int index, quint64 generation) {
+            resolveSeekTarget(index, generation);
+        });
+        if (auto* outbox = qobject_cast<OutboxPostSource*>(source)) {
+            connect(outbox, &OutboxPostSource::pendingPresentationChanged, this,
+                    [this] { scheduleRefresh(); });
+            connect(outbox, &OutboxPostSource::pendingPromoted, this,
+                    [this](int index, const QString& pending, const QString& confirmed) {
+                promoteRow(pending, confirmed, payloadAt(index));
+            });
+        }
+    }
+    jumpToEnd();
+}
+
+int MobileTimelineModel::logicalCount() const
+{
+    return _source ? _source->itemCount() : 0;
+}
+
+int MobileTimelineModel::logicalIndex(const QString& key) const
+{
+    return _source ? _source->indexOfPost(key) : -1;
+}
+
+bool MobileTimelineModel::restoreSpecialAnchor()
+{
+    const auto& anchor = _restoreAnchor ? _restoreAnchor : _lockedAnchor;
+    if (!anchor || !_source)
+        return false;
+    const int index = _source->indexOfPost(anchor->postId);
+    if (index < 0 || index >= _geometry.size()) {
+        // A pending cold target may still arrive; a lost lock cannot.
+        if (!_restoreAnchor)
+            _lockedAnchor.reset();
+        return false;
+    }
+    _tail = false;
+    const auto point = anchor->bottom ? LongListCore::SemanticAnchorPoint::ItemBottom
+                                      : LongListCore::SemanticAnchorPoint::ItemCenter;
+    _offset = qBound<qint64>(0, _geometry.lockedOffset(index, _height, 0, true,
+                                                      point, anchor->fraction),
+                            _geometry.maximumOffset(_height));
+    if (_restoreAnchor && _height > 0 && _geometry.isMeasured(index)
+        && _residentMeasurements.value(anchor->postId) == _geometry.value(index)
+        && _source->isPostPositionAuthoritative(anchor->postId)) {
+        _lockedAnchor = _restoreAnchor;
+        _restoreAnchor.reset();
+    }
+    publishGeometry(_geometry.captureAnchor(_offset, false));
+    return true;
+}
+
+std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
+{
+    if (!_source || _tail || _restoreAnchor || !_height || thumbDragging() || !seekTargetMeasured())
+        return std::nullopt;
+    const auto visible = _geometry.visibleRange(_offset, _height);
+    if (!visible.isValid())
+        return std::nullopt;
+    // Match the desktop's semantic coordinate system: the row's center
+    // relative to the viewport center, normalized by viewport height.
+    const int center = _geometry.indexAtPixel(_offset + _height / 2);
+    const auto choose = [this, &visible](int index)
+        -> std::optional<NavigationTabsModel::ViewportAnchor> {
+        if (!visible.contains(index) || !_source->isAuthoritativeRow(index)
+            || !_geometry.isMeasured(index))
+            return std::nullopt;
+        const auto id = _source->postIdAt(index);
+        if (id.isEmpty() || !_source->isPostPositionAuthoritative(id)
+            || _residentMeasurements.value(id) != _geometry.value(index))
+            return std::nullopt;
+        qreal fraction = 0;
+        if (!_geometry.captureSemanticAnchorFraction(index, LongListCore::SemanticAnchorPoint::ItemCenter,
+                                                      _offset, _height, fraction))
+            return std::nullopt;
+        return NavigationTabsModel::ViewportAnchor{id, false, fraction};
+    };
+    for (int distance = 0; distance < visible.count(); ++distance) {
+        if (auto result = choose(center - distance))
+            return result;
+        if (distance)
+            if (auto result = choose(center + distance))
+                return result;
+    }
+    return std::nullopt;
+}
+
+void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
+{
+    if (anchor.isValid()) {
+        cancelSeek();
+        _lockedAnchor.reset();
+        _restoreAnchor = anchor;
+    }
+}
+
+bool MobileTimelineModel::tryRestoreViewport()
+{
+    return _restoreAnchor && restoreSpecialAnchor();
+}
+
+void MobileTimelineModel::cancelViewportRestore()
+{
+    cancelSeek();
+    _lockedAnchor.reset();
+    if (_restoreAnchor) {
+        _restoreAnchor.reset();
+        emit edgeChanged();
+    }
+}
+
+MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool requireNextPost) const
+{
+    if (!_source || _manualUnreadGate.active() || _restoreAnchor || thumbDragging()
+        || !seekTargetMeasured() || _observedReadId.isEmpty())
+        return {};
+    const int index = _source->indexOfPost(_observedReadId);
+    if (index < 0 || index + 1 >= _source->authoritativeItemCount()
+        || !_source->isPostPositionAuthoritative(_observedReadId)
+        || !_source->isAuthoritativeRow(index))
+        return {};
+    if (!requireNextPost)
+        return {_observedReadAt, {}};
+    if (!_source->isAuthoritativeRow(index + 1) || !_source->isAvailable(index + 1))
+        return {};
+    const auto* next = _source->postAt(index + 1);
+    if (!next || !_source->isPostPositionAuthoritative(next->id))
+        return {};
+    return {_observedReadAt, next->id};
+}
+
+quint64 MobileTimelineModel::observedAuthoritativeTailAt() const
+{
+    if (!_source || _observedReadId.isEmpty() || _manualUnreadGate.active() || _restoreAnchor)
+        return 0;
+    const int tail = _source->authoritativeItemCount() - 1;
+    return tail >= 0 && _source->isAuthoritativeRow(tail)
+        && _source->postIdAt(tail) == _observedReadId
+        && _source->isPostPositionAuthoritative(_observedReadId) ? _observedReadAt : 0;
+}
+
+void MobileTimelineModel::jumpToEnd()
+{
+    cancelViewportRestore();
+    _tail = true;
+    publishGeometry({LongListCore::ViewAnchor::Bottom, -1, 0});
+}
+
+quint64 MobileTimelineModel::unreadCount() const
+{
+    return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId) : 0;
+}
+
+void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId)
+{
+    if (_serverUnreadCount == count && _firstUnreadId == firstUnreadId)
+        return;
+    _serverUnreadCount = count;
+    _firstUnreadId = firstUnreadId;
+    emit edgeChanged();
+}
+
+void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate)
+{
+    _observedReadId.clear();
+    _observedReadAt = 0;
+    _observedTail = false;
+    if (!preserveManualGate) {
+        const int index = _source ? _source->indexOfPost(manualUnreadPostId) : -1;
+        _manualUnreadGate.markUnread(manualUnreadPostId,
+                                    index >= 0 && lowerEdgeVisible(manualUnreadPostId, index));
+    }
+    emit edgeChanged();
+}
+
+void MobileTimelineModel::jumpToUnreadOrEnd()
+{
+    cancelViewportRestore();
+    if (_source) {
+        const int target = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
+        if (target >= 0 && target < _geometry.size()) {
+            const qint64 top = _geometry.prefixHeight(target);
+            const qint64 bottom = _geometry.prefixHeight(target + 1);
+            // A measured fitting row is aligned at the bottom; an unmeasured
+            // or oversized one starts at its top, as in the widget frontend.
+            if (top < _offset || bottom > _offset + _height) {
+                _tail = false;
+                const qint64 desired = _geometry.isMeasured(target) && bottom - top <= _height
+                    ? bottom - _height : top;
+                _offset = qBound<qint64>(0, desired, _geometry.maximumOffset(_height));
+                publishGeometry(_geometry.captureAnchor(_offset, false));
+                return;
+            }
+        }
+    }
+    jumpToEnd();
+}
+
+bool MobileTimelineModel::lowerEdgeVisible(const QString& key, int index) const
+{
+    if (!_source || index < 0 || index >= _geometry.size()
+        || !_source->isAvailable(index) || !_geometry.isMeasured(index)
+        || _residentMeasurements.value(key, 0) != _geometry.value(index))
+        return false;
+    const auto top = _geometry.prefixHeight(index);
+    // A geometry transaction can publish the new offset before the delegate
+    // positions are reconciled. Do not read from that intermediate state.
+    const auto row = std::find_if(_rows.cbegin(), _rows.cend(),
+        [&key](const Row& item) { return item.key == key; });
+    return row != _rows.cend() && row->top == top
+        && (LongListCore::visibility(top - _offset, _geometry.value(index), _height)
+            & LongListCore::Bottom);
+}
+
+void MobileTimelineModel::observeVisibleEdges(bool active)
+{
+    if (!active || !_source || _height <= 0 || _restoreAnchor || thumbDragging() || !seekTargetMeasured())
+        return;
+    QVector<int> indices;
+    indices.reserve(_rows.size());
+    for (const auto& row : _rows) {
+        const int index = _source->indexOfPost(row.key);
+        if (index >= 0)
+            indices.append(index);
+    }
+    int index = -1;
+    const BackendPost* newest = _source->newestAuthoritativePost(indices,
+        [this](int row) {
+            const auto id = _source->postIdAt(row);
+            return _source->isPostPositionAuthoritative(id) && lowerEdgeVisible(id, row);
+        }, index);
+    if (_manualUnreadGate.active()) {
+        const auto id = _manualUnreadGate.postId();
+        const int markerIndex = _source->indexOfPost(id);
+        const auto* marker = markerIndex >= 0 ? _source->postAt(markerIndex) : nullptr;
+        const auto position = [](const BackendPost* post) -> ManualUnreadVisibilityGate::Position {
+            return post ? ManualUnreadVisibilityGate::Position{post->id, post->create_at}
+                        : ManualUnreadVisibilityGate::Position{};
+        };
+        const auto observation = _manualUnreadGate.observe(
+            lowerEdgeVisible(id, markerIndex), position(marker), position(newest));
+        if (observation.blocked)
+            return;
+        const int highIndex = _source->indexOfPost(observation.highWaterPostId);
+        const auto* high = highIndex >= 0 && _source->isAuthoritativeRow(highIndex)
+            ? _source->postAt(highIndex) : nullptr;
+        if (high && _source->isPostPositionAuthoritative(high->id)
+            && (!newest || AbstractPostSource::isPostChronologicallyAfter(*high, *newest))) {
+            newest = high;
+            index = highIndex;
+        }
+    }
+    if (!newest)
+        return;
+    const bool tail = index == _source->authoritativeItemCount() - 1;
+    const bool advances = newest->create_at > _observedReadAt
+        || (newest->create_at == _observedReadAt && newest->id > _observedReadId);
+    if (!advances && !(tail && !_observedTail && newest->id == _observedReadId))
+        return;
+    _observedReadAt = newest->create_at;
+    _observedReadId = newest->id;
+    _observedTail = tail;
+    const auto id = _observedReadId;
+    emit edgeChanged();
+    emit visiblePostObserved(id, tail);
+}
+
+void MobileTimelineModel::loadEarlier()
+{
+    if (canLoadEarlier() && !thumbDragging()) {
+        // The authoritative source owns the in-flight before-first guard.
+        // An adapter flag tied to rangeRequestFinished can stick forever.
+        _tail = false;
+        emit edgeChanged();
+        _source->requestBeforeFirst(AbstractPostSource::RequestReason::Scroll, 0);
+    }
+}
+
+void MobileTimelineModel::retryDemand()
+{
+    _geometry.invalidateViewportSync();
+    scheduleRefresh();
+}
+
+void MobileTimelineModel::contentChanged()
+{
+    scheduleRefresh();
+}
+
+QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId,
+                                             const Storage* storage)
+{
+    const auto* post = &body;
+    QString text = post->isDeleted ? tr("Message deleted") : post->message;
+    QVariantList media;
+    QVariantList attachments;
+    if (!post->isDeleted) {
+        for (const auto& file : post->files) {
+            const bool video = file.mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive);
+            const bool image = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+            const bool audio = file.mimeType.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive);
+            QVariantMap item{{QStringLiteral("id"), file.id}, {QStringLiteral("name"), file.name},
+                             {QStringLiteral("size"), qulonglong(file.size)},
+                             {QStringLiteral("audio"), audio}};
+            if (!file.id.isEmpty() && (image || video)) {
+                item.insert(QStringLiteral("width"), file.imageSize.width());
+                item.insert(QStringLiteral("height"), file.imageSize.height());
+                item.insert(QStringLiteral("video"), video);
+                item.insert(QStringLiteral("allowOriginal"),
+                    image && file.mimeType.compare(QLatin1String("image/svg+xml"), Qt::CaseInsensitive) != 0
+                    && file.extension.compare(QLatin1String("svg"), Qt::CaseInsensitive) != 0
+                    && file.extension.compare(QLatin1String("svgz"), Qt::CaseInsensitive) != 0);
+                media.append(item);
+            } else {
+                attachments.append(item);
+            }
+        }
+    }
+    QVariantMap quote;
+    QVariantList previews;
+    QString forwarded;
+    if (!post->isDeleted && !post->hidden) {
+        const auto replyId = post->props.toObject().value(QString::fromLatin1(PostProps::ReplyToPostId)).toString();
+        if (!replyId.isEmpty() && replyId != post->id) {
+            const auto fallback = QuotedReplyFormat::parseFallback(text, replyId);
+            QString author = fallback.valid ? fallback.author : QString();
+            QString excerpt = fallback.valid ? fallback.text : QString();
+            if (fallback.valid)
+                text = fallback.body;
+            // Read a resident body only. No unbounded network requests for
+            // off-screen or missing quote targets.
+            if (const auto* channel = storage ? storage->getChannelById(post->channel_id) : nullptr) {
+                if (const auto* target = channel->postIdToPost.value(replyId, nullptr)) {
+                    if (target->isDeleted || target->hidden) {
+                        author.clear();
+                        excerpt = tr("Message unavailable");
+                    } else {
+                        author = target->getDisplayAuthorName();
+                        excerpt = QuotedReplyFormat::compactText(
+                            QuotedReplyFormat::stripFallback(target->message), !target->files.empty());
+                    }
+                }
+            }
+            quote = {{QStringLiteral("id"), replyId},
+                {QStringLiteral("title"), author.isEmpty() ? tr("Quoted reply") : author},
+                {QStringLiteral("text"), excerpt.isEmpty() ? tr("Message reference") : excerpt}};
+        }
+        const auto copy = forwardedCopyInfo(post->props);
+        if (copy.isForwarded) {
+            const auto* author = storage ? storage->getUserById(copy.originalAuthorId) : nullptr;
+            const auto name = author ? author->getDisplayName() : QString();
+            forwarded = name.isEmpty() ? tr("Forwarded message") : tr("Forwarded from %1").arg(name);
+        }
+        for (const auto& preview : authorizedPermalinkPreviews(post->embeds)) {
+            const auto* author = storage ? storage->getUserById(preview.post.value(QStringLiteral("user_id")).toString()) : nullptr;
+            QString title = author ? author->getDisplayName() : QString();
+            if (title.isEmpty())
+                title = preview.post.value(QStringLiteral("props")).toObject()
+                    .value(QStringLiteral("override_username")).toString();
+            if (title.isEmpty())
+                title = tr("Message");
+            if (!preview.channelName.isEmpty())
+                title += QStringLiteral(" · ") + preview.channelName;
+            const bool files = !preview.post.value(QStringLiteral("file_ids")).toArray().isEmpty()
+                || !preview.post.value(QStringLiteral("metadata")).toObject().value(QStringLiteral("files")).toArray().isEmpty();
+            const auto excerpt = QuotedReplyFormat::compactText(
+                preview.post.value(QStringLiteral("message")).toString(), files);
+            previews.append(QVariantMap{{QStringLiteral("id"), preview.postId},
+                {QStringLiteral("title"), title}, {QStringLiteral("text"), excerpt}});
+        }
+        text = textWithPermalinkPreview(text, post->embeds);
+    }
+    QVariantList reactions;
+    if (!post->isDeleted && !post->hidden) {
+        for (const auto& reaction : post->reactions) {
+            if (reaction.second.isEmpty())
+                continue;
+            reactions.append(QVariantMap{{QStringLiteral("name"), reaction.first},
+                {QStringLiteral("count"), int(reaction.second.size())},
+                {QStringLiteral("mine"), !loginUserId.isEmpty() && reaction.second.contains(loginUserId)}});
+        }
+    }
+    return {{QStringLiteral("message"), text},
+            {QStringLiteral("media"), media},
+            {QStringLiteral("attachments"), attachments},
+            {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
+            {QStringLiteral("forwarded"), forwarded},
+            {QStringLiteral("reactions"), reactions},
+            {QStringLiteral("reactionAvailable"), !post->isDeleted && !post->hidden},
+            {QStringLiteral("structured"), post->isDeleted || post->hidden || post->poll
+                || (post->type == QLatin1String("custom_calls") && !post->message.isEmpty())
+                ? QVariantList{} : structuredPostCards(post->props.toObject())},
+            {QStringLiteral("call"), !post->isDeleted && !post->hidden && post->type == QLatin1String("custom_calls")
+                ? QVariantMap{{QStringLiteral("ended"), post->props.toObject().value(QStringLiteral("end_at")).toVariant().toLongLong() > 0}}
+                : QVariantMap{}},
+            {QStringLiteral("poll"), !post->isDeleted && !post->hidden && post->poll
+                ? pollCard(*post->poll) : QVariantMap{}},
+            {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
+            {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
+            {QStringLiteral("author"), post->getDisplayAuthorName()},
+            {QStringLiteral("authorId"), post->user_id},
+            {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
+            {QStringLiteral("outgoing"), post->isOwnPost()},
+            {QStringLiteral("timestamp"), PostTimestampPresentation::absoluteTime(static_cast<qint64>(post->create_at))},
+            {QStringLiteral("fullTimestamp"), PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post->create_at))},
+
+            {QStringLiteral("edited"), post->edit_at != 0}};
+}
+
+QVariantMap MobileTimelineModel::payloadAt(int index) const
+{
+    const auto* post = _source ? _source->postAt(index) : nullptr;
+    if (!post)
+        return {};
+    auto result = postPayload(*post, _loginUserId, _storage);
+    if (relativeThreadTimestamps())
+        result.insert(QStringLiteral("timestamp"),
+            PostTimestampPresentation::threadRelativeTime(static_cast<qint64>(post->create_at)));
+    QString delivery;
+    bool failed = false;
+    if (const auto* outbox = qobject_cast<const OutboxPostSource*>(_source.data())) {
+        if (const auto* pending = outbox->pendingPostAt(index)) {
+            delivery = PendingPostService::stateText(pending->state, pending->attemptCount,
+                pending->interveningPostCount, pending->failureText);
+            failed = pending->state == PendingPostState::Failed
+                || pending->state == PendingPostState::Blocked;
+        }
+    }
+    result.insert(QStringLiteral("delivery"), delivery);
+    result.insert(QStringLiteral("failed"), failed);
+    result.insert(QStringLiteral("threadAvailable"),
+                  _source->isAuthoritativeRow(index) && result.value(QStringLiteral("threadAvailable")).toBool());
+    result.insert(QStringLiteral("reactionAvailable"),
+                  _source->isAuthoritativeRow(index) && result.value(QStringLiteral("reactionAvailable")).toBool());
+    return result;
+}
+
+void MobileTimelineModel::demandCoordinatesChanged()
+{
+    ++_demandEpoch;
+    _geometry.clearPendingRequests();
+    _geometry.invalidateViewportSync();
+    _geometry.takeAvailabilityProgress();
+}
+
+void MobileTimelineModel::seekStarted()
+{
+    _restoreAnchor.reset();
+    _lockedAnchor.reset();
+    emit edgeChanged();
+}
+
+bool MobileTimelineModel::hasCurrentDemand() const
+{
+    return std::any_of(_pendingRanges.cbegin(), _pendingRanges.cend(),
+        [this](const PendingRange& entry) { return entry.epoch == _demandEpoch; });
+}
+
+void MobileTimelineModel::finishDemand(int first, int last)
+{
+    const auto it = std::find_if(_pendingRanges.begin(), _pendingRanges.end(),
+        [first, last](const PendingRange& entry) {
+            return entry.range.first == first && entry.range.last == last;
+        });
+    if (it != _pendingRanges.end()) {
+        const bool current = it->epoch == _demandEpoch;
+        _pendingRanges.erase(it);
+        if (current) {
+            _geometry.clearPendingRequest(first, last);
+            if (_geometry.shouldSyncAfterCompletion(desiredRange()))
+                _geometry.invalidateViewportSync();
+        }
+    }
+    // A superseded response may free a transport slot but cannot clear
+    // another generation's pending range or restore its navigation target.
+    scheduleRefresh();
+}
+
+void MobileTimelineModel::updateTimestamps(QVector<Row>& rows)
+{
+    _timestampRefresh.stop();
+    if (!_source || !qobject_cast<const ThreadPostSource*>(_source->authoritativeSource()))
+        return;
+
+    const bool relative = relativeThreadTimestamps();
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    int refreshInterval = 0;
+    for (auto& row : rows) {
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
+        if (!body)
+            continue;
+        const auto created = static_cast<qint64>(body->create_at);
+        const auto timestamp = relative
+            ? PostTimestampPresentation::threadRelativeTime(created, now)
+            : PostTimestampPresentation::absoluteTime(created);
+        if (row.payload.value(QStringLiteral("timestamp")).toString() != timestamp)
+            row.payload.insert(QStringLiteral("timestamp"), timestamp);
+        if (relative) {
+            const int interval = PostTimestampPresentation::threadRefreshIntervalMs(created, now);
+            refreshInterval = refreshInterval ? qMin(refreshInterval, interval) : interval;
+        }
+    }
+    if (refreshInterval)
+        _timestampRefresh.start(refreshInterval);
+}
+
+void MobileTimelineModel::refresh()
+{
+    _timestampRefresh.stop();
+    if (!_source || !_height || !_width) {
+        _leases.clear();
+        reconcile({});
+        return;
+    }
+    if (_geometry.size() != _source->itemCount()) {
+        remapGeometry();
+        return;
+    }
+    const auto desired = desiredRange();
+    QVector<Row> next;
+    bool availabilityChanged = false;
+    if (desired.isValid()) {
+        for (int i : materializationIndices(desired)) {
+            const bool ready = _source->isAvailable(i);
+            if (ready != _geometry.isAvailable(i)) {
+                _geometry.setAvailable(i, ready);
+                availabilityChanged = true;
+            }
+            if (!ready)
+                continue;
+            const QString id = _source->postIdAt(i);
+            auto payload = payloadAt(i);
+            if (!id.isEmpty() && !payload.isEmpty())
+                next.append({id, _geometry.prefixHeight(i), std::move(payload)});
+        }
+    }
+    // Keep only bodies represented by resident delegates leased. This lets
+    // the shared cache evict cold history and revalidate visible bodies.
+    QSet<QString> resident;
+    for (const auto& row : next) {
+        resident.insert(row.key);
+        if (!_repository)
+            continue;
+        const auto* body = _source->postAt(_source->indexOfPost(row.key));
+        if (!body)
+            continue;
+        auto lease = _leases.find(row.key);
+        if (lease == _leases.end() || lease->second.get() != body)
+            _leases.insert_or_assign(row.key, _repository->leasePost(*body));
+    }
+    for (auto it = _leases.begin(); it != _leases.end();) {
+        if (!resident.contains(it->first))
+            it = _leases.erase(it);
+        else
+            ++it;
+    }
+    updateTimestamps(next);
+    reconcile(next);
+    if (availabilityChanged)
+        _geometry.invalidateViewportSync();
+    if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges
+        && desired.isValid() && _geometry.needsViewportSync(desired)) {
+        const auto missing = _geometry.takeMissingRange(desired);
+        if (missing.isValid()) {
+            // The source completion contract has exact coordinates, not a
+            // request ID. Never dispatch identical coordinates concurrently.
+            const bool duplicate = std::any_of(_pendingRanges.cbegin(), _pendingRanges.cend(),
+                [&missing](const PendingRange& entry) { return entry.range == missing; });
+            if (duplicate) {
+                _geometry.clearPendingRequest(missing.first, missing.last);
+                return;
+            }
+            _geometry.noteViewportSync(desired);
+            _pendingRanges.append({missing, _demandEpoch});
+            const auto reason = _geometry.hasSeek() ? AbstractPostSource::RequestReason::Seek
+                : _restoreAnchor ? AbstractPostSource::RequestReason::EnsureVisible
+                                 : AbstractPostSource::RequestReason::Scroll;
+            _source->requestRange(missing.first, missing.last, reason,
+                _geometry.hasSeek() ? _geometry.seekGeneration() : 0);
+        } else {
+            _geometry.noteViewportSync(desired);
+        }
+    }
+}
+
+} // namespace Mattermost

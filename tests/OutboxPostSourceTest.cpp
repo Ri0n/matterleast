@@ -14,7 +14,13 @@
 
 #include "backend/Backend.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostPriority.h"
+#include "backend/PostCreateService.h"
+#include "backend/types/BackendFile.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "backend/DraftService.h"
+#include "application/ComposerDraftSession.h"
 #include "backend/PostProps.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -154,6 +160,190 @@ private slots:
             QStringLiteral("Uploading attachment…"));
     }
 
+    void sharedComposerDraftIdentityAndTransientQuote()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{{"id", "composer-draft-scope-test-user"},
+            {"username", "draft-test"}}, true);
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        ComposerDraftSession session;
+        session.bind(drafts, QStringLiteral("composer-scope-channel"), {});
+        auto entry = session.snapshot();
+        QVERIFY(session.matches(entry));
+        entry.replyToPostId = QStringLiteral("quote");
+        QVERIFY(session.update(entry));
+        QCOMPARE(session.snapshot().replyToPostId, entry.replyToPostId);
+        DraftEntry stored;
+        QVERIFY(!drafts.findDraft(entry.channelId, entry.rootId, stored));
+        entry.message = QStringLiteral("ordinary");
+        QVERIFY(session.update(entry));
+        QVERIFY(drafts.findDraft(entry.channelId, entry.rootId, stored));
+        QCOMPARE(stored.replyToPostId, entry.replyToPostId);
+        QCOMPARE(stored.message, entry.message);
+        // A regular draft key is not a recovered-draft selection.
+        QVERIFY(!session.selectDraft(stored.key(), true));
+        QVERIFY(session.selectDraft(stored.key()));
+        QVERIFY(!session.recovered());
+        session.setConversation(entry.channelId, QStringLiteral("thread"));
+        QVERIFY(!session.matches(entry));
+        QVERIFY(!session.update(entry));
+        QVERIFY(!session.selectDraft(stored.key()));
+        QVERIFY(session.snapshot().message.isEmpty());
+        QVERIFY(session.snapshot().replyToPostId.isEmpty());
+        auto thread = session.snapshot();
+        thread.attachmentPaths = QStringList{QStringLiteral("/tmp/attachment.png")};
+        QVERIFY(session.update(thread));
+        QCOMPARE(session.snapshot().attachmentPaths, thread.attachmentPaths);
+        session.discard();
+        QVERIFY(session.snapshot().attachmentPaths.isEmpty());
+        session.setConversation(entry.channelId, {});
+        QCOMPARE(session.snapshot().message, entry.message);
+        session.discard();
+        QVERIFY(session.snapshot().replyToPostId.isEmpty());
+        QVERIFY(!drafts.findDraft(entry.channelId, {}, stored));
+        session.clear();
+        QVERIFY(!session.active());
+        QVERIFY(!session.update(entry));
+    }
+
+    void sharedComposerSubmissionConsumesOnlyAcceptedDraft()
+    {
+        Backend backend;
+        backend.getStorage().addUser(QJsonObject{{"id", "composer-submit-test-user"},
+            {"username", "draft-test"}}, true);
+        BackendChannel channel(backend.getStorage(), channelJson());
+        DraftService drafts(backend.getStorage());
+        drafts.setBackend(&backend);
+        PendingPostService outbox(backend.getStorage(), drafts);
+        ComposerDraftSession session;
+        session.bind(drafts, channel.id, {});
+        auto entry = session.snapshot();
+        entry.message = QStringLiteral("ordinary");
+        QVERIFY(session.update(entry));
+        drafts.updateDraft(channel.id, QStringLiteral("thread"), QStringLiteral("thread draft"), {});
+        // Offline or failed admission must preserve the draft.
+        QVERIFY(!session.submit(outbox, channel, entry, {}, QStringLiteral("offline")).accepted());
+        QCOMPARE(session.snapshot().message, entry.message);
+        outbox.setBackend(&backend);
+        const auto id = outbox.newPendingPostId();
+        QVERIFY(!id.isEmpty());
+        auto other = entry;
+        other.rootId = QStringLiteral("thread");
+        QVERIFY(!session.submit(outbox, channel, other, {}, id).accepted());
+        DraftService unrelated(backend.getStorage());
+        PendingPostService wrongOutbox(backend.getStorage(), unrelated);
+        QVERIFY(!session.submit(wrongOutbox, channel, entry, {}, id).accepted());
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(!session.submit(outbox, channel, entry,
+            {{QString(), directory.filePath(QStringLiteral("missing")), QString()}}, id).accepted());
+        QCOMPARE(session.snapshot().message, entry.message);
+        QVERIFY(!outbox.pendingPost(id));
+        entry = session.snapshot();
+        auto newer = entry;
+        newer.message = QStringLiteral("newer draft");
+        QVERIFY(session.update(newer));
+        QVERIFY(!session.submit(outbox, channel, entry, {}, id).accepted());
+        QCOMPARE(session.snapshot().message, newer.message);
+        QVERIFY(!outbox.pendingPost(id));
+        entry = session.snapshot();
+        const auto metadata = PostPriority{QStringLiteral("urgent"), true, false}.metadata();
+        const auto result = session.submit(outbox, channel, entry, {}, id, metadata);
+        QCOMPARE(result.pendingId, id);
+        QVERIFY(result.error.isEmpty());
+        QVERIFY(session.snapshot().message.isEmpty());
+        const auto* pending = outbox.pendingPost(id);
+        QVERIFY(pending);
+        QCOMPARE(pending->wireMessage, entry.message);
+        QCOMPARE(pending->metadata, metadata);
+        DraftEntry thread;
+        QVERIFY(drafts.findDraft(channel.id, QStringLiteral("thread"), thread));
+        QCOMPARE(thread.message, QStringLiteral("thread draft"));
+        QVERIFY(outbox.cancel(id));
+
+        entry.message = QStringLiteral("send this");
+        QVERIFY(session.update(entry));
+        entry = session.snapshot();
+        const auto laterId = outbox.newPendingPostId();
+        const auto observer = connect(&outbox, &PendingPostService::postAdded, &drafts,
+            [&](const QString&, const QString&, const QString& added) {
+                if (added == laterId)
+                    drafts.updateDraft(channel.id, {}, QStringLiteral("arrived during handoff"), {});
+            });
+        QVERIFY(session.submit(outbox, channel, entry, {}, laterId).accepted());
+        disconnect(observer);
+        QCOMPARE(session.snapshot().message, QStringLiteral("arrived during handoff"));
+        QVERIFY(outbox.cancel(laterId));
+
+        // A direct observer can close the composer while the accepted post
+        // is being published. Its rollback guard must not touch freed memory.
+        auto closing = std::make_unique<ComposerDraftSession>();
+        closing->bind(drafts, channel.id, {});
+        const auto closingId = outbox.newPendingPostId();
+        const auto closeObserver = connect(&outbox, &PendingPostService::postAdded, &drafts,
+            [&](const QString&, const QString&, const QString& added) {
+                if (added == closingId)
+                    closing.reset();
+            });
+        QVERIFY(closing->submit(outbox, channel, closing->snapshot(), {}, closingId).accepted());
+        disconnect(closeObserver);
+        QVERIFY(!closing);
+        QVERIFY(outbox.pendingPost(closingId));
+        QCOMPARE(session.snapshot().message, QStringLiteral("arrived during handoff"));
+        QVERIFY(outbox.cancel(closingId));
+        session.discard();
+        drafts.removeDraft(channel.id, QStringLiteral("thread"));
+    }
+
+    void sharedEditSnapshotRetainsQuoteAndOriginalFiles()
+    {
+        Backend backend;
+        BackendChannel channel(backend.getStorage(), channelJson());
+        auto json = postJson(QStringLiteral("edit-target"), 1000);
+        const auto prefix = QuotedReplyFormat::buildFallback(QStringLiteral("quoted"),
+            QStringLiteral("Alice"), QStringLiteral("Original"), false);
+        json.insert("message", prefix + QStringLiteral("old text"));
+        auto* post = channel.addPost(json);
+        QVERIFY(post);
+        post->files.emplace_back(QJsonObject{{"id", "first-file"}});
+        post->files.emplace_back(QJsonObject{{"id", "second-file"}});
+        auto request = PostCreateService::captureEdit(*post, QStringLiteral("new text"));
+        QCOMPARE(request.postId, post->id);
+        QCOMPARE(request.wireMessage, prefix + QStringLiteral("new text"));
+        QCOMPARE(request.fileIds, (QList<QString>{QStringLiteral("first-file"), QStringLiteral("second-file")}));
+        // A later authoritative update must not alter an in-flight edit.
+        post->message = QStringLiteral("changed by server");
+        post->files.clear();
+        QCOMPARE(request.wireMessage, prefix + QStringLiteral("new text"));
+        QCOMPARE(request.fileIds.size(), 2);
+        auto withImage = request;
+        withImage.wireMessage += LocalAttachmentMarkdown::image("new", "abcd-1234", 0);
+        QString error;
+        QVERIFY(!withImage.appendFiles({}, error));
+        QCOMPARE(withImage.fileIds, request.fileIds);
+        QVERIFY(withImage.appendFiles({"new-file"}, error));
+        QCOMPARE(withImage.fileIds, (QList<QString>{"first-file", "second-file", "new-file"}));
+        QVERIFY(withImage.wireMessage.endsWith("![new](/api/v4/files/new-file)"));
+        QCOMPARE(request.fileIds.size(), 2);
+    }
+
+    void priorityMetadataIsCanonical()
+    {
+        QVERIFY(PostPriority{}.metadata().isEmpty());
+        QVERIFY((PostPriority{QStringLiteral("invalid"), true, true}.metadata().isEmpty()));
+        const auto important = PostPriority{QStringLiteral("important"), true, true}
+            .metadata().value(QStringLiteral("priority")).toObject();
+        QCOMPARE(important.value(QStringLiteral("priority")).toString(), QStringLiteral("important"));
+        QVERIFY(important.value(QStringLiteral("requested_ack")).toBool());
+        QVERIFY(!important.contains(QStringLiteral("persistent_notifications")));
+        const auto urgent = PostPriority{QStringLiteral("urgent"), false, true}
+            .metadata().value(QStringLiteral("priority")).toObject();
+        QCOMPARE(urgent.value(QStringLiteral("priority")).toString(), QStringLiteral("urgent"));
+        QVERIFY(!urgent.value(QStringLiteral("requested_ack")).toBool());
+        QVERIFY(urgent.value(QStringLiteral("persistent_notifications")).toBool());
+    }
+
     void messageSubmissionSnapshotsQuoteAndMetadata()
     {
         Backend backend;
@@ -167,8 +357,7 @@ private slots:
         drafts.setBackend(&backend);
         PendingPostService outbox(backend.getStorage(), drafts);
         outbox.setBackend(&backend);
-        QJsonObject metadata{{QStringLiteral("priority"), QJsonObject{
-            {QStringLiteral("priority"), QStringLiteral("important")}}}};
+        auto metadata = PostPriority{QStringLiteral("important"), true, false}.metadata();
         const QString id = QStringLiteral("pending-quoted-metadata");
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("reply"), {}, {},
                                       quoted->id, id, metadata), id);
@@ -208,15 +397,30 @@ private slots:
             QCOMPARE(file.write("image"), qint64(5));
         }
 
+        QString importError;
+        const QString imported = AttachmentUploadService::importLocalFile(external, importError);
+        QVERIFY2(!imported.isEmpty(), qPrintable(importError));
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(imported));
+        QCOMPARE(QFileInfo(imported).fileName(), QFileInfo(external).fileName());
+        {
+            QFile copy(imported);
+            QVERIFY(copy.open(QIODevice::ReadOnly));
+            QCOMPARE(copy.readAll(), QByteArray("image"));
+        }
+        QVERIFY(AttachmentUploadService::importLocalFile(external, importError, [] { return false; }).isEmpty());
+        QVERIFY(!importError.isEmpty());
         const QString id = outbox.newPendingPostId();
         QVERIFY(!id.isEmpty());
         QVERIFY(id != outbox.newPendingPostId());
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
             {{QString(), managed, QStringLiteral("file-1")},
-             {QString(), external, QStringLiteral("file-2")}}, {}, {}, id), id);
+             {QString(), external, QStringLiteral("file-2")},
+             {QString(), imported, QStringLiteral("file-3")}}, {}, {}, id), id);
         QVERIFY(QFile::exists(managed));
+        QVERIFY(QFile::exists(imported));
         QVERIFY(outbox.cancel(id));
         QVERIFY(!QFile::exists(managed));
+        QVERIFY(!QFile::exists(imported));
         QVERIFY(QFile::exists(external));
     }
 
@@ -234,8 +438,14 @@ private slots:
         const QString orphan = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-33333333-3333-3333-3333-333333333333.png"));
         const QString recent = root.filePath(QStringLiteral("clipboard-attachments/clipboard-image-44444444-4444-4444-4444-444444444444.png"));
         const QString external = root.filePath(QStringLiteral("clipboard-attachments/user-document.png"));
+        const QString importDir = QStringLiteral("imported-attachments/55555555-5555-5555-5555-555555555555");
+        const QString importKeepDir = QStringLiteral("imported-attachments/66666666-6666-6666-6666-666666666666");
+        QVERIFY(root.mkpath(importDir));
+        QVERIFY(root.mkpath(importKeepDir));
+        const QString importOrphan = root.filePath(importDir + QStringLiteral("/report.pdf"));
+        const QString importReferenced = root.filePath(importKeepDir + QStringLiteral("/report.pdf"));
         const auto cutoff = QDateTime::currentDateTimeUtc().addDays(-7);
-        for (const auto& path : {draftFile, pendingFile, orphan, recent, external}) {
+        for (const auto& path : {draftFile, pendingFile, orphan, recent, external, importOrphan, importReferenced}) {
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly));
             QCOMPARE(file.write("x"), qint64(1));
@@ -253,6 +463,7 @@ private slots:
         };
         writeStore(root.filePath(QStringLiteral("drafts/account-one.json")), QStringLiteral("drafts"), draftFile);
         writeStore(root.filePath(QStringLiteral("outbox/account-two.json")), QStringLiteral("posts"), pendingFile);
+        writeStore(root.filePath(QStringLiteral("drafts/account-three.json")), QStringLiteral("drafts"), importReferenced);
         const QString broken = root.filePath(QStringLiteral("drafts/other-account.json"));
         {
             QFile file(broken);
@@ -262,8 +473,10 @@ private slots:
         QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 0);
         QVERIFY(QFile::exists(orphan));
         QVERIFY(QFile::remove(broken));
-        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 1);
+        QCOMPARE(AttachmentUploadService::pruneOrphanedLocalFiles(root.path(), root.path(), cutoff), 2);
         QVERIFY(!QFile::exists(orphan));
+        QVERIFY(!QFile::exists(importOrphan));
+        QVERIFY(QFile::exists(importReferenced));
         QVERIFY(QFile::exists(draftFile));
         QVERIFY(QFile::exists(pendingFile));
         QVERIFY(QFile::exists(recent));

@@ -28,6 +28,7 @@
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/post/PostStructuredProjection.h"
 
 namespace Mattermost {
 namespace {
@@ -61,17 +62,6 @@ void sendPollAction(Backend& backend, QWidget* origin,
                     const BackendPost& post, const QString& actionId)
 {
 	backend.sendPostAction(post, actionId, pollActionTeamContextId(origin, backend, post));
-}
-
-bool isAddOptionAction(const QString& actionId)
-{
-	return actionId == QStringLiteral("addOption");
-}
-
-bool isPollManagementAction(const QString& actionId)
-{
-	return actionId == QStringLiteral("endPoll")
-		|| actionId == QStringLiteral("deletePoll");
 }
 
 } // namespace
@@ -125,7 +115,9 @@ PostPoll::PostPoll(Backend* backend, const BackendPost& post, BackendPoll& poll,
 		const QString actionId = option.actionID;
 		connect(pushButton, &QPushButton::released, this,
 		        [this, &post, actionId] {
-			if (backend_) sendPollAction(*backend_, this, post, actionId);
+            if (backend_ && poll_ && (isPollVoteAction(*poll_, actionId)
+                || isPollManagementActionAllowed(*poll_, actionId)))
+                sendPollAction(*backend_, this, post, actionId);
 		});
 
 		if (!actionId.isEmpty() && !actionId.startsWith(QStringLiteral("vote"))) {
@@ -134,61 +126,13 @@ PostPoll::PostPoll(Backend* backend, const BackendPost& post, BackendPoll& poll,
 			pushButton->setPalette (pal);
 		}
 
-		if (isAddOptionAction(actionId)) {
-			addOptionButtons_.push_back(pushButton);
-			pushButton->setVisible(
-				poll.metadata.hasAdminPermissions || poll.metadata.allowsPublicAddOption);
-		} else if (isPollManagementAction(actionId)) {
-			managementButtons_.push_back(pushButton);
-			pushButton->setVisible(poll.metadata.hasAdminPermissions);
-		}
+		pushButton->setProperty("pollActionId", actionId);
 	}
 
 	// Use this PostPoll as the QObject connection context. The BackendPoll model
 	// can outlive a materialized PostWidget, so a context-less lambda capturing
 	// this would otherwise run after the poll widget had been evicted.
-	connect(&poll, &BackendPoll::onMetadataUpdated, this, [this, &poll] {
-		for (QPushButton* addOptionButton: addOptionButtons_) {
-			if (addOptionButton) {
-				addOptionButton->setVisible(
-					poll.metadata.hasAdminPermissions || poll.metadata.allowsPublicAddOption);
-			}
-		}
-
-		for (QPushButton* managementButton: managementButtons_) {
-			if (managementButton) {
-				managementButton->setVisible(poll.metadata.hasAdminPermissions);
-			}
-		}
-
-		for (QPushButton* button: optionButtons_) {
-			if (!button) {
-				continue;
-			}
-			QFont font = button->font();
-			font.setBold(false);
-			button->setFont(font);
-		}
-
-		for (uint32_t idx: poll.metadata.ownVoteOptions) {
-			if (idx >= static_cast<uint32_t>(optionButtons_.size())) {
-				continue;
-			}
-			QPushButton* button = optionButtons_.at(static_cast<int>(idx));
-			if (!button) {
-				continue;
-			}
-			QFont font = button->font();
-			font.setBold(true);
-			button->setFont(font);
-		}
-
-		ui_->verticalLayout->invalidate();
-		updateGeometry();
-		if (QWidget* parent = parentWidget()) {
-			parent->updateGeometry();
-		}
-	});
+	connect(&poll, &BackendPoll::onMetadataUpdated, this, &PostPoll::refreshButtons);
 
 	// Request metadata only after the buttons and the lifetime-safe callback are
 	// in place. This also removes a needless race with very fast/local responses.
@@ -199,10 +143,30 @@ void PostPoll::setSession(Backend* session)
 {
     if (backend_ == session && session) return;
     backend_ = session;
-    for (auto* button : optionButtons_)
-        button->setEnabled(session && poll_ && !poll_->hasEnded);
+    refreshButtons();
     if (session && poll_ && !poll_->id.isEmpty())
         session->retrievePollMetadata(*poll_);
+}
+
+void PostPoll::refreshButtons()
+{
+    if (!poll_)
+        return;
+    for (int i = 0; i < optionButtons_.size(); ++i) {
+        auto* button = optionButtons_.at(i);
+        const auto action = button->property("pollActionId").toString();
+        const bool vote = isPollVoteAction(*poll_, action);
+        const bool management = isPollManagementActionAllowed(*poll_, action);
+        button->setVisible(poll_->hasEnded || vote || management);
+        button->setEnabled(backend_ && (vote || management));
+        QFont font = button->font();
+        font.setBold(poll_->metadata.ownVoteOptions.contains(static_cast<uint32_t>(i)));
+        button->setFont(font);
+    }
+    ui_->verticalLayout->invalidate();
+    updateGeometry();
+    if (auto* parent = parentWidget())
+        parent->updateGeometry();
 }
 
 PostPoll::~PostPoll()

@@ -6,11 +6,35 @@
 
 namespace Mattermost {
 
+void ConversationsManager::setCategorySorting(const QString& teamId, const QString& categoryId,
+    const QString& sorting, std::function<void(bool)> callback)
+{
+    const auto* state = teamState(teamId);
+    const auto* category = state ? state->category(categoryId) : nullptr;
+    if (!backend || !httpConnector || !category || category->teamId != teamId
+        || (sorting != QLatin1String("alpha") && sorting != QLatin1String("recent")
+            && (sorting != QLatin1String("manual") || !category->supportsManualSort()))) {
+        if (callback) callback(false);
+        return;
+    }
+    if (category->sorting == sorting) {
+        if (callback) callback(true);
+        return;
+    }
+    auto updated = *category;
+    // Persist the semantic order, never a transient frontend filter.
+    if (sorting == QLatin1String("manual"))
+        updated.channelIds = sidebarManualOrder(updated.channelIds, visibleChannelIds(*category, false));
+    updated.sorting = sorting;
+    updateCategory(updated, [callback](const SidebarCategory&) { if (callback) callback(true); },
+                            [callback] { if (callback) callback(false); });
+}
+
 bool ConversationsManager::moveChannelRelative(
     const QString& teamId, const QString& sourceCategoryId,
     const QString& targetCategoryId, const QString& channelId,
     const QString& targetChannelId, bool afterTarget, bool explicitPosition,
-    const QString& currentChannelId)
+    const QString& currentChannelId, std::function<void(bool)> callback)
 {
     const auto* state = teamState(teamId);
     if (!backend || !sessionConnections || !httpConnector || !state
@@ -32,13 +56,13 @@ bool ConversationsManager::moveChannelRelative(
     QStringList changed {sourceCategoryId};
     if (sourceCategoryId != targetCategoryId)
         changed.append(targetCategoryId);
-    commitSidebarMove(teamId, before, *next, changed);
+    commitSidebarMove(teamId, before, *next, changed, std::move(callback));
     return true;
 }
 
 bool ConversationsManager::moveCategoryRelative(
     const QString& teamId, const QString& categoryId,
-    const QString& targetCategoryId, bool afterTarget)
+    const QString& targetCategoryId, bool afterTarget, std::function<void(bool)> callback)
 {
     const auto* state = teamState(teamId);
     if (!backend || !sessionConnections || !httpConnector || !state
@@ -51,13 +75,14 @@ bool ConversationsManager::moveCategoryRelative(
     SidebarTeamState next = before;
     if (!reorderSidebarCategory(next.order, categoryId, targetCategoryId, afterTarget))
         return false;
-    commitSidebarMove(teamId, before, next, {});
+    commitSidebarMove(teamId, before, next, {}, std::move(callback));
     return true;
 }
 
 void ConversationsManager::commitSidebarMove(
     const QString& teamId, const SidebarTeamState& before,
-    const SidebarTeamState& optimistic, const QStringList& changedCategories)
+    const SidebarTeamState& optimistic, const QStringList& changedCategories,
+    std::function<void(bool)> callback)
 {
     // The account service, not a particular sidebar/view, owns the pending
     // mutation. Its callbacks must not affect a replacement transport or a
@@ -81,29 +106,41 @@ void ConversationsManager::commitSidebarMove(
                     guard->applyLocalTeamState(teamId, serverState);
             }, {}, false);
     };
-    const auto rollback = [guard, current, teamId, before, verify] {
-        if (!current())
-            return;
-        guard->applyLocalTeamState(teamId, before);
-        // Roll back immediately; the subsequent GET is authoritative.
-        verify();
+    const auto accepted = [current, verify, callback] {
+        const bool active = current();
+        if (active)
+            verify();
+        if (callback)
+            callback(active);
+    };
+    const auto rollback = [guard, current, teamId, before, verify, callback] {
+        if (current()) {
+            guard->applyLocalTeamState(teamId, before);
+            // Roll back immediately; the subsequent GET is authoritative.
+            verify();
+        }
+        if (callback)
+            callback(false);
     };
 
     applyLocalTeamState(teamId, optimistic);
-    if (!current())
+    if (!current()) {
+        if (callback)
+            callback(false);
         return;
+    }
 
     if (changedCategories.isEmpty()) {
-        updateCategoryOrder(teamId, optimistic.order, verify, rollback, false);
+        updateCategoryOrder(teamId, optimistic.order, accepted, rollback, false);
     } else if (changedCategories.size() == 1) {
         updateCategory(*optimistic.category(changedCategories.first()),
-            [verify](const SidebarCategory&) { verify(); }, rollback, false);
+            [accepted](const SidebarCategory&) { accepted(); }, rollback, false);
     } else {
         QVector<SidebarCategory> payload;
         for (const QString& id : changedCategories)
             payload.append(*optimistic.category(id));
         updateCategories(teamId, payload,
-            [verify](const SidebarTeamState&) { verify(); }, rollback, false);
+            [accepted](const SidebarTeamState&) { accepted(); }, rollback, false);
     }
 }
 

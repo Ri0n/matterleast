@@ -53,6 +53,7 @@ public:
 	const BackendTeam* getTeamById (const QString& teamID) const;
 
 	BackendChannel* getChannelById (const QString& channelID);
+	const BackendChannel* getChannelById (const QString& channelID) const;
 	BackendChannel* getDirectChannelByUserId (const QString& userID) const;
 
 	const std::map<QString, BackendUser>& getAllUsers () const;

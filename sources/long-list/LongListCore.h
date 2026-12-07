@@ -63,7 +63,9 @@ public:
         qint64 offsetInsideItem = 0;
     };
 
-    void reset(int count, int height);
+    // Geometry-only resets may preserve the active seek generation (width
+    // change or atomic source remap); replacing the source uses the default.
+    void reset(int count, int height, bool preserveSeek = false);
     void resize(int count, int height);
     void insert(int first, int count, int height);
     void remove(int first, int count);

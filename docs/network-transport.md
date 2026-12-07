@@ -281,3 +281,7 @@ Those callbacks can enter nested event loops or destroy other outstanding
 replies. Therefore restart iterates `QPointer`-guarded replies, checks that
 each reply is still active before aborting it, and tracks destruction to
 prevent stale pointers and incorrect active-request accounting.
+
+### Sign-in diagnostics
+
+Capture login failure summary and bounded diagnostic details before the Account retires the pending Backend. Widgets and Quick consume the same classification; HTTP response codes do not by themselves change saved-token retry policy. TLS verification errors are recorded without bypassing certificate verification. Diagnostic text includes Qt error identifiers and recognized API error fields, never request/response dumps or authentication headers; supplied credentials are redacted. Durable unverified account configuration is a separate follow-up.

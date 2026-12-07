@@ -70,6 +70,7 @@ can be very verbose on active servers.
 
 | Category | Default | Use |
 | --- | --- | --- |
+| `mattermost.account.restore` | info | Account state transitions, profile admission, retirement, credential restoration and skipped connection attempts |
 | `mattermost.upload` | warning | Attachment selection, multipart transport, upload progress, HTTP response, returned `file_id`, and handoff to post creation |
 | `mattermost.following` | warning | Following/Attention thread queries, pagination, merge statistics, unread state |
 | `mattermost.timeline.trace` | warning | Virtualized list requests, visible/materialized ranges, navigation locks and read-cursor triggers |
@@ -95,6 +96,18 @@ For a blank timeline whose `RANGE_REQUEST` immediately finishes without availabi
 `GET_START` / `GET_FINISHED` identify physical requests by their observation sequence, independently of
 logical range waiters. A failed channel history GET emits `CHANNEL_GET_FAILED` at warning level with
 the endpoint, Qt network error, HTTP status and JSON-object validity, without headers or response bodies.
+
+## Account/profile restoration
+
+Filter `mattermost.account.restore` to trace profile switches and connection state.
+`ACCOUNT_STATE` includes the local account ID and old/new symbolic state;
+`PROFILE_RESTORE_SKIP` reports the numeric state (0 Disconnected, 1 Connecting,
+2 Connected, 3 Unavailable, 4 AuthenticationRequired, 5 SetupRequired),
+manual pause and session flags. `ACCOUNT_EDIT_OFFLINE`, `ACCOUNT_CANCEL_LOGIN`,
+`ACCOUNT_RESTORE_FAILED` and `ACCOUNT_AUTH_EXPIRED` distinguish authentication
+paths. `PROFILE_SWITCH`, `PROFILE_MEMBERSHIP_EDIT`, `PROFILE_WAIT_RETIREMENT`
+and `PROFILE_SUSPENSION_FINISH` trace reconciliation.
+No credentials, tokens, login names or server URLs are added by these records.
 
 ## Attachment upload trace
 

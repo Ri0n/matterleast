@@ -4,12 +4,15 @@ on:
   pull_request:
     paths:
       - 'plugins/calls-gstreamer/**'
+      - 'sources/calls/**'
       - 'plugins/api/CallsHostInterface.h'
       - 'sources/backend/CallsMessagePack.*'
       - 'sources/backend/WebSocketConnector.*'
       - 'sources/backend/Backend.*'
       - 'sources/plugins/PluginManager.cpp'
       - 'tests/plugins/CallsGStreamerTest.cpp'
+      - 'tests/webrtc/rtcd_signaling.py'
+      - 'tests/webrtc/rtcd_webrtcbin_poc.py'
       - 'tests/plugins/CallsWindowTest.cpp'
       - 'tests/CallsMessagePackTest.cpp'
       - 'tests/plugins/CMakeLists.txt'
@@ -60,7 +63,9 @@ jobs:
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-nice
+            gstreamer1.0-plugins-bad gstreamer1.0-nice \
+            python3-gi python3-msgpack python3-websocket \
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-bad-1.0
           sudo chown -R "$USER:$USER" "$apt_archives"
           du -sh "$apt_archives"
       - name: Save apt cache before media tests
@@ -93,6 +98,25 @@ jobs:
         run: |
           ctest --test-dir build --output-on-failure \
             -R '^(calls-messagepack-test|calls-media-map-test|plugin-host-test|calls-gstreamer-test|calls-window-test)$'
+      - name: Production desktop video receive through real RTCD
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name matterleast-native-rtcd --network host \
+            -e RTCD_LOGGER_ENABLEFILE=false \
+            -e RTCD_LOGGER_CONSOLELEVEL=DEBUG \
+            -e RTCD_API_SECURITY_ALLOWSELFREGISTRATION=true \
+            -e RTCD_RTC_UDPSOCKETSCOUNT=1 mattermost/rtcd:v1.2.6
+          trap 'docker logs --tail 250 matterleast-native-rtcd; docker rm -f matterleast-native-rtcd || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8045/version; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8045/version
+          QT_QPA_PLATFORM=offscreen \
+          MATTERLEAST_CALLS_TEST_FAKE_AUDIO=1 \
+          MATTERLEAST_CALLS_PLUGIN_PATH="$PWD/build/plugins/calls-gstreamer.so" \
+          MATTERLEAST_CALLS_RTCD_RELAY="$PWD/tests/webrtc/rtcd_signaling.py" \
+            build/tests/plugins/calls-gstreamer-test realRtcdIncomingVideoInCorrectParticipantTile
       - name: Build MatterLeast for packaging (without rebuilding all tests)
         run: |
           cmake -S . -B build -DBUILD_TESTING=OFF

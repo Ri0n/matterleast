@@ -26,6 +26,8 @@ public:
     explicit EmojiRegistry(QObject* parent = nullptr);
 
     std::optional<Emoji> resolveByName(const QString& emojiName);
+    // Return the local image path from a registry-produced presentation, or empty for Unicode.
+    static QString presentationImagePath(const Emoji& emoji);
     QVector<Emoji> getAllEmojis(uint32_t category, uint32_t skinTone) const;
 
     void addCustomEmoji(const QString& emojiName, const QString& emojiPath);

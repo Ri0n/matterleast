@@ -291,6 +291,56 @@ private slots:
         QCOMPARE(target.snapshot().back.size(), transfer.back.size());
     }
 
+    void parentReturnRetainsForwardAndMobileLocationsRoundTrip()
+    {
+        ViewNavigationSession session("mobile");
+        session.setAllowedAccounts({"a"});
+        ViewNavigationSession::Location list;
+        list.kind = ViewNavigationSession::Location::Kind::ChannelList;
+        list.accountId = "a";
+        list.queueMode = 2;
+        auto channel = chat("a", "channel");
+        channel.teamContextId = "team";
+        channel.viewportAnchor = NavigationTabsModel::ViewportAnchor{"post", false, 0.3};
+        QVERIFY(session.recordVisit(list));
+        QVERIFY(session.recordVisit(channel));
+        QVERIFY(session.returnTo(list));
+        QVERIFY(session.canGoForward());
+        QCOMPARE(session.goForward()->viewportAnchor->postId, QStringLiteral("post"));
+        auto thread = chat("a", "channel", "root");
+        QVERIFY(session.recordVisit(thread));
+        QVERIFY(session.returnTo(channel));
+        QCOMPARE(session.goForward()->rootId, QStringLiteral("root"));
+        QVERIFY(session.returnTo(list)); // parent is not immediately previous
+        QCOMPARE(session.currentLocation().queueMode, 2);
+        QCOMPARE(session.goForward()->rootId, QStringLiteral("root"));
+        ViewNavigationSession::Location pinned;
+        pinned.kind = ViewNavigationSession::Location::Kind::Pinned;
+        pinned.accountId = "a";
+        pinned.channelId = "channel";
+        QVERIFY(session.recordVisit(pinned));
+        QVERIFY(!session.canGoForward());
+        auto other = pinned;
+        other.channelId = "other";
+        QVERIFY(session.recordVisit(other));
+        QCOMPARE(session.goBack()->channelId, QStringLiteral("channel"));
+        ViewNavigationSession restored("mobile");
+        restored.setAllowedAccounts({"a"});
+        QVERIFY(restored.restoreSerializedSnapshot(session.serializeSnapshot()));
+        QCOMPARE(restored.goForward()->channelId, QStringLiteral("other"));
+        QCOMPARE(restored.goBack()->channelId, QStringLiteral("channel"));
+        ViewNavigationSession::Location search;
+        search.accountId = "a";
+        search.kind = ViewNavigationSession::Location::Kind::Search;
+        search.searchTerms = "test query";
+        QVERIFY(restored.recordVisit(search));
+        QVERIFY(!restored.canGoForward());
+        QVERIFY(restored.goBack());
+        ViewNavigationSession reopened("mobile");
+        QVERIFY(reopened.restoreSerializedSnapshot(restored.serializeSnapshot()));
+        QCOMPARE(reopened.goForward()->searchTerms, QStringLiteral("test query"));
+    }
+
     void ordinaryNavigationReusesOnlyUnpinnedChannelTabs()
     {
         ViewNavigationSession session(QStringLiteral("combined"));

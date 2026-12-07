@@ -2,7 +2,7 @@
 
 file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 list(REMOVE_ITEM sources "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
-target_sources(matterleast-widgets PRIVATE ${sources})
+target_sources(matterleast-widgets PRIVATE ${sources} settings-form/WidgetsRenderer.cpp)
 
 add_subdirectory(channel-tree-dialogs)
 add_subdirectory(choose-emoji-dialog)

@@ -1,9 +1,28 @@
 name: RTCD / GStreamer WebRTC PoC
 
-# Explicit opt-in: real three-party SFU tests pull Docker and GStreamer packages.
-# Do not run on every push or pull request.
+# Run desktop RTCD on explicit dispatch; Android RTC PRs also run the mixed
+# scenario using the same server and existing conference harness.
 on:
+  pull_request:
+    branches: [master, feat/android-quick]
+    paths:
+      - 'sources/mobile/android/src/**/RtcProbeActivity.java'
+      - 'sources/mobile/android/src/**/RtcWebView.java'
+      - 'sources/mobile/android/src/**/CallsWebView.java'
+      - 'sources/mobile/android/src/**/CallsForegroundService.java'
+      - 'sources/mobile/android/src/**/CallsConnectionService.java'
+      - 'sources/mobile/android/src/**/CallNotifications.java'
+      - 'sources/mobile/android/src/**/IncomingCallActivity.java'
+      - 'sources/mobile/android/assets/rtc-probe/**'
+      - 'tests/android-rtc-probe/**'
+      - 'tests/webrtc/**'
+      - '.github/workflows/rtcd-webrtc-poc.yml'
   workflow_dispatch:
+    inputs:
+      android:
+        description: 'Also test Android WebView late join'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,12 +36,12 @@ jobs:
   rtcd-webrtcbin:
     name: GStreamer webrtcbin ↔ RTCD v1.2.6
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
       - name: Validate Python PoC syntax
-        run: /usr/bin/python3 -m py_compile tests/webrtc/rtcd_webrtcbin_poc.py tests/webrtc/rtcd_conference_poc.py
+        run: /usr/bin/python3 -m py_compile tests/webrtc/rtcd_*.py
 
       - name: Restore GStreamer deb cache
         id: gst-cache
@@ -122,6 +141,76 @@ jobs:
           GST_DEBUG: 'webrtc*:3,sctp*:3,dtls*:3'
           GST_DEBUG_NO_COLOR: '1'
         run: /usr/bin/python3 tests/webrtc/rtcd_conference_poc.py
+
+      - name: Enable hardware virtualization
+        if: github.event_name == 'pull_request' || inputs.android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: android-actions/setup-android@v3
+        if: github.event_name == 'pull_request' || inputs.android
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Build a standalone probe using the actual app Java and web assets
+        if: github.event_name == 'pull_request' || inputs.android
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          tools="$sdk/build-tools/35.0.0"
+          jarfile="$sdk/platforms/android-35/android.jar"
+          mkdir -p build-rtc/classes build-rtc/dex
+          # Use JDK 8 language/bootstrap APIs for lambdas; D8 desugars
+          # them for Android. android.jar supplies the platform API stubs.
+          javac --release 8 -classpath "$jarfile" -d build-rtc/classes \
+            sources/mobile/android/src/io/github/ri0n/matterleast/RtcWebView.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsWebView.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsForegroundService.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallsConnectionService.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/CallNotifications.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/IncomingCallActivity.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/RtcProbeActivity.java \
+            tests/android-rtc-probe/RtcProbeTest.java
+          jar cf build-rtc/classes.jar -C build-rtc/classes .
+          "$tools/d8" --min-api 28 --lib "$jarfile" --output build-rtc/dex build-rtc/classes.jar
+          "$tools/aapt2" link -I "$jarfile" --manifest tests/android-rtc-probe/AndroidManifest.xml \
+            -A sources/mobile/android/assets -o build-rtc/unsigned.apk
+          (cd build-rtc/dex && zip -q ../unsigned.apk classes.dex)
+          "$tools/zipalign" -f 4 build-rtc/unsigned.apk build-rtc/aligned.apk
+          keytool -genkeypair -keystore build-rtc/test.p12 -storepass android -keypass android \
+            -alias test -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Temporary CI test'
+          "$tools/apksigner" sign --ks build-rtc/test.p12 --ks-pass pass:android \
+            --out build-rtc/probe.apk build-rtc/aligned.apk
+      - name: Provide virtual audio devices for emulator capture
+        if: github.event_name == 'pull_request' || inputs.android
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=rtc_test_audio
+          pactl set-default-sink rtc_test_audio
+          pactl set-default-source rtc_test_audio.monitor
+          echo "PULSE_SERVER=unix:${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native" >> "$GITHUB_ENV"
+          pactl info
+          pactl list short sources
+      - name: Run on an Android emulator
+        if: github.event_name == 'pull_request' || inputs.android
+        env:
+          QEMU_AUDIO_DRV: pa
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated -allow-host-audio
+          disable-animations: true
+          script: bash tests/android-rtc-probe/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && (github.event_name == 'pull_request' || inputs.android)
+        with:
+          name: android-rtc-probe-report
+          path: build-rtc/*.log
+          if-no-files-found: warn
 
       - name: RTCD diagnostics
         if: always()

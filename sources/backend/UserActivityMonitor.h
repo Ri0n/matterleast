@@ -25,6 +25,8 @@ public:
     explicit UserActivityMonitor(ApplicationRuntime* runtime);
 
     void recordInput();
+    // Forget local input evidence when the mobile frontend leaves the foreground.
+    void forgetInput();
     void setIdleTimeProvider(IdleTimeProvider provider);
     qint64 idleTimeMs() const;
 

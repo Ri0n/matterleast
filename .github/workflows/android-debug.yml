@@ -1,0 +1,254 @@
+name: Android debug APK
+on:
+  pull_request:
+    branches: [master, feat/android-quick]
+  push:
+    branches: [master, feat/android-quick]
+  workflow_dispatch:
+    inputs:
+      firebase_apk:
+        description: 'Publish a signed APK using the operator Firebase Android client resources'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-android
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Locate pinned NDK in runner image
+        id: preinstalled-ndk
+        run: |
+          ndk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/27.2.12479018"
+          if [[ -f "$ndk/source.properties" ]] && grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018$' "$ndk/source.properties"; then
+            echo "ndk-path=$ndk" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        if: steps.preinstalled-ndk.outputs.ndk-path == ''
+        with:
+          ndk-version: r27c
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Android host build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build ccache libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          target: android
+          arch: android_arm64_v8a
+          modules: qtwebsockets qtmultimedia
+          cache: true
+          install-deps: false
+          setup-python: false
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ hashFiles('dependencies.lock.json') }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          # Java, manifest and asset changes do not invalidate downloaded Gradle
+          # artifacts. Gradle resolves exact dependencies from its own cache.
+          key: android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties') }}
+          restore-keys: |
+            android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-
+      - name: Fetch locked Android TLS libraries
+        run: |
+          set -euo pipefail
+          openssl_commit=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["android_openssl"]["commit"])')
+          [[ "$openssl_commit" =~ ^[0-9a-f]{40}$ ]]
+          git init -q android-openssl
+          git -C android-openssl remote add origin https://github.com/KDAB/android_openssl.git
+          git -C android-openssl sparse-checkout set ssl_3/arm64-v8a
+          git -C android-openssl fetch --depth=1 --filter=blob:none origin "$openssl_commit"
+          git -C android-openssl checkout --detach FETCH_HEAD
+      - name: Configure Android app
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          ccache --zero-stats
+          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+          test -x "$qt_cmake"
+          "$qt_cmake" -S . -B build-android -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Debug \
+            -DANDROID_PLATFORM=android-28 \
+            -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBUILD_TESTING=OFF
+      - name: Compile native Android app
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: cmake --build build-android --target matterleast-mobile --parallel 4
+      - name: Package Android APK
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          test -s "$apk"
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libQt6Quick'
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libssl_3.so'
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libcrypto_3.so'
+          if unzip -Z1 "$apk" | grep -E 'libQt6Widgets|qca-ossl|seasonal-snow'; then
+            echo 'Unexpected desktop dependency in APK'
+            exit 1
+          fi
+          python3 .github/scripts/report-android-apk.py "$apk"
+      - name: C++ compiler cache statistics
+        if: always()
+        run: ccache --show-stats
+      # Fork PRs can validate the build but must not receive the signing key.
+      # Publish only APKs signed with the persistent project certificate.
+      - name: Sign installable Android APK
+        if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          bash .github/scripts/sign-android-apk.sh \
+            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
+            dist/matterleast-android-arm64-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
+        with:
+          name: matterleast-android-arm64-debug
+          path: dist/matterleast-android-arm64-debug.apk
+          if-no-files-found: error
+
+      # Compile the optional transport only when its implementation/build
+      # wiring changes, after publishing the normal installable APK.
+      - name: Compile opt-in Firebase variant
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        env:
+          FCM_CLIENT_RESOURCES: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk && secrets.MATTERLEAST_FCM_RESOURCES_XML || '' }}
+          PUBLISH_FCM: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk }}
+          ANDROID_NDK_ROOT: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+          ANDROID_NDK_HOME: ${{ steps.preinstalled-ndk.outputs.ndk-path || steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+              sources/mobile/android-fcm sources/mobile/AndroidPush.h sources/mobile/AndroidColdCallVerifier.* sources/mobile/main.cpp \
+              sources/mobile/CMakeLists.txt sources/mobile/android sources/plugins/IncomingCallState.h .github/workflows/android-debug.yml; then
+            exit 0
+          fi
+          qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
+          test -x "$qt_cmake"
+          cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
+          # Do not reuse AGP resource/manifest intermediates across variants.
+          # CMake native objects and the Gradle dependency cache are retained.
+          mv build-android/sources/mobile/android-build "$RUNNER_TEMP/android-package-default"
+          if [[ "$PUBLISH_FCM" == true ]]; then
+            if [[ -z "$FCM_CLIENT_RESOURCES" ]]; then
+              echo 'Set MATTERLEAST_FCM_RESOURCES_XML to the operator Android client resources before requesting a Firebase APK.'
+              exit 1
+            fi
+            printf '%s\n' "$FCM_CLIENT_RESOURCES" > "$RUNNER_TEMP/fcm-smoke.xml"
+          else
+          cat > "$RUNNER_TEMP/fcm-smoke.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="google_app_id" translatable="false">1:123456789012:android:0000000000000000000000</string>
+              <string name="google_api_key" translatable="false">compile-only-not-a-real-key</string>
+              <string name="project_id" translatable="false">matterleast-compile-only</string>
+              <string name="gcm_defaultSenderId" translatable="false">123456789012</string>
+              <string name="matterleast_push_server" translatable="false">https://example.invalid</string>
+          </resources>
+          EOF
+          fi
+          "$qt_cmake" -S . -B build-android \
+            -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
+            -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
+          cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
+          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          test -s "$apk"
+          # Verify actual merged manifest, not just a successful C++ build.
+          aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.FcmPushService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+          grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+      - name: Sign operator Firebase APK
+        if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          bash .github/scripts/sign-android-apk.sh \
+            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
+            dist/matterleast-android-arm64-fcm.apk
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
+        with:
+          name: matterleast-android-arm64-fcm
+          path: dist/matterleast-android-arm64-fcm.apk
+          if-no-files-found: error
+
+  quick-startup:
+    name: Qt Quick startup / Linux
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-quick
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          modules: qtwebsockets qtmultimedia
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ hashFiles('dependencies.lock.json') }}-
+      - name: Build the actual Quick frontend for host smoke testing
+        run: |
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache
+          ccache --zero-stats
+          cmake -S . -B build-quick -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF -DMATTERLEAST_QUICK_SMOKE_TEST=ON
+          cmake --build build-quick --target matterleast-mobile --parallel 4
+      - name: Load embedded QML with an isolated profile
+        run: |
+          export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/quick-config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/quick-data"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/quick-cache"
+          timeout 30s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test
+      - name: C++ compiler cache statistics
+        if: always()
+        run: ccache --show-stats

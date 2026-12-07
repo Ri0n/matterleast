@@ -62,7 +62,6 @@
 #include "RecentMentionsIcon.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarChannelMovePolicy.h"
-#include "channel-tree/SidebarManualOrder.h"
 #include "ui/IconUtils.h"
 #include "channel-tree/SidebarDragScrollPolicy.h"
 #include "log.h"
@@ -1152,10 +1151,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     const bool custom = category->isCustom();
     const bool muted = category->muted;
     const bool collapsed = category->collapsed;
-    const QString currentSorting = category->sorting.isEmpty()
-        ? (category->type == QLatin1String("direct_messages")
-            ? QStringLiteral("recent") : QStringLiteral("alpha"))
-        : category->sorting;
+    const QString currentSorting = category->effectiveSorting();
 
     QMenu menu(this);
     QAction* read = menu.addAction(
@@ -1163,7 +1159,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         tr("Mark category as read"));
     // Mattermost's Direct Messages category has its own sorting menu and
     // intentionally does not offer category-wide Mute.
-    QAction* mute = category->type == QLatin1String("direct_messages")
+    QAction* mute = !category->supportsMute()
         ? nullptr
         : menu.addAction(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/bell")),
@@ -1187,7 +1183,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     QMenu* sortMenu = menu.addMenu(tr("Sort: %1").arg(sortLabel));
     QAction* alpha = sortMenu->addAction(tr("Alphabetically"));
     QAction* recent = sortMenu->addAction(tr("Recent activity"));
-    QAction* manual = category->type == QLatin1String("direct_messages")
+    QAction* manual = !category->supportsManualSort()
         ? nullptr : sortMenu->addAction(tr("Manually"));
     for (QAction* action : {alpha, recent}) {
         action->setCheckable(true);
@@ -1220,14 +1216,13 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
     if (!liveCategory) {
         return;
     }
-    const auto update = [this, &sidebar](SidebarCategory changed) {
-        QPointer<ChannelTree> guard(this);
-        sidebar.updateCategory(changed, {}, [guard] {
-            if (guard) {
-                QMessageBox::warning(guard, QObject::tr("Category update"),
-                                     QObject::tr("Could not update this category."));
-            }
-        });
+    const auto updateFinished = [guard = QPointer<ChannelTree>(this)](bool success) {
+        if (!success && guard)
+            QMessageBox::warning(guard, QObject::tr("Category update"),
+                                 QObject::tr("Could not update this category."));
+    };
+    const auto update = [&sidebar, updateFinished](SidebarCategory changed) {
+        sidebar.updateCategory(changed, {}, [updateFinished] { updateFinished(false); });
     };
 
     if (chosen == read) {
@@ -1291,19 +1286,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         const QString sorting = chosen == alpha ? QStringLiteral("alpha")
             : chosen == recent ? QStringLiteral("recent")
                                : QStringLiteral("manual");
-        if (liveCategory->sorting == sorting) {
-            return;
-        }
-        SidebarCategory changed = *liveCategory;
-        if (sorting == QLatin1String("manual")
-            && changed.sorting != QLatin1String("manual")) {
-            // Materialize the displayed alpha/recent order BEFORE the mode
-            // switch, otherwise the arbitrary server channel_ids reorder rows.
-            changed.channelIds = sidebarManualOrder(
-                changed.channelIds, sidebar.visibleChannelIds(*liveCategory, true, currentChannelFor(owner->getStorage())));
-        }
-        changed.sorting = sorting;
-        update(std::move(changed));
+        sidebar.setCategorySorting(teamId, categoryId, sorting, updateFinished);
     } else if (chosen == create) {
         bool accepted = false;
         const QString name = QInputDialog::getText(
@@ -1337,14 +1320,7 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
     auto* model = sidebarContext(accountIdForBackend(owner)).model;
     if (!model)
         return;
-    SidebarTeamState* state = model->teamState(teamId);
-    SidebarCategory* category = state ? state->category(categoryId) : nullptr;
-    if (!category || category->collapsed == collapsed) {
-        return;
-    }
-
-    category->collapsed = collapsed;
-    model->updateCategory(*category);
+    model->setCategoryCollapsed(teamId, categoryId, collapsed);
 }
 
 bool ChannelTree::moveChannel(SidebarTreeNode* item,

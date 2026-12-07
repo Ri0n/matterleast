@@ -218,8 +218,8 @@ void MentionGroupService::searchReferenceGroups(const QString& teamId,
 }
 
 void MentionGroupService::searchGroups(const QString& query,
-                                           int limit,
-                                           GroupSearchCallback callback)
+                                       int limit,
+                                       GroupSearchCallback callback, ReadError failed)
 {
     QString url = QStringLiteral("groups?q=")
         + encodedQueryValue(query)
@@ -230,7 +230,14 @@ void MentionGroupService::searchGroups(const QString& query,
 
     NetworkRequest request(backend.networkSession(), url);
     httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](const QJsonDocument& doc) mutable {
+        [callback = std::move(callback), failed = std::move(failed)]
+        (const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            if (reply.error() != QNetworkReply::NoError || !doc.isArray()) {
+                if (failed) failed(reply.error() == QNetworkReply::NoError
+                    ? tr("Invalid user group directory response.") : reply.errorString());
+                else if (callback) callback({});
+                return;
+            }
             QVector<MentionGroup> result;
             const QJsonArray array = doc.array();
             result.reserve(array.size());
@@ -309,6 +316,61 @@ void MentionGroupService::updateCustomGroup(const QString& groupId,
                     callback(std::move(result));
                 }
             }));
+}
+
+void MentionGroupService::updateCustomGroupAndMembers(const QString& groupId,
+    const QString& displayName, const QString& mention, QSet<QString> confirmed,
+    const QSet<QString>& desired, MembershipUpdateCallback callback)
+{
+    if (groupId.isEmpty() || backend.networkSession().retired()) {
+        MentionGroupMutationResult result;
+        result.errorMessage = tr("User group is unavailable.");
+        if (callback) callback(std::move(result), std::move(confirmed));
+        return;
+    }
+    const auto additions = (desired - confirmed).values();
+    const auto removals = (confirmed - desired).values();
+    const QPointer<MentionGroupService> guard(this);
+    updateCustomGroup(groupId, displayName, mention,
+        [guard, groupId, confirmed = std::move(confirmed), additions, removals,
+            callback = std::move(callback)](MentionGroupMutationResult result) mutable {
+            if (!guard)
+                return;
+            if (!result.ok || guard->backend.networkSession().retired()) {
+                if (result.ok) {
+                    result.ok = false;
+                    result.errorMessage = tr("Session is no longer available.");
+                }
+                if (callback) callback(std::move(result), std::move(confirmed));
+                return;
+            }
+            guard->addMembers(groupId, additions,
+                [guard, groupId, confirmed = std::move(confirmed), additions, removals,
+                    callback = std::move(callback)](MentionGroupMutationResult added) mutable {
+                    if (!guard)
+                        return;
+                    if (!added.ok) {
+                        if (callback) callback(std::move(added), std::move(confirmed));
+                        return;
+                    }
+                    for (const auto& id : additions)
+                        confirmed.insert(id);
+                    if (guard->backend.networkSession().retired()) {
+                        added.ok = false;
+                        added.errorMessage = tr("Session is no longer available.");
+                        if (callback) callback(std::move(added), std::move(confirmed));
+                        return;
+                    }
+                    guard->removeMembers(groupId, removals,
+                        [confirmed = std::move(confirmed), removals,
+                            callback = std::move(callback)](MentionGroupMutationResult removed) mutable {
+                            if (removed.ok)
+                                for (const auto& id : removals)
+                                    confirmed.remove(id);
+                            if (callback) callback(std::move(removed), std::move(confirmed));
+                        });
+                });
+        });
 }
 
 void MentionGroupService::addMembers(const QString& groupId,
@@ -449,54 +511,74 @@ const MentionGroup* MentionGroupService::groupById(const QString& teamId,
     return groupIt == teamIt->cend() ? nullptr : &groupIt.value();
 }
 
-void MentionGroupService::retrieveMembers(const QString& groupId, MembersCallback callback)
+void MentionGroupService::retrieveMembers(const QString& groupId, MembersCallback callback, ReadError failed)
 {
     if (groupId.isEmpty()) {
-        if (callback) {
-            callback({});
-        }
+        if (failed) failed(tr("User group is unavailable."));
+        else if (callback) callback({});
         return;
     }
+    retrieveMembersPage(groupId, 0, {}, {}, std::move(callback), std::move(failed));
+}
 
-    auto members = std::make_shared<QVector<MentionGroupMember>>();
-    auto fetchPage = std::make_shared<std::function<void(int)>>();
-    *fetchPage = [this, groupId, callback = std::move(callback), members, fetchPage](int page) mutable {
-        NetworkRequest request(backend.networkSession(), 
-            QStringLiteral("users?in_group=") + groupId
-            + QStringLiteral("&page=") + QString::number(page)
-            + QStringLiteral("&per_page=") + QString::number(GroupMembersPerPage));
-
-        httpConnector.get(request, HttpResponseCallback(
-            [callback, members, fetchPage, page](const QJsonDocument& doc) mutable {
-                const QJsonArray array = doc.array();
-                members->reserve(members->size() + array.size());
-                for (const QJsonValue& value : array) {
-                    const QJsonObject object = value.toObject();
-                    MentionGroupMember member;
-                    member.id = object.value(QStringLiteral("id")).toString();
-                    member.username = object.value(QStringLiteral("username")).toString();
-                    member.displayName = displayName(object);
-                    if (!member.id.isEmpty()) {
-                        members->push_back(std::move(member));
-                    }
-                }
-
-                if (array.size() == GroupMembersPerPage) {
-                    (*fetchPage)(page + 1);
+void MentionGroupService::retrieveMembersPage(const QString& groupId, int page,
+    QVector<MentionGroupMember> members, QSet<QString> seen, MembersCallback callback, ReadError failed)
+{
+    if (backend.networkSession().retired()) {
+        if (failed) failed(tr("Session is no longer available."));
+        else if (callback) callback({});
+        return;
+    }
+    NetworkRequest request(backend.networkSession(),
+        QStringLiteral("users?in_group=") + groupId
+        + QStringLiteral("&page=") + QString::number(page)
+        + QStringLiteral("&per_page=") + QString::number(GroupMembersPerPage));
+    httpConnector.get(request, HttpResponseCallback(
+        [this, groupId, page, members = std::move(members), seen = std::move(seen),
+            callback = std::move(callback), failed = std::move(failed)]
+        (const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            const auto fail = [&](const QString& error) {
+                if (failed) failed(error);
+                else if (callback) callback({});
+            };
+            if (backend.networkSession().retired() || reply.error() != QNetworkReply::NoError || !doc.isArray()) {
+                fail(reply.error() == QNetworkReply::NoError
+                    ? tr("Invalid group member response.") : reply.errorString());
+                return;
+            }
+            const auto array = doc.array();
+            const auto before = seen.size();
+            members.reserve(members.size() + array.size());
+            for (const auto& value : array) {
+                const auto object = value.toObject();
+                MentionGroupMember member;
+                member.id = object.value(QStringLiteral("id")).toString();
+                if (member.id.isEmpty()) {
+                    fail(tr("Invalid group member response."));
                     return;
                 }
-
-                std::sort(members->begin(), members->end(),
-                          [](const MentionGroupMember& lhs, const MentionGroupMember& rhs) {
+                if (seen.contains(member.id))
+                    continue;
+                seen.insert(member.id);
+                member.username = object.value(QStringLiteral("username")).toString();
+                member.displayName = displayName(object);
+                members.push_back(std::move(member));
+            }
+            if (array.size() >= GroupMembersPerPage) {
+                if (seen.size() == before) {
+                    fail(tr("Server repeated a group member page."));
+                    return;
+                }
+                retrieveMembersPage(groupId, page + 1, std::move(members), std::move(seen),
+                                    std::move(callback), std::move(failed));
+                return;
+            }
+            std::sort(members.begin(), members.end(),
+                [](const MentionGroupMember& lhs, const MentionGroupMember& rhs) {
                     return lhs.displayName.compare(rhs.displayName, Qt::CaseInsensitive) < 0;
                 });
-                if (callback) {
-                    callback(std::move(*members));
-                }
-            }));
-    };
-
-    (*fetchPage)(0);
+            if (callback) callback(std::move(members));
+        }));
 }
 
 } // namespace Mattermost

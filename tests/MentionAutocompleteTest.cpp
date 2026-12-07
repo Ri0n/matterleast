@@ -7,6 +7,7 @@
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendUser.h"
 #include "chat-area/outgoing-post/MentionAutocomplete.h"
+#include "widgets/TextCompletionRange.h"
 
 using namespace Mattermost;
 
@@ -58,6 +59,16 @@ class MentionAutocompleteTest : public QObject
     Q_OBJECT
 
 private slots:
+    void completionRangeReplacesTheFullToken()
+    {
+        const QString text = QStringLiteral("hello @aliXce later");
+        const auto range = textCompletionRange(text, 10, {QStringLiteral("@"), QStringLiteral("~")});
+        QVERIFY(range.valid());
+        QCOMPARE(range.query, QStringLiteral("ali"));
+        QCOMPARE(text.mid(range.queryStart, range.queryEnd - range.queryStart), QStringLiteral("aliXce"));
+        QVERIFY(!textCompletionRange(QStringLiteral("email@example"), 13, {QStringLiteral("@")}).valid());
+    }
+
     void matchingUsesMattermostStylePrefixes()
     {
         BackendUser user(userJson(

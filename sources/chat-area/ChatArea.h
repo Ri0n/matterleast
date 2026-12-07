@@ -32,6 +32,7 @@
 #include <QWidget>
 
 #include "outgoing-post/OutgoingPostCreator.h"
+#include "application/ThreadFollowModel.h"
 
 namespace Ui {
 class ChatArea;
@@ -177,7 +178,7 @@ private:
     void bindSession(Backend* session);
     void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
-    void setThreadFollowing(bool following);
+    void refreshThreadFollowButton();
     void refreshCallButton();
 	void refreshHeaderActionIcons();
 	void requestChannelMemberCount();
@@ -210,6 +211,7 @@ private:
 	AbstractPostSource* postSource = nullptr; // QObject child; owned by ChatArea
 	QTimer* loadingDelayTimer = nullptr;
 	ThemeIconButton* threadFollowButton = nullptr;
+    ThreadFollowModel _threadFollow;
     QToolButton* chatActionsButton = nullptr;
     QToolButton* chatCallButton = nullptr;
     QMenu* chatActionsMenu = nullptr;

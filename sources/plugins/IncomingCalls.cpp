@@ -1,4 +1,5 @@
 #include "PluginManager.h"
+#include "IncomingCallState.h"
 
 #include "backend/Backend.h"
 #include "backend/types/BackendChannel.h"
@@ -15,13 +16,6 @@ using MatterLeast::PluginApi::CallsState;
 namespace {
 constexpr auto CallsPrefix = "custom_com.mattermost.calls_";
 constexpr auto CallsApiRoot = "plugins/com.mattermost.calls/";
-constexpr qint64 InvitationFreshnessMs = 60000;
-
-bool isRecentStart(qint64 startAt)
-{
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    return startAt >= now - InvitationFreshnessMs && startAt <= now + InvitationFreshnessMs;
-}
 }
 
 QString PluginManager::incomingKey(const QString& accountId, const QString& channelId)
@@ -45,6 +39,16 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
         if (data.value(QStringLiteral("userID")).toString() != backend->getLoginUser().id) {
             return;
         }
+        // A dismiss event can precede the REST reconciliation response.
+        if (!channelId.isEmpty()) {
+            callReconciliations_.remove(incomingKey(accountId, channelId));
+        } else {
+            for (auto it = callReconciliations_.begin(); it != callReconciliations_.end();) {
+                if (it.key().startsWith(accountId + QChar(0x1f)))
+                    it = callReconciliations_.erase(it);
+                else ++it;
+            }
+        }
         const QString id = data.value(QStringLiteral("callID")).toString();
         for (const auto& invitation : std::as_const(incomingCalls_)) {
             if (invitation.call.accountId == accountId && invitation.call.id == id) {
@@ -55,7 +59,9 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
         return;
     }
     if (event == QLatin1String("call_end")) {
-        endIncomingCall(accountId, channelId);
+        callReconciliations_.remove(incomingKey(accountId, channelId));
+        cancelExpectedJoin(accountId, channelId);
+        endIncomingCall(accountId, channelId, true);
         return;
     }
     if (event != QLatin1String("call_start")) {
@@ -72,7 +78,7 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     };
     const qint64 startAt = data.value(QStringLiteral("start_at")).toVariant().toLongLong();
     if (call.id.isEmpty() || channelId.isEmpty() || call.postId.isEmpty()
-        || call.ownerId.isEmpty() || !isRecentStart(startAt)) {
+        || call.ownerId.isEmpty() || !recentIncomingCallStart(startAt)) {
         return;
     }
 
@@ -82,6 +88,9 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
         return;
     }
 
+    callReconciliations_.remove(incomingKey(accountId, channelId));
+    if (joiningCall_.accountId == accountId && joiningCall_.channelId == channelId
+        && joiningCall_.id != call.id) cancelExpectedJoin(accountId, channelId);
     endIncomingCall(accountId, channelId);
     const auto session = callsSnapshot();
     if (call.ownerId == backend->getLoginUser().id
@@ -94,6 +103,46 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
     announceIncomingCall(accountId, channelId);
 }
 
+void PluginManager::reconcileIncomingCall(const QString& accountId, const QString& channelId,
+                                          const QString& postId)
+{
+    auto* backend = backendForAccount(accountId);
+    if (!backend || !backend->loggedIn() || !callsAvailable()
+        || channelId.isEmpty() || postId.isEmpty()) return;
+    const auto previous = incomingCalls_.constFind(incomingKey(accountId, channelId));
+    if (previous != incomingCalls_.cend() && previous->call.postId == postId) {
+        announceIncomingCall(accountId, channelId);
+        return;
+    }
+    const auto key = incomingKey(accountId, channelId);
+    const auto existing = callReconciliations_.constFind(key);
+    if (existing != callReconciliations_.cend() && existing->postId == postId) return;
+    const auto serial = ++callReconciliationSerial_;
+    callReconciliations_.insert(key, {postId, serial});
+    const QPointer<Backend> owner(backend);
+    const auto generation = incomingCallsGeneration_;
+    const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
+    backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+        {}, this, [this, owner, generation, accountGeneration, accountId, channelId, postId, key, serial]
+        (int status, const QJsonObject& response) {
+            const auto request = callReconciliations_.constFind(key);
+            if (request == callReconciliations_.cend() || request->serial != serial) return;
+            callReconciliations_.remove(key);
+            if (!owner || backendForAccount(accountId) != owner.data() || !owner->loggedIn()
+                || generation != incomingCallsGeneration_
+                || accountGeneration != incomingCallsAccountGeneration_.value(accountId)
+                || status < 200 || status >= 300 || !callsAvailable()) return;
+            auto active = response.value(QStringLiteral("call")).toObject();
+            const auto user = owner->getLoginUser().id;
+            if (!verifiedIncomingCallState(active, user, postId)) return;
+            // Only the server-confirmed object enters the existing invitation
+            // path; that path owns dedup, owner checks and DM/GM admission.
+            active.insert(QStringLiteral("channelID"), channelId);
+            handleIncomingCallEvent(accountId, QLatin1String(CallsPrefix) + QStringLiteral("call_start"),
+                                    active, {});
+        });
+}
+
 void PluginManager::announceIncomingCall(const QString& accountId,
                                          const QString& channelId)
 {
@@ -102,7 +151,7 @@ void PluginManager::announceIncomingCall(const QString& accountId,
         return;
     }
 
-    if (!isRecentStart(invitation->startAt)) {
+    if (!recentIncomingCallStart(invitation->startAt)) {
         incomingCalls_.erase(invitation);
         return;
     }
@@ -138,12 +187,82 @@ QString PluginManager::incomingCallForPost(const QString& accountId,
     return {};
 }
 
+QString PluginManager::callCardAction(const QString& accountId, const QString& channelId,
+                                      const QString& postId, bool ended) const
+{
+    auto* backend = backendForAccount(accountId);
+    if (!callsAvailable() || !backend || !backend->loggedIn() || postId.isEmpty()
+        || callsSnapshot().state != CallsState::Idle) return {};
+    const auto* channel = backend->getStorage().getChannelById(channelId);
+    if (!channel) return {};
+    if (ended) {
+        return channel->type == BackendChannel::directChannel || channel->type == BackendChannel::groupChannel
+            ? QStringLiteral("callback") : QString();
+    }
+    return incomingCallForPost(accountId, postId).isEmpty()
+        ? QStringLiteral("join") : QStringLiteral("accept");
+}
+
+bool PluginManager::activateCallCard(const QString& accountId, const QString& channelId,
+                                     const QString& postId, const QString& action,
+                                     QObject* context, std::function<bool()> stillWanted,
+                                     std::function<void(bool)> completed)
+{
+    auto* backend = backendForAccount(accountId);
+    if (!context || !backend || !backend->loggedIn() || !callsAvailable()) return false;
+    if (action == QLatin1String("accept") || action == QLatin1String("decline")) {
+        const auto callId = incomingCallForPost(accountId, postId);
+        if (callId.isEmpty() || (action == QLatin1String("accept")
+                                && callsSnapshot().state != CallsState::Idle)) return false;
+        answerIncomingCall(accountId, callId, action == QLatin1String("accept"));
+        if (completed) completed(true);
+        return true;
+    }
+    if (action != QLatin1String("join") && action != QLatin1String("callback")) return false;
+    if (callCardAction(accountId, channelId, postId, action == QLatin1String("callback")) != action)
+        return false;
+    const QPointer<Backend> owner(backend);
+    const QPointer<QObject> lifetime(context);
+    const QPointer<PluginManager> manager(this);
+    const auto generation = incomingCallsGeneration_;
+    const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
+    backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+        {}, context, [this, manager, owner, lifetime, accountId, channelId, postId, action,
+                      generation, accountGeneration, stillWanted = std::move(stillWanted), completed = std::move(completed)]
+                     (int status, const QJsonObject& response) {
+        if (!lifetime) return;
+        if (!manager || generation != incomingCallsGeneration_
+            || accountGeneration != incomingCallsAccountGeneration_.value(accountId)
+            || (stillWanted && !stillWanted())) {
+            if (completed) completed(false);
+            return;
+        }
+        bool ok = false;
+        if (owner && backendForAccount(accountId) == owner.data() && status >= 200 && status < 300
+            && callCardAction(accountId, channelId, postId, action == QLatin1String("callback")) == action) {
+            const auto active = response.value(QStringLiteral("call")).toObject();
+            const auto id = active.value(QStringLiteral("id")).toString();
+            if (action == QLatin1String("join") && !id.isEmpty()
+                && active.value(QStringLiteral("post_id")).toString() == postId) {
+                joiningCall_ = {accountId, id, channelId, postId, {}, {}};
+                ok = joinCall(accountId, channelId);
+                if (!ok) joiningCall_ = {};
+            } else if (action == QLatin1String("callback") && id.isEmpty()) {
+                ok = startCall(accountId, channelId);
+            }
+        }
+        if (lifetime && completed) completed(ok);
+    });
+    return true;
+}
+
 void PluginManager::answerIncomingCall(const QString& accountId,
                                        const QString& callId, bool accept)
 {
     Backend* backend = backendForAccount(accountId);
     if (!backend || callId.isEmpty() || !callsAvailable() || !backend->loggedIn()
         || (accept && callsSnapshot().state != CallsState::Idle)) {
+        if (accept) emit incomingCallAnswerFailed(accountId, callId);
         return;
     }
 
@@ -152,9 +271,11 @@ void PluginManager::answerIncomingCall(const QString& accountId,
         return item.call.accountId == accountId && item.pending
             && item.announced && item.call.id == callId;
     });
-    if (invitation == incomingCalls_.end() || (accept && invitation->checking)) {
+    if (invitation == incomingCalls_.end()) {
+        if (accept) emit incomingCallAnswerFailed(accountId, callId);
         return;
     }
+    if (accept && invitation->checking) return;
     const QString channelId = invitation->call.channelId;
     const auto generation = incomingCallsGeneration_;
     const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
@@ -180,6 +301,7 @@ void PluginManager::answerIncomingCall(const QString& accountId,
         }
         current->checking = false;
         if (status < 200 || status >= 300) {
+            if (accept) emit incomingCallAnswerFailed(accountId, callId);
             return;
         }
         const auto active = response.value(QStringLiteral("call")).toObject();
@@ -190,15 +312,18 @@ void PluginManager::answerIncomingCall(const QString& accountId,
 
         if (!accept) {
             backendForAccount(accountId)->requestCallsPlugin(QStringLiteral("POST"),
-                QLatin1String(CallsApiRoot) + QStringLiteral("calls/%1/dismiss-notification").arg(channelId),
+                dismissIncomingCallPath(channelId),
                 {}, this, [](int, const QJsonObject&) {});
         } else if (callsSnapshot().state == CallsState::Idle) {
             // The provider can still be waiting for ICE configuration after
             // joinCall(). An end event for this invitation cancels that join.
-            joiningIncomingCallId_ = callId;
+            joiningCall_ = current->call;
             if (!joinCall(accountId, channelId)) {
-                joiningIncomingCallId_.clear();
+                joiningCall_ = {};
+                emit incomingCallAnswerFailed(accountId, callId);
             }
+        } else {
+            emit incomingCallAnswerFailed(accountId, callId);
         }
     });
 }
@@ -217,33 +342,46 @@ void PluginManager::closeIncomingCall(const QString& accountId,
 }
 
 void PluginManager::endIncomingCall(const QString& accountId,
-                                    const QString& channelId)
+                                    const QString& channelId, bool serverEnded)
 {
     const auto invitation = incomingCalls_.take(incomingKey(accountId, channelId));
     if (invitation.call.id.isEmpty()) {
         return;
     }
-    if (joiningIncomingCallId_ == invitation.call.id
-        && callsSnapshot().accountId == accountId) {
-        joiningIncomingCallId_.clear();
-        leaveCall(accountId);
-    }
+    if (joiningCall_.id == invitation.call.id)
+        cancelExpectedJoin(accountId, channelId);
     if (invitation.pending && invitation.announced) {
         emit incomingCallClosed(accountId, invitation.call.id);
+        // Only authoritative end of a still-pending invitation is a missed
+        // call. Decline, joining, replacement and session loss are not.
+        if (serverEnded) emit incomingCallMissed(invitation.call);
     }
+}
+
+void PluginManager::cancelExpectedJoin(const QString& accountId, const QString& channelId)
+{
+    if (joiningCall_.id.isEmpty() || joiningCall_.accountId != accountId
+        || joiningCall_.channelId != channelId) return;
+    const auto snapshot = callsSnapshot();
+    const bool matching = snapshot.accountId == accountId && snapshot.channelId == channelId;
+    joiningCall_ = {};
+    if (matching) leaveCall(snapshot.accountId);
 }
 
 void PluginManager::handleIncomingCallSnapshot()
 {
     const auto snapshot = callsSnapshot();
-    if (!joiningIncomingCallId_.isEmpty() && !snapshot.callId.isEmpty()
-        && snapshot.callId != joiningIncomingCallId_) {
-        joiningIncomingCallId_.clear();
-        leaveCall(snapshot.accountId);
-        return;
-    }
-    if (snapshot.state != CallsState::Connecting) {
-        joiningIncomingCallId_.clear();
+    if (!joiningCall_.id.isEmpty()) {
+        if (snapshot.accountId != joiningCall_.accountId || snapshot.channelId != joiningCall_.channelId
+            || (snapshot.state != CallsState::Connecting && snapshot.state != CallsState::Connected)) {
+            joiningCall_ = {};
+        } else if (!snapshot.callId.isEmpty()) {
+            if (snapshot.callId != joiningCall_.id) {
+                cancelExpectedJoin(snapshot.accountId, snapshot.channelId);
+                return;
+            }
+            if (snapshot.state == CallsState::Connected) joiningCall_ = {};
+        }
     }
     if (snapshot.state == CallsState::Connecting || snapshot.state == CallsState::Connected) {
         closeIncomingCall(snapshot.accountId, snapshot.channelId);
@@ -254,12 +392,13 @@ void PluginManager::clearIncomingCalls(const QString& accountId)
 {
     if (accountId.isEmpty()) ++incomingCallsGeneration_;
     else ++incomingCallsAccountGeneration_[accountId];
-    const auto snapshot = callsSnapshot();
-    if (!joiningIncomingCallId_.isEmpty()
-        && (accountId.isEmpty() || snapshot.accountId == accountId)) {
-        joiningIncomingCallId_.clear();
-        if (!snapshot.accountId.isEmpty()) leaveCall(snapshot.accountId);
+    for (auto it = callReconciliations_.begin(); it != callReconciliations_.end();) {
+        if (accountId.isEmpty() || it.key().startsWith(accountId + QChar(0x1f)))
+            it = callReconciliations_.erase(it);
+        else ++it;
     }
+    if (!joiningCall_.id.isEmpty() && (accountId.isEmpty() || joiningCall_.accountId == accountId))
+        cancelExpectedJoin(joiningCall_.accountId, joiningCall_.channelId);
     for (auto it = incomingCalls_.begin(); it != incomingCalls_.end();) {
         if (!accountId.isEmpty() && it->call.accountId != accountId) {
             ++it;

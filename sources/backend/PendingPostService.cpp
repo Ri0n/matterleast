@@ -277,12 +277,18 @@ QString PendingPostService::enqueue(BackendChannel& channel,
         return {};
     }
 
-    emit postAdded(channel.id, rootId, id);
+    // Direct postAdded observers may close the originating conversation or
+    // retire the account. Copy the destination before notifying them.
+    const QString channelId = channel.id;
+    const QString threadId = rootId;
+    const QPointer<PendingPostService> guard(this);
+    emit postAdded(channelId, threadId, id);
+    if (!guard)
+        return id;
 
-    QPointer<PendingPostService> guard(this);
-    QTimer::singleShot(0, this, [guard, channelId = channel.id, rootId] {
+    QTimer::singleShot(0, this, [guard, channelId, threadId] {
         if (guard) {
-            guard->tryStartConversation(channelId, rootId);
+            guard->tryStartConversation(channelId, threadId);
         }
     });
 

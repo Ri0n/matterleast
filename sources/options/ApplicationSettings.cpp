@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+#include "ApplicationSettings.h"
+#include "MLOptions.h"
+#include "Settings.h"
+
+#include "backend/emoji/EmojiDefs.h"
+#include <QCoreApplication>
+#include <QStandardPaths>
+
+namespace Mattermost {
+namespace {
+QString tr(const char* text) { return QCoreApplication::translate("ApplicationSettings", text); }
+
+QVariantList descriptors(const ApplicationSettingsFeatures& features)
+{
+    QVariantList result;
+    QString page, pageTitle, group;
+    const auto section = [&](const char* id, const char* title, const char* heading) {
+        page = QString::fromLatin1(id);
+        pageTitle = tr(title);
+        group = tr(heading);
+    };
+    const auto add = [&](const char* key, const char* title, const char* type,
+                         const QVariant& fallback, const QVariantMap& extras) {
+        QVariantMap field{{"key", QString::fromLatin1(key)}, {"title", tr(title)},
+            {"type", QString::fromLatin1(type)}, {"default", fallback}, {"page", page},
+            {"pageTitle", pageTitle}, {"group", group}};
+        for (auto it = extras.cbegin(); it != extras.cend(); ++it)
+            field.insert(it.key(), it.value());
+        result.append(field);
+    };
+    const auto integer = [&](const char* key, const char* title, int fallback,
+                             int min, int max, const char* suffix = "",
+                             const QVariantMap& extra = {}) {
+        QVariantMap properties{{"minimum", min}, {"maximum", max}, {"suffix", tr(suffix)}};
+        for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+            properties.insert(it.key(), it.value());
+        add(key, title, "integer", fallback, properties);
+    };
+
+    if (features.desktop) {
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
+        add(DOWNLOAD_LOCATION, QT_TRANSLATE_NOOP("ApplicationSettings", "Download files to"), "string",
+            QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+            {{"browse", "directory"}, {"objectName", "downloadLocationValue"}});
+        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
+            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
+        integer(DOWNLOAD_IMAGE_MAX_WIDTH, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum width"), DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT,
+            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
+        integer(DOWNLOAD_IMAGE_MAX_HEIGHT, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum height"), DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT,
+            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
+        section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Keyboard"));
+        add(COMPOSER_SEND_WITH_CTRL_ENTER, QT_TRANSLATE_NOOP("ApplicationSettings", "Send messages with Ctrl+Enter instead of Enter"), "boolean",
+            COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT,
+            {{"description", QCoreApplication::translate("ApplicationSettings", "When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.")}});
+    }
+
+    if (features.androidDownloads) {
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
+        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
+            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+    }
+    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
+    add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
+        {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});
+    if (features.ai) {
+        section("ai", QT_TRANSLATE_NOOP("ApplicationSettings", "AI"), QT_TRANSLATE_NOOP("ApplicationSettings", "Agent"));
+        add(AI_AGENT_ENABLED, QT_TRANSLATE_NOOP("ApplicationSettings", "Enable AI agent integration"), "boolean", AI_AGENT_ENABLED_DEFAULT,
+            {{"objectName", "aiAgentEnabled"}, {"description", QCoreApplication::translate("ApplicationSettings", "Disabled by default. The ACP agent is launched only from an AI thread. MatterLeast passes a thread-scoped MCP server automatically.")}});
+        add(AI_AGENT_COMMAND, QT_TRANSLATE_NOOP("ApplicationSettings", "ACP agent executable"), "string", QStringLiteral("hermes"),
+            {{"objectName", "aiAgentCommand"}, {"browse", "file"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)}});
+        add(AI_AGENT_ARGUMENTS, QT_TRANSLATE_NOOP("ApplicationSettings", "Arguments"), "string", QStringLiteral("acp"),
+            {{"objectName", "aiAgentArguments"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)},
+             {"description", QCoreApplication::translate("ApplicationSettings", "Example: hermes + acp. Agent credentials, providers and models are configured in the agent itself; MatterLeast does not read or store API keys.")}});
+    }
+    if (!features.updateChannelDefault.isEmpty()) {
+        section("updates", QT_TRANSLATE_NOOP("ApplicationSettings", "Updates"), QT_TRANSLATE_NOOP("ApplicationSettings", "Update checks"));
+        add("updates/automatic", QT_TRANSLATE_NOOP("ApplicationSettings", "Check for updates automatically"), "boolean", true,
+            {{"objectName", "updatesAutomatic"}});
+        add("updates/channel", QT_TRANSLATE_NOOP("ApplicationSettings", "Update channel"), "choice", features.updateChannelDefault,
+            {{"objectName", "updatesChannel"}, {"choices", QVariantList{
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Stable")}, {"value", QStringLiteral("stable")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Nightly")}, {"value", QStringLiteral("nightly")}}}},
+             {"description", QCoreApplication::translate("ApplicationSettings", "Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.")}});
+    }
+    if (features.desktop) {
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"));
+        add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
+            UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
+            {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Thread sidebar"));
+        add(THREAD_SIDEBAR_FOLLOWS_CHANNEL, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep the thread pane in the current conversation"), "boolean",
+            THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT,
+            {{"objectName", "threadSidebarFollowsChannel"}, {"description", QCoreApplication::translate("ApplicationSettings", "Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.")}});
+    }
+
+    section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
+    add(CHANNEL_ROOT_NOTIFICATION_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Notify about messages in channels"), "choice",
+        CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT,
+        {{"objectName", "channelRootNotificationMode"}, {"choices", QVariantList{
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Only when I'm explicitly mentioned")}, {"value", 0}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "When I'm mentioned or for all messages in favorite channels")}, {"value", 1}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "For all messages in unmuted channels")}, {"value", 2}}}},
+         {"description", QCoreApplication::translate("ApplicationSettings", "Applies to new top-level messages. Muted channels remain silent. Direct/group messages and thread replies use their existing rules.")}});
+    section("connection", QT_TRANSLATE_NOOP("ApplicationSettings", "Connection"), QT_TRANSLATE_NOOP("ApplicationSettings", "HTTP fallback"));
+    integer(REALTIME_FALLBACK_POST_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Open conversations"), REALTIME_FALLBACK_POST_SECONDS_DEFAULT,
+        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackPostSeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Polling stops automatically when WebSocket delivery is restored.")}});
+    integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
+        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
+
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
+    add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
+        {{"objectName", "chat"}, {"preview", true},
+         {"description", QCoreApplication::translate("ApplicationSettings", "Font changes are previewed immediately. Cancel restores the previous fonts.")}});
+    if (features.desktop) {
+        add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
+            {{"objectName", "interface"}, {"preview", true}});
+        section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"));
+        add(CODE_FONT_FAMILY, QT_TRANSLATE_NOOP("ApplicationSettings", "Font:"), "fontFamily", QString(),
+            {{"objectName", "codeFontFamily"}, {"preview", true}, {"monospaced", true}});
+    }
+    {
+        section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"));
+        add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
+            {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
+    }
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
+    QVariantList tones;
+    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
+        tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
+    add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
+        {{"choices", tones}, {"description", QCoreApplication::translate("ApplicationSettings", "Used by default for emoji that support skin tones. The picker can override it for a particular selection.")}});
+
+    section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
+    integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
+    section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));
+    integer(POST_CACHE_DISK_CHANNEL_IDLE_HOURS, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep channels opened within"), POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT, 1, 720, QT_TRANSLATE_NOOP("ApplicationSettings", " h"));
+    integer(POST_CACHE_DISK_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum compressed payload"), POST_CACHE_DISK_MAX_MB_DEFAULT, 64, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
+    integer(POST_CACHE_DISK_MAX_POSTS, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum posts"), POST_CACHE_DISK_MAX_POSTS_DEFAULT, 100, 1000000);
+    integer(POST_CACHE_DISK_MAX_THREAD_REPLIES, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum replies per thread"), POST_CACHE_DISK_MAX_THREAD_REPLIES_DEFAULT, 10, 100000);
+    integer(POST_CACHE_DISK_MAINTENANCE_MINUTES, QT_TRANSLATE_NOOP("ApplicationSettings", "Maintenance interval"), POST_CACHE_DISK_MAINTENANCE_MINUTES_DEFAULT, 1, 1440, QT_TRANSLATE_NOOP("ApplicationSettings", " min"));
+    section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache in memory"));
+    integer(POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep channels opened within"), POST_CACHE_MEMORY_CHANNEL_IDLE_MINUTES_DEFAULT, 1, 1440, QT_TRANSLATE_NOOP("ApplicationSettings", " min"),
+        {{"description", QCoreApplication::translate("ApplicationSettings", "Post caches are admitted by channel recency, not message activity.")}});
+    integer(POST_CACHE_MEMORY_HARD_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Hard accounted limit"), POST_CACHE_MEMORY_HARD_MB_DEFAULT, 64, 32768, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
+    integer(POST_CACHE_MEMORY_TARGET_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Trim target after pressure"), POST_CACHE_MEMORY_TARGET_MB_DEFAULT, 32, 32768, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
+        {{"maximumKey", QString::fromLatin1(POST_CACHE_MEMORY_HARD_MB)}});
+    integer(POST_CACHE_MEMORY_POST_TTL_MINUTES, QT_TRANSLATE_NOOP("ApplicationSettings", "Cold post idle TTL"), POST_CACHE_MEMORY_POST_TTL_MINUTES_DEFAULT, 1, 1440, QT_TRANSLATE_NOOP("ApplicationSettings", " min"));
+    integer(POST_CACHE_MEMORY_SWEEP_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Sweep interval"), POST_CACHE_MEMORY_SWEEP_SECONDS_DEFAULT, 5, 3600, QT_TRANSLATE_NOOP("ApplicationSettings", " s"));
+    return result;
+}
+}
+
+SettingsForm::Form* createApplicationSettings(QObject* parent, const ApplicationSettingsFeatures& features)
+{
+    auto* options = MLOptions::instance();
+    return new SettingsForm::Form(descriptors(features),
+        [options](const QVariantMap& field) {
+            return options->value(field.value("key").toString(), field.value("default"));
+        },
+        [options](const QVariantMap& changes) {
+            // Preserve the cache invariant for synchronous option observers.
+            // When lowering the hard bound, publish the lower target first;
+            // when raising it, publish the hard bound first.
+            const QString hard = QString::fromLatin1(POST_CACHE_MEMORY_HARD_MB);
+            const QString target = QString::fromLatin1(POST_CACHE_MEMORY_TARGET_MB);
+            if (changes.contains(hard) && changes.contains(target)
+                && changes.value(hard).toInt() < options->value<int>(hard, POST_CACHE_MEMORY_HARD_MB_DEFAULT)) {
+                options->setValue(target, changes.value(target));
+                options->setValue(hard, changes.value(hard));
+            } else {
+                if (changes.contains(hard)) options->setValue(hard, changes.value(hard));
+                if (changes.contains(target)) options->setValue(target, changes.value(target));
+            }
+            // Restore interface first, since an unset chat font inherits it.
+            const QString interfaceFont = QString::fromLatin1(INTERFACE_FONT);
+            if (changes.contains(interfaceFont))
+                options->setValue(interfaceFont, changes.value(interfaceFont));
+            for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+                if (it.key() == hard || it.key() == target || it.key() == interfaceFont)
+                    continue;
+                if (it.key() == QLatin1String(AI_AGENT_COMMAND) || it.key() == QLatin1String(AI_AGENT_ARGUMENTS))
+                    options->setValue(it.key(), it.value().toString().trimmed());
+                else
+                    options->setValue(it.key(), it.value());
+            }
+            return options->persistenceHealthy();
+        }, false, parent);
+}
+
+} // namespace Mattermost

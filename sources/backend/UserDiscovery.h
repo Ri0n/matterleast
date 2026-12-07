@@ -46,7 +46,8 @@ public:
     };
     static Actions actions(const QSet<QString>& selected, const QString& conversationId,
                            const QStringList& participants, const QString& userId);
-    void createConversation(QStringList userIds, std::function<void(QString)> done);
+    void createConversation(QStringList userIds, std::function<void(QString)> done,
+                            std::function<void(const QString&)> failed = {});
 
 signals:
     void resultsChanged();

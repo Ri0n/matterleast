@@ -89,3 +89,40 @@ Calls REST/WebSocket protocol instead of this PoC's RTCD internal interface.
 These tests cannot establish production end-to-end Calls compatibility;
 video, screen sharing and full production media lifecycle coverage remain
 separate concerns.
+
+## Android incoming-call delivery
+
+The RTCD conference checks exercise media. Run the Android suite's
+[`incoming_call.py`](../android-rtc-probe/incoming_call.py) against a real
+Mattermost Calls lab to check delivery before any media is joined on Android.
+Use a dedicated Alice/Bob DM, a device with MatterLeast signed in as Bob on
+that lab, and the lab credentials JSON kept outside the checkout. Install
+Python's `websocket-client`. On Android 14+, disable MatterLeast's special
+full-screen access to reproduce the notification regression. Enable the
+ordinary notification permission and sound on the Incoming calls channel,
+set audible ring volume, and turn off DND for the sound check.
+
+With Bob's app in the foreground on an unlocked device, run:
+
+```sh
+python3 tests/android-rtc-probe/incoming_call.py \
+  --url "$LAB_URL" --credentials "$LAB_CREDENTIALS_JSON" --resume
+```
+
+Use `--ca /path/to/lab-ca.crt` for a private HTTPS endpoint. The host URL may
+use the lab's loopback listener while Android uses its LAN HTTPS address.
+Repeat from the foreground with `--screen-off` in place of `--resume`.
+The test puts the Activity in the background, waits for Bob's server
+`call_start`, checks the new Android notification on the Incoming calls
+channel, and requires Android's sound event for the same notification key.
+It also checks that the original client process survives and that the
+call notification clears. `--resume` checks that the foreground audio
+player starts while that same server call is still active and stops after
+hangup. Listen on the device
+to confirm audibility and repeat with full-screen access enabled to
+exercise lock-screen Activity presentation. This test uses the live
+WebSocket connection and does not test FCM delivery after process death.
+
+### Mixed Android video extension
+
+The existing mixed three-peer conference additionally uses the emulator camera and a GStreamer VP8 test source. It checks decoded frames in both directions, registers the actual WebView MSID before releasing camera RTP, toggles camera off/on and checks fresh audio continuity. This exercises the production JavaScript media implementation but not the complete Qt/JNI/Telecom UI or Mattermost video_on echo; physical-device acceptance remains separate. Set RTCD_VIDEO=0 for audio-only diagnosis.

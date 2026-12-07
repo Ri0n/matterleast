@@ -24,22 +24,27 @@ class ViewNavigationSession final : public QAbstractListModel
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY historyChanged)
 public:
     struct Location {
-        enum class Kind { Chat, Saved, Drafts, RecentMentions, Search };
+        enum class Kind { Chat, Saved, Drafts, RecentMentions, Search, ChannelList, Pinned };
         Kind kind = Kind::Chat;
         QString accountId;
         QString channelId;
         QString rootId;
         QString postId;
         std::optional<NavigationTabsModel::ViewportAnchor> viewportAnchor;
+        // Presentation context for single-pane navigation; no live objects.
+        QString teamContextId;
+        QString searchTerms;
+        int queueMode = 0;
 
         bool isChat() const { return kind == Kind::Chat; }
         bool valid() const {
             return !accountId.isEmpty()
-                && (!isChat() || !channelId.isEmpty());
+                && (!(isChat() || kind == Kind::Pinned) || !channelId.isEmpty())
+                && queueMode >= 0 && queueMode <= 2;
         }
         bool sameDestination(const Location& other) const {
             return kind == other.kind && accountId == other.accountId
-                && (kind != Kind::Chat
+                && ((kind != Kind::Chat && kind != Kind::Pinned)
                     || (channelId == other.channelId && rootId == other.rootId));
         }
     };
@@ -112,6 +117,10 @@ public:
     // Update a passive viewport bookmark without creating a history step.
     // Reject a different destination, which must go through recordVisit().
     bool updateCurrentBookmark(const Location& location);
+    // A single-pane parent return is not a new visit. If the previous
+    // history entry is the parent, use ordinary Back; otherwise retain the
+    // departed location as the next Forward entry.
+    bool returnTo(const Location& location);
     std::optional<Location> goBack();
     std::optional<Location> goForward();
 

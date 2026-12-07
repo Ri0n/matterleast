@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <functional>
 #include <vector>
 
 #include <QHash>
@@ -52,6 +53,9 @@ public:
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
+    // Explicitly compiled-in provider supplied by the application root;
+    // never loads a native library or relaxes signature verification.
+    bool installBundledCallsProvider(std::unique_ptr<QObject> provider);
 
     // Semantic action descriptors and invocation; no GUI objects are created.
     struct ConversationMenuAction {
@@ -83,8 +87,18 @@ public:
     bool joinCall(const QString& accountId, const QString& channelId);
     bool leaveCall(const QString& accountId);
     bool setCallMicrophoneMuted(bool muted);
+    // Card actions distinguish the server post lifecycle from a pending invitation.
+    QString callCardAction(const QString& accountId, const QString& channelId,
+                           const QString& postId, bool ended) const;
+    bool activateCallCard(const QString& accountId, const QString& channelId,
+                          const QString& postId, const QString& action,
+                          QObject* context, std::function<bool()> stillWanted = {},
+                          std::function<void(bool)> completed = {});
     QString incomingCallForPost(const QString& accountId,
                                 const QString& postId) const;
+    // A push can only request reconciliation of an authenticated live call.
+    void reconcileIncomingCall(const QString& accountId, const QString& channelId,
+                               const QString& postId);
     void answerIncomingCall(const QString& accountId,
                             const QString& callId, bool accept);
 
@@ -94,6 +108,8 @@ signals:
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
     void incomingCallClosed(const QString& accountId, const QString& callId);
+    void incomingCallMissed(const IncomingCall& call);
+    void incomingCallAnswerFailed(const QString& accountId, const QString& callId);
 
 private:
     class ConversationHost;
@@ -113,11 +129,15 @@ private:
                                  const QJsonObject& broadcast);
     void announceIncomingCall(const QString& accountId, const QString& channelId);
     void closeIncomingCall(const QString& accountId, const QString& channelId);
-    void endIncomingCall(const QString& accountId, const QString& channelId);
+    void endIncomingCall(const QString& accountId, const QString& channelId, bool serverEnded = false);
     void clearIncomingCalls(const QString& accountId = {});
     void handleIncomingCallSnapshot();
+    void cancelExpectedJoin(const QString& accountId, const QString& channelId);
     QHash<QString, IncomingInvitation> incomingCalls_;
-    QString joiningIncomingCallId_;
+    IncomingCall joiningCall_;
+    struct CallReconciliation { QString postId; quint64 serial; };
+    QHash<QString, CallReconciliation> callReconciliations_;
+    quint64 callReconciliationSerial_ = 0;
     quint64 incomingCallsGeneration_ = 0; // Global plugin disable.
     QHash<QString, quint64> incomingCallsAccountGeneration_;
 
@@ -132,6 +152,7 @@ private:
     ApplicationRuntime* const runtime_;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
+    std::unique_ptr<QObject> bundledCalls_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;
     std::vector<std::unique_ptr<PluginHost>> plugins_;
 };

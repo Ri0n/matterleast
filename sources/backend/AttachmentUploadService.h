@@ -57,6 +57,11 @@ public:
     // App-generated local files have a durable location, independent of
     // the lifetime of a particular editor or transport.
     static QString newClipboardFilePath();
+    // Copy a picker-provided local file (including Qt's Android content
+    // file engine) to an app-owned path, preserving the visible filename.
+    // May block on provider I/O; call off the GUI thread.
+    static QString importLocalFile(const QString& source, QString& error,
+                                   const std::function<bool()>& keepGoing = {});
     static bool isManagedLocalFile(const QString& path);
     static void removeManagedLocalFile(const QString& path);
     // Call once under the single-instance lock, before opening accounts.

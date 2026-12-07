@@ -1,11 +1,73 @@
 #pragma once
 
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QString>
+#include <QStringList>
+#include <QMetaEnum>
 
 namespace Mattermost {
+
+struct LoginFailure {
+    QString summary;
+    QString details;
+};
+
+inline LoginFailure describeLoginFailure(QNetworkReply::NetworkError error,
+                                         int httpStatus, const QJsonDocument& document,
+                                         const QStringList& tlsErrors = {},
+                                         const QStringList& secrets = {})
+{
+    const auto tr = [](const char* text) {
+        return QCoreApplication::translate("LoginResponsePolicy", text);
+    };
+    QString summary;
+    if (error == QNetworkReply::SslHandshakeFailedError)
+        summary = tlsErrors.isEmpty() ? tr("Secure connection failed.")
+                                      : tr("TLS certificate verification failed.");
+    else if (httpStatus == 401)
+        summary = tr("Authentication failed.");
+    else if (httpStatus == 403)
+        summary = tr("Access denied.");
+    else if (httpStatus == 400)
+        summary = tr("Server rejected the request.");
+    else if (httpStatus >= 500)
+        summary = tr("Server error.");
+    else if (httpStatus == 408 || error == QNetworkReply::TimeoutError)
+        summary = tr("Server connection timed out.");
+    else if (httpStatus >= 400)
+        summary = tr("Unexpected server error.");
+    else if (error != QNetworkReply::NoError && httpStatus == 0)
+        summary = tr("Unable to connect to server.");
+    else
+        summary = tr("Invalid server response.");
+
+    QStringList lines;
+    if (httpStatus > 0)
+        lines.append(QStringLiteral("HTTP %1").arg(httpStatus));
+    if (error != QNetworkReply::NoError) {
+        const auto key = QMetaEnum::fromType<QNetworkReply::NetworkError>().valueToKey(error);
+        lines.append(key ? QString::fromLatin1(key) : QString::number(int(error)));
+    }
+    lines.append(tlsErrors);
+    if (httpStatus >= 400 && document.isObject()) {
+        const auto body = document.object();
+        // Never dump a response body or headers; only recognized API fields.
+        const auto id = body.value(QStringLiteral("id")).toString();
+        if (id.startsWith(QStringLiteral("api."))) {
+            lines.append(id);
+            lines.append(body.value(QStringLiteral("message")).toString());
+        }
+    }
+    QString details = lines.join(QLatin1Char('\n'));
+    for (const auto& secret : secrets) {
+        if (!secret.isEmpty())
+            details.replace(secret, QStringLiteral("[redacted]"));
+    }
+    return {summary, details.left(4096)};
+}
 
 struct LoginResponseValidation {
     bool accepted = false;

@@ -87,3 +87,7 @@ also folded into that team-scoped cache when a team context exists.
 The cache is not allowed to suppress server group discovery. This distinction
 is important for custom groups and for installations whose group associations
 do not mirror the set of referenceable mentions visible to ordinary users.
+
+## Shared frontend provider
+
+`ComposerAutocomplete` is owned by the concrete composer/channel presentation and binds to the retained Account plus explicit channel/team context. Widgets and Quick use the same candidate projection, group-cache warmup, network search limits, canonical token matching and generic token-range helpers. Session changes fence previous responses and refresh active queries; a recovered-editor switch invalidates its prior query. No user directory cache is introduced by the frontend.

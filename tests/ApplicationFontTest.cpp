@@ -2,10 +2,12 @@
 #include <QLabel>
 #include <QSpinBox>
 #include <QFontComboBox>
-#include <QGridLayout>
 #include <QUuid>
 #include <QSlider>
-#include "ui/FontSettingsWidget.h"
+#include "settings-form/SettingsForm.h"
+#include "settings-form/WidgetsRenderer.h"
+#include "options/ApplicationSettings.h"
+#include <memory>
 
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -67,46 +69,51 @@ private slots:
         QCOMPARE(existing.font(), defaultFont);
         QCOMPARE(QApplication::font(), defaultFont);
     }
-    void genericRowsKeepFontStateAndEmitTheirOwnIds()
+    void genericRowsKeepFontStateAndRestorePreview()
     {
         QFont initial = systemFont;
         initial.setPointSizeF(12.5);
         initial.setBold(true);
-        FontSettingsWidget editor({
-            {QStringLiteral("chat"), QStringLiteral("Chat"), initial.toString()},
-            {QStringLiteral("interface"), QStringLiteral("Interface"), systemFont.toString()},
-            {QStringLiteral("extra"), QStringLiteral("Third font"), initial.toString()}
-        });
-        auto* grid = qobject_cast<QGridLayout*>(editor.layout());
-        QVERIFY(grid);
-        QCOMPARE(grid->rowCount(), 3);
-        QCOMPARE(grid->columnCount(), 4);
-        QSignalSpy changes(&editor, &FontSettingsWidget::fontChanged);
-        auto* family = editor.findChild<QFontComboBox*>(QStringLiteral("chatFontFamily"));
-        auto* size = editor.findChild<QSpinBox*>(QStringLiteral("chatFontSize"));
-        auto* slider = editor.findChild<QSlider*>(QStringLiteral("chatFontSizeSlider"));
-        QCOMPARE(grid->itemAtPosition(0, 1)->widget(), family);
-        QCOMPARE(grid->itemAtPosition(0, 2)->widget(), size);
-        QCOMPARE(grid->itemAtPosition(0, 3)->widget(), slider);
+        const auto descriptor = [](const QString& key, const QString& serialized) {
+            return QVariantMap{{"key", key}, {"title", key}, {"type", "font"},
+                {"default", serialized}, {"preview", true}};
+        };
+        QVariantMap persisted;
+        SettingsForm::Form form({descriptor("chat", initial.toString()),
+                descriptor("interface", systemFont.toString()), descriptor("extra", initial.toString())},
+            {}, [&persisted](const QVariantMap& changes) {
+                for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+                    persisted.insert(it.key(), it.value());
+                return true;
+            });
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(form, QString()));
+        auto* family = editor->findChild<QFontComboBox*>(QStringLiteral("chatFontFamily"));
+        auto* size = editor->findChild<QSpinBox*>(QStringLiteral("chatFontSize"));
+        auto* slider = editor->findChild<QSlider*>(QStringLiteral("chatFontSizeSlider"));
+        auto* extra = editor->findChild<QSlider*>(QStringLiteral("extraFontSizeSlider"));
+        QVERIFY(family && size && slider && extra);
         QCOMPARE(size->value(), 13);
-        QCOMPARE(changes.count(), 0);
+        QVERIFY(persisted.isEmpty());
         slider->setValue(20);
         QCOMPARE(size->value(), 20);
-        QCOMPARE(changes.count(), 1);
-        QCOMPARE(changes.last().at(0).toString(), QStringLiteral("chat"));
         QFont result;
-        QVERIFY(result.fromString(changes.last().at(1).toString()));
+        QVERIFY(result.fromString(persisted.value("chat").toString()));
         QCOMPARE(result.pointSize(), 20);
         QVERIFY(result.bold());
         size->setValue(17);
-        QCOMPARE(changes.count(), 2);
         QCOMPARE(slider->value(), 17);
-        QVERIFY(result.fromString(changes.last().at(1).toString()));
-        QCOMPARE(result.pointSize(), 17);
-        auto* extra = editor.findChild<QSlider*>(QStringLiteral("extraFontSizeSlider"));
         extra->setValue(21);
-        QCOMPARE(changes.last().at(0).toString(), QStringLiteral("extra"));
+        QVERIFY(result.fromString(persisted.value("extra").toString()));
+        QCOMPARE(result.pointSize(), 21);
         QCOMPARE(size->value(), 17);
+        QVERIFY(form.discard());
+        QCOMPARE(persisted.value("chat").toString(), initial.toString());
+        QCOMPARE(persisted.value("extra").toString(), initial.toString());
+        QCOMPARE(size->value(), 13);
+        size->setValue(19);
+        QVERIFY(form.apply());
+        QVERIFY(form.discard());
+        QCOMPARE(size->value(), 19);
     }
 
     void importedSizesOutsideNormalRangeRemainEditable()
@@ -115,12 +122,13 @@ private slots:
         small.setPointSizeF(7.4);
         QFont large = systemFont;
         large.setPointSizeF(34.5);
-        FontSettingsWidget editor({
-            {QStringLiteral("small"), QStringLiteral("Small"), small.toString()},
-            {QStringLiteral("large"), QStringLiteral("Large"), large.toString()}
-        });
-        auto* smallSize = editor.findChild<QSpinBox*>(QStringLiteral("smallFontSize"));
-        auto* largeSize = editor.findChild<QSpinBox*>(QStringLiteral("largeFontSize"));
+        SettingsForm::Form form({
+            QVariantMap{{"key", "small"}, {"title", "Small"}, {"type", "font"}, {"default", small.toString()}},
+            QVariantMap{{"key", "large"}, {"title", "Large"}, {"type", "font"}, {"default", large.toString()}}
+        }, {}, {});
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(form, QString()));
+        auto* smallSize = editor->findChild<QSpinBox*>(QStringLiteral("smallFontSize"));
+        auto* largeSize = editor->findChild<QSpinBox*>(QStringLiteral("largeFontSize"));
         QVERIFY(smallSize);
         QVERIFY(largeSize);
         QCOMPARE(smallSize->minimum(), 7);
@@ -128,18 +136,12 @@ private slots:
         QCOMPARE(largeSize->maximum(), 35);
         QCOMPARE(largeSize->value(), 35);
 
-        QSignalSpy changes(&editor, &FontSettingsWidget::fontChanged);
-        QCOMPARE(changes.count(), 0);
         smallSize->setValue(9);
-        QCOMPARE(changes.count(), 1);
-        QCOMPARE(changes.last().at(0).toString(), QStringLiteral("small"));
         QFont saved;
-        QVERIFY(saved.fromString(changes.last().at(1).toString()));
+        QVERIFY(saved.fromString(form.values().value("small").toString()));
         QCOMPARE(saved.pointSize(), 9);
         largeSize->setValue(30);
-        QCOMPARE(changes.count(), 2);
-        QCOMPARE(changes.last().at(0).toString(), QStringLiteral("large"));
-        QVERIFY(saved.fromString(changes.last().at(1).toString()));
+        QVERIFY(saved.fromString(form.values().value("large").toString()));
         QCOMPARE(saved.pointSize(), 30);
     }
 

@@ -439,36 +439,39 @@ PostWidget::PostWidget(Account& account,
         && post.type == QLatin1String("custom_calls")
         && PluginManager::instance()) {
         auto& calls = *PluginManager::instance();
-        const QString accountId = account.id();
-        auto* actions = new QWidget(this);
-        auto* layout = new QHBoxLayout(actions);
+        callActions_ = new QWidget(this);
+        auto* layout = new QHBoxLayout(callActions_);
         layout->setContentsMargins(0, 0, 0, 0);
-        auto* accept = new QPushButton(tr("Accept"), actions);
-        auto* decline = new QPushButton(tr("Decline"), actions);
-        accept->setObjectName(QStringLiteral("acceptIncomingCall"));
-        decline->setObjectName(QStringLiteral("declineIncomingCall"));
-        layout->addWidget(accept);
-        layout->addWidget(decline);
+        callPrimary_ = new QPushButton(callActions_);
+        callDecline_ = new QPushButton(tr("Decline"), callActions_);
+        callPrimary_->setObjectName(QStringLiteral("acceptIncomingCall"));
+        callDecline_->setObjectName(QStringLiteral("declineIncomingCall"));
+        layout->addWidget(callPrimary_);
+        layout->addWidget(callDecline_);
         layout->addStretch();
-        ui->verticalLayout->insertWidget(messageIndex + 1, actions);
-        const auto refresh = [this, actions, &calls, accountId, id = post.id] {
-            const bool visible = !calls.incomingCallForPost(accountId, id).isEmpty();
-            if (visible != !actions->isHidden()) {
-                actions->setVisible(visible);
-                emit dimensionsChanged();
-            }
-        };
-        connect(&calls, &PluginManager::incomingCallStarted, this, refresh);
-        connect(&calls, &PluginManager::incomingCallClosed, this, refresh);
-        connect(accept, &QPushButton::clicked, this, [&calls, accountId, id = post.id] {
-            calls.answerIncomingCall(accountId,
-                calls.incomingCallForPost(accountId, id), true);
+        ui->verticalLayout->insertWidget(messageIndex + 1, callActions_);
+        connect(&calls, &PluginManager::incomingCallStarted, presentationConnections_,
+                [this] { refreshCallActions(); });
+        connect(&calls, &PluginManager::incomingCallClosed, presentationConnections_,
+                [this] { refreshCallActions(); });
+        connect(&calls, &PluginManager::callsSnapshotChanged, presentationConnections_,
+                [this] { refreshCallActions(); });
+        connect(&calls, &PluginManager::callsAvailabilityChanged, presentationConnections_,
+                [this] { refreshCallActions(); });
+        connect(callPrimary_, &QPushButton::clicked, this, [this] {
+            if (presentationActive() && session() && PluginManager::instance()
+                && !this->post.isDeleted && !this->post.hidden)
+                PluginManager::instance()->activateCallCard(_account->id(), this->post.channel_id, this->post.id,
+                    callPrimary_->property("callAction").toString(), presentationConnections_,
+                    [this] { return presentationActive() && session() && !this->post.isDeleted && !this->post.hidden; });
         });
-        connect(decline, &QPushButton::clicked, this, [&calls, accountId, id = post.id] {
-            calls.answerIncomingCall(accountId,
-                calls.incomingCallForPost(accountId, id), false);
+        connect(callDecline_, &QPushButton::clicked, this, [this] {
+            if (presentationActive() && session() && PluginManager::instance()
+                && !this->post.isDeleted && !this->post.hidden)
+                PluginManager::instance()->activateCallCard(_account->id(), this->post.channel_id, this->post.id,
+                    QStringLiteral("decline"), presentationConnections_);
         });
-        actions->setVisible(!calls.incomingCallForPost(accountId, post.id).isEmpty());
+        refreshCallActions();
     }
     refreshForwardedInfo();
 	refreshPermalinkPreviews();
@@ -644,6 +647,7 @@ void PostWidget::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    refreshCallActions();
     if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
     if (saveAffordance_) {
         saveAffordance_->setEnabled(transport != nullptr);
@@ -1952,9 +1956,34 @@ void PostWidget::updateAuthorAvatar()
 		                        palette().color(QPalette::Window)));
 }
 
+void PostWidget::refreshCallActions()
+{
+    if (!callActions_ || !presentationActive()) return;
+    QString action;
+    if (session() && PluginManager::instance() && !post.isDeleted && !post.hidden) {
+        const bool ended = post.props.toObject().value(QStringLiteral("end_at")).toVariant().toLongLong() > 0;
+        action = PluginManager::instance()->callCardAction(_account->id(), post.channel_id, post.id, ended);
+    }
+    const bool visible = !action.isEmpty();
+    const bool decline = action == QLatin1String("accept");
+    const auto label = decline ? tr("Accept") : action == QLatin1String("callback")
+        ? (post.isOwnPost() ? tr("Call again") : tr("Call back")) : tr("Join call");
+    const bool geometryChanged = visible != !callActions_->isHidden()
+        || decline != !callDecline_->isHidden() || callPrimary_->text() != label;
+    callPrimary_->setProperty("callAction", action);
+    callPrimary_->setText(label);
+    callDecline_->setVisible(decline);
+    callActions_->setVisible(visible);
+    // The actionable card replaces the server's generic status text. Keep
+    // the fallback when offline or no action is currently available.
+    messageContent->setVisible(!visible);
+    if (geometryChanged) emit dimensionsChanged();
+}
+
 void PostWidget::setEdited(const QString& message)
 {
 	messageContent->setMessage(displayMessage(post, message));
+    refreshCallActions();
     refreshForwardedInfo();
 	refreshPermalinkPreviews();
 

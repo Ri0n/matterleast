@@ -22,6 +22,18 @@
 namespace Mattermost {
 namespace {
 Q_LOGGING_CATEGORY(accountRestoreLog, "mattermost.account.restore")
+const char* stateName(AccountConnectionState state)
+{
+    switch (state) {
+    case AccountConnectionState::Disconnected: return "Disconnected";
+    case AccountConnectionState::Connecting: return "Connecting";
+    case AccountConnectionState::Connected: return "Connected";
+    case AccountConnectionState::Unavailable: return "Unavailable";
+    case AccountConnectionState::AuthenticationRequired: return "AuthenticationRequired";
+    case AccountConnectionState::SetupRequired: return "SetupRequired";
+    }
+    return "Unknown";
+}
 int retryDelayMs(int failures)
 {
     if (failures == 1) return 1500;
@@ -185,17 +197,21 @@ void Account::setState(AccountConnectionState state)
 {
     if (_state == state)
         return;
+    qCInfo(accountRestoreLog) << "ACCOUNT_STATE" << id()
+        << stateName(_state) << "->" << stateName(state)
+        << "session=" << bool(_session) << "manualPause=" << _manuallyDisconnected;
     _state = state;
     emit stateChanged();
 }
 
-Backend* Account::createPendingBackend()
+Backend* Account::createPendingBackend(const QString& explicitServer)
 {
     if (_session)
         return nullptr;
     const auto* configuration = record();
     const QString expectedIdentity = configuration && configuration->hasConnectionIdentity()
-        ? accountIdentityKey(configuration->serverBaseUrl, configuration->serverUserId)
+        ? accountIdentityKey(explicitServer.isEmpty() ? configuration->serverBaseUrl : explicitServer,
+                             configuration->serverUserId)
         : QString();
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
@@ -206,7 +222,8 @@ Backend* Account::createPendingBackend()
 Account::CredentialError Account::validateCredentials(const BackendLoginData& credentials)
 {
     const QUrl endpoint(credentials.domain);
-    if (!endpoint.isValid() || endpoint.host().isEmpty()
+    if (!endpoint.isValid() || endpoint.host().isEmpty() || !endpoint.userInfo().isEmpty()
+        || endpoint.hasQuery() || endpoint.hasFragment()
         || (endpoint.scheme() != QLatin1String("https")
             && endpoint.scheme() != QLatin1String("http")))
         return CredentialError::InvalidServer;
@@ -218,18 +235,23 @@ Account::CredentialError Account::validateCredentials(const BackendLoginData& cr
 
 void Account::cancelLogin()
 {
-    if (loginInProgress())
+    if (loginInProgress()) {
+        qCInfo(accountRestoreLog) << "ACCOUNT_CANCEL_LOGIN" << id();
         cancelPending(AccountConnectionState::AuthenticationRequired);
+    }
 }
 
 void Account::login(BackendLoginData credentials, QString displayName,
-                    std::function<void(bool, QString)> done, TokenPersistence persistence)
+                    std::function<void(bool, QString)> done, TokenPersistence persistence,
+                    bool allowServerChange)
 {
+    _lastLoginFailure = {};
     if (validateCredentials(credentials) != CredentialError::None) {
+        _lastLoginFailure = {tr("Invalid server or credentials."), {}};
         if (done) done(false, {});
         return;
     }
-    auto* session = createPendingBackend();
+    auto* session = createPendingBackend(allowServerChange ? credentials.domain : QString());
     if (!session) {
         if (done) done(false, {});
         return;
@@ -247,10 +269,11 @@ void Account::login(BackendLoginData credentials, QString displayName,
             emit loginHttpError(number, text);
     });
     session->login(credentials, [guard, pending, loginName = credentials.username,
-                                 displayName, persistence, done = std::move(done)](const QString& token) {
+                                 displayName, persistence, allowServerChange, done = std::move(done)](const QString& token) {
         if (!guard || !pending || guard->pendingBackend() != pending.data())
             return;
         if (token.isEmpty()) {
+            guard->_lastLoginFailure = pending->lastLoginFailure();
             guard->cancelPending(pending->lastLoginFailureTransient()
                 ? AccountConnectionState::Unavailable : AccountConnectionState::AuthenticationRequired);
             if (done) done(false, {});
@@ -265,18 +288,21 @@ void Account::login(BackendLoginData credentials, QString displayName,
             return;
         }
 
-        const auto complete = [guard, pending, loginName, displayName, persistence, done](bool stored) {
+        const auto complete = [guard, pending, loginName, displayName, persistence, allowServerChange, done](bool stored) {
             if (!guard || !pending || guard->pendingBackend() != pending.data())
                 return;
             if (!stored) {
+                guard->_lastLoginFailure = {tr("Secure credential storage failed."), {}};
                 guard->cancelPending(AccountConnectionState::Unavailable);
                 if (done) done(false, {});
                 return;
             }
             const bool accepted = guard->finishLogin(loginName, displayName,
-                persistence == TokenPersistence::BestEffort);
-            if (!accepted)
+                persistence == TokenPersistence::BestEffort, allowServerChange);
+            if (!accepted) {
+                guard->_lastLoginFailure = {tr("Account identity could not be confirmed."), {}};
                 guard->cancelPending(AccountConnectionState::AuthenticationRequired);
+            }
             if (done) done(accepted, {});
         };
         if (persistence == TokenPersistence::Required) {
@@ -360,6 +386,8 @@ void Account::restoreSavedSession()
 
 void Account::restoreFailed(bool retryable)
 {
+    qCInfo(accountRestoreLog) << "ACCOUNT_RESTORE_FAILED" << id()
+        << "retryable=" << retryable;
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
@@ -453,8 +481,10 @@ void Account::observeBackend(Backend* session)
             emit typingReset();
     });
     connect(session, &Backend::authenticationExpired, this, [this, session] {
-        if (backend() == session)
+        if (backend() == session) {
+            qCInfo(accountRestoreLog) << "ACCOUNT_AUTH_EXPIRED" << id();
             _manager.requestLogout(*session, true);
+        }
     });
     connect(session, &Backend::serverVersionChanged, this, [this, session] {
         if (backend() == session)
@@ -468,6 +498,9 @@ void Account::observeBackend(Backend* session)
 
 void Account::cancelPending(AccountConnectionState nextState)
 {
+    qCInfo(accountRestoreLog) << "ACCOUNT_CANCEL_PENDING" << id()
+        << "target=" << stateName(nextState) << "backend=" << bool(backend())
+        << "pending=" << bool(pendingBackend());
     if (backend())
         return;
     if (pendingBackend())
@@ -475,7 +508,8 @@ void Account::cancelPending(AccountConnectionState nextState)
     setState(nextState);
 }
 
-bool Account::finishLogin(QString loginName, QString displayName, bool persistToken)
+bool Account::finishLogin(QString loginName, QString displayName, bool persistToken,
+                          bool allowServerChange)
 {
     auto* session = pendingBackend();
     if (!session || !session->loggedIn() || !session->getStorage().loginUser)
@@ -488,7 +522,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     const QString previousViewId = _manager.layout().activeViewId;
     if (displayName.isEmpty())
         displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
-    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName))
+    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange))
         return false;
 
     bindSessionServices(session);
@@ -506,7 +540,8 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
                     return;
                 emit guard->_manager.credentialsStored(server, loginName);
                 if (!previousLogin.isEmpty()
-                    && (previousServer != server || previousLogin != loginName))
+                    && SessionTokenStore::keyFor(previousServer, previousLogin)
+                        != SessionTokenStore::keyFor(server, loginName))
                     SessionTokenStore::remove(guard.data(), previousServer, previousLogin);
             });
         }

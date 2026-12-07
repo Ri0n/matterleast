@@ -16,4 +16,10 @@ matterleast_add_runtime_test(websocket-continuity-test WebSocketContinuityTest.c
 matterleast_add_runtime_test(websocket-posted-replay-test WebSocketPostedReplayTest.cpp)
 matterleast_add_runtime_test(channel-retrieval-response-test ChannelRetrievalResponseTest.cpp)
 matterleast_add_runtime_test(outbox-post-source-test OutboxPostSourceTest.cpp)
+if(QT_VERSION_MAJOR EQUAL 6)
+    matterleast_add_runtime_test(mobile-timeline-test MobileTimelineTest.cpp)
+    target_sources(mobile-timeline-test PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/../../sources/mobile/MobileTimelineModel.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../../sources/mobile/MobileTimelineModel.h")
+endif()
 unset(_runtime_test_dir)

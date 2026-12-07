@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCoreApplication>
 #include <QString>
 #include <QStringList>
 
@@ -84,6 +85,24 @@ inline UserGroupValidationError validateUserGroupEditor(
     }
 
     return UserGroupValidationError::None;
+}
+
+inline QString userGroupValidationMessage(UserGroupValidationError error)
+{
+    switch (error) {
+    case UserGroupValidationError::None: return {};
+    case UserGroupValidationError::EmptyDisplayName:
+        return QCoreApplication::translate("UserGroupEditor", "Name is required.");
+    case UserGroupValidationError::EmptyMention:
+        return QCoreApplication::translate("UserGroupEditor", "Mention is required.");
+    case UserGroupValidationError::InvalidMention:
+        return QCoreApplication::translate("UserGroupEditor", "Mention may contain only lowercase letters, numbers, '.', '-' and '_', and must be at most 64 characters.");
+    case UserGroupValidationError::ReservedMention:
+        return QCoreApplication::translate("UserGroupEditor", "This mention is reserved by Mattermost.");
+    case UserGroupValidationError::MissingMembers:
+        return QCoreApplication::translate("UserGroupEditor", "Add at least one person to the group.");
+    }
+    return QCoreApplication::translate("UserGroupEditor", "Invalid group.");
 }
 
 } // namespace Mattermost

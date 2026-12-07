@@ -153,8 +153,23 @@ if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY AND MATTERLEAST_BUILD_HEADLESS_RUNTIME
     message(FATAL_ERROR "Select only one headless build configuration")
 endif()
 
+option(MATTERLEAST_BUILD_QUICK_FRONTEND
+    "Build the separate Qt Quick mobile frontend (also on a development host)" ${ANDROID})
+if(MATTERLEAST_BUILD_QUICK_FRONTEND AND
+   (MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY))
+    message(FATAL_ERROR "Select either the Quick frontend or a headless-only build")
+endif()
+if(ANDROID AND NOT MATTERLEAST_BUILD_QUICK_FRONTEND)
+    message(FATAL_ERROR "Android requires the Qt Quick frontend")
+endif()
+set(MATTERLEAST_WITHOUT_WIDGETS OFF)
+if(MATTERLEAST_BUILD_QUICK_FRONTEND OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    set(MATTERLEAST_WITHOUT_WIDGETS ON)
+endif()
 if(ANDROID)
-    message(FATAL_ERROR "Android frontend is not implemented yet; see docs/android-architecture-plan.md")
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(MATTERLEAST_BUNDLED_QCA ON CACHE BOOL "Use native Android QCA" FORCE)
+    set(BUILD_TESTING OFF CACHE BOOL "Host-side tests are not Android executables")
 endif()
 
 find_package(Qt6 COMPONENTS Core QUIET)
@@ -165,10 +180,16 @@ else()
 endif()
 
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core REQUIRED)
+if(MATTERLEAST_BUILD_QUICK_FRONTEND)
+    if(NOT QT_VERSION_MAJOR EQUAL 6)
+        message(FATAL_ERROR "The mobile frontend requires Qt 6")
+    endif()
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Svg Qml Quick QuickControls2 Multimedia)
+endif()
 include(cmake/MatterLeastModels.cmake)
 if(NOT MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
     add_library(matterleast-core STATIC)
-    if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    if(NOT MATTERLEAST_WITHOUT_WIDGETS)
         add_library(matterleast-widgets OBJECT)
     endif()
 endif()
@@ -176,6 +197,7 @@ endif()
 foreach(subsystem IN ITEMS backend channel-tree migrations navigation long-list workspaces)
     add_subdirectory(sources/${subsystem})
 endforeach()
+add_subdirectory(sources/settings-form)
 add_subdirectory(sources/options)
 
 if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
@@ -190,7 +212,7 @@ endif()
 option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Network Sql WebSockets REQUIRED)
 
-if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+if(NOT MATTERLEAST_WITHOUT_WIDGETS)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Svg REQUIRED)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(Qt${QT_VERSION_MAJOR} COMPONENTS DBus QUIET)
@@ -200,7 +222,7 @@ if(NOT MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
         endif()
     endif()
 elseif(BUILD_MULTIMEDIA OR MATTERLEAST_ENABLE_AI)
-    message(FATAL_ERROR "Headless runtime excludes multimedia and the optional AI frontend")
+    message(FATAL_ERROR "Non-Widgets builds exclude desktop multimedia and AI")
 endif()
 
 include(CTest)
@@ -247,8 +269,8 @@ if(MATTERLEAST_BUILD_CALLS_GSTREAMER
     message(FATAL_ERROR "GStreamer Calls requires Linux and native plugins")
 endif()
 
-# Default builds require system QtKeychain. Explicit ON permits the pinned
-# fallback; only explicit OFF may disable session persistence.
+# Android defaults to the pinned fallback when the SDK has no QtKeychain.
+# Desktop builds require a system package unless explicitly opted in.
 set(_matterleast_system_keychain_target "")
 if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN OR MATTERLEAST_USE_KEYCHAIN)
   find_package(Qt${QT_VERSION_MAJOR}Keychain
@@ -260,7 +282,7 @@ if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN OR MATTERLEAST_USE_KEYCHAIN)
     set(_matterleast_system_keychain_target qt${QT_VERSION_MAJOR}keychain)
   endif()
 endif()
-if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
+if(NOT ANDROID AND NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
   message(FATAL_ERROR
     "Qt${QT_VERSION_MAJOR}Keychain >= ${MATTERLEAST_QTKEYCHAIN_LOCK_MIN_VERSION} was not found. "
     "Install the matching QtKeychain development package, set "
@@ -268,7 +290,7 @@ if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_tar
     "explicitly set -DMATTERLEAST_USE_KEYCHAIN=OFF to build without saved login sessions.")
 endif()
 option(MATTERLEAST_USE_KEYCHAIN
-  "Store saved login sessions in the platform keyring (explicit ON permits bundled QtKeychain)"
+  "Store saved login sessions in the platform keyring (allows bundled QtKeychain)"
   ON)
 option(MATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN
   "Fail if the system QtKeychain development package is unavailable" OFF)
@@ -318,7 +340,6 @@ if(MATTERLEAST_USE_KEYCHAIN)
     set(MATTERLEAST_KEYCHAIN_TARGET ${_matterleast_system_keychain_target})
     message(STATUS "MatterLeast keychain: ON (system Qt${QT_VERSION_MAJOR}Keychain)")
   else()
-    # Missing system development files require explicit ON to allow downloads.
     message(STATUS "MatterLeast keychain: ON (bundled QtKeychain)")
     include(FetchContent)
     set(_matterleast_saved_build_testing ${BUILD_TESTING})
@@ -374,14 +395,17 @@ if(NOT MATTERLEAST_QCA_TARGET)
   set(BUILD_TOOLS OFF CACHE BOOL "QCA tools" FORCE)
   # Build only the platform's native provider. On Windows the QCA master
   # wincrypto plugin supports AES-256-GCM and RSA/SHA-256 through CNG.
-  if(WIN32)
+  if(ANDROID)
+    set(_matterleast_qca_plugin "android")
+    set(QCA_ANDROID_OPENSSL_FETCH OFF CACHE BOOL "No OpenSSL QCA provider on Android" FORCE)
+  elseif(WIN32)
     set(_matterleast_qca_plugin "wincrypto")
   else()
     set(_matterleast_qca_plugin "ossl")
   endif()
   set(BUILD_PLUGINS "${_matterleast_qca_plugin}" CACHE STRING "Single QCA provider" FORCE)
   foreach(_qca_candidate IN ITEMS
-          botan cyrus-sasl gcrypt gnupg logger nss ossl pkcs11 softstore wincrypto)
+          android botan cyrus-sasl gcrypt gnupg logger nss ossl pkcs11 softstore wincrypto)
     if(_qca_candidate STREQUAL _matterleast_qca_plugin)
       set(_qca_enabled "yes")
     else()
@@ -458,7 +482,10 @@ set_target_properties(matterleast-crypto PROPERTIES AUTOUIC OFF AUTORCC OFF)
 target_link_libraries(matterleast-crypto PUBLIC ${MATTERLEAST_QCA_TARGET})
 if(MATTERLEAST_QCA_PROVIDER STREQUAL "bundled-qca3")
   target_link_libraries(matterleast-crypto PUBLIC qca-${_matterleast_qca_plugin})
-  if(WIN32)
+  if(ANDROID)
+    target_compile_definitions(matterleast-crypto PUBLIC
+      QCA_STATIC MATTERLEAST_STATIC_QCA_ANDROID)
+  elseif(WIN32)
     target_compile_definitions(matterleast-crypto PUBLIC
       QCA_STATIC MATTERLEAST_STATIC_QCA_WINCRYPTO)
   else()
@@ -486,7 +513,7 @@ endif()
 if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_DEBUG_UPLOAD_HEADERS)
 endif()
-if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS OR MATTERLEAST_WITHOUT_WIDGETS)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -499,6 +526,12 @@ endif()
 foreach(subsystem IN ITEMS application config crypto chat-area notifications plugins reactions)
     add_subdirectory(sources/${subsystem})
 endforeach()
+
+if(MATTERLEAST_BUILD_QUICK_FRONTEND)
+    add_subdirectory(sources/graphics)
+    add_subdirectory(sources/mobile)
+    return()
+endif()
 
 if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
     if(BUILD_TESTING)
@@ -559,10 +592,11 @@ if(NOT ANDROID)
     # those Qt modules in its public link interface so integration tests that
     # consume the object library inherit the same link requirements instead of
     # duplicating them target by target.
-    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite)
+    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite matterleast-voice)
     # The voice recorder is a private optional implementation; Qt Multimedia
     # is not required by non-multimedia distribution builds.
-    target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_VOICE_RECORDING)
+    target_compile_definitions(matterleast-widgets PRIVATE
+      MATTERLEAST_VOICE_RECORDING MATTERLEAST_RINGTONE_MULTIMEDIA)
   endif()
   if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
     target_link_libraries(matterleast-widgets PUBLIC Qt${QT_VERSION_MAJOR}::DBus)

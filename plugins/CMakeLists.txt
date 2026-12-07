@@ -24,7 +24,7 @@ target_link_libraries(matterleast-plugin-api
 
 # The headless runtime uses the same semantic plugin API, but neither builds
 # nor installs native graphical plugins.
-if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+if(MATTERLEAST_WITHOUT_WIDGETS)
     return()
 endif()
 

@@ -195,6 +195,10 @@ signals:
     /** Every requestRange() call must eventually emit this exact requested range. */
     void rangeRequestFinished(int first, int last);
 
+    // Compatibility pagination has no logical range until the prepend is
+    // resolved. Notify independently of ordinary range completions.
+    void beforeFirstRequestFinished();
+
 private:
     void scheduleRecovery();
     bool recoveryDemand_ = true;

@@ -41,6 +41,7 @@
 #include <QStringList>
 
 #include "backend/types/BackendLoginData.h"
+#include "backend/LoginResponsePolicy.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
 #include "backend/WebSocketConnector.h"
@@ -74,6 +75,7 @@ public:
 
 	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
+    const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -112,6 +114,8 @@ public:
 	void deleteUserPreferences (const BackendUserPreferences& preferences);
 
     using StatusUpdateResult = std::function<void(bool success, const QString& error)>;
+    // Attach a mobile push address to this authenticated session, not the account catalog.
+    void attachPushDevice(const QString& deviceId, StatusUpdateResult callback);
     void setOwnAvailability(const QString& status, StatusUpdateResult callback);
     void setOwnCustomStatus(const QString& emoji, const QString& text,
                             const QString& duration, const QString& expiresAt,
@@ -142,10 +146,11 @@ public:
 	void retrieveAllPublicTeams ();
 
     // Retrieve public teams suitable for the sidebar's "Add team" action.
-    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback);
+    void retrieveJoinableTeams(std::function<void(QJsonArray)> callback,
+                               std::function<void()> failed = {});
 
     // Join an existing server team as the logged-in user.
-    void joinTeam(const QString& teamId);
+    void joinTeam(const QString& teamId, StatusUpdateResult callback = {});
 
 	//get a team (/teams/teamID)
 	void retrieveTeam (QString teamID);
@@ -179,7 +184,7 @@ public:
 	//get a channel (/channels/channelID)
 	void retrieveChannel (BackendTeam& team, QString channelID,
 	                     std::function<void(BackendChannel&)> callback = {},
-                             bool membershipKnown = true);
+                             bool membershipKnown = true, std::function<void()> failure = {});
     void ensureChannelMembership(BackendChannel& channel, std::function<void(bool)> callback);
 	void retrieveDirectChannel (QString channelID);
 
@@ -187,7 +192,7 @@ public:
 	void retrieveChannelPosts (BackendChannel& channel, int page, int perPage);
 
 	//get channel's pinned posts (/channels/{channel_id}/pinned)
-	void retrieveChannelPinnedPosts (BackendChannel& channel);
+	void retrieveChannelPinnedPosts (BackendChannel& channel, std::function<void(bool)> completed = {});
 
 	//get older posts in a channel (before the first one) (/channels/ID/posts)
 	void retrieveChannelOlderPosts (BackendChannel& channel, int perPage);
@@ -201,7 +206,7 @@ public:
 	void retrieveChannelMember (BackendChannel& channel, const BackendUser& user);
 
 	//get poll metadata (/plugins/com.github.matterpoll.matterpoll/api/v1/polls/{poll_id}/metadata)
-	void retrievePollMetadata (BackendPoll& poll);
+	void retrievePollMetadata (BackendPoll& poll, StatusUpdateResult callback = {});
 
 	//mark the channel as viewed (/channels/members/me/view), so that the server knows that the channel is viewed
 	void markChannelAsViewed (BackendChannel& channel);
@@ -242,7 +247,8 @@ public:
     void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
 
 	//send a post action (/posts/{post_id}/actions/{action})
-	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {});
+	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},
+                         StatusUpdateResult callback = {}, const QString& requestContext = {});
 
 	//upload a file, to be added to a post (/files)
 	void uploadFile(
@@ -257,7 +263,8 @@ public:
 	                   const QString& displayName,
 	                   const QString& purpose,
 	                   bool privateChannel,
-	                   std::function<void(BackendChannel&)> callback = {});
+	                   std::function<void(BackendChannel&)> callback = {},
+                           std::function<void(const QString&)> failure = {});
 
 	//create a direct channel with given user (/channels/direct)
 	void createDirectChannel(const BackendUser& user,
@@ -270,7 +277,8 @@ public:
 
 	//create/open a group direct channel (/channels/group)
 	void createGroupChannel(const QStringList& userIds,
-	                        std::function<void(BackendChannel&)> callback = {});
+	                        std::function<void(BackendChannel&)> callback = {},
+                            std::function<void(const QString&)> failure = {});
     void retrieveGroupConversionTeams(const QString& channelId,
         std::function<void(QJsonArray, const QString&)> callback);
     void convertGroupMessageToChannel(const QString& channelId, const QString& teamId,
@@ -301,23 +309,25 @@ public:
                                std::function<void()> failure = {});
 
 	//remove a user from a channel (/channels/{channel_id}/members/{user_id})
-	void removeUserFromChannel (const BackendChannel& channel, const QString& userID);
+	void removeUserFromChannel (const BackendChannel& channel, const QString& userID,
+                                StatusUpdateResult completed = {});
 
 	//join a channel (addUserToChannel for loginUser)
 	void joinChannel (const BackendChannel& channel,
 	                  std::function<void()> callback = {});
 
 	//leave a channel (/channels/{channel_id}/members/{user_id})
-	void leaveChannel (const BackendChannel& channel);
+	void leaveChannel (const BackendChannel& channel, StatusUpdateResult completed = {});
 
 	//add a user to a team (/teams/{team_id}/members)
 	void addUserToTeam (const BackendTeam& team, const QString& userID);
 
 	//remove a user from a team (/teams/{team_id}/members/{user_id})
-	void removeUserFromTeam (const BackendTeam& team, const QString& userID);
+	void removeUserFromTeam (const BackendTeam& team, const QString& userID,
+                             StatusUpdateResult completed = {});
 
 	//send a submit dialog response. In most cases, dialogs are handled by the UI
-	void sendSubmitDialog (const QJsonDocument& json);
+	void sendSubmitDialog (const QJsonDocument& json, StatusUpdateResult callback = {});
 
 	const BackendUser& getLoginUser () const;
 
@@ -459,9 +469,13 @@ signals:
     void serverEphemeralPost(const QJsonObject& post);
     void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
                                  const QString& channelId, const QString& teamId);
+    void serverScopedInteractiveDialog(const QJsonObject& dialog, const QString& url,
+                                      const QString& channelId, const QString& teamId, const QString& requestContext);
     void serverCustomEvent(const QString& eventName, const QJsonObject& data,
                            const QJsonObject& broadcast);
 private:
+    void retrieveJoinableTeamsPage(int page, QJsonArray accumulated, QSet<QString> seen,
+                                   std::function<void(QJsonArray)> callback, std::function<void()> failed);
     void resetSession(bool clearStorage);
     void recoverCatalogSnapshot(quint64 generation, int attempt);
     void failGapRecovery();
@@ -514,6 +528,7 @@ private:
     quint64 _gapRecoveryGeneration = 0;
     quint64 _catalogEventRevision = 0;
     bool _lastLoginFailureTransient = false;
+    LoginFailure _lastLoginFailure;
     bool _authVerificationInFlight = false;
     bool _authExpiryNotified = false;
     bool _sessionEndingNotified = false;

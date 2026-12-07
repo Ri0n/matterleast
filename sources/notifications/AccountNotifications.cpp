@@ -26,7 +26,9 @@ AccountNotifications::AccountNotifications(PluginManager& plugins, Visibility vi
     : QObject(parent), plugins_(plugins), visible_(std::move(visible))
 {
     connect(&plugins_, &PluginManager::incomingCallStarted,
-            this, &AccountNotifications::incomingCall);
+            this, [this](const IncomingCall& call) { incomingCall(call); });
+    connect(&plugins_, &PluginManager::incomingCallMissed,
+            this, [this](const IncomingCall& call) { incomingCall(call, true); });
     connect(&plugins_, &PluginManager::incomingCallClosed, this,
             [this](const QString& accountId, const QString& callId) {
         if (auto* source = sourceForAccount(accountId)) {
@@ -95,7 +97,7 @@ Backend* AccountNotifications::sourceForAccount(const QString& accountId) const
     return nullptr;
 }
 
-void AccountNotifications::incomingCall(const IncomingCall& call)
+void AccountNotifications::incomingCall(const IncomingCall& call, bool missed)
 {
     Backend* source = sourceForAccount(call.accountId);
     if (!source || call.id.isEmpty()) return;
@@ -104,6 +106,13 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     if (!owner || !channel || owner->conversations().isChannelMuted(*channel)) return;
     const auto* caller = source->getStorage().getUserById(call.ownerId);
     const QString callerName = caller ? caller->getDisplayName() : channel->display_name;
+    if (missed) {
+        // Navigate to the original post, not the expired invitation.
+        emit missedCallRequested(tr("Missed call"), callerName,
+            {call.channelId, call.postId,
+             call.threadId == call.postId ? QString() : call.threadId, {}, source});
+        return;
+    }
     // Account + call ID is the key, not a server-wide call ID alone. A late
     // timeout for a previous invitation cannot stop a replacement.
     const quint64 generation = ++callGeneration_;
@@ -111,7 +120,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
     ringing_[source].insert(call.id, generation);
     if (!wasRinging) emit ringingChanged(true);
     QPointer<Backend> guard(source);
-    QTimer::singleShot(30000, this, [this, guard, id = call.id, generation] {
+    QTimer::singleShot(RingingDurationMs, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
     });
     emit notificationRequested(tr("Incoming audio call"), callerName,
@@ -120,7 +129,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call)
                                 call.id, source}, false);
 }
 
-void AccountNotifications::stopRinging(const Backend* source, const QString& callId,
+void AccountNotifications::stopRinging(Backend* source, const QString& callId,
                                             quint64 generation)
 {
     auto account = ringing_.find(source);
@@ -132,6 +141,7 @@ void AccountNotifications::stopRinging(const Backend* source, const QString& cal
     if (account->isEmpty())
         ringing_.erase(account);
     if (ringing_.isEmpty()) emit ringingChanged(false);
+    emit invitationRingingStopped(*source, callId);
 }
 
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,

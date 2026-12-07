@@ -3,12 +3,10 @@
 #include <memory>
 
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QPointer>
-#include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
 
@@ -64,26 +62,7 @@ void AttachmentSaveFile::saveToPath(AttachmentService& attachments, const QStrin
     if (!sourcePath.isEmpty()) {
         auto error = std::make_shared<QString>();
         auto* worker = QThread::create([sourcePath, destination, error] {
-            QFile source(sourcePath);
-            if (!source.open(QIODevice::ReadOnly)) {
-                *error = source.errorString();
-                return;
-            }
-            QSaveFile target(destination);
-            if (!target.open(QIODevice::WriteOnly)) {
-                *error = target.errorString();
-                return;
-            }
-            while (!source.atEnd()) {
-                const QByteArray bytes = source.read(256 * 1024);
-                if (bytes.isEmpty() || target.write(bytes) != bytes.size()) {
-                    *error = source.error() != QFileDevice::NoError
-                        ? source.errorString() : target.errorString();
-                    target.cancelWriting();
-                    return;
-                }
-            }
-            if (!target.commit()) *error = target.errorString();
+            *error = AttachmentSavePaths::copyFileAtomically(sourcePath, destination);
         });
         const auto generation = attachments.dataGeneration();
         QObject::connect(worker, &QThread::finished, &attachments,

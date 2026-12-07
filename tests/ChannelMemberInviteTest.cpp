@@ -35,6 +35,10 @@
 #include "post-collection/PostCollectionView.h"
 #include "backend/ChannelMemberPagePolicy.h"
 #include "backend/ChannelMemberDirectory.h"
+#include "backend/PublicChannelDirectory.h"
+#include "backend/UserDiscovery.h"
+#include "mobile/MobileUserPicker.h"
+#include "mobile/MobileDirectoryModel.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
 
@@ -57,6 +61,8 @@ public:
     bool deletedRole = false;
     bool malformedMember = false;
     QString failUser;
+    bool rejectChannelCreation = false;
+    bool rejectChannelJoin = false;
     QStringList additions;
     QStringList paths;
     QJsonObject search;
@@ -177,6 +183,14 @@ public:
                             }
                         }
                         response = QJsonDocument(members);
+                    } else if (rejectChannelCreation && request.value(0) == "POST"
+                               && (path.endsWith("/channels") || path.endsWith("/channels/group")
+                                   || path.endsWith("/channels/direct"))) {
+                        status = 403;
+                        response = QJsonDocument(QJsonObject{{"message", "Channel creation denied"}});
+                    } else if (rejectChannelJoin && path.endsWith("/members") && request.value(0) == "POST") {
+                        status = 403;
+                        response = QJsonDocument(QJsonObject{{"message", "Join denied"}});
                     } else if (path.endsWith("/members") && request.value(0) == "POST") {
                         const QString id = input.object().value("user_id").toString();
                         additions.append(id);
@@ -698,6 +712,76 @@ private slots:
         QCOMPARE(server.additions, QStringList{QStringLiteral("person00")});
         QVERIFY(channel->members.contains(QStringLiteral("person00")));
         QVERIFY(!completed);
+    }
+
+    void quickPickerPreservesUnsentChipsAndRechecksPermission()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        server.failUser = QStringLiteral("person01");
+        server.existingMembers.insert(QStringLiteral("person03"));
+        SingleAccountTestSession fixture(QStringLiteral("quick-member-picker"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend);
+        MobileUserPicker picker;
+        picker.open(account, channel);
+        QVERIFY(picker.active());
+        picker.search(QStringLiteral("person"));
+        QTRY_COMPARE(picker.rows().size(), 9);
+        picker.toggle(QStringLiteral("person03"));
+        QCOMPARE(picker.selected().size(), 0);
+        picker.toggle(QStringLiteral("person00"));
+        picker.toggle(QStringLiteral("person01"));
+        QCOMPARE(picker.selected().size(), 2);
+        picker.submit();
+        QTRY_VERIFY(!picker.busy());
+        QCOMPARE(server.additions, (QStringList{"person00", "person01"}));
+        QCOMPARE(picker.selected().size(), 1);
+        QCOMPARE(picker.selected().first().toMap().value("id").toString(), QStringLiteral("person01"));
+        QVERIFY(picker.status().contains(QStringLiteral("Permission denied")));
+        server.failUser.clear();
+        picker.submit();
+        QTRY_VERIFY(!picker.busy());
+        QCOMPARE(picker.selected().size(), 0);
+        QCOMPARE(server.additions, (QStringList{"person00", "person01", "person01"}));
+        picker.clear();
+        QVERIFY(!picker.active());
+    }
+
+    void quickDirectoryDoesNotRetryRejectedJoinOrCreation()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        server.rejectChannelCreation = true;
+        server.rejectChannelJoin = true;
+        SingleAccountTestSession fixture(QStringLiteral("quick-channel-directory"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* existing = makeChannel(backend, QStringLiteral("O"));
+        auto* team = existing->team;
+        QVERIFY(team);
+        BackendChannel notJoined(backend.getStorage(), QJsonObject{
+            {"id", "unjoined"}, {"team_id", "team"}, {"name", "other"}, {"type", "O"}});
+        PublicChannelDirectory source(backend, *team);
+        bool completed = false;
+        QString opened;
+        source.openChannel(notJoined, [&](const QString& id) {
+            opened = id; completed = true;
+        });
+        QTRY_VERIFY(completed);
+        QVERIFY(opened.isEmpty());
+        QVERIFY(!backend.getStorage().getChannelById(QStringLiteral("unjoined")));
+        MobileDirectoryModel model;
+        model.openChannels(account, *team);
+        QSignalSpy selected(&model, &MobileDirectoryModel::channelSelected);
+        model.createChannel(QStringLiteral("New channel"), QStringLiteral("new-channel"), {}, false);
+        QTRY_VERIFY(!model.mutating());
+        QVERIFY(model.status().contains(QStringLiteral("Channel creation denied")));
+        QCOMPARE(selected.size(), 0);
+        model.clear();
+        QCOMPARE(model.mode(), int(MobileDirectoryModel::None));
+        QCOMPARE(model.rowCount(), 0);
     }
 
     void existingMembersOutsideTheCacheRemainVisibleAndCannotBeAdded()

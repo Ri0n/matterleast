@@ -44,47 +44,6 @@ constexpr int RemoteSearchDelayMs = 250;
 constexpr int UserIdRole = Qt::UserRole + 2;
 constexpr int RemoteUserRole = Qt::UserRole + 3;
 
-struct Destination {
-    QString id;
-    QString label;
-    QString search;
-    QString userId;
-    bool unresolved = false;
-};
-
-QString channelLabel(const BackendChannel& channel)
-{
-    const QString name = channel.display_name.isEmpty()
-        ? channel.name : channel.display_name;
-    switch (channel.type) {
-    case BackendChannel::publicChannel:
-        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
-            + QStringLiteral("#") + name;
-    case BackendChannel::privateChannel:
-        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
-            + QStringLiteral("🔒 ") + name;
-    case BackendChannel::directChannel:
-        return QStringLiteral("@") + name;
-    case BackendChannel::groupChannel:
-        return QStringLiteral("Group · ") + name;
-    default:
-        return name;
-    }
-}
-
-QString labelForChannel(const BackendChannel& channel, const Storage& storage)
-{
-    if (channel.type == BackendChannel::directChannel) {
-        if (const BackendUser* user = storage.getUserById(channel.name)) {
-            const QString name = user->getDisplayName();
-            if (!name.isEmpty()) {
-                return QStringLiteral("@") + name;
-            }
-        }
-    }
-    return channelLabel(channel);
-}
-
 } // namespace
 
 ForwardPostDialog::ForwardPostDialog(
@@ -159,7 +118,7 @@ ForwardPostDialog::ForwardPostDialog(
 
     auto* origin = new QLabel(
         tr("Originally posted in %1").arg(
-            source ? channelLabel(*source) : tr("the original conversation")),
+            source ? forwardChannelLabel(*source) : tr("the original conversation")),
         this);
     origin->setObjectName(QStringLiteral("forwardOrigin"));
     origin->setWordWrap(true);
@@ -244,46 +203,9 @@ void ForwardPostDialog::populateDestinations()
     // after already-readable rows; when a profile resolves, only that item's
     // text changes, never its position or the selection/scroll offset.
     const Storage& storage = backend_.getStorage();
-    QVector<Destination> rows;
-    rows.reserve(storage.channels.size());
-    for (BackendChannel* channel : storage.channels) {
-        if (!channel || channel->delete_at || channel->id.isEmpty()
-            || !canForwardPostTo(source_.channelType, source_.channelId, channel->id)) {
-            continue;
-        }
-        if (channel->type != BackendChannel::publicChannel
-            && channel->type != BackendChannel::privateChannel
-            && channel->type != BackendChannel::directChannel
-            && channel->type != BackendChannel::groupChannel) {
-            continue;
-        }
+    const auto rows = forwardDestinations(storage, source_.channelType, source_.channelId);
 
-        Destination dest;
-        dest.id = channel->id;
-        dest.label = labelForChannel(*channel, storage);
-        if (channel->type == BackendChannel::directChannel) {
-            dest.userId = channel->name;
-            const BackendUser* user = storage.getUserById(dest.userId);
-            dest.unresolved = !user;
-            if (user) {
-                dest.search = user->username;
-            }
-        }
-        dest.search += QLatin1Char(' ') + dest.label
-            + QLatin1Char(' ') + channel->name;
-        rows.push_back(std::move(dest));
-    }
-
-    std::sort(rows.begin(), rows.end(),
-              [](const Destination& a, const Destination& b) {
-        if (a.unresolved != b.unresolved) {
-            return !a.unresolved;
-        }
-        const int cmp = QString::localeAwareCompare(a.label, b.label);
-        return cmp < 0 || (cmp == 0 && a.id < b.id);
-    });
-
-    for (const Destination& row : rows) {
+    for (const ForwardDestination& row : rows) {
         auto* item = new QListWidgetItem(row.label, destinations_);
         item->setData(Qt::UserRole, row.id);
         item->setData(Qt::UserRole + 1, row.search);
@@ -407,7 +329,7 @@ void ForwardPostDialog::updateResolvedUser(const QString& userId)
         return;
     }
 
-    const QString label = labelForChannel(*channel, backend_.getStorage());
+    const QString label = forwardDestinationLabel(*channel, backend_.getStorage());
     const QString search = label + QLatin1Char(' ') + user->username;
     if (item->text() != label) {
         item->setText(label);
@@ -455,21 +377,11 @@ void ForwardPostDialog::showRemoteUsers(
     removeRemoteResults();
 
     const Storage& storage = backend_.getStorage();
-    for (const BackendUser* user : users) {
-        if (!user || user->id.isEmpty() || user->delete_at
-            || user->id == backend_.getLoginUser().id
-            || storage.getDirectChannelByUserId(user->id)) {
-            continue;
-        }
-        const QString name = user->getDisplayName().isEmpty()
-            ? user->username : user->getDisplayName();
-        const QString label = tr("%1 (@%2) · New direct message")
-            .arg(name, user->username);
-        auto* item = new QListWidgetItem(label, destinations_);
-        item->setData(UserIdRole, user->id);
+    for (const auto& row : forwardNewDirectDestinations(storage, source_.channelType, users)) {
+        auto* item = new QListWidgetItem(row.label, destinations_);
+        item->setData(UserIdRole, row.userId);
         item->setData(RemoteUserRole, true);
-        item->setData(Qt::UserRole + 1, name + QLatin1Char(' ')
-            + user->username);
+        item->setData(Qt::UserRole + 1, row.search);
         remoteRows_.push_back(item);
     }
     if (!destinations_->currentItem() || destinations_->currentItem()->isHidden()) {

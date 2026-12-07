@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QVector>
+#include "application/InteractiveDialogModel.h"
 
 class QLabel;
 class QVBoxLayout;
@@ -28,29 +29,19 @@ public:
                  const QString& teamId,
                  QWidget* parent = nullptr);
 
+    void reject() override;
+
 private:
-    struct FieldBinding {
-        QString name;
-        QString displayName;
-        bool optional = false;
-        int minLength = 0;
-        int maxLength = 0;
-        std::function<QJsonValue()> value;
-    };
+    using FieldBinding = std::function<QJsonValue()>;
 
     void addElement(const QJsonObject& element, QVBoxLayout* layout);
-    bool collectSubmission(QJsonObject& submission);
-    void submit(bool cancelled);
+    void submit();
     void showValidationError(const QString& message);
 
-    Backend& backend_;
-    QJsonObject dialog_;
-    QString url_;
-    QString channelId_;
-    QString teamId_;
+    InteractiveDialogModel model_;
     QVector<FieldBinding> fields_;
     QLabel* errorLabel_ = nullptr;
-    bool hasUnsupportedElements_ = false;
+    QVBoxLayout* fieldsLayout_ = nullptr;
 };
 
 } // namespace Mattermost

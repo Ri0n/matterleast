@@ -171,6 +171,7 @@ void ConversationsManager::detachBackend(Backend& session)
     ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
     sidebarMutationGeneration.clear();
+    pendingDirectHides.clear();
     delete sessionConnections.data();
     if (httpConnector) {
         httpConnector->reset();
@@ -225,6 +226,7 @@ void ConversationsManager::clear()
     recentReadCheckpointIds_.clear();
     directChannelVisibility.clear();
     groupChannelVisibility.clear();
+    pendingDirectHides.clear();
     visibleDirectMessagesLimit = defaultVisibleDirectMessages;
     membershipWaiters.clear();
     preferenceWaiters.clear();
@@ -320,20 +322,21 @@ void ConversationsManager::moveChannelToCategory(
     const SidebarTeamState* state = teamState(teamId);
     const SidebarCategory* destination =
         state ? state->category(targetCategoryId) : nullptr;
-    if (!destination || channelId.isEmpty()
-        || !storage_.getChannelById(channelId)) {
+    const auto* channel = storage_.getChannelById(channelId);
+    if (!destination || !state->order.contains(targetCategoryId) || !channel
+        || (channel->team && channel->team->id != teamId)) {
+        if (callback) callback(false);
+        return;
+    }
+    const bool direct = channel->type == BackendChannel::directChannel
+        || channel->type == BackendChannel::groupChannel;
+    if ((destination->type == QLatin1String("channels") && direct)
+        || (destination->type == QLatin1String("direct_messages") && !direct)) {
         if (callback) callback(false);
         return;
     }
 
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (source && source->id == destination->id) {
         if (callback) callback(true);
         return;
@@ -367,18 +370,11 @@ void ConversationsManager::removeChannelFromCustomCategory(
 {
     const SidebarTeamState* state = teamState(teamId);
     BackendChannel* channel = storage_.getChannelById(channelId);
-    if (!state || !channel) {
+    if (!state || !channel || (channel->team && channel->team->id != teamId)) {
         if (callback) callback(false);
         return;
     }
-    const SidebarCategory* source = nullptr;
-    for (const QString& id : state->order) {
-        const SidebarCategory* candidate = state->category(id);
-        if (candidate && candidate->channelIds.contains(channelId)) {
-            source = candidate;
-            break;
-        }
-    }
+    const auto* source = state->categoryForChannel(channelId);
     if (!source || (source->type != QLatin1String("custom")
                     && source->type != QLatin1String("favorites"))) {
         if (callback) callback(false);
@@ -1716,6 +1712,26 @@ void ConversationsManager::deleteCategory(const QString& teamId,
                 if (callback) callback(false);
             });
     }));
+}
+
+void ConversationsManager::setCategoryCollapsed(const QString& teamId, const QString& categoryId, bool collapsed)
+{
+    auto* state = teamState(teamId);
+    auto* category = state ? state->category(categoryId) : nullptr;
+    if (!backend || !category || category->collapsed == collapsed)
+        return;
+    const bool previous = category->collapsed;
+    category->collapsed = collapsed;
+    const auto requested = *category;
+    emit categoriesChanged(teamId);
+    updateCategory(requested, {}, [this, teamId, categoryId, previous, collapsed] {
+        auto* current = teamState(teamId);
+        auto* item = current ? current->category(categoryId) : nullptr;
+        if (item && item->collapsed == collapsed) {
+            item->collapsed = previous;
+            emit categoriesChanged(teamId);
+        }
+    });
 }
 
 void ConversationsManager::updateCategory(const SidebarCategory& category,

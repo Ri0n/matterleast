@@ -195,7 +195,8 @@ bool DraftStore::save(const QString& path, const QVector<DraftEntry>& drafts,
     if (!file.open(QIODevice::WriteOnly)) {
         return false;
     }
-    if (file.write(document.toJson(QJsonDocument::Compact)) < 0) {
+    const QByteArray serialized = document.toJson(QJsonDocument::Compact);
+    if (file.write(serialized) != serialized.size()) {
         file.cancelWriting();
         return false;
     }

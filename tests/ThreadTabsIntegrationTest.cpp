@@ -37,6 +37,7 @@
 #include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
 #include "backend/ThreadFollowService.h"
+#include "application/ThreadFollowModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
@@ -2083,6 +2084,20 @@ private slots:
         server.emptyThreadSnapshot = true;
         model.refreshThreads();
         QTRY_VERIFY(!model.findEntry("channel", rootId(101)));
+
+        ThreadFollowModel header;
+        header.bind(session.get(), "team", rootId(101));
+        QVERIFY(!header.canToggle());
+        auto& followService = ThreadFollowService::instance(*session);
+        followService.applyServerFollowingState("team", rootId(101), true);
+        QVERIFY(header.canToggle() && header.following());
+        header.toggle();
+        QVERIFY(!header.canToggle());
+        QTRY_VERIFY(header.canToggle());
+        QVERIFY(!header.following());
+        header.clear();
+        followService.applyServerFollowingState("team", rootId(101), true);
+        QVERIFY(!header.canToggle() && !header.following());
     }
 
     void threadTabAttentionIsIndependentFromParentChannel()

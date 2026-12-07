@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,6 +31,38 @@ QString localAttachmentDirectory(const QString& name)
     return root.isEmpty() ? QString() : QDir(root).filePath(name);
 }
 
+const QString ImportedDirectory = QStringLiteral("imported-attachments");
+
+bool importedDirectory(const QString& directory, const QString& localRoot)
+{
+    const QFileInfo info(directory);
+    const QString root = QDir::cleanPath(QDir(localRoot).filePath(ImportedDirectory));
+    static const QRegularExpression uuidPattern(QStringLiteral(
+        R"(^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)"));
+    return !localRoot.isEmpty() && info.isAbsolute() && !info.isSymLink()
+        && !QFileInfo(root).isSymLink()
+        && QDir::cleanPath(info.absolutePath()) == root
+        && uuidPattern.match(info.fileName()).hasMatch();
+}
+
+QString importedFileName(QString name)
+{
+    // A document provider supplies an untrusted display name, not a path.
+    for (auto& ch : name) {
+        if (ch == QLatin1Char('/') || ch == QLatin1Char('\\')
+            || ch.unicode() < 32 || ch == QLatin1Char(':'))
+            ch = QLatin1Char('_');
+    }
+    name = name.trimmed();
+    while (name.endsWith(QLatin1Char('.')))
+        name.chop(1);
+    if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+        name = QStringLiteral("attachment");
+    while (name.toUtf8().size() > 220)
+        name.chop(1);
+    return name;
+}
+
 bool managedLocalFile(const QString& path, const QString& localRoot)
 {
     const QFileInfo info(path);
@@ -41,7 +74,8 @@ bool managedLocalFile(const QString& path, const QString& localRoot)
     static const QRegularExpression voicePattern(QStringLiteral(
         R"(^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$)"));
     const QDir root(localRoot);
-    return (directory == QDir::cleanPath(root.filePath(QStringLiteral("clipboard-attachments")))
+    return importedDirectory(directory, localRoot)
+        || (directory == QDir::cleanPath(root.filePath(QStringLiteral("clipboard-attachments")))
             && clipboardPattern.match(info.fileName()).hasMatch())
         || (directory == QDir::cleanPath(root.filePath(QStringLiteral("voice-recordings")))
             && voicePattern.match(info.fileName()).hasMatch());
@@ -112,6 +146,81 @@ QString AttachmentUploadService::newClipboardFilePath()
         + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
 }
 
+QString AttachmentUploadService::importLocalFile(const QString& source, QString& error,
+                                                const std::function<bool()>& keepGoing)
+{
+    error.clear();
+    const auto cancelled = [&] { return keepGoing && !keepGoing(); };
+    if (cancelled()) {
+        error = tr("Attachment import cancelled");
+        return {};
+    }
+    if (!source.startsWith(QLatin1String("content://")) && !QFileInfo(source).isFile()) {
+        error = tr("Selected attachment is not a regular file");
+        return {};
+    }
+    QFile input(source);
+    if (!input.open(QIODevice::ReadOnly)) {
+        error = input.errorString();
+        return {};
+    }
+    const QString root = localAttachmentDirectory(ImportedDirectory);
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (root.isEmpty() || QFileInfo(root).isSymLink()
+        || !QDir().mkpath(root) || !QDir(root).mkdir(id)) {
+        error = tr("Could not create local attachment storage");
+        return {};
+    }
+    const QString directory = QDir(root).filePath(id);
+    const QString path = QDir(directory).filePath(importedFileName(QFileInfo(source).fileName()));
+    // Do not expose a partial copy as a draft attachment. A unique directory
+    // preserves duplicate filenames and avoids overwriting another file.
+    {
+        QSaveFile output(path);
+        if (!output.open(QIODevice::WriteOnly)) {
+            error = output.errorString();
+        } else {
+            QByteArray buffer(256 * 1024, Qt::Uninitialized);
+            for (;;) {
+                if (cancelled()) {
+                    error = tr("Attachment import cancelled");
+                    break;
+                }
+                const qint64 count = input.read(buffer.data(), buffer.size());
+                if (count < 0) {
+                    error = input.errorString();
+                    break;
+                }
+                if (!count)
+                    break;
+                qint64 offset = 0;
+                while (offset < count) {
+                    const auto written = output.write(buffer.constData() + offset, count - offset);
+                    if (written <= 0) {
+                        error = output.errorString();
+                        break;
+                    }
+                    offset += written;
+                }
+                if (!error.isEmpty())
+                    break;
+            }
+            if (error.isEmpty() && cancelled())
+                error = tr("Attachment import cancelled");
+            if (error.isEmpty()) {
+                if (output.commit())
+                    return path;
+                error = output.errorString();
+            }
+            output.cancelWriting();
+        }
+    }
+    QDir(root).rmdir(id);
+    if (error.isEmpty())
+        error = tr("Attachment import failed");
+    return {};
+}
+
 bool AttachmentUploadService::isManagedLocalFile(const QString& path)
 {
     return managedLocalFile(path, QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
@@ -124,7 +233,10 @@ void AttachmentUploadService::removeManagedLocalFile(const QString& path)
     QSet<QString> referenced;
     if (durableAttachmentPaths(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), referenced)
         && !referenced.contains(QDir::cleanPath(QFileInfo(path).absoluteFilePath()))) {
-        QFile::remove(path);
+        const QString directory = QFileInfo(path).absolutePath();
+        if (QFile::remove(path)
+            && importedDirectory(directory, QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)))
+            QDir().rmdir(directory);
     }
 }
 
@@ -149,6 +261,25 @@ int AttachmentUploadService::pruneOrphanedLocalFiles(const QString& dataRoot,
                 && !referenced.contains(QDir::cleanPath(path)) && QFile::remove(path)) {
                 ++removed;
             }
+        }
+    }
+    const QDir imports(QDir(localRoot).filePath(ImportedDirectory));
+    if (!QFileInfo(imports.absolutePath()).isSymLink()) {
+        for (const auto& subdir : imports.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
+            const QString directory = subdir.absoluteFilePath();
+            if (!importedDirectory(directory, localRoot))
+                continue;
+            const QDir dir(directory);
+            for (const auto& entry : dir.entryInfoList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
+                const QString path = entry.absoluteFilePath();
+                if (entry.lastModified().isValid() && entry.lastModified() < olderThan
+                    && managedLocalFile(path, localRoot)
+                    && !referenced.contains(QDir::cleanPath(path)) && QFile::remove(path))
+                    ++removed;
+            }
+            // Never recursively remove an unexpected or referenced file.
+            if (subdir.lastModified().isValid() && subdir.lastModified() < olderThan)
+                imports.rmdir(subdir.fileName());
         }
     }
     return removed;
@@ -252,7 +383,7 @@ void AttachmentUploadService::resolveBatch(
         if (guard)
             guard->deleteLater();
     });
-    connect(&channel, &QObject::destroyed, observer, [finish, this] {
+    connect(&channel, &QObject::destroyed, observer, [finish] {
         finish(tr("Conversation is no longer available"));
     });
     const auto evaluate = [this, pending, completion, channelGuard, finish] {

@@ -41,6 +41,27 @@ class WorkspaceLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
+    void uniqueServerAccountAndActiveProfile()
+    {
+        auto layout = sampleLayout();
+        layout.accounts[0].serverBaseUrl = QStringLiteral("https://example.org:443/chat");
+        layout.accounts[0].serverUserId = QStringLiteral("user1");
+        layout.accounts[0].loginName = QStringLiteral("alice");
+        layout.accounts[1].serverBaseUrl = QStringLiteral("https://example.org/other");
+        layout.accounts[1].serverUserId = QStringLiteral("user2");
+        layout.accounts[1].loginName = QStringLiteral("bob");
+        const auto* account = layout.uniqueAccountForServer(QStringLiteral("https://example.org/chat/"));
+        QVERIFY(account);
+        QCOMPARE(account->id, QStringLiteral("s1"));
+        QVERIFY(layout.activeProfileAccountIds().contains(account->id));
+        QVERIFY(layout.selectView(QStringLiteral("s4view")));
+        QVERIFY(!layout.activeProfileAccountIds().contains(account->id));
+        // Even an account outside the active profile makes delivery ambiguous.
+        layout.accounts[1].serverBaseUrl = QStringLiteral("https://example.org/chat/");
+        QVERIFY(!layout.uniqueAccountForServer(QStringLiteral("https://example.org/chat")));
+        QVERIFY(!layout.uniqueAccountForServer(QStringLiteral("https://example.org/")));
+    }
+
     void viewSwitchKeepsAllProfileAccountsConnected()
     {
         WorkspaceLayout layout = sampleLayout();

@@ -11,10 +11,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply>
+#include <QPointer>
 
 #include "backend/DirectConversationSidebarPolicy.h"
 #include "backend/Backend.h"
 #include "backend/NetworkRequest.h"
+#include "backend/Storage.h"
 #include "backend/QByteArrayCreator.h"
 #include "backend/types/BackendChannel.h"
 
@@ -72,6 +75,67 @@ void ConversationsManager::admitStoredConversation(BackendChannel& channel, bool
         emit categoriesChanged(teamId);
 }
 
+bool ConversationsManager::canHideDirectConversation(const BackendChannel& channel) const
+{
+    const auto userId = currentUserId();
+    if (&channel.storage != &storage_ || storage_.getChannelById(channel.id) != &channel
+        || userId.isEmpty() || channel.delete_at || channel.id.isEmpty())
+        return false;
+    return channel.type == BackendChannel::groupChannel
+        || (channel.type == BackendChannel::directChannel
+            && !channel.name.isEmpty() && channel.name != userId);
+}
+
+void ConversationsManager::hideDirectConversation(BackendChannel& channel,
+                                                   std::function<void(bool)> callback)
+{
+    if (!backend || !httpConnector || !canHideDirectConversation(channel)
+        || pendingDirectHides.contains(channel.id)) {
+        if (callback) callback(false);
+        return;
+    }
+    const auto id = channel.id;
+    const bool direct = channel.type == BackendChannel::directChannel;
+    // Storage normalizes a direct channel's name to its peer user ID.
+    const auto key = direct ? channel.name : id;
+    const auto pending = std::make_shared<bool>(false);
+    pendingDirectHides.insert(id, pending);
+    const QPointer<QObject> context(sessionConnections);
+    QJsonArray payload{preference(currentUserId(),
+        direct ? QStringLiteral("direct_channel_show") : QStringLiteral("group_channel_show"),
+        key, QStringLiteral("false"))};
+    NetworkRequest request(backend->networkSession(), QStringLiteral("users/")
+        + currentUserId() + QStringLiteral("/preferences"));
+    httpConnector->put(request, QByteArrayCreator(payload), HttpResponseCallback(
+        [this, context, pending, id, key, direct, callback = std::move(callback)]
+        (const QJsonDocument&, const QNetworkReply& reply) {
+        if (!context || pendingDirectHides.value(id) != pending)
+            return;
+        pendingDirectHides.remove(id);
+        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool ok = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
+        if (ok) {
+            (direct ? directChannelVisibility : groupChannelVisibility).insert(key, false);
+            // An older in-flight preference snapshot must not undo the confirmed write.
+            if (preferencesLoading) {
+                ++preferenceRequestGeneration;
+                preferencesLoading = false;
+                preferencesLoaded = false;
+            }
+        }
+        // Activity after admission of the hide wins even if its HTTP reply is late.
+        auto* live = storage_.getChannelById(id);
+        if (*pending && live && (live->type == BackendChannel::directChannel
+                                  || live->type == BackendChannel::groupChannel))
+            resurfaceDirectConversation(*live, live->last_post_at);
+        else if (ok && !preferencesLoaded)
+            retrieveChannelPreferences();
+        if (ok)
+            emit channelActivityReset();
+        if (callback) callback(ok);
+    }));
+}
+
 void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt)
 {
     if (channel.type != BackendChannel::directChannel
@@ -82,6 +146,11 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
     // A confirmed post is newer channel activity even when the separately
     // fetched channel object still carries an older last_post_at snapshot.
     channel.last_post_at = std::max(channel.last_post_at, activityAt);
+    if (const auto pending = pendingDirectHides.value(channel.id)) {
+        *pending = true;
+        admitStoredConversation(channel, true);
+        return;
+    }
 
     const QString userId = currentUserId();
     if (userId.isEmpty()) {
@@ -90,18 +159,13 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
 
     QJsonArray preferences;
     if (channel.type == BackendChannel::directChannel) {
-        const QString peerUserId = directConversationPeerUserId(userId, channel.name);
-        if (peerUserId.isEmpty()) {
+        // Storage already normalized the remote pair name to the peer ID.
+        const QString peerUserId = channel.name;
+        if (peerUserId.isEmpty() || peerUserId == userId)
             return;
-        }
 
         const bool visible = directChannelVisibility.value(peerUserId, false);
-
-        // Mattermost stores direct_channel_show by the peer user id. The
-        // existing loaded-category filter still uses the channel-name lookup,
-        // so keep a local alias while persisting only the canonical key.
         directChannelVisibility.insert(peerUserId, true);
-        directChannelVisibility.insert(channel.name, true);
 
         if (!visible) {
             const uint64_t now = static_cast<uint64_t>(QDateTime::currentMSecsSinceEpoch());
@@ -132,8 +196,12 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
     }
 
     NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
+    const QPointer<QObject> context(sessionConnections);
     httpConnector->put(request, QByteArrayCreator(preferences),
-                      HttpResponseCallback([](const QJsonDocument&) {}));
+                      HttpResponseCallback([this, context](const QJsonDocument&, const QNetworkReply&) {
+        if (context && !preferencesLoaded)
+            retrieveChannelPreferences();
+    }));
 }
 
 } // namespace Mattermost

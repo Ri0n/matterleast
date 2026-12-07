@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Three independent webrtcbin participants in one RTCD audio conference.
+"""Three independent WebRTC participants in one RTCD audio conference.
 
 Alice and Bob first establish a working two-party call. Charlie joins later,
 while both are sending and receiving Opus. After RTCD renegotiates, every
@@ -9,42 +9,26 @@ after Charlie joins, not just receive a third stream.
 
 This is deliberately RTCD's internal test API, not a public Calls plugin API.
 """
-import base64
-import json
 import os
 from pathlib import Path
-import secrets
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 
-from rtcd_webrtcbin_poc import RTCD_URL
+from rtcd_signaling import register
 
 
-CLIENT_ID = "matterleast-ci-conference"
+MIXED = bool(os.environ.get("RTCD_WEBVIEW_PORT"))
+VIDEO = MIXED and os.environ.get("RTCD_VIDEO", "0") == "1"
+CLIENT_ID = "matterleast-ci-conference" + ("-mixed" if MIXED else "")
 RTCD_CONTAINER = "matterleast-rtcd-poc"
 PHASE_TIMEOUT = 40
 
 
 def log(message):
     print("[conference] " + message, flush=True)
-
-
-def register_once():
-    key = secrets.token_urlsafe(36)
-    request = urllib.request.Request(
-        RTCD_URL + "/register",
-        data=json.dumps({"clientID": CLIENT_ID, "authKey": key}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        if response.status != 201:
-            raise RuntimeError("RTCD registration failed: " + str(response.status))
-    return key
 
 
 class Participant:
@@ -58,9 +42,12 @@ class Participant:
             "RTCD_CLIENT_ID": CLIENT_ID,
             "RTCD_PARTICIPANT": name,
             "RTCD_STATE_DIR": str(state_dir),
+            "RTCD_SESSION_SUFFIX": "-mixed" if MIXED else "",
         })
+        script = ("rtcd_webview_poc.py" if MIXED and name == "charlie"
+                  else "rtcd_webrtcbin_poc.py")
         self.process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("rtcd_webrtcbin_poc.py"))],
+            [sys.executable, str(Path(__file__).with_name(script))],
             env=env,
             text=True,
             stdout=subprocess.PIPE,
@@ -117,11 +104,21 @@ def sfu_has_track(name):
         text=True,
         check=True,
     )
-    session_id = "sessionID=matterleast-poc-session-" + name
+    session_id = "sessionID=matterleast-poc-session" + ("-mixed" if MIXED else "") + "-" + name
     return any(
         "new track received" in line and session_id in line
         for line in result.stdout.splitlines()
     )
+
+
+def sfu_has_video_registration(participant):
+    # Internal RTCD test API lacks Mattermost's video_on echo.
+    stream_id = participant.marker("camera-stream").read_text().strip()
+    result = subprocess.run(["docker", "logs", RTCD_CONTAINER],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, check=True)
+    return bool(stream_id) and any("received video stream ID" in line and stream_id in line
+                                   for line in result.stdout.splitlines())
 
 
 def main():
@@ -129,7 +126,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="rtcd-conference-") as dirname:
             state_dir = Path(dirname)
-            key = register_once()
+            key = register(CLIENT_ID)
             log("registered one RTCD group; verifying 2-party audio before "
                 "a third participant joins late")
             alice = Participant("alice", key, state_dir)
@@ -164,7 +161,13 @@ def main():
             participants.append(charlie)
             wait_for("Charlie DataChannel",
                      lambda: charlie.marker("dc-ready").exists(), participants)
-            charlie.signal("publish")
+            # The mixed participant publishes in its initial offer, just
+            # like the default desktop peer. The legacy two-stage desktop
+            # mode must still drain both existing offers before publishing.
+            if not MIXED:
+                wait_for("Charlie received both existing tracks before publishing",
+                         lambda: charlie.marker("remote-2").exists(), participants)
+                charlie.signal("publish")
             wait_for("Charlie local audio negotiation",
                      lambda: charlie.marker("publishing").exists(), participants)
             wait_for("Charlie incoming Opus at RTCD",
@@ -190,6 +193,40 @@ def main():
                          lambda original=original:
                          original.marker("original-continued").exists(), participants)
 
+            if VIDEO:
+                # Only Alice and Charlie publish video; Bob remains audio-only.
+                # The original Opus checks above are unchanged.
+                alice.signal("video-on")
+                wait_for("Android decoded desktop VP8", lambda: charlie.marker("video-received").exists(), participants)
+                charlie.signal("presentation-pause")
+                wait_for("Android stopped copying presentation frames",
+                         lambda: charlie.marker("presentation-paused").exists(), participants)
+                charlie.signal("presentation-resume")
+                wait_for("Android resumed fresh presentation frames",
+                         lambda: charlie.marker("presentation-resumed").exists(), participants)
+                charlie.signal("video-prepare")
+                wait_for("Android captured camera without publishing",
+                         lambda: charlie.marker("camera-ready").exists(), participants)
+                charlie.signal("video-on")
+                wait_for("RTCD registered Android video stream",
+                         lambda: charlie.marker("camera-publishing").exists() and sfu_has_video_registration(charlie), participants)
+                charlie.signal("publish-ack")
+                wait_for("desktop decoded Android VP8", lambda: alice.marker("video-received").exists(), participants)
+                charlie.signal("switch-camera")
+                wait_for("Android switched camera", lambda: charlie.marker("camera-switched").exists(), participants)
+                charlie.signal("video-off")
+                wait_for("Android camera released", lambda: charlie.marker("camera-off").exists(), participants)
+                wait_for("desktop video stopped while camera off", lambda: alice.marker("video-stopped").exists(), participants)
+                charlie.signal("video-on-again")
+                wait_for("Android camera reopened", lambda: charlie.marker("camera-reopened").exists(), participants)
+                wait_for("desktop decoded resumed Android VP8", lambda: alice.marker("video-resumed").exists(), participants)
+                # Check fresh audio buffers again after video renegotiation.
+                for original in (alice, bob):
+                    original.marker("original-continued").unlink()
+                for original in (alice, bob):
+                    wait_for("audio continued after camera toggle", lambda original=original:
+                             original.marker("original-continued").exists(), participants)
+
             for participant in participants:
                 participant.signal("finish")
             for participant in participants:
@@ -205,7 +242,8 @@ def main():
                 if not any("2 independent remote Opus tracks" in line
                            for line in participant.output):
                     raise RuntimeError("Missing two independently decoded tracks for " + participant.name)
-            log("PASS: three independent webrtcbin peers each decoded two "
+            log("PASS: three independent " + ("GStreamer/WebView" if MIXED else "webrtcbin")
+                + " peers each decoded two "
                 "remote Opus tracks through RTCD SFU; Charlie joined after "
                 "two-way Alice/Bob audio and original tracks kept flowing")
             return 0

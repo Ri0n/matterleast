@@ -22,11 +22,20 @@ This file is the entry point for automated coding agents working in this reposit
 - Merge ordinary code changes to `master` with GitHub squash merge. The requirement for one meaningful commit applies only to the resulting squash-merge commit on `master`, not to the commits inside the PR branch. Its title/body must describe the implemented behavior, not merely the issue number or a generic "fix".
 - Do not merge code changes until required CI is green for the code state being merged.
 
+## Refactoring and code-size discipline
+
+- Prefer removing complexity to adding abstractions. Introduce a shared class only when it eliminates actual duplicated behavior or enforces a necessary invariant; reuse existing owners and models first. Do not unify frontend-specific rendering or split files merely to reduce a class's apparent size.
+- In the same change, remove replaced implementations, obsolete adapters, unused methods/fields/includes and dead tests. Do not keep compatibility wrappers without a concrete supported consumer.
+- Extend existing behavioral tests and fixtures first. Cover meaningful regressions, ownership and failure paths; do not create a separate heavyweight fixture or test for every trivial change, getter or forwarding method. Delete redundant tests when their behavior is covered elsewhere. Keep smoke-test implementation outside production entry points and release targets where practical.
+- For pure refactoring, aim for a net reduction in production code; explain any increase by concrete behavior or invariants. Report added/deleted lines separately for production C++, QML, tests and documentation, and distinguish new features from refactoring. Check actual diffs and removed call sites before declaring completion.
+- Keep shared application logic independent of Widgets and QML. Frontend controllers should compose models and route navigation, not own duplicate domain policies. Preserve the authoritative Account/Backend ownership contract.
+- During architecture work, update the existing roadmap with completed and remaining work, preserved invariants, verification and explicit limitations. Do not claim completion based on file moves, test count or green CI alone.
+
 ## Android integration branch
 
-- On `feat/android` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
-- All Android/refactor PRs target `feat/android`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
-- Follow [cross-project licensing plan](docs/android/licensing.md); new independently authored project-owned files should use MIT after policy approval; never infer relicensing authority from commit author or overwrite third-party notices.
+- On `feat/android-quick` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
+- All Android/refactor PRs target `feat/android-quick`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
+- Follow [cross-project licensing plan](docs/android/licensing.md); all new independently authored mobile QML UI and its supporting C++/Quick components must use standard MIT (GPL-2.0 compatible) for future Psi reuse; preserve copyright and full license notices when copying; never infer relicensing authority from commit author or overwrite third-party notices.
 
 ## Remote release control
 

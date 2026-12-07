@@ -41,7 +41,9 @@ Servers                         Connected        Visible on Channels
 ```
 
 Selecting `Serv1` or `Serv2` underneath `Merged` activates the **Merged view**
-(not a third per-server view). Selecting `Serv3` activates its view, leaves Serv1 and
+(not a third per-server view). A server row passes both its View ID and account
+ID to AccountManager atomically; the account alone is ambiguous in overlapping
+views. Selecting `Serv3` activates its view, leaves Serv1 and
 Serv2 connected, and hides them. Selecting Serv4 or Serv5 switches exclusive profiles
 and disconnects the old profile first. Repeated selection of an already active view
 does not reconnect anything.
@@ -569,3 +571,7 @@ and alternate attachment path have been removed. The MainWindow constructor
 installs the navigation surface once, before its first show; there is no
 application-level Show event filter or shared-presentation mode switch.
 Startup tests exercise the real Servers tab.
+
+## Explicit server endpoint migration
+
+A disconnected account can change its URL in the desktop Edit server credential form. Require fresh credentials for the edited URL; the saved token is never forwarded automatically. Only the explicit endpoint-change login may construct its expected identity from that URL and the existing remote user ID. The backend verifies that identity before attaching retained Storage. On success AccountManager validates and updates the existing record, retaining its local ID, profiles, views and navigation; duplicates and different remote users are rejected. Ordinary saved-session restoration and topology edits still require the original identity. The existing best-effort keychain write stores the new token and removes the previous entry only after successful persistence. Connected accounts must first disconnect, not log out. Device and desktop acceptance are pending CI.

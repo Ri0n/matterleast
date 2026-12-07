@@ -25,6 +25,8 @@
 #include "navigation/ConversationReference.h"
 #include "options/MLOptions.h"
 #include "plugins/api/CallsHostInterface.h"
+#include "plugins/api/CallsHostAccessor.h"
+#include "plugins/api/PluginInterface.h"
 #include "plugins/api/CallsProviderInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/ConversationMenuInterface.h"
@@ -335,9 +337,15 @@ void PluginManager::connectBackendSignals(Backend& backend)
     connect(&backend, &Backend::callPostEnded, this,
             [this, id, owner = &backend](const QString& channelId, const QString& postId) {
         if (backendForAccount(id) != owner) return;
-        const auto invitation = incomingCalls_.constFind(incomingKey(id, channelId));
+        const auto key = incomingKey(id, channelId);
+        const auto reconciliation = callReconciliations_.constFind(key);
+        if (reconciliation != callReconciliations_.cend() && reconciliation->postId == postId)
+            callReconciliations_.remove(key);
+        if (joiningCall_.accountId == id && joiningCall_.channelId == channelId && joiningCall_.postId == postId)
+            cancelExpectedJoin(id, channelId);
+        const auto invitation = incomingCalls_.constFind(key);
         if (invitation != incomingCalls_.cend() && invitation->call.postId == postId) {
-            endIncomingCall(id, channelId);
+            endIncomingCall(id, channelId, true);
         }
     });
     connect(&backend, &Backend::onWebSocketConnect, this, [this, id, owner = &backend] {
@@ -365,6 +373,15 @@ PluginManager::~PluginManager()
 
 void PluginManager::shutdown()
 {
+    if (bundledCalls_) {
+        const auto state = callsSnapshot();
+        if (state.state != MatterLeast::PluginApi::CallsState::Idle)
+            leaveCall(state.accountId);
+        if (auto* lifecycle = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(bundledCalls_.get()))
+            lifecycle->disable();
+        bundledCalls_.reset();
+        emit callsAvailabilityChanged(callsAvailable());
+    }
     while (!plugins_.empty()) {
         plugins_.pop_back();
     }
@@ -493,8 +510,25 @@ bool PluginManager::loadPluginFile(const QString& filePath)
     return true;
 }
 
+bool PluginManager::installBundledCallsProvider(std::unique_ptr<QObject> object)
+{
+    if (!object || callsAvailable()) return false;
+    auto* provider = qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(object.get());
+    auto* accessor = qobject_cast<MatterLeast::PluginApi::CallsHostAccessor*>(object.get());
+    auto* lifecycle = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object.get());
+    if (!provider || !accessor || !lifecycle) return false;
+    accessor->setCallsHost(callsHost_.get());
+    if (!lifecycle->enable()) return false;
+    bundledCalls_ = std::move(object);
+    emit callsAvailabilityChanged(true);
+    emit callsSnapshotChanged();
+    return true;
+}
+
 MatterLeast::PluginApi::CallsProviderInterface* PluginManager::callsProvider() const
 {
+    if (bundledCalls_)
+        return qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(bundledCalls_.get());
     for (const auto& host : plugins_) {
         QObject* object = host && host->isEnabled() ? host->instance() : nullptr;
         auto* provider = object

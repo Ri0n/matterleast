@@ -1,0 +1,105 @@
+// Copyright (c) 2026 Sergei Ilinykh
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QAbstractListModel>
+#include <QPointer>
+#include <QVariantMap>
+#include <QVector>
+#include <QHash>
+#include <QTimer>
+#include "chat-area/ManualUnreadVisibilityGate.h"
+#include <map>
+#include "navigation/NavigationTabsModel.h"
+#include "backend/PostResidencyLease.h"
+
+#include "chat-area/AbstractPostSource.h"
+#include "long-list/VirtualListModel.h"
+
+namespace Mattermost {
+
+class Storage;
+
+// A bounded presentation of the real sparse source. LongListCore owns all
+// logical geometry; the QML viewport never creates delegates for missing slots.
+class MobileTimelineModel final : public VirtualListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(bool canLoadEarlier READ canLoadEarlier NOTIFY extentChanged)
+    Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
+public:
+    explicit MobileTimelineModel(QObject* parent = nullptr);
+    ~MobileTimelineModel() override;
+
+    bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
+    quint64 unreadCount() const;
+    void setUnreadState(quint64 count, const QString& firstUnreadId);
+    void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
+    // Takes ownership of the view's source chain.
+    void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
+                   const QString& loginUserId = {}, const Storage* storage = nullptr);
+    void contentChanged();
+    static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {},
+                                   const Storage* storage = nullptr);
+    AbstractPostSource* source() const { return _source.data(); }
+    std::optional<NavigationTabsModel::ViewportAnchor> viewportBookmark() const;
+    std::optional<NavigationTabsModel::ViewportAnchor> pendingViewportBookmark() const { return _restoreAnchor; }
+    bool restoringViewport() const { return _restoreAnchor.has_value(); }
+    void beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor);
+    bool tryRestoreViewport();
+    void cancelViewportRestore();
+    struct ReadCheckpoint {
+        quint64 timestamp = 0;
+        QString nextPostId;
+    };
+    ReadCheckpoint readCheckpoint(bool requireNextPost = true) const;
+    quint64 observedAuthoritativeTailAt() const;
+    Q_INVOKABLE void jumpToEnd();
+    Q_INVOKABLE void jumpToUnreadOrEnd();
+    Q_INVOKABLE void observeVisibleEdges(bool active);
+    Q_INVOKABLE void loadEarlier();
+    Q_INVOKABLE void retryDemand();
+
+signals:
+    void visiblePostObserved(const QString& postId, bool authoritativeTail);
+
+private:
+    int logicalCount() const override;
+    int logicalIndex(const QString& key) const override;
+    void refresh() override;
+    bool restoreSpecialAnchor() override;
+    void demandCoordinatesChanged() override;
+    void seekStarted() override;
+    bool hasCurrentDemand() const;
+    void finishDemand(int first, int last);
+    QVariantMap payloadAt(int index) const;
+    bool lowerEdgeVisible(const QString& key, int index) const;
+
+    bool relativeThreadTimestamps() const;
+    void updateTimestamps(QVector<Row>& rows);
+    QTimer _timestampRefresh;
+    QPointer<AbstractPostSource> _source;
+    QPointer<PostRepository> _repository;
+    QString _loginUserId;
+    const Storage* _storage = nullptr;
+    std::map<QString, PostResidencyLease> _leases;
+    quint64 _serverUnreadCount = 0;
+    QString _firstUnreadId;
+    QString _observedReadId;
+    quint64 _observedReadAt = 0;
+    bool _observedTail = false;
+    ManualUnreadVisibilityGate _manualUnreadGate;
+    struct PendingRange {
+        LongListCore::Range range;
+        quint64 epoch;
+    };
+    QVector<PendingRange> _pendingRanges;
+    quint64 _demandEpoch = 0;
+    static constexpr int MaxPendingRanges = 3;
+    std::optional<NavigationTabsModel::ViewportAnchor> _restoreAnchor;
+    // Keep semantic placement after the first authoritative measurement. It
+    // no longer gates read observations, but later reflow must retain it.
+    std::optional<NavigationTabsModel::ViewportAnchor> _lockedAnchor;
+};
+
+} // namespace Mattermost

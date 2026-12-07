@@ -8,18 +8,13 @@ It is NOT the Mattermost client-side Calls signaling API.
 Checks: RTCD authentication, session creation, SDP audio/Opus and SCTP m-lines,
 trickle ICE, DTLS/SCTP DataChannel open, and continuing synthetic audio RTP.
 """
-import base64
 import faulthandler
 import json
 import os
-import secrets
 import sys
 import threading
 import time
-import urllib.request
-from pathlib import Path
 
-import msgpack
 import websocket
 
 import gi
@@ -30,41 +25,22 @@ gi.require_version("GstWebRTC", "1.0")
 from gi.repository import GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
 
-RTCD_URL = os.environ.get("RTCD_URL", "http://127.0.0.1:8045")
-CLIENT_ID = os.environ.get("RTCD_CLIENT_ID", "matterleast-ci-poc")
-CALL_ID = "matterleast-poc-call"
-PARTICIPANT = os.environ.get("RTCD_PARTICIPANT", "")
-CONFERENCE = bool(PARTICIPANT)
-# Default: offer Opus and SCTP together using max-compat BUNDLE, with both
-# m-lines having nonzero ports. Keep the two-stage negotiation for A/B tests.
+from rtcd_signaling import (
+    RTCDSignaling, RTCD_URL, PARTICIPANT, CONFERENCE, STATE_DIR,
+    decode_message,
+)
+
+# Default: offer Opus and SCTP together using max-compat BUNDLE.
 SINGLE_STAGE = os.environ.get("RTCD_SINGLE_STAGE", "1") == "1"
-STATE_DIR = Path(os.environ["RTCD_STATE_DIR"]) if CONFERENCE else None
-SESSION_ID = "matterleast-poc-session" + ("-" + PARTICIPANT if CONFERENCE else "")
-USER_ID = "matterleast-poc-user" + ("-" + PARTICIPANT if CONFERENCE else "")
-TIMEOUT_SECONDS = 90 if CONFERENCE else 45
+VIDEO = CONFERENCE and os.environ.get("RTCD_VIDEO", "0") == "1"
+NATIVE_RECEIVER = VIDEO and os.environ.get("RTCD_NATIVE_RECEIVER", "0") == "1"
+TIMEOUT_SECONDS = 150 if VIDEO else 90 if CONFERENCE else 45
 
 
-def encode_message(kind, payload):
-    # RTCD's Go ClientMessage.EncodeMsgpack uses EncodeMulti, not an array.
-    return msgpack.packb(kind, use_bin_type=True) + msgpack.packb(
-        payload, use_bin_type=True
-    )
-
-
-def decode_message(raw):
-    unpacker = msgpack.Unpacker(raw=False)
-    unpacker.feed(raw)
-    items = list(unpacker)
-    if len(items) != 2 or not isinstance(items[0], str):
-        raise ValueError("invalid RTCD WebSocket frame")
-    return items[0], items[1]
-
-
-class RTCDWebRTCPoC:
+class RTCDWebRTCPoC(RTCDSignaling):
     def __init__(self):
+        super().__init__()
         self.loop = GLib.MainLoop()
-        self.ws = None
-        self.ws_lock = threading.Lock()
         self.stop = threading.Event()
         self.pipeline = None
         self.pc = None
@@ -78,6 +54,15 @@ class RTCDWebRTCPoC:
         self.audio_added = False
         self.audio_negotiated = False
         self.audio_bin = None
+        self.audio_sink = None
+        self.video_sink = None
+        self.video_bin = None
+        self.video_publishing = False
+        self.video_stream_id = ""
+        self.video_buffers = 0
+        self.video_last_buffer = 0.0
+        self.video_gap = False
+        self.video_resume_baseline = 0
         self.dc_open = False
         self.remote_audio_buffers = 0
         # Count successfully decoded PCM *per independent incoming RTP pad*.
@@ -111,58 +96,6 @@ class RTCDWebRTCPoC:
             self.log("FAIL: " + self.error)
         self.loop.quit()
         return GLib.SOURCE_REMOVE
-
-    def send(self, kind, payload):
-        with self.ws_lock:
-            self.ws.send(encode_message(kind, payload), opcode=websocket.ABNF.OPCODE_BINARY)
-
-    def send_rtc(self, rtc_type, data):
-        self.send("rtc", {
-            "group_id": CLIENT_ID,
-            "call_id": CALL_ID,
-            "session_id": SESSION_ID,
-            "user_id": USER_ID,
-            "type": rtc_type,
-            "data": json.dumps(data, separators=(",", ":")).encode("utf-8"),
-        })
-
-    def connect_rtcd(self):
-        auth_key = os.environ.get("RTCD_AUTH_KEY")
-        if not auth_key:
-            auth_key = secrets.token_urlsafe(36)
-            request = urllib.request.Request(
-                RTCD_URL + "/register",
-                json.dumps({"clientID": CLIENT_ID, "authKey": auth_key}).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=10) as resp:
-                if resp.status != 201:
-                    raise RuntimeError("RTCD registration status: " + str(resp.status))
-            self.log("registered test client")
-        else:
-            self.log("using shared conference client credentials")
-
-        auth = base64.b64encode((CLIENT_ID + ":" + auth_key).encode()).decode()
-        self.ws = websocket.create_connection(
-            RTCD_URL.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
-            + "/ws",
-            timeout=10, header=["Authorization: Basic " + auth],
-            enable_multithread=True,
-        )
-        kind, payload = decode_message(self.ws.recv())
-        if kind != "hello" or payload.get("clientID") != CLIENT_ID:
-            raise RuntimeError("RTCD hello mismatch: " + repr((kind, payload)))
-        self.log("WebSocket authenticated, connID=" + payload.get("connID", "?"))
-        self.send("join", {
-            "callID": CALL_ID,
-            "userID": USER_ID,
-            "sessionID": SESSION_ID,
-            "channelID": "matterleast-ci",
-            "dcSignaling": False,
-            "av1Support": False,
-        })
-        self.log("created RTCD RTC session")
 
     def receive_ws(self):
         while not self.stop.is_set():
@@ -299,6 +232,21 @@ class RTCDWebRTCPoC:
             )
             if self.audio_added and wire_sdp == self.pending_offer_sdp:
                 raise RuntimeError("expected an OPUS RTP map to normalize")
+            if self.video_sink is not None and not self.video_stream_id:
+                section = next((s for s in wire_sdp.split("\nm=")
+                                if s.startswith("video ")), "")
+                for line in section.splitlines():
+                    if line.startswith("a=msid:"):
+                        self.video_stream_id = line[7:].split()[0]
+                        break
+                    if " msid:" in line:
+                        self.video_stream_id = line.split(" msid:", 1)[1].split()[0]
+                        break
+                if not self.video_stream_id:
+                    raise RuntimeError("desktop video offer has no MSID")
+                # RTCD processes this before the SDP, and the video pad
+                # remains gated until the conference requests publication.
+                self.send_rtc(9, {"videoStreamID": self.video_stream_id})
             self.send_rtc(2, {"type": "offer", "sdp": wire_sdp})
             self.offer_sent = True
             self.offer_count += 1
@@ -442,6 +390,15 @@ class RTCDWebRTCPoC:
             return
         if self.pc.get_property("signaling-state") != GstWebRTC.WebRTCSignalingState.STABLE:
             return
+        # Gst streaming threads can signal negotiation-needed before the
+        # audio branch has delivered its RTP caps. Never create an initial
+        # SCTP-only offer in single-stage mode.
+        if SINGLE_STAGE and not self.audio_added:
+            return
+        if self.audio_added and not self.audio_sink.get_current_caps():
+            return
+        if self.video_sink is not None and not self.video_sink.get_current_caps():
+            return
         self.offer_pending = True
         promise = Gst.Promise.new_with_change_func(self.on_offer, None, None)
         self.pc.emit("create-offer", None, promise)
@@ -505,6 +462,7 @@ class RTCDWebRTCPoC:
             src = self.audio_bin.get_static_pad("src")
             if sink is None or src is None or src.link(sink) != Gst.PadLinkReturn.OK:
                 raise RuntimeError("could not link Opus sender to webrtcbin")
+            self.audio_sink = sink
             self.audio_added = True
             if not self.audio_bin.sync_state_with_parent():
                 raise RuntimeError("could not start added Opus pipeline")
@@ -512,6 +470,48 @@ class RTCDWebRTCPoC:
                      ("initial offer" if SINGLE_STAGE else "pending renegotiation"))
         except Exception as exc:
             return self.fail("starting Opus after DataChannel: " + repr(exc))
+        return GLib.SOURCE_REMOVE
+
+    def start_video(self):
+        ssrc = 0x49200001
+        # The native receiver must recover even when the first keyframe
+        # preceded publication; do not hide a missing PLI with a 1s GOP.
+        keyframe_distance = 3000 if NATIVE_RECEIVER else 15
+        self.video_bin = Gst.parse_bin_from_description(
+            "videotestsrc is-live=true pattern=ball ! video/x-raw,width=320,height=240,framerate=15/1 ! "
+            "videoconvert ! vp8enc deadline=1 keyframe-max-dist=%d ! "
+            "rtpvp8pay name=pay pt=96 ssrc=%d ! "
+            'capsfilter caps="application/x-rtp,media=(string)video,encoding-name=(string)VP8,'
+            'clock-rate=(int)90000,payload=(int)96,ssrc=(uint)%d"'
+            % (keyframe_distance, ssrc, ssrc), True)
+        self.pipeline.add(self.video_bin)
+        self.video_bin.get_by_name("pay").get_static_pad("src").add_probe(
+            Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST, lambda _p, _i:
+            Gst.PadProbeReturn.OK if self.video_publishing else Gst.PadProbeReturn.DROP)
+        self.video_sink = self.pc.request_pad_simple("sink_%u")
+        if self.video_sink is None:
+            raise RuntimeError("no video sender pad")
+        self.video_sink.set_property("msid", "matterleast-test-video-alice")
+        if self.video_bin.get_static_pad("src").link(self.video_sink) != Gst.PadLinkReturn.OK:
+            raise RuntimeError("could not link VP8 sender")
+        if not self.video_bin.sync_state_with_parent():
+            raise RuntimeError("could not start VP8 test source")
+
+    def attach_remote_video(self, pad):
+        receiver = Gst.parse_bin_from_description(
+            "queue ! rtpvp8depay ! vp8dec ! fakesink name=decoded sync=false", True)
+        self.pipeline.add(receiver)
+        self.incoming_audio_bins.append(receiver)
+        def decoded(_pad, _info):
+            self.video_buffers += 1
+            self.video_last_buffer = time.monotonic()
+            return Gst.PadProbeReturn.OK
+        receiver.get_by_name("decoded").get_static_pad("sink").add_probe(
+            Gst.PadProbeType.BUFFER, decoded)
+        if pad.link(receiver.get_static_pad("sink")) != Gst.PadLinkReturn.OK:
+            return self.fail("failed to link incoming VP8")
+        if not receiver.sync_state_with_parent():
+            return self.fail("failed to start VP8 decoder")
         return GLib.SOURCE_REMOVE
 
     def on_remote_pad(self, _pc, pad):
@@ -523,7 +523,11 @@ class RTCDWebRTCPoC:
         # GLib idle callback lets the incoming RTP buffer reach an unlinked
         # pad, which propagates GST_FLOW_NOT_LINKED back to nicesrc and
         # permanently kills the ICE receive stream.
-        self.attach_remote_audio(pad)
+        caps = pad.get_current_caps() or pad.query_caps(None)
+        if VIDEO and caps and caps.get_size() and caps.get_structure(0).get_string("media") == "video":
+            self.attach_remote_video(pad)
+        else:
+            self.attach_remote_audio(pad)
 
     def attach_remote_audio(self, pad):
         caps = pad.get_current_caps() or pad.query_caps(None)
@@ -630,7 +634,8 @@ class RTCDWebRTCPoC:
         # versions do not mistake the media track for a rejected section.
         self.pc.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_COMPAT)
         self.pipeline.add(self.pc)
-        self.pc.connect("on-negotiation-needed", self.on_negotiation_needed)
+        self.pc.connect("on-negotiation-needed",
+                        lambda pc: GLib.idle_add(self.on_negotiation_needed, pc))
         self.pc.connect("pad-added", self.on_remote_pad)
         self.pc.connect("on-ice-candidate", self.on_local_ice)
         for name in ("connection-state", "ice-connection-state", "signaling-state"):
@@ -650,11 +655,12 @@ class RTCDWebRTCPoC:
             raise RuntimeError("webrtcbin cannot create calls-dc")
         self.dc.connect("on-open", self.on_data_channel_open)
         if SINGLE_STAGE:
-            # The mainloop has not started: no asynchronous renegotiation
-            # callback can race this setup. The initial SDP includes both
-            # independent m-lines (max-compat), with no RTP sent before its
-            # answer has been applied.
+            # Negotiation callbacks are marshalled onto the GLib loop.
+            # Prepare both m-lines before that loop starts; the initial
+            # offer waits for the audio sink's negotiated RTP caps.
             self.start_audio()
+            if VIDEO and PARTICIPANT == "alice":
+                self.start_video()
             if self.error is not None:
                 raise RuntimeError(self.error)
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
@@ -669,6 +675,26 @@ class RTCDWebRTCPoC:
     def check(self):
         if self.error is not None:
             return GLib.SOURCE_REMOVE
+        if not self.offer_sent or (self.audio_added and not self.audio_negotiated):
+            # A negotiation-needed event may have preceded RTP caps. Retry
+            # on the existing check tick after the branch becomes ready.
+            self.on_negotiation_needed(self.pc)
+        if VIDEO:
+            if (self.video_sink is not None and self.answer_received and self.video_stream_id
+                    and (STATE_DIR / (PARTICIPANT + "-video-on")).exists()):
+                self.video_publishing = not (STATE_DIR / (PARTICIPANT + "-video-off")).exists()
+                if NATIVE_RECEIVER and not self.video_publishing:
+                    self.mark("native-video-off")
+            if self.video_buffers >= 10:
+                self.mark("video-received")
+            if (PARTICIPANT == "alice" and (STATE_DIR / "charlie-camera-off").exists()
+                    and not self.video_gap and self.video_last_buffer > 0
+                    and time.monotonic() - self.video_last_buffer >= 1.5):
+                self.video_gap = True
+                self.video_resume_baseline = self.video_buffers
+                self.mark("video-stopped")
+            if self.video_gap and (STATE_DIR / "charlie-camera-reopened").exists() and self.video_buffers >= self.video_resume_baseline + 10:
+                self.mark("video-resumed")
         if CONFERENCE:
             # The original Alice↔Bob track must continue *after* Charlie's
             # arrival, not merely have produced enough buffers beforehand.
@@ -687,10 +713,15 @@ class RTCDWebRTCPoC:
                     and self.pc.get_property("signaling-state")
                     == GstWebRTC.WebRTCSignalingState.STABLE):
                 self.start_audio()
-            if (self.audio_added and not self.audio_negotiated
-                    and not self.offer_pending and not self.responding_to_offer
-                    and not self.pending_server_offers):
-                self.on_negotiation_needed(self.pc)
+            if (NATIVE_RECEIVER and (STATE_DIR / (PARTICIPANT + "-finish")).exists()
+                    and self.audio_negotiated and self.dc_open
+                    and len(self.remote_audio_complete) >= 1
+                    and not self.video_publishing
+                    and (STATE_DIR / (PARTICIPANT + "-original-continued")).exists()):
+                self.log("PASS: native receiver peer retained Opus after video-off")
+                self.mark("native-finished")
+                self.loop.quit()
+                return GLib.SOURCE_REMOVE
             if ((STATE_DIR / (PARTICIPANT + "-finish")).exists()
                     and self.audio_negotiated and self.dc_open
                     and len(self.remote_audio_complete) >= 2

@@ -181,3 +181,7 @@ Build integration: the main application discovers the new
 compiling `IconUtils.cpp` directly (currently `theme-icon-widgets-test` and
 `sidebar-item-delegate-test`) must also link `TrayBadgePainter.cpp`.
 Otherwise Qt 5's test executable link fails even though the app builds.
+
+## Incoming call ringtone
+
+- Desktop call sound is selected from the actual Widgets target's Qt Multimedia build option, not the source-tree generated build-config header (which can be overwritten by another build directory). QSoundEffect waits for Ready before playback and logs resource availability, status, and playback transitions. A multimedia error emits a diagnostic and a single fallback beep instead of repeating the beep every 2.6 seconds. Non-multimedia builds retain their existing system beep fallback. Device output and DND behavior need manual acceptance (#497).

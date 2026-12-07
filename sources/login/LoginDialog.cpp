@@ -60,7 +60,7 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
         ? QStringLiteral("https://") : server);
     ui->username_lineEdit->setText(login);
     // Add and Edit share the same credential form. The optional friendly
-    // alias does not affect the immutable server/user authentication identity.
+    // alias does not affect the server/user authentication identity.
     auto* aliasLabel = new QLabel(tr("Display name"), this);
     _displayName = new QLineEdit(this);
     _displayName->setObjectName(QStringLiteral("serverDisplayName"));
@@ -95,7 +95,8 @@ void LoginDialog::configureExistingAccount(const QString& name,
     _editingExisting = true;
     _editingConnected = connected;
     _displayName->setText(name);
-    ui->domain_lineEdit->setReadOnly(true);
+    _originalServer = ui->domain_lineEdit->text();
+    ui->domain_lineEdit->setReadOnly(connected);
     ui->username_lineEdit->setReadOnly(true);
     ui->titleLabel->setText(tr("Edit server"));
     ui->login_pushButton->setText(tr("Save"));
@@ -109,7 +110,7 @@ void LoginDialog::configureExistingAccount(const QString& name,
         ui->password_lineEdit->setEnabled(false);
         _tokenMode->setEnabled(false);
         ui->password_lineEdit->setPlaceholderText(
-            tr("Disconnect to change credentials"));
+            tr("Disconnect to change server URL or credentials"));
     }
 }
 
@@ -140,6 +141,11 @@ void LoginDialog::on_login_pushButton_clicked()
     BackendLoginData credentials;
     credentials.domain = ui->domain_lineEdit->text().trimmed();
     credentials.username = ui->username_lineEdit->text().trimmed();
+    const bool serverChanged = _editingExisting && credentials.domain != _originalServer;
+    if (serverChanged && ui->password_lineEdit->text().isEmpty()) {
+        setError(tr("Enter your password or access token to verify the new server URL."));
+        return;
+    }
     if (_editingExisting && (_editingConnected
                              || ui->password_lineEdit->text().isEmpty())) {
         // Alias-only edit: no authentication, token mutation or Backend.
@@ -180,12 +186,18 @@ void LoginDialog::on_login_pushButton_clicked()
             guard->_credentialsSubmitted = true;
             guard->accept();
         } else {
-            guard->setError(duplicateId.isEmpty()
-                ? tr("Login failed. Check your credentials or network connection.")
-                : tr("These credentials belong to another configured account."));
+            const auto failure = guard->_account->lastLoginFailure();
+            guard->setError(!duplicateId.isEmpty()
+                ? tr("These credentials belong to another configured account.")
+                : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
+            if (duplicateId.isEmpty() && !failure.details.isEmpty()) {
+                const auto tooltip = failure.details.toHtmlEscaped()
+                    .replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+                guard->ui->error_label->setToolTip(QStringLiteral("<qt>%1</qt>").arg(tooltip));
+            }
             guard->ui->loginInProgressLabel->hide();
         }
-    });
+    }, Account::TokenPersistence::BestEffort, serverChanged);
 }
 
 void LoginDialog::showLoginProgress()
@@ -196,6 +208,7 @@ void LoginDialog::showLoginProgress()
     ui->login_pushButton->setEnabled(false);
     _tokenMode->setEnabled(false);
     ui->error_label->clear();
+    ui->error_label->setToolTip({});
     ui->loginInProgressLabel->show();
 }
 
@@ -225,6 +238,8 @@ void LoginDialog::setError (const QString& errorStr)
     _tokenMode->setEnabled(true);
     ui->login_pushButton->setText(_editingExisting ? tr("Save") : tr("Sign in"));
 
+    ui->error_label->setToolTip({});
+    ui->error_label->setTextFormat(Qt::PlainText);
     ui->error_label->setText (errorStr);
 }
 

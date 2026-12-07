@@ -22,6 +22,7 @@
 #include "backend/types/BackendPoll.h"
 #include "backend/types/BackendTeam.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
+#include "chat-area/outgoing-post/PollDraftPolicy.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/post/PostForwardPolicy.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -30,6 +31,18 @@
 
 namespace Mattermost {
 namespace {
+
+bool forwardChannelAvailable(const Storage& storage, const BackendChannel* channel)
+{
+    return channel && !channel->delete_at && !storage.channelMembershipUnconfirmed(channel->id);
+}
+
+bool forwardSourceAvailable(const Storage& storage, const PostCreateService::ForwardSource& source)
+{
+    const auto* origin = storage.getChannelById(source.channelId);
+    return forwardChannelAvailable(storage, origin) && origin->type == source.channelType
+        && !source.postId.isEmpty();
+}
 
 QString quoteMatterpollArgument(QString value)
 {
@@ -260,11 +273,37 @@ void PostCreateService::editPost(const QString& postId,
         }));
 }
 
+PostCreateService::EditRequest PostCreateService::captureEdit(
+    const BackendPost& post, const QString& editorText)
+{
+    EditRequest request{post.id, QuotedReplyFormat::fallbackPrefix(post.message) + editorText, {}};
+    for (const auto& file : post.files)
+        if (!file.id.isEmpty())
+            request.fileIds.append(file.id);
+    return request;
+}
+
+bool PostCreateService::EditRequest::appendFiles(const QList<QString>& added, QString& error)
+{
+    QString resolved;
+    if (!LocalAttachmentMarkdown::resolveForDelivery(wireMessage, added, resolved, error))
+        return false;
+    wireMessage = std::move(resolved);
+    fileIds.append(added);
+    return true;
+}
+
+void PostCreateService::editPost(const EditRequest& request, PostCallback callback)
+{
+    editPost(request.postId, request.wireMessage, request.fileIds, std::move(callback));
+}
+
 void PostCreateService::editPost(const BackendPost& post, const QString& message,
                                  const QList<QString>& attachments, PostCallback callback)
 {
-    editPost(post.id, QuotedReplyFormat::fallbackPrefix(post.message) + message,
-             attachments, std::move(callback));
+    auto request = captureEdit(post, message);
+    request.fileIds = attachments;
+    editPost(request, std::move(callback));
 }
 
 PostCreateService::ForwardSource PostCreateService::forwardSource(
@@ -293,11 +332,13 @@ void PostCreateService::forwardPost(const ForwardSource& source, const QString& 
     if (!callback) {
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    if (backend.networkSession().retired() || !origin || origin->delete_at
-        || source.postId.isEmpty() || origin->type != source.channelType
-        || (!newDirectUserId.isEmpty() && origin->type != BackendChannel::publicChannel)
-        || (newDirectUserId.isEmpty() && !canForwardPostTo(origin->type, origin->id, targetChannelId))) {
+    const auto& storage = backend.getStorage();
+    const auto* user = newDirectUserId.isEmpty() ? nullptr : storage.getUserById(newDirectUserId);
+    const bool targetAvailable = newDirectUserId.isEmpty()
+        ? forwardChannelAvailable(storage, storage.getChannelById(targetChannelId))
+            && canForwardPostTo(source.channelType, source.channelId, targetChannelId)
+        : source.channelType == BackendChannel::publicChannel && user && !user->delete_at;
+    if (backend.networkSession().retired() || !forwardSourceAvailable(storage, source) || !targetAvailable) {
         callback({}, tr("The source or destination conversation is no longer available."));
         return;
     }
@@ -341,18 +382,18 @@ void PostCreateService::deliverForward(const ForwardSource& source, const QStrin
         sendForward(source, targetChannelId, comment, usePermalink, permalink, std::move(callback));
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    if (!origin || origin->delete_at || origin->type != BackendChannel::publicChannel) {
+    if (!forwardSourceAvailable(backend.getStorage(), source)
+        || source.channelType != BackendChannel::publicChannel) {
         callback({}, tr("The source conversation is no longer available."));
+        return;
+    }
+    const auto* user = backend.getStorage().getUserById(newDirectUserId);
+    if (!user || user->delete_at) {
+        callback({}, tr("The selected user is no longer available."));
         return;
     }
     if (auto* existing = backend.getStorage().getDirectChannelByUserId(newDirectUserId)) {
         sendForward(source, existing->id, comment, usePermalink, permalink, std::move(callback));
-        return;
-    }
-    const auto* user = backend.getStorage().getUserById(newDirectUserId);
-    if (!user) {
-        callback({}, tr("The selected user is no longer available."));
         return;
     }
     const QPointer<PostCreateService> guard(this);
@@ -376,11 +417,10 @@ void PostCreateService::sendForward(const ForwardSource& source, const QString& 
     if (backend.networkSession().retired()) {
         return;
     }
-    const auto* origin = backend.getStorage().getChannelById(source.channelId);
-    auto* target = backend.getStorage().getChannelById(targetChannelId);
-    if (!origin || origin->delete_at || origin->type != source.channelType
-        || !target || target->delete_at
-        || !canForwardPostTo(origin->type, origin->id, targetChannelId)) {
+    auto& storage = backend.getStorage();
+    auto* target = storage.getChannelById(targetChannelId);
+    if (!forwardSourceAvailable(storage, source) || !forwardChannelAvailable(storage, target)
+        || !canForwardPostTo(source.channelType, source.channelId, targetChannelId)) {
         callback({}, tr("The destination conversation is no longer available."));
         return;
     }
@@ -453,13 +493,8 @@ void PostCreateService::submitPoll(BackendChannel& channel,
     const QString channelId = channel.id;
     QString teamId = channel.team ? channel.team->id : pollData.commandTeamId;
     const QString key = channelId + QLatin1Char('/') + pollData.rootId;
-    QSet<QString> uniqueOptions;
-    for (const QString& option : pollData.options)
-        if (!option.trimmed().isEmpty())
-            uniqueOptions.insert(option.trimmed());
     if (&channel.storage != &backend.getStorage() || channelId.isEmpty()
-        || teamId.isEmpty() || pollData.question.trimmed().isEmpty()
-        || uniqueOptions.size() != pollData.options.size() || uniqueOptions.size() < 2
+        || teamId.isEmpty() || !pollDraftError(pollData).isEmpty()
         || activePolls_.contains(key)) {
         if (callback)
             callback(false);

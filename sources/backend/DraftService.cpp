@@ -188,6 +188,7 @@ void DraftService::clear()
     identity.clear();
     storePath.clear();
     _loadedLocalDrafts = false;
+    _persistencePending = false;
     remoteSyncDisabled = false;
     emit draftsChanged();
 }
@@ -214,6 +215,8 @@ void DraftService::ensureIdentity()
         ++syncGeneration;
         identity = nextIdentity;
         _loadedLocalDrafts = false;
+        _persistencePending = false;
+        storePath.clear();
         remoteSyncDisabled = false;
         pendingTeamSyncs = 0;
         teamSyncHadError = false;
@@ -296,12 +299,11 @@ bool DraftService::persist()
     for (const DraftEntry& entry : entries) {
         stored.push_back(entry);
     }
-    if (!_loadedLocalDrafts
-        || !DraftStore::save(storePath, stored, _encryptionKey)) {
+    _persistencePending = !_loadedLocalDrafts
+        || !DraftStore::save(storePath, stored, _encryptionKey);
+    if (_persistencePending)
         qWarning() << "Failed to save draft store" << storePath;
-        return false;
-    }
-    return true;
+    return !_persistencePending;
 }
 
 void DraftService::updateDraft(const QString& channelId, const QString& rootId,
@@ -319,6 +321,8 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
 
     if (message.isEmpty() && attachmentPaths.isEmpty()) {
         if (existing == entries.cend()) {
+            if (_persistencePending)
+                persist();
             return;
         }
         if (!existing->remotePresent && !existing->syncRequested) {
@@ -334,6 +338,8 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
             && tombstone.replyToPostId.isEmpty()
             && tombstone.attachmentPaths.isEmpty()
             && !tombstone.syncRequested) {
+            if (_persistencePending)
+                persist();
             return;
         }
         tombstone.message.clear();
@@ -354,6 +360,8 @@ void DraftService::updateDraft(const QString& channelId, const QString& rootId,
         && existing->message == message
         && existing->replyToPostId == replyToPostId
         && existing->attachmentPaths == attachmentPaths) {
+        if (_persistencePending)
+            persist();
         return;
     }
 
@@ -393,6 +401,8 @@ void DraftService::flushDraft(const QString& channelId, const QString& rootId)
     const QString key = entryKey(channelId, rootId);
     auto current = entries.find(key);
     if (current == entries.end() || current->isRecovered()) {
+        if (_persistencePending)
+            persist();
         return;
     }
 
@@ -409,6 +419,8 @@ void DraftService::flushDraft(const QString& channelId, const QString& rootId)
     // markers can be synchronized safely. Retain the last remote-copy flag
     // for eventual removal or resumption of text-only synchronization.
     if (localAttachmentIntent(current.value()) || !current->dirty || remoteSyncDisabled) {
+        if (_persistencePending)
+            persist();
         return;
     }
 
@@ -499,7 +511,9 @@ QString DraftService::addRecoveredDraft(
         && existing->message == message
         && existing->replyToPostId == replyToPostId
         && existing->attachmentPaths == attachmentPaths) {
-        return key;
+        // An earlier in-memory edit may not have reached disk. Recovery
+        // callers may consume their durable outbox record only after saving.
+        return (!_persistencePending || persist()) ? key : QString();
     }
 
     entry.updateAt = nextUpdateTime(
@@ -553,6 +567,8 @@ void DraftService::updateRecoveredDraft(const QString& key,
     if (existing->message == message
         && existing->replyToPostId == replyToPostId
         && existing->attachmentPaths == attachmentPaths) {
+        if (_persistencePending)
+            persist();
         return;
     }
 

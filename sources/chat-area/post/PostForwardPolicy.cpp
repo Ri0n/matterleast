@@ -3,8 +3,14 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QCoreApplication>
+#include <QSet>
+#include <algorithm>
 
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendTeam.h"
+#include "backend/types/BackendUser.h"
+#include "backend/Storage.h"
 
 namespace Mattermost {
 
@@ -18,6 +24,108 @@ bool canForwardPostTo(int sourceType,
     return !sourceChannelId.isEmpty() && !targetChannelId.isEmpty()
         && (sourceType == BackendChannel::publicChannel
             || sourceChannelId == targetChannelId);
+}
+
+QString forwardChannelLabel(const BackendChannel& channel)
+{
+    const QString name = channel.display_name.isEmpty()
+        ? channel.name : channel.display_name;
+    switch (channel.type) {
+    case BackendChannel::publicChannel:
+        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
+            + QStringLiteral("#") + name;
+    case BackendChannel::privateChannel:
+        return (channel.team ? channel.team->display_name + QStringLiteral(" · ") : QString())
+            + QStringLiteral("🔒 ") + name;
+    case BackendChannel::directChannel:
+        return QStringLiteral("@") + name;
+    case BackendChannel::groupChannel:
+        return QStringLiteral("Group · ") + name;
+    default:
+        return name;
+    }
+}
+
+QString forwardDestinationLabel(const BackendChannel& channel, const Storage& storage)
+{
+    if (channel.type == BackendChannel::directChannel) {
+        if (const BackendUser* user = storage.getUserById(channel.name)) {
+            const QString name = user->getDisplayName();
+            if (!name.isEmpty()) {
+                return QStringLiteral("@") + name;
+            }
+        }
+    }
+    return forwardChannelLabel(channel);
+}
+
+QVector<ForwardDestination> forwardDestinations(const Storage& storage, int sourceType,
+                                               const QString& sourceChannelId)
+{
+    QVector<ForwardDestination> rows;
+    rows.reserve(storage.channels.size());
+    for (BackendChannel* channel : storage.channels) {
+        if (!channel || channel->delete_at || channel->id.isEmpty()
+            || storage.channelMembershipUnconfirmed(channel->id)
+            || !canForwardPostTo(sourceType, sourceChannelId, channel->id)) {
+            continue;
+        }
+        if (channel->type != BackendChannel::publicChannel
+            && channel->type != BackendChannel::privateChannel
+            && channel->type != BackendChannel::directChannel
+            && channel->type != BackendChannel::groupChannel) {
+            continue;
+        }
+
+        ForwardDestination dest;
+        dest.id = channel->id;
+        dest.label = forwardDestinationLabel(*channel, storage);
+        if (channel->type == BackendChannel::directChannel) {
+            dest.userId = channel->name;
+            const BackendUser* user = storage.getUserById(dest.userId);
+            dest.unresolved = !user;
+            if (user) {
+                dest.search = user->username;
+            }
+        }
+        dest.search += QLatin1Char(' ') + dest.label
+            + QLatin1Char(' ') + channel->name;
+        rows.push_back(std::move(dest));
+    }
+
+    std::sort(rows.begin(), rows.end(),
+              [](const ForwardDestination& a, const ForwardDestination& b) {
+        if (a.unresolved != b.unresolved) {
+            return !a.unresolved;
+        }
+        const int cmp = QString::localeAwareCompare(a.label, b.label);
+        return cmp < 0 || (cmp == 0 && a.id < b.id);
+    });
+
+    return rows;
+}
+
+QVector<ForwardDestination> forwardNewDirectDestinations(const Storage& storage,
+    int sourceType, const QVector<const BackendUser*>& users)
+{
+    QVector<ForwardDestination> rows;
+    if (sourceType != BackendChannel::publicChannel || !storage.loginUser)
+        return rows;
+    QSet<QString> seen;
+    for (const auto* user : users) {
+        if (!user || user->id.isEmpty() || user->delete_at || user->id == storage.loginUser->id
+            || storage.getDirectChannelByUserId(user->id) || seen.contains(user->id))
+            continue;
+        seen.insert(user->id);
+        const QString name = user->getDisplayName().isEmpty() ? user->username : user->getDisplayName();
+        ForwardDestination row;
+        row.userId = user->id;
+        row.label = QCoreApplication::translate("Mattermost::ForwardPostDialog", "%1 (@%2) · New direct message")
+            .arg(name, user->username);
+        row.search = name + QLatin1Char(' ') + user->username;
+        rows.append(std::move(row));
+    }
+    return rows;
 }
 
 // Native forwarding uses the canonical SiteURL and team-based permalink.
@@ -53,39 +161,41 @@ QString nativeForwardPermalink(QString siteUrl,
 // Only suppress a technical permalink when the server supplied an authorized
 // preview for that exact post. An absent/denied embed must leave the link
 // visible rather than misleadingly pretending that forwarding succeeded.
-QString textWithPermalinkPreview(const QString& message,
-                                       const QJsonArray& embeds)
+QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds)
+{
+    QVector<PermalinkPreview> result;
+    QSet<QString> seen;
+    for (const auto& value : embeds) {
+        const auto embed = value.toObject();
+        if (embed.value(QStringLiteral("type")).toString() != QLatin1String("permalink"))
+            continue;
+        const auto data = embed.value(QStringLiteral("data")).toObject();
+        const auto preview = data.value(QStringLiteral("post")).toObject();
+        if (preview.isEmpty())
+            continue;
+        auto id = data.value(QStringLiteral("post_id")).toString();
+        const auto bodyId = preview.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            id = bodyId;
+        if (id.isEmpty() || (!bodyId.isEmpty() && bodyId != id) || seen.contains(id))
+            continue;
+        seen.insert(id);
+        result.append({id, data.value(QStringLiteral("channel_display_name")).toString(), preview});
+    }
+    return result;
+}
+
+QString textWithPermalinkPreview(const QString& message, const QJsonArray& embeds)
 {
     const int newline = message.lastIndexOf(QLatin1Char('\n'));
-    const QString trailingLine = message.mid(newline + 1).trimmed();
+    const auto trailingLine = message.mid(newline + 1).trimmed();
     const QUrl url(trailingLine, QUrl::StrictMode);
     if (!url.isValid() || url.host().isEmpty()
-        || (url.scheme() != QLatin1String("https")
-            && url.scheme() != QLatin1String("http"))) {
+        || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
         return message;
-    }
-
-    for (const QJsonValue& embedValue : embeds) {
-        const QJsonObject embed = embedValue.toObject();
-        if (embed.value(QStringLiteral("type")).toString()
-            != QLatin1String("permalink")) {
-            continue;
-        }
-        const QJsonObject data = embed.value(QStringLiteral("data")).toObject();
-        const QJsonObject preview = data.value(QStringLiteral("post")).toObject();
-        if (preview.isEmpty()) {
-            // Preview content withheld by the server: do not reveal anything.
-            continue;
-        }
-        QString postId = data.value(QStringLiteral("post_id")).toString();
-        if (postId.isEmpty()) {
-            postId = preview.value(QStringLiteral("id")).toString();
-        }
-        if (!postId.isEmpty()
-            && url.path().endsWith(QStringLiteral("/pl/") + postId)) {
+    for (const auto& preview : authorizedPermalinkPreviews(embeds))
+        if (url.path().endsWith(QStringLiteral("/pl/") + preview.postId))
             return newline < 0 ? QString() : message.left(newline);
-        }
-    }
     return message;
 }
 

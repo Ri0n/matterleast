@@ -228,7 +228,7 @@ private slots:
         QVERIFY(row.height() > 0);
         QSignalSpy settings(&page, &ServersSidebarPage::serverSettingsRequested);
         QSignalSpy connectRequested(&page, &ServersSidebarPage::retryRequested);
-        QSignalSpy openRequested(&page, &ServersSidebarPage::accountOpenRequested);
+        QSignalSpy openRequested(&page, &ServersSidebarPage::viewOpenRequested);
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
                           QPoint(row.right() - 15, row.center().y()));
         QCOMPARE(settings.count(), 1);
@@ -237,6 +237,35 @@ private slots:
                           QPoint(row.right() - 45, row.center().y()));
         QCOMPARE(connectRequested.count(), 1);
         QCOMPARE(openRequested.count(), 0);
+
+        // The same account occurs in two views. Opening a server row must
+        // select that exact view, not the first/current view containing it.
+        QVERIFY(manager.activateView(QStringLiteral("second")));
+        QObject::connect(&page, &ServersSidebarPage::viewOpenRequested, &manager,
+                         [&manager](const QString& viewId, const QString& accountId) {
+            QVERIFY(manager.activateView(viewId, accountId));
+        });
+        const QModelIndex combinedBeta = tree->model()->index(1, 0, view);
+        const QRect betaRow = tree->visualRect(combinedBeta);
+        QVERIFY(betaRow.height() > 0);
+        tree->setCurrentIndex(combinedBeta);
+        QVERIFY(QMetaObject::invokeMethod(tree, "doubleClicked", Qt::DirectConnection,
+                                         Q_ARG(QModelIndex, combinedBeta)));
+        QCOMPARE(openRequested.count(), 1);
+        QCOMPARE(openRequested.at(0).at(0).toString(), QStringLiteral("combined"));
+        QCOMPARE(openRequested.at(0).at(1).toString(), QStringLiteral("b"));
+        QCOMPARE(manager.activeViewId(), QStringLiteral("combined"));
+        QCOMPARE(manager.selectedAccountId(), QStringLiteral("b"));
+        QVERIFY(!manager.activateView(QStringLiteral("second"), QStringLiteral("a")));
+        QCOMPARE(manager.activeViewId(), QStringLiteral("combined"));
+
+        const QModelIndex secondView = tree->model()->index(1, 0, profile);
+        const QModelIndex secondBeta = tree->model()->index(0, 0, secondView);
+        tree->setCurrentIndex(secondBeta);
+        QVERIFY(QMetaObject::invokeMethod(tree, "doubleClicked", Qt::DirectConnection,
+                                         Q_ARG(QModelIndex, secondBeta)));
+        QCOMPARE(manager.activeViewId(), QStringLiteral("second"));
+        QCOMPARE(manager.selectedAccountId(), QStringLiteral("b"));
     }
 
     void serversPageUsesSharedTreeAndProvidesLayoutControls()
