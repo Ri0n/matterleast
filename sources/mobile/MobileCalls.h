@@ -68,6 +68,7 @@ public:
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void toggleCamera();
     Q_INVOKABLE void switchCamera();
+    Q_INVOKABLE void setPresentationVisible(bool visible);
     Q_INVOKABLE void showAudioRoutes();
     Q_INVOKABLE int elapsedSeconds() const;
 

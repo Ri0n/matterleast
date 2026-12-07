@@ -53,6 +53,8 @@ public:
     virtual void setVideoInputDevice(const QString& id) = 0;
     virtual void setCameraEnabled(bool enabled) = 0;
     virtual void setCameraPublishing(bool enabled) = 0;
+    // Presentation only; does not change RTP subscriptions or camera capture.
+    virtual void setVideoPresentationEnabled(bool) {}
 };
 
 struct CallsMediaFactory {

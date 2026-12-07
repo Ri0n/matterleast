@@ -45,6 +45,7 @@ function callsCommand(encoded) {
             case "start":
                 if (callsPeer) throw new Error("Media already started");
                 callsPeer = createCallsPeer(command.value.iceServers, false, callsNotify, command.value.video);
+                callsPeer.setVideoFrames(command.value.videoFrames !== false);
                 description = await callsPeer.start();
                 break;
             case "description":

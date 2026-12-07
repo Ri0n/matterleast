@@ -28,6 +28,9 @@ Popup {
         return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
     }
     onOpened: updateElapsed()
+    onVisibleChanged: {
+        if (popup.calls) popup.calls.setPresentationVisible(visible)
+    }
     Timer {
         interval: 1000
         repeat: true

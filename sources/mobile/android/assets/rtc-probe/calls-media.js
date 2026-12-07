@@ -242,6 +242,7 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
             if (stream) stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
         },
         setVideoFrames: value => {
+            if (videoFrames === value) return;
             videoFrames = value;
             updateVideoTimer();
         },

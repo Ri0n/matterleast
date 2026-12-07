@@ -43,6 +43,7 @@ public:
     bool setCameraEnabled(bool enabled);
     QString conversationTitle() const;
     QString localSessionId() const { return originalConnectionId_; }
+    void setVideoPresentationEnabled(bool enabled);
     bool participantSpeaking(const QString& sessionId) const { return speaking_.contains(sessionId); }
 
 signals:
@@ -78,6 +79,7 @@ private:
     QHash<QString, QString> videoSdpMidToSession_;
     QSet<QString> speaking_;
     bool videoAvailable_ = false;
+    bool videoPresentationEnabled_ = true;
     QString videoUnavailableReason_;
     bool cameraEnabled_ = false;
     bool cameraPending_ = false;

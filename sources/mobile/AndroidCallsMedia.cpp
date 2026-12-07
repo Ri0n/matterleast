@@ -69,7 +69,7 @@ public:
     {
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
-                send(QStringLiteral("videoFrames"), state == Qt::ApplicationActive);
+                updateVideoFrames();
                 if (state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden)
                     send(QStringLiteral("cameraAllowed"), false);
                 else if (state == Qt::ApplicationActive)
@@ -105,6 +105,12 @@ public:
         send(QStringLiteral("cameraPublishing"), enabled && qGuiApp->applicationState() == Qt::ApplicationActive);
     }
 
+    void setVideoPresentationEnabled(bool enabled) override {
+        if (presentationEnabled_ == enabled) return;
+        presentationEnabled_ = enabled;
+        updateVideoFrames();
+    }
+
     const QString& token() const { return token_; }
 
     void handleMediaEvent(const QString& payload)
@@ -137,7 +143,7 @@ public:
             const auto mapping = decodeRtcdVideoMediaMap(QByteArray::fromBase64(encoded));
             if (!mapping.isEmpty() && cb_.mediaMap) cb_.mediaMap(mapping);
         } else if (type == QLatin1String("videoFrame")) {
-            if (!cb_.videoFrame || qGuiApp->applicationState() != Qt::ApplicationActive) return;
+            if (!cb_.videoFrame) return;
             const auto object = value.toObject();
             const auto mid = object.value(QStringLiteral("mid")).toString();
             const auto encoded = object.value(QStringLiteral("jpeg")).toString().toLatin1();
@@ -146,6 +152,7 @@ public:
                 cb_.videoFrame(mid, {});
                 return;
             }
+            if (!videoFramesEnabled()) return;
             const auto image = QImage::fromData(QByteArray::fromBase64(encoded), "JPEG");
             if (!image.isNull() && image.width() <= 640 && image.height() <= 640)
                 cb_.videoFrame(mid, image);
@@ -175,6 +182,17 @@ private:
         closeWeb(token_);
     }
 
+    bool videoFramesEnabled() const
+    {
+        return video_ && presentationEnabled_
+            && qGuiApp->applicationState() == Qt::ApplicationActive;
+    }
+
+    void updateVideoFrames()
+    {
+        send(QStringLiteral("videoFrames"), videoFramesEnabled());
+    }
+
     void send(const QString& type, const QJsonValue& value)
     {
         if (!active_) return;
@@ -191,6 +209,7 @@ private:
 
     QJsonArray servers_;
     bool video_ = false;
+    bool presentationEnabled_ = true;
     Callbacks cb_;
     const QString token_;
     QTimer deadline_;
@@ -229,7 +248,8 @@ void AndroidCallsMedia::start()
     active_ = true;
     deadline_.start(25000);
     const auto payload = command(QStringLiteral("start"), QJsonObject{
-        {QStringLiteral("iceServers"), servers_}, {QStringLiteral("video"), video_}});
+        {QStringLiteral("iceServers"), servers_}, {QStringLiteral("video"), video_},
+        {QStringLiteral("videoFrames"), videoFramesEnabled()}});
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
         [token = token_, payload]() -> QVariant {
             QJniObject::callStaticMethod<void>(javaClass, "open",

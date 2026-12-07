@@ -184,3 +184,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Mobile call layout: equal controls, DM remote focus/local PiP, stable camera-first group tiles, voice highlight and screen presenter priority. Screen stream rendering and receiver-driven video quality remain open; Android visual/device verification pending.
 
 - Moved camera switching onto the local preview, suppressed painting offscreen tiles. No claim of bandwidth or decoding savings from this layout change.
+
+- #492 first local optimization: stop WebView JPEG copies when the call popup is minimized; retain camera/audio and RTP. Extend the existing mixed video scenario to assert pause/resume. Per-tile frame budgets and upstream SFU subscription support remain open. CI pending.

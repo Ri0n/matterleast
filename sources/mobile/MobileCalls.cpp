@@ -19,6 +19,7 @@ using MatterLeast::PluginApi::CallsState;
 MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     : manager_(manager), session_(&session)
 {
+    session.setVideoPresentationEnabled(false);
     connect(&manager_, &PluginManager::callsSnapshotChanged, this, &MobileCalls::refresh);
     connect(&manager_, &PluginManager::incomingCallStarted, this, &MobileCalls::changed);
     connect(&manager_, &PluginManager::incomingCallClosed, this, &MobileCalls::changed);
@@ -483,6 +484,11 @@ void MobileCalls::leave()
     if (active())
         manager_.leaveCall(snapshot_.accountId);
     emit changed();
+}
+
+void MobileCalls::setPresentationVisible(bool visible)
+{
+    if (session_) session_->setVideoPresentationEnabled(visible);
 }
 
 void MobileCalls::showAudioRoutes()
