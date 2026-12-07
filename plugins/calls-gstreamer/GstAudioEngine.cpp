@@ -261,6 +261,16 @@ struct GstAudioEngine::Impl
             GError* error = nullptr;
             gchar* debug = nullptr;
             gst_message_parse_error(message, &error, &debug);
+            gchar* source = GST_MESSAGE_SRC(message)
+                ? gst_object_get_path_string(GST_MESSAGE_SRC(message)) : nullptr;
+            const char* domain = error ? g_quark_to_string(error->domain) : nullptr;
+            qWarning().noquote() << "MatterLeast Calls GStreamer:"
+                << (source ? source : "<unknown source>")
+                << (domain ? domain : "<unknown domain>")
+                << (error ? error->code : 0) << gstError(error);
+            if (debug && *debug)
+                qWarning().noquote() << "MatterLeast Calls GStreamer details:" << debug;
+            g_free(source);
             self->notifyError(gstError(error));
             if (error) g_error_free(error);
             g_free(debug);
@@ -297,8 +307,18 @@ struct GstAudioEngine::Impl
         // This MUST be synchronous: deferring pad linking to the Qt/GLib
         // idle queue loses the first RTP packet and can produce NOT_LINKED.
         auto* self = static_cast<Impl*>(userData);
+        if (GST_PAD_DIRECTION(pad) != GST_PAD_SRC) return;
+        GstCaps* caps = gst_pad_get_current_caps(pad);
+        if (!caps) caps = gst_pad_query_caps(pad, nullptr);
+        gchar* capsText = caps ? gst_caps_to_string(caps) : nullptr;
+        qDebug().noquote() << "MatterLeast Calls remote pad:" << GST_PAD_NAME(pad)
+            << (capsText ? capsText : "<no caps>") << "video enabled:" << self->enableVideo_;
+        g_free(capsText);
+        if (caps) gst_caps_unref(caps);
         self->attachRemoteAudio(pad);
         if (self->enableVideo_) self->attachRemoteVideo(pad);
+        qDebug() << "MatterLeast Calls remote pad linked:" << GST_PAD_NAME(pad)
+                 << bool(gst_pad_is_linked(pad));
     }
 
     static void onDataChannelMessage(GstWebRTCDataChannel*, GBytes* bytes,

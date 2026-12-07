@@ -172,3 +172,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - B6.2 Android video: first receive-side implementation after #486. Shared RTCD media map decoder moved without changing its license or wire behavior; WebView decoded video to bounded QImage bridge, session-ID participant tiles, no capture enabled. See Calls architecture for remaining sender, camera permission/selection, mixed audio/video test and physical-device gates. CI pending.
 
 - B6.2 camera send/preview, explicit camera permission, switching and foreground-only lifecycle implemented in #489; existing audio transport retained. Mixed VP8 interoperability and device validation remain open.
+
+- Video device acceptance: Android camera activation reportedly terminates the desktop call on Mattermost 12.1.1. Desktop receive pipeline diagnosis pending; production GStreamer bus and pad diagnostics added. Mixed RTCD probe success is not full client acceptance.
