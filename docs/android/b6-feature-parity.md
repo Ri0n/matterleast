@@ -202,3 +202,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Device retest of #496 confirms video in both directions, but PipeWire MJPEG capture still stretches; existing native regression now exercises the JPEG decoder path with malformed PAR and validates pillarboxing after input metadata normalization. See calls-architecture.md. Physical confirmation pending.
 
 - #496 physical retest: desktop camera geometry appears corrected; Android preview flicker reported. Replace painted video item with scene graph texture updates and separate frame/readiness notifications; existing Quick smoke covers frame replacement and aspect fit. See calls-architecture.md. Device retest pending.
+
+- #496: supersede the custom scene graph video renderer with Qt Multimedia VideoOutput via QVideoSink (existing Qt 6.8 baseline). Remove obsolete renderer; Quick smoke checks actual sink and aspect geometry. CI and Android flicker verification pending.
