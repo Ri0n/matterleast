@@ -359,6 +359,11 @@ struct GstAudioEngine::Impl
                     if (!image.isNull()
                         && (id == nullptr || g_strcmp0(id, "#local") != 0
                             || self->cameraEnabled_)) {
+                        if (!g_object_get_data(G_OBJECT(sink), "calls-first-frame")) {
+                            g_object_set_data(G_OBJECT(sink), "calls-first-frame", GINT_TO_POINTER(1));
+                            qDebug() << "MatterLeast Calls first decoded video frame:"
+                                     << (id ? id : "#local") << image.size();
+                        }
                         self->notifyVideoFrame(
                             id ? QString::fromUtf8(id) : QStringLiteral("#local"),
                             image.copy());

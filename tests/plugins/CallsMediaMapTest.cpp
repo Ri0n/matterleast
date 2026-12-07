@@ -24,6 +24,36 @@ private slots:
         QCOMPARE(decodeRtcdVideoMediaMap(fixInt), mapping);
     }
 
+    void decodesForwardedSdp()
+    {
+        // Shape of Pion/RTCD forwarded tracks: stream ID is the sender's
+        // session; the track ID also contains that session and random suffix.
+        const QString sdp = QStringLiteral(
+            "v=0\r\n"
+            "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+            "a=mid:0\r\na=msid:alice voice_alice_12345678\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:1\r\na=recvonly\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:2\r\na=sendonly\r\na=msid:bob video_bob_abcdefgh\r\n"
+            "a=ssrc:123 msid:bob video_bob_abcdefgh\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:3\r\na=sendonly\r\na=ssrc:456 msid:charlie video_charlie_12345678\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:4\r\na=msid:bob screen_bob_abcdefgh\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:5\r\na=msid:bob video_alice_abcdefgh\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:6\r\na=inactive\r\na=msid:bob video_bob_abcdefgh\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:7\r\na=msid:bob video_bob_abcdefgh\r\n"
+            "a=ssrc:789 msid:alice video_alice_abcdefgh\r\n");
+        const auto mapping = decodeRtcdVideoSdpMap(sdp);
+        QCOMPARE(mapping.size(), 2);
+        QCOMPARE(mapping.value(QStringLiteral("2")), QStringLiteral("bob"));
+        QCOMPARE(mapping.value(QStringLiteral("3")), QStringLiteral("charlie"));
+    }
+
     void rejectsMalformedFrames()
     {
         QVERIFY(decodeRtcdVideoMediaMap({}).isEmpty());
