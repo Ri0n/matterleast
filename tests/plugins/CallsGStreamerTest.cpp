@@ -10,7 +10,6 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QFile>
-#include <QDir>
 #include <QPixmap>
 #include <functional>
 
@@ -450,12 +449,17 @@ private slots:
             QProcess& relay;
             MatterLeast::PluginApi::CallsProviderInterface* provider;
             Mattermost::PluginHost& loader;
+            FakeCallsHost& calls;
             ~Cleanup() {
                 QObject::disconnect(&relay, nullptr, nullptr, nullptr);
+                // The test callbacks capture local variables declared after
+                // this guard. Clear them before any failure-path leave.
+                calls.forwardAction = {};
+                calls.forwardSdp = {};
                 if (provider->snapshot().state != CallsState::Idle) provider->leaveCall();
                 loader.disableAndUnload();
             }
-        } cleanup{relay, provider, loader};
+        } cleanup{relay, provider, loader, calls};
         const QString account = QStringLiteral("account-A");
         const QString peer = QStringLiteral("matterleast-poc-session-native-alice");
         const QString prefix = QStringLiteral("custom_com.mattermost.calls_");
@@ -567,11 +571,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != firstFrame, 10000);
 
         QVERIFY(signalPeer(QStringLiteral("video-off")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-video-off"))), 10000);
         provider->onServerEvent(account, prefix + QStringLiteral("user_video_off"), remoteIdentity, channel);
         QTRY_VERIFY(!remoteVideo->isVisible());
         QVERIFY(signalPeer(QStringLiteral("check-continuity")));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("original-continued"))), 10000);
         QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        QVERIFY(signalPeer(QStringLiteral("finish")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-finished"))), 10000);
         QVERIFY2(relayError.isEmpty(), qPrintable(relayError));
         QVERIFY(provider->leaveCall());
     }

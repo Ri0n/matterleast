@@ -176,7 +176,8 @@ def native_relay(state_dir):
         if relay.ws:
             relay.ws.close()
         if peer is not None:
-            peer.terminate()
+            if peer.poll() is None:
+                peer.terminate()
             try:
                 peer.wait(timeout=3)
             except subprocess.TimeoutExpired:
