@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+
+Row {
+    id: controls
+    required property var calls
+    signal closeRequested()
+    spacing: 0
+    readonly property int slotCount: calls && calls.incoming ? 2 : calls && calls.active ? 4 : 1
+    readonly property real slotWidth: width / slotCount
+    readonly property real buttonSize: Math.max(0, Math.min(62, slotWidth - 12))
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        visible: !!controls.calls && controls.calls.incoming
+        buttonName: "acceptCallControl"
+        caption: qsTr("Accept")
+        glyph: "qrc:/sidebar-icons/call-start.svg"
+        tint: "white"
+        fill: "#24995d"
+        enabled: !!controls.calls && !controls.calls.pending
+        onActivated: controls.calls.answerIncoming(true)
+    }
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        buttonName: "muteCallControl"
+        caption: controls.calls && controls.calls.muted ? qsTr("Unmute") : qsTr("Mute")
+        glyph: "qrc:/sidebar-icons/voice-microphone.svg"
+        fill: controls.calls && controls.calls.muted ? MobileTheme.accent : MobileTheme.surface
+        enabled: !!controls.calls && controls.calls.connected
+        onActivated: controls.calls.toggleMute()
+    }
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        buttonName: "cameraCallControl"
+        caption: qsTr("Camera")
+        glyph: Qt.resolvedUrl("icons/call-video.svg")
+        fill: controls.calls && controls.calls.cameraEnabled ? MobileTheme.accent : MobileTheme.surface
+        enabled: !!controls.calls && controls.calls.connected && controls.calls.cameraAvailable && !controls.calls.cameraBusy
+        onActivated: controls.calls.toggleCamera()
+    }
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        buttonName: "audioRouteCallControl"
+        caption: qsTr("Output")
+        glyph: Qt.resolvedUrl("icons/call-audio.svg")
+        enabled: !!controls.calls && controls.calls.connected
+        onActivated: controls.calls.showAudioRoutes()
+    }
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        buttonName: "endCallControl"
+        caption: controls.calls && controls.calls.incoming ? qsTr("Decline")
+            : controls.calls && controls.calls.active ? qsTr("Leave") : qsTr("Close")
+        glyph: "qrc:/sidebar-icons/call-end.svg"
+        tint: "white"
+        fill: "#cf464a"
+        onActivated: {
+            if (controls.calls) controls.calls.leave()
+            controls.closeRequested()
+        }
+    }
+    component CallControl: Item {
+        id: control
+        required property real diameter
+        required property string buttonName
+        property string caption
+        property url glyph
+        property color tint: MobileTheme.primaryText
+        property color fill: MobileTheme.surface
+        signal activated()
+        height: implicitHeight
+        implicitHeight: diameter + 6 + captionLabel.implicitHeight
+
+        ToolButton {
+            id: button
+            objectName: control.buttonName
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: control.diameter
+            height: control.diameter
+            topInset: 0
+            bottomInset: 0
+            leftInset: 0
+            rightInset: 0
+            icon.source: control.glyph
+            icon.width: 28
+            icon.height: 28
+            icon.color: control.tint
+            Accessible.name: control.caption
+            background: Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: control.fill
+            }
+            onClicked: control.activated()
+        }
+        Label {
+            id: captionLabel
+            anchors.top: button.bottom
+            anchors.topMargin: 6
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: control.caption
+        }
+    }
+}
