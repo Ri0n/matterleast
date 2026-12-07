@@ -678,7 +678,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
         if VIDEO:
             if (self.video_sink is not None and self.answer_received and self.video_stream_id
                     and (STATE_DIR / (PARTICIPANT + "-video-on")).exists()):
-                self.video_publishing = True
+                self.video_publishing = not (STATE_DIR / (PARTICIPANT + "-video-off")).exists()
             if self.video_buffers >= 10:
                 self.mark("video-received")
             if (PARTICIPANT == "alice" and (STATE_DIR / "charlie-camera-off").exists()

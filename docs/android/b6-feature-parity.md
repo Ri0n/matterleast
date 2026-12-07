@@ -176,3 +176,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Video device acceptance: Android camera activation reportedly terminates the desktop call on Mattermost 12.1.1. Desktop receive pipeline diagnosis pending; production GStreamer bus and pad diagnostics added. Mixed RTCD probe success is not full client acceptance.
 
 - Found RTCD 1.2.6 incorrect sender_id in DataChannel MediaMap. Shared CallsSession now prefers the forwarded SDP source identity and ignores self-referential DC mappings; parser regression test added. Device retest and CI pending.
+
+- Production desktop video receive regression integrated into existing CallsGStreamerTest/native GStreamer CI with real RTCD, reused synthetic publisher and participant tile assertions. Full Android UI and Mattermost server acceptance remain manual; CI pending.

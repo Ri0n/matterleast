@@ -100,3 +100,95 @@ class RTCDSignaling:
         })
         self.log("created RTCD RTC session")
 
+
+
+def native_relay(state_dir):
+    """Adapt only the RTCD wire protocol to a production Qt CallsHost test.
+    The existing webrtcbin conference participant supplies synthetic VP8/Opus.
+    stdout is line-delimited JSON; diagnostics and peer output go to stderr.
+    """
+    import subprocess
+    import sys
+
+    global CLIENT_ID, CALL_ID, SESSION_ID, USER_ID
+    CLIENT_ID = "matterleast-native-" + secrets.token_hex(8)
+    CALL_ID = "matterleast-poc-call-native"
+    SESSION_ID = "matterleast-poc-session-native-bob"
+    USER_ID = "matterleast-poc-user-bob"
+    output_lock = threading.Lock()
+    stopping = threading.Event()
+
+    def event(kind, **fields):
+        with output_lock:
+            print(json.dumps(dict(event=kind, **fields)), flush=True)
+
+    class Relay(RTCDSignaling):
+        def log(self, message):
+            print("[native-relay] " + message, file=sys.stderr, flush=True)
+
+    relay = Relay()
+    peer = None
+    reader = None
+    try:
+        key = register(CLIENT_ID)
+        os.environ["RTCD_AUTH_KEY"] = key
+        relay.connect_rtcd()
+
+        def receive():
+            while not stopping.is_set():
+                try:
+                    kind, payload = decode_message(relay.ws.recv())
+                    if kind == "rtc" and payload["type"] in (1, 2):
+                        data = json.loads(payload["data"])
+                        if payload["type"] == 1:
+                            data.setdefault("type", "candidate")
+                        event("rtc", data=data)
+                    elif kind == "close":
+                        raise RuntimeError("RTCD closed native session")
+                except websocket.WebSocketTimeoutException:
+                    continue
+                except Exception as exc:
+                    if not stopping.is_set():
+                        event("error", message=str(exc))
+                    return
+
+        reader = threading.Thread(target=receive, daemon=True)
+        reader.start()
+        event("ready")
+        for line in sys.stdin:
+            message = json.loads(line)
+            if message["command"] == "rtc":
+                relay.send_rtc(message["type"], message["data"])
+            elif message["command"] == "start-peer" and peer is None:
+                env = dict(os.environ, RTCD_CLIENT_ID=CLIENT_ID,
+                           RTCD_SESSION_SUFFIX="-native", RTCD_PARTICIPANT="alice",
+                           RTCD_STATE_DIR=state_dir, RTCD_VIDEO="1", RTCD_NATIVE_RECEIVER="1")
+                peer = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).with_name("rtcd_webrtcbin_poc.py"))],
+                    env=env, stdout=sys.stderr, stderr=sys.stderr)
+            else:
+                raise ValueError("unexpected native relay command")
+    except Exception as exc:
+        event("error", message=str(exc))
+        return 1
+    finally:
+        stopping.set()
+        if relay.ws:
+            relay.ws.close()
+        if peer is not None:
+            peer.terminate()
+            try:
+                peer.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                peer.kill()
+                peer.wait()
+        if reader is not None:
+            reader.join(timeout=1)
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) != 3 or sys.argv[1] != "--native-relay":
+        raise SystemExit("usage: rtcd_signaling.py --native-relay STATE_DIR")
+    sys.exit(native_relay(sys.argv[2]))
