@@ -38,6 +38,7 @@ public:
     void abort(QIODevice* device) override;
     QVariant metadata(const QUrl& url) override;
     ITEMediaState* mediaState(const QUrl& url) override;
+    bool exclusivePlayback() const override { return true; }
     void retry(const QUrl& url) override;
 
 private:

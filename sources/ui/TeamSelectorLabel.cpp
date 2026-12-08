@@ -233,24 +233,89 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     auto* menu = new QMenu(add);
     auto* chats = menu->addAction(tr("Direct or group messages…"));
     chats->setObjectName(QStringLiteral("teamToolbarStartConversationAction"));
-    connect(chats, &QAction::triggered, this, [this] {
-        auto* backend = tree_ ? tree_->backendInstance() : nullptr;
-        if (!backend) return;
-        auto* account = tree_->accountForId(tree_->accountIdForBackend(backend));
-        if (account && account->backend() == backend)
-            UserSearchDialog::showConversationPicker(*account, tree_);
+    connect(chats, &QAction::triggered, this, [this, chats] {
+        startConversation(chats->property("accountId").toString());
     });
     auto* channels = menu->addAction(tr("Browse public channels…"));
     channels->setObjectName(QStringLiteral("teamToolbarBrowseChannelsAction"));
-    connect(channels, &QAction::triggered, this, [this] { showPublicChannels(); });
+    connect(channels, &QAction::triggered, this, [this, channels] {
+        showPublicChannels(channels->property("accountId").toString(),
+                           channels->property("teamId").toString());
+    });
     auto* teams = menu->addAction(tr("Add another team…"));
     teams->setObjectName(QStringLiteral("teamToolbarAddTeamAction"));
-    connect(teams, &QAction::triggered, this, [this] { addAnotherTeam(); });
-    connect(menu, &QMenu::aboutToShow, this, [this, chats, channels, teams] {
-        auto* backend = tree_ ? tree_->backendInstance() : nullptr;
-        chats->setEnabled(backend != nullptr);
-        channels->setEnabled(backend && !activeTeamId().isEmpty());
-        teams->setEnabled(backend != nullptr);
+    connect(teams, &QAction::triggered, this, [this, teams] {
+        addAnotherTeam(teams->property("accountId").toString());
+    });
+
+    auto* chatAccounts = new QMenu(menu);
+    auto* channelTeams = new QMenu(menu);
+    auto* teamAccounts = new QMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this,
+            [this, chats, channels, teams, chatAccounts, channelTeams, teamAccounts] {
+        const auto accountIds = tree_ ? tree_->visibleAccountRoots() : QStringList();
+        const bool merged = accountIds.size() > 1;
+        chatAccounts->clear();
+        // QMenu::clear does not own the menuAction of a child QMenu.
+        for (auto* submenu : channelTeams->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
+            delete submenu;
+        channelTeams->clear();
+        teamAccounts->clear();
+        const auto directAccount = tree_ && !merged ? tree_->boundAccountId() : QString();
+        chats->setProperty("accountId", directAccount);
+        channels->setProperty("accountId", directAccount);
+        channels->setProperty("teamId", activeTeamId());
+        teams->setProperty("accountId", directAccount);
+        chats->setMenu(merged ? chatAccounts : nullptr);
+        channels->setMenu(merged ? channelTeams : nullptr);
+        teams->setMenu(merged ? teamAccounts : nullptr);
+        if (!merged) {
+            const auto* account = tree_ ? liveAccount(tree_->boundAccountId()) : nullptr;
+            chats->setEnabled(account != nullptr);
+            channels->setEnabled(account && !activeTeamId().isEmpty()
+                && account->storage()->getTeamById(activeTeamId()));
+            teams->setEnabled(account != nullptr);
+            return;
+        }
+
+        for (const auto& accountId : accountIds) {
+            const auto* account = liveAccount(accountId);
+            if (!account) continue;
+            const auto* record = account->record();
+            QString label = record && !record->name.isEmpty() ? record->name : accountId;
+            if (record && !record->loginName.isEmpty() && !record->serverBaseUrl.isEmpty())
+                label += QStringLiteral(" — %1 (%2)").arg(record->loginName, record->serverBaseUrl);
+            auto* chatAction = chatAccounts->addAction(label, this, [this, accountId] {
+                startConversation(accountId);
+            });
+            chatAction->setProperty("accountId", accountId);
+            auto* teamAction = teamAccounts->addAction(label, this, [this, accountId] {
+                addAnotherTeam(accountId);
+            });
+            teamAction->setProperty("accountId", accountId);
+
+            const auto& joinedTeams = account->storage()->teams;
+            if (joinedTeams.empty()) continue;
+            auto* accountTeams = channelTeams->addMenu(label);
+            accountTeams->menuAction()->setProperty("accountId", accountId);
+            std::vector<const BackendTeam*> ordered;
+            ordered.reserve(joinedTeams.size());
+            for (const auto& entry : joinedTeams) ordered.push_back(&entry.second);
+            std::sort(ordered.begin(), ordered.end(), [](const BackendTeam* a, const BackendTeam* b) {
+                return teamLabel(*a).compare(teamLabel(*b), Qt::CaseInsensitive) < 0;
+            });
+            for (const auto* team : ordered) {
+                const auto teamId = team->id;
+                auto* action = accountTeams->addAction(teamLabel(*team), this, [this, accountId, teamId] {
+                    showPublicChannels(accountId, teamId);
+                });
+                action->setProperty("accountId", accountId);
+                action->setProperty("teamId", teamId);
+            }
+        }
+        chats->setEnabled(!chatAccounts->isEmpty());
+        channels->setEnabled(!channelTeams->isEmpty());
+        teams->setEnabled(!teamAccounts->isEmpty());
     });
     add->setMenu(menu);
     outer->addWidget(add);
@@ -577,9 +642,11 @@ void TeamSelectorLabel::refreshTeams()
         return;
     }
 
-    if (!pendingJoinedTeamId_.isEmpty() && hasTeamRoot(pendingJoinedTeamId_)) {
+    if (!pendingJoinedTeamId_.isEmpty() && pendingJoinedAccountId_ == tree_->boundAccountId()
+        && hasTeamRoot(pendingJoinedTeamId_)) {
         const QString joined = pendingJoinedTeamId_;
         pendingJoinedTeamId_.clear();
+        pendingJoinedAccountId_.clear();
         preferredTeamId_.clear();
         setActiveTeam(joined, true);
         return;
@@ -657,37 +724,42 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
     return true;
 }
 
-void TeamSelectorLabel::showPublicChannels()
+Account* TeamSelectorLabel::liveAccount(const QString& accountId) const
 {
-    if (!tree_ || !tree_->backendInstance() || activeTeamId_.isEmpty()) {
-        return;
-    }
+    if (!tree_ || accountId.isEmpty() || !tree_->accountVisible(accountId))
+        return nullptr;
+    auto* account = tree_->accountForId(accountId);
+    auto* session = tree_->backendForAccount(accountId);
+    return account && session && account->backend() == session ? account : nullptr;
+}
 
-    Backend& backend = *tree_->backendInstance();
-    BackendTeam* team = backend.getStorage().getTeamById(activeTeamId_);
-    if (!team) {
-        return;
-    }
+void TeamSelectorLabel::startConversation(const QString& accountId)
+{
+    if (auto* account = liveAccount(accountId))
+        UserSearchDialog::showConversationPicker(*account, tree_);
+}
 
-    auto* account = tree_->accountForId(tree_->accountIdForBackend(&backend));
-    if (account && account->backend() == &backend)
+void TeamSelectorLabel::showPublicChannels(const QString& accountId, const QString& teamId)
+{
+    auto* account = liveAccount(accountId);
+    auto* team = account ? account->storage()->getTeamById(teamId) : nullptr;
+    if (team)
         TeamChannelsListDialog::showForTeam(*account, *team, tree_);
 }
 
-void TeamSelectorLabel::addAnotherTeam()
+void TeamSelectorLabel::addAnotherTeam(const QString& accountId)
 {
-    if (!tree_ || !tree_->backendInstance()) {
-        return;
-    }
-
+    auto* account = liveAccount(accountId);
+    if (!account) return;
     QPointer<TeamSelectorLabel> guard(this);
-    tree_->backendInstance()->retrieveJoinableTeams(
-        [guard](QJsonArray response) {
-            if (!guard || !guard->tree_ || !guard->tree_->backendInstance()) {
+    const QPointer<Backend> session(account->backend());
+    session->retrieveJoinableTeams(
+        [guard, session, accountId](QJsonArray response) {
+            auto* live = guard ? guard->liveAccount(accountId) : nullptr;
+            if (!live || !session || live->backend() != session.data())
                 return;
-            }
 
-            Backend& backend = *guard->tree_->backendInstance();
+            Backend& backend = *session;
             QVector<QPair<QString, QString>> choices;
             choices.reserve(response.size());
             for (const QJsonValue& value : response) {
@@ -728,8 +800,17 @@ void TeamSelectorLabel::addAnotherTeam()
                 return;
             }
 
-            guard->pendingJoinedTeamId_ = choices.at(index).second;
-            backend.joinTeam(guard->pendingJoinedTeamId_);
+            // The dialog runs a nested event loop. Never submit on a retired
+            // session or an account that disappeared from the visible View.
+            auto* current = guard ? guard->liveAccount(accountId) : nullptr;
+            if (!current || !session || current->backend() != session.data())
+                return;
+            const auto teamId = choices.at(index).second;
+            if (guard->tree_->boundAccountId() == accountId) {
+                guard->pendingJoinedAccountId_ = accountId;
+                guard->pendingJoinedTeamId_ = teamId;
+            }
+            session->joinTeam(teamId);
         });
 }
 

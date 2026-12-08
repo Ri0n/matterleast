@@ -27,6 +27,7 @@ Item {
     signal referenceActivated(string id)
     signal fileActivated(var file)
     property var attachmentService: null
+    property var audioSession: null
     property var reactions: []
     property var emojiController: null
     property bool reactionInteractive: false
@@ -325,36 +326,53 @@ Item {
             }
             Repeater {
                 model: root.attachments
-                delegate: ItemDelegate {
+                delegate: Loader {
+                    id: attachment
                     required property var modelData
                     width: content.width
-                    height: 52
-                    enabled: String(modelData.id || "").length > 0
-                    contentItem: RowLayout {
-                        Label {
-                            text: modelData.audio ? "▶" : "↓"
-                            font.pixelSize: 22
-                            color: MobileTheme.senderText
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            spacing: 0
-                            Label {
-                                Layout.fillWidth: true
-                                text: String(modelData.name || qsTr("Attachment"))
-                                textFormat: Text.PlainText
-                                elide: Text.ElideMiddle
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.audio ? qsTr("Audio") : qsTr("File")
-                                color: MobileTheme.secondaryText
-                                font.pixelSize: 12
-                            }
+                    height: item ? item.implicitHeight : 0
+                    sourceComponent: modelData.audio ? audioAttachment : fileAttachment
+                    Component {
+                        id: audioAttachment
+                        InlineAudioPlayer {
+                            file: attachment.modelData
+                            service: root.attachmentService
+                            session: root.audioSession
+                            onSaveRequested: root.fileActivated(attachment.modelData)
                         }
                     }
-                    onClicked: root.fileActivated(modelData)
+                    Component {
+                        id: fileAttachment
+                        ItemDelegate {
+                            implicitHeight: 52
+                            enabled: String(attachment.modelData.id || "").length > 0
+                            contentItem: RowLayout {
+                                Label {
+                                    text: "↓"
+                                    font.pixelSize: 22
+                                    color: MobileTheme.senderText
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 0
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: String(attachment.modelData.name || qsTr("Attachment"))
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideMiddle
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("File")
+                                        color: MobileTheme.secondaryText
+                                        font.pixelSize: 12
+                                    }
+                                }
+                            }
+                            onClicked: root.fileActivated(attachment.modelData)
+                        }
+                    }
                 }
             }
             Item {

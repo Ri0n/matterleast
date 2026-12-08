@@ -34,3 +34,5 @@ path, refreshed on the **same toolbar palette event** as `+`.
 Its checked-state stylesheet can retain an old button-local foreground palette,
 so the filter icon is tinted from the surrounding toolbar's current palette
 rather than `unreadFilterButton->palette()`. No team toolbar rebuild is required.
+
+In a merged View, the toolbar keeps all account roots visible. The plus menu explicitly lists connected visible accounts for DM/GM and team joining, and account-qualified teams for public-channel browsing. A singleton retains its direct actions and selected team. Dialog callbacks revalidate the chosen account/session before performing a mutation; never use an unqualified Backend lookup for a merged View.

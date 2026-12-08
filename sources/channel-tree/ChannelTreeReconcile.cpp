@@ -14,6 +14,7 @@
 #include "SidebarTeamReconcile.h"
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -156,10 +157,10 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     for (int i = 0; i < teamItem.childCount(); ++i) {
         auto* row = teamItem.childNode(i);
         if (row->data(ItemKindRole).toInt() == CategoryItemKind)
-            setNodeExpanded(row, !row->data(SidebarItem::CategoryCollapsedRole).toBool());
+            setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
     }
 
-    setNodeExpanded(&teamItem, true);
+    setNodeExpanded(&teamItem, !SidebarChannelSources::branchCollapsed(_accountManager, teamItem));
 
     // Reconcile can move (or replace) the current row. Qt sometimes advances
     // the selection to an adjacent item while the old row is detached. Restore

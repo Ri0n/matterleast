@@ -13,6 +13,7 @@
 #include <QSizePolicy>
 #include <QStyle>
 #include <QToolButton>
+#include <QTimer>
 
 #include <algorithm>
 #include <utility>
@@ -125,7 +126,27 @@ AttachedVideoFile::AttachedVideoFile(
     _launch->setFocusPolicy(Qt::StrongFocus);
     _ui->verticalLayout->addWidget(_launch, 0, Qt::AlignLeft);
     connect(_launch, &QToolButton::clicked, this, &AttachedVideoFile::openMedia);
-    syncPresentation();
+    if (_audio) {
+        openMedia();
+    } else {
+        connect(&_attachments, &AttachmentService::mediaMetadataChanged, this,
+                [this](const QString& id, const QVariantMap& fields) {
+            const QSize size(fields.value(QStringLiteral("videoWidth")).toInt(),
+                             fields.value(QStringLiteral("videoHeight")).toInt());
+            if (id != _fileId || size.isEmpty() || _videoSize == size)
+                return;
+            _videoSize = size;
+            if (_player && _player->parentWidget() == this) {
+                updateInlinePlayerSize();
+                _ui->verticalLayout->invalidate();
+                _ui->verticalLayout->activate();
+                updateGeometry();
+                emit dimensionsChanged();
+            }
+        });
+        _attachments.requestMediaMetadata(_fileId);
+        syncPresentation();
+    }
 }
 
 AttachedVideoFile::~AttachedVideoFile()
@@ -134,6 +155,8 @@ AttachedVideoFile::~AttachedVideoFile()
     // QVideoPlayer::destroyed signal would otherwise run syncPresentation()
     // while the button has already been deleted by QWidget's teardown.
     // Detach our observer now, before any child starts destructing.
+    if (_controls)
+        _controls->removeEventFilter(this);
     if (_player) {
         _player->removeEventFilter(this);
         QObject::disconnect(_player, nullptr, this, nullptr);
@@ -156,7 +179,7 @@ void AttachedVideoFile::openMedia()
 
     QWidget* player = ITEVideoController::createPlayer(
         _source, &AttachmentMediaOpener::instance(_attachments), this, {}, 0, _audio,
-        _audio); // In messages, only real album art warrants the tall area.
+        _audio, !_audio); // Audio shows idle controls; only real album art warrants extra height.
     new AttachmentMediaSaveMenu(_attachments, _source, _fileName, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The
     // surrounding chat sets a bounded, aspect-correct inline size; detached
@@ -169,6 +192,8 @@ void AttachedVideoFile::openMedia()
                     this, [this](const QSize& size) {
                 if (!size.isValid() || _videoSize == size) return;
                 _videoSize = size;
+                _attachments.updateMediaMetadata(_fileId, {{QStringLiteral("videoWidth"), size.width()},
+                                                          {QStringLiteral("videoHeight"), size.height()}});
                 updateInlinePlayerSize();
                 if (_player && _player->parentWidget() == this) {
                     _ui->verticalLayout->invalidate();
@@ -177,14 +202,20 @@ void AttachedVideoFile::openMedia()
                     emit dimensionsChanged();
                 }
             });
-            _videoSize = frame->videoSize();
+            if (!frame->videoSize().isEmpty())
+                _videoSize = frame->videoSize();
         }
     }
     player->installEventFilter(this);
+    if (auto* controls = player->findChild<QWidget*>(QStringLiteral("qite-video-controls"))) {
+        _controls = controls;
+        controls->installEventFilter(this);
+    }
     connect(player, &QObject::destroyed, this, [this] {
         _player = nullptr;
         syncPresentation();
-        emit dimensionsChanged();
+        if (_audio)
+            QTimer::singleShot(0, this, &AttachedVideoFile::openMedia);
     });
     _ui->verticalLayout->addWidget(player, 0, Qt::AlignLeft);
     updateInlinePlayerSize();
@@ -253,6 +284,25 @@ void AttachedVideoFile::updateInlinePlayerSize()
 
 bool AttachedVideoFile::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == _controls && event && event->type() == QEvent::LayoutRequest
+        && _player && _player->parentWidget() == this && !_resizePending) {
+        // Qite may change toolbar metrics after polish or moving actions into
+        // overflow. Read its final size hint after the layout event completes.
+        _resizePending = true;
+        QTimer::singleShot(0, this, [this] {
+            _resizePending = false;
+            if (!_player || _player->parentWidget() != this)
+                return;
+            const auto previous = _player->size();
+            updateInlinePlayerSize();
+            if (_player->size() != previous) {
+                _ui->verticalLayout->invalidate();
+                _ui->verticalLayout->activate();
+                updateGeometry();
+                emit dimensionsChanged();
+            }
+        });
+    }
     if (watched == _player && event) {
         if (event->type() == QEvent::ParentChange) {
             // Returning a borrowed player requires reattaching its layout,

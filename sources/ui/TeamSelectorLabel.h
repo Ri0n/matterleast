@@ -13,6 +13,7 @@ class QWidget;
 namespace Mattermost {
 
 class ChannelTree;
+class Account;
 
 /**
  * Compact active-team selector used by the left sidebar.
@@ -53,8 +54,10 @@ private:
     void updateTeamToolbarSelection();
     bool setActiveTeam(const QString& teamId, bool persist);
     bool hasTeamRoot(const QString& teamId) const;
-    void showPublicChannels();
-    void addAnotherTeam();
+    Account* liveAccount(const QString& accountId) const;
+    void startConversation(const QString& accountId);
+    void showPublicChannels(const QString& accountId, const QString& teamId);
+    void addAnotherTeam(const QString& accountId);
 
     ChannelTree* tree_ = nullptr;
     QPointer<QWidget> _teamToolbar;
@@ -63,6 +66,7 @@ private:
     QString activeTeamId_;
     QString preferredTeamId_;
     QString pendingJoinedTeamId_;
+    QString pendingJoinedAccountId_;
 };
 
 } // namespace Mattermost

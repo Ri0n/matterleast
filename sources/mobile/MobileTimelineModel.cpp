@@ -418,11 +418,13 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
     QVariantList attachments;
     if (!post->isDeleted) {
         for (const auto& file : post->files) {
-            const bool video = file.mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive);
-            const bool image = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
-            const bool audio = file.mimeType.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive);
+            const auto kind = file.mediaKind();
+            const bool video = kind == BackendFile::MediaKind::Video;
+            const bool image = !video && file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+            const bool audio = kind == BackendFile::MediaKind::Audio;
             QVariantMap item{{QStringLiteral("id"), file.id}, {QStringLiteral("name"), file.name},
                              {QStringLiteral("size"), qulonglong(file.size)},
+                             {QStringLiteral("mimeType"), file.mimeType},
                              {QStringLiteral("audio"), audio}};
             if (!file.id.isEmpty() && (image || video)) {
                 item.insert(QStringLiteral("width"), file.imageSize.width());

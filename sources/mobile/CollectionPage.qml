@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Item {
     id: page
     required property var controller
+    property var audioSession: null
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
@@ -92,6 +93,7 @@ Item {
                     reactions: result.rowData.reactions || []
                     emojiController: page.controller
                     attachmentService: page.controller.attachmentService
+                    audioSession: page.audioSession
                     onActivated: page.controller.activateCollectionEntry(result.rowData.key)
                     onActionsRequested: {
                         if (page.collection.mode === 1 || page.collection.mode === 5) {

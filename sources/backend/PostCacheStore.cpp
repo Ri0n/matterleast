@@ -22,7 +22,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcPostCache, "mattermost.cache.posts", QtWarningMsg)
 
-constexpr int SchemaVersion = 3;
+constexpr int SchemaVersion = 5;
 constexpr int InitialMaintenanceDelayMs = 15 * 1000;
 constexpr int LruTouchGranularityMs = 60 * 1000;
 constexpr int VacuumMinFreePages = 128;
@@ -168,6 +168,20 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
         return false;
     }
 
+    if (!execStatement(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS attachments ("
+            " account_id INTEGER NOT NULL,"
+            " file_id TEXT NOT NULL,"
+            " metadata BLOB NOT NULL,"
+            " last_access INTEGER NOT NULL,"
+            " PRIMARY KEY(account_id, file_id),"
+            " FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE"
+            ") WITHOUT ROWID"))
+        || !execStatement(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS attachments_lru_idx ON attachments(last_access)"))) {
+        return false;
+    }
+
     // Tail-window provenance is intentionally separate from post rows. A bag
     // of cached rows does not prove adjacency because direct lookups, LRU
     // eviction and reaction invalidation can create holes. The ordered ID list
@@ -269,6 +283,81 @@ bool PostCacheStore::recordChannelOpened(const QString& channelId, qint64 opened
         return false;
     }
     return true;
+}
+
+bool PostCacheStore::updateAttachmentMetadata(const QString& fileId, const QJsonObject& changes)
+{
+    if (!hasAccount() || fileId.isEmpty() || changes.isEmpty())
+        return false;
+    // Serialize the merge across repository workers sharing this database.
+    if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
+        return false;
+    const auto previous = loadAttachmentMetadata(fileId);
+    auto metadata = previous;
+    for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) {
+        if (!it->isNull() && !it->isUndefined())
+            metadata.insert(it.key(), it.value());
+    }
+    if (metadata == previous) {
+        if (execStatement(QStringLiteral("COMMIT")))
+            return true;
+        execStatement(QStringLiteral("ROLLBACK"));
+        return false;
+    }
+    const auto context = QByteArrayLiteral("attachment-cache-v1:")
+        + QByteArray::number(accountId) + QByteArray(1, char(0)) + fileId.toUtf8();
+    const auto payload = LocalMessageCrypto::encrypt(
+        QJsonDocument(metadata).toJson(QJsonDocument::Compact), _encryptionKey, context);
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "INSERT INTO attachments(account_id, file_id, metadata, last_access) "
+        "VALUES(?, ?, ?, ?) ON CONFLICT(account_id, file_id) DO UPDATE SET "
+        "metadata=excluded.metadata, last_access=excluded.last_access"));
+    query.addBindValue(accountId);
+    query.addBindValue(fileId);
+    query.addBindValue(payload);
+    query.addBindValue(nowMs());
+    const bool written = !payload.isEmpty() && query.exec();
+    if (!written)
+        qCWarning(lcPostCache) << "cannot store attachment metadata" << query.lastError().text();
+    query.finish();
+    if (written && execStatement(QStringLiteral("COMMIT")))
+        return true;
+    execStatement(QStringLiteral("ROLLBACK"));
+    return false;
+}
+
+QJsonObject PostCacheStore::loadAttachmentMetadata(const QString& fileId)
+{
+    if (!hasAccount() || fileId.isEmpty())
+        return {};
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "SELECT metadata, last_access FROM attachments WHERE account_id=? AND file_id=?"));
+    query.addBindValue(accountId);
+    query.addBindValue(fileId);
+    if (!query.exec() || !query.next())
+        return {};
+    const auto payload = query.value(0).toByteArray();
+    const qint64 lastAccess = query.value(1).toLongLong();
+    query.finish();
+    const auto context = QByteArrayLiteral("attachment-cache-v1:")
+        + QByteArray::number(accountId) + QByteArray(1, char(0)) + fileId.toUtf8();
+    QByteArray json;
+    if (!LocalMessageCrypto::decrypt(payload, _encryptionKey, context, &json))
+        return {};
+    const auto metadata = QJsonDocument::fromJson(json).object();
+    const qint64 now = nowMs();
+    if (now - lastAccess >= LruTouchGranularityMs) {
+        query.prepare(QStringLiteral(
+            "UPDATE attachments SET last_access=? WHERE account_id=? AND file_id=?"));
+        query.addBindValue(now);
+        query.addBindValue(accountId);
+        query.addBindValue(fileId);
+        if (!query.exec())
+            qCWarning(lcPostCache) << "cannot touch attachment metadata" << query.lastError().text();
+    }
+    return metadata;
 }
 
 int PostCacheStore::storePosts(const QJsonObject& postsObject)
@@ -639,6 +728,12 @@ void PostCacheStore::maintenance()
     pruneInactiveChannels();
     pruneThreadLimits();
     pruneGlobalLimits();
+    // Small technical metadata has its own global bound, independent of
+    // post eviction. Keep the most recently used attachment identities.
+    execStatement(QStringLiteral(
+        "DELETE FROM attachments WHERE (account_id, file_id) IN ("
+        "SELECT account_id, file_id FROM attachments ORDER BY last_access DESC, account_id, file_id "
+        "LIMIT -1 OFFSET 100000)"));
     execStatement(QStringLiteral("PRAGMA optimize"));
     vacuumFreelist();
 }

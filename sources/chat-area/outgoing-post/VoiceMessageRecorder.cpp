@@ -3,6 +3,7 @@
 #ifdef MATTERLEAST_VOICE_RECORDING
 
 #include <QDir>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QMediaRecorder>
@@ -186,6 +187,8 @@ bool VoiceMessageRecorder::start(QString& error)
     }
     session_ = new QMediaCaptureSession(this);
     input_ = new QAudioInput(QMediaDevices::defaultAudioInput(), this);
+    qInfo() << "Voice recorder: microphone" << input_->device().description()
+            << "muted" << input_->isMuted() << "volume" << input_->volume();
     recorder_ = new QMediaRecorder(this);
     session_->setAudioInput(input_);
     session_->setRecorder(recorder_);
@@ -194,6 +197,7 @@ bool VoiceMessageRecorder::start(QString& error)
         error = tr("No supported compressed audio encoder is available.");
         return false;
     }
+    qInfo() << "Voice recorder: selected format" << selected.extension;
     recorder_->setMediaFormat(selected.format);
     recorder_->setAudioChannelCount(1);
     recorder_->setAudioSampleRate(48000);
@@ -201,6 +205,7 @@ bool VoiceMessageRecorder::start(QString& error)
     recorder_->setQuality(QMediaRecorder::NormalQuality);
     connect(recorder_, &QMediaRecorder::recorderStateChanged, this,
             [this](QMediaRecorder::RecorderState state) {
+        qInfo() << "Voice recorder: state" << state;
         if (state == QMediaRecorder::StoppedState) {
             if (finishing_) {
                 onRecorderStopped();
@@ -282,6 +287,7 @@ bool VoiceMessageRecorder::start(QString& error)
     elapsed_.start();
     emit elapsedChanged(0);
     recorder_->setOutputLocation(QUrl::fromLocalFile(path_));
+    qInfo() << "Voice recorder: record requested";
     recorder_->record();
     if (active_) {
         meter_.start();
@@ -323,6 +329,8 @@ void VoiceMessageRecorder::finish(bool send)
     if (!active_ || finishing_) {
         return;
     }
+    qInfo() << "Voice recorder: stop requested, send" << send
+            << "elapsed ms" << elapsed_.elapsed() << "media duration ms" << recorder_->duration();
     cancelled_ = !send;
     finishing_ = true;
     meter_.stop();
@@ -352,6 +360,7 @@ void VoiceMessageRecorder::recorderFailed(const QString& error)
         return;
     }
     error_ = error.isEmpty() ? tr("Microphone recording failed.") : error;
+    qWarning() << "Voice recorder:" << error_;
     finish(false);
 }
 
@@ -388,6 +397,9 @@ void VoiceMessageRecorder::onRecorderStopped()
     }
 #endif
     const qint64 bytes = QFileInfo(finishedPath).size();
+    qInfo() << "Voice recorder: finalized bytes" << bytes << "media duration ms"
+            << (recorder_ ? recorder_->duration() : 0) << "cancelled" << cancelled_
+            << "error" << error_;
     const bool valid = !cancelled_ && error_.isEmpty()
         && elapsed_.elapsed() >= VoiceRecordingPolicy::MinimumVoiceMs
         && VoiceRecordingPolicy::withinLimit(bytes);

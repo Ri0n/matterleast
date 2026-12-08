@@ -65,6 +65,8 @@ public:
     bool activateView(const QString& viewId, const QString& accountId = {});
     QString activeViewId() const { return _layout.activeViewId; }
     void persist() const;
+    bool sidebarBranchCollapsed(const QString& key, bool fallback) const;
+    void setSidebarBranchCollapsed(const QString& key, bool collapsed);
     // Commit edited profile/view topology atomically. Connection identity and
     // credentials are immutable here; account labels may be changed. All
     // network lifetime reconciliation remains owned by AccountManager.

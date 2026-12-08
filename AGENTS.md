@@ -31,10 +31,10 @@ This file is the entry point for automated coding agents working in this reposit
 - Keep shared application logic independent of Widgets and QML. Frontend controllers should compose models and route navigation, not own duplicate domain policies. Preserve the authoritative Account/Backend ownership contract.
 - During architecture work, update the existing roadmap with completed and remaining work, preserved invariants, verification and explicit limitations. Do not claim completion based on file moves, test count or green CI alone.
 
-## Android integration branch
+## Android frontend
 
-- On `feat/android-quick` and its task branches, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents on the integration branch as work progresses. High-risk work requires its detailed plan before implementation.
-- All Android/refactor PRs target `feat/android-quick`, not master; preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
+- For Android/frontend work, read [docs/android-architecture-plan.md](docs/android-architecture-plan.md) and the linked detailed plan for the relevant work package before changing code. Record findings, current/target ownership, preserved invariants, plan changes and test results in those documents in the same PR. High-risk work requires its detailed plan before implementation.
+- Android/refactor PRs now target `master` (#498 integrated the Android branch); preserve desktop visual behavior, Qt5/Qt6 and no QML dependency. Separate frontend implementations rather than #ifdef inside Widgets classes. Shared long-list engine is QtCore and generic.
 - Follow [cross-project licensing plan](docs/android/licensing.md); all new independently authored mobile QML UI and its supporting C++/Quick components must use standard MIT (GPL-2.0 compatible) for future Psi reuse; preserve copyright and full license notices when copying; never infer relicensing authority from commit author or overwrite third-party notices.
 
 ## Remote release control

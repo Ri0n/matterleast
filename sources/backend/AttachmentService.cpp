@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "Backend.h"
+#include "PostCacheService.h"
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "NetworkSessionCookieJar.h"
@@ -55,6 +56,10 @@ void AttachmentService::clearSessionState()
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
+    pendingMetadataReads.clear();
+    cacheService = nullptr;
+    cacheServer.clear();
+    cacheUserId.clear();
     emit accountDataCleared();
 }
 
@@ -76,6 +81,70 @@ void AttachmentService::cancelRequests()
         reply->deleteLater();
     }
     downloadManager.clearAccessCache();
+}
+
+void AttachmentService::setCacheScope(PostCacheService& cache, const QString& server,
+                                      const QString& userId)
+{
+    if (cacheService == &cache && cacheServer == server && cacheUserId == userId)
+        return;
+    if (cacheService)
+        clearSessionState();
+    cacheService = &cache;
+    cacheServer = server;
+    cacheUserId = userId;
+}
+
+void AttachmentService::requestMediaMetadata(const QString& fileId)
+{
+    if (!cacheService || fileId.isEmpty() || pendingMetadataReads.contains(fileId))
+        return;
+    const auto sequence = ++metadataReadSequence;
+    pendingMetadataReads.insert(fileId, {sequence, {}});
+    const QPointer<AttachmentService> guard(this);
+    cacheService->loadAttachmentMetadata(cacheServer, cacheUserId, fileId,
+        [guard, fileId, sequence](QJsonObject metadata) {
+            if (!guard)
+                return;
+            const auto pending = guard->pendingMetadataReads.find(fileId);
+            if (pending == guard->pendingMetadataReads.end() || pending->sequence != sequence)
+                return;
+            const auto newer = std::move(pending->newerFields);
+            guard->pendingMetadataReads.erase(pending);
+            for (auto it = newer.constBegin(); it != newer.constEnd(); ++it)
+                metadata.insert(it.key(), it.value());
+            if (!metadata.isEmpty())
+                emit guard->mediaMetadataChanged(fileId, metadata.toVariantMap());
+        });
+}
+
+void AttachmentService::updateMediaMetadata(const QString& fileId, const QVariantMap& changes)
+{
+    if (fileId.isEmpty() || changes.isEmpty())
+        return;
+    auto fields = QJsonObject::fromVariantMap(changes);
+    for (auto it = fields.begin(); it != fields.end();) {
+        const bool dimension = it.key() == QLatin1String("videoWidth")
+            || it.key() == QLatin1String("videoHeight");
+        const QJsonValue value = it.value();
+        if (value.isNull() || value.isUndefined()
+            || ((dimension || it.key() == QLatin1String("durationMs")) && value.toDouble() <= 0))
+            it = fields.erase(it);
+        else
+            ++it;
+    }
+    if (fields.isEmpty())
+        return;
+    // Overlay observations made after a pending read was queued. This
+    // preserves unrelated cached fields without a second disk read.
+    auto pending = pendingMetadataReads.find(fileId);
+    if (pending != pendingMetadataReads.end()) {
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
+            pending->newerFields.insert(it.key(), it.value());
+    }
+    if (cacheService)
+        cacheService->updateAttachmentMetadata(cacheServer, cacheUserId, fileId, fields);
+    emit mediaMetadataChanged(fileId, fields.toVariantMap());
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)

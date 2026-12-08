@@ -57,6 +57,73 @@ private slots:
         QCOMPARE(bar->tabText(1), QStringLiteral("Channels"));
     }
 
+    void mergedToolbarUsesExplicitAccountAndTeam()
+    {
+        AccountManager manager;
+        auto& alice = AccountTestSession::createAccount(manager, QStringLiteral("alice"));
+        auto& bob = AccountTestSession::createAccount(manager, QStringLiteral("bob"));
+        auto aliceSession = AccountTestSession::create(alice);
+        auto bobSession = AccountTestSession::create(bob);
+        QWidget window;
+        auto* layout = new QVBoxLayout(&window);
+        auto* selector = new TeamSelectorLabel(&window);
+        auto* tree = new ChannelTree(&window);
+        tree->setObjectName(QStringLiteral("channelList"));
+        layout->addWidget(selector);
+        auto* toolbar = selector->createTeamToolbar(&window);
+        layout->addWidget(toolbar);
+        layout->addWidget(tree);
+        QVERIFY(tree->registerAccount(alice));
+        QVERIFY(tree->registerAccount(bob));
+        QVERIFY(tree->setVisibleAccountRoots({alice.id(), bob.id()}));
+        for (auto* session : {aliceSession.get(), bobSession.get()}) {
+            auto* team = session->getStorage().addTeam(QJsonObject{
+                {"id", "same-team"}, {"name", "same"}, {"display_name", "Same team"}
+            });
+            QVERIFY(team);
+            tree->addTeam(*session, *team);
+        }
+        auto* add = toolbar->findChild<QToolButton*>(QStringLiteral("teamToolbarAdd"));
+        QVERIFY(add && add->menu());
+        auto* menu = add->menu();
+        const auto refresh = [menu] { return QMetaObject::invokeMethod(menu, "aboutToShow"); };
+        QVERIFY(refresh());
+        auto* chats = menu->findChild<QAction*>(QStringLiteral("teamToolbarStartConversationAction"));
+        auto* channels = menu->findChild<QAction*>(QStringLiteral("teamToolbarBrowseChannelsAction"));
+        auto* teams = menu->findChild<QAction*>(QStringLiteral("teamToolbarAddTeamAction"));
+        QVERIFY(chats && chats->isEnabled() && chats->menu());
+        QVERIFY(channels && channels->isEnabled() && channels->menu());
+        QVERIFY(teams && teams->isEnabled() && teams->menu());
+        QCOMPARE(chats->menu()->actions().size(), 2);
+        QCOMPARE(teams->menu()->actions().size(), 2);
+        QCOMPARE(channels->menu()->actions().size(), 2);
+        for (int i = 0; i < 2; ++i) {
+            const auto id = i == 0 ? alice.id() : bob.id();
+            QCOMPARE(chats->menu()->actions().at(i)->property("accountId").toString(), id);
+            QCOMPARE(teams->menu()->actions().at(i)->property("accountId").toString(), id);
+            auto* accountMenu = channels->menu()->actions().at(i);
+            QVERIFY(accountMenu->menu());
+            const auto actions = accountMenu->menu()->actions();
+            QCOMPARE(actions.size(), 1);
+            QCOMPARE(actions.first()->property("accountId").toString(), id);
+            QCOMPARE(actions.first()->property("teamId").toString(), QStringLiteral("same-team"));
+        }
+
+        QVERIFY(refresh());
+        QCOMPARE(channels->menu()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly).size(), 2);
+        bobSession.reset();
+        QVERIFY(refresh());
+        QCOMPARE(chats->menu()->actions().size(), 1);
+        QCOMPARE(channels->menu()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
+        QCOMPARE(chats->menu()->actions().first()->property("accountId").toString(), alice.id());
+        QVERIFY(tree->setVisibleAccountRoots({alice.id()}));
+        selector->refreshPresentation();
+        QVERIFY(refresh());
+        QVERIFY(chats->isEnabled() && !chats->menu());
+        QVERIFY(channels->isEnabled() && !channels->menu());
+        QVERIFY(teams->isEnabled() && !teams->menu());
+    }
+
     void teamButtonsSwitchAndPersistThroughExistingController()
     {
         auto* settings = MLOptions::instance();

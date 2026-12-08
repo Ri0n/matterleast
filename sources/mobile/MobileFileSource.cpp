@@ -65,6 +65,12 @@ void MobileFileSource::setFileSize(qint64 size)
     _size = size;
     emit fileChanged();
 }
+void MobileFileSource::updateMetadata(const QUrl& source, const QVariantMap& changes)
+{
+    if (_service && !_source.isEmpty() && source == _source)
+        _service->updateMediaMetadata(_id, changes);
+}
+
 void MobileFileSource::retry()
 {
     if (_saving)

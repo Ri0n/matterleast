@@ -9,7 +9,11 @@
 #include <QLayout>
 #include <QTemporaryDir>
 #include <QListWidget>
+#include <QLabel>
+#include "backend/PostCacheService.h"
 #include <QToolButton>
+#include <QMenu>
+#include <QAction>
 
 #include "build-config.h"
 #include "backend/Backend.h"
@@ -23,6 +27,8 @@
 #include "chat-area/post/attachments/CompactAttachmentRow.h"
 #if BUILD_MULTIMEDIA
 #include "chat-area/post/attachments/AttachedVideoFile.h"
+#include "chat-area/post/attachments/AttachmentMediaOpener.h"
+#include <qitemedia.h>
 #include <QMediaPlayer>
 #include <QPointer>
 #endif
@@ -275,7 +281,15 @@ private slots:
 
     void inlineAudioOnlyReservesArtworkSpaceWhenCoverExists()
     {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PostCacheService cache(directory.filePath(QStringLiteral("posts.sqlite3")), QByteArray(32, 'k'));
+        const auto server = QStringLiteral("https://example.invalid");
+        const auto user = QStringLiteral("alice");
+        const auto fileId = QStringLiteral("inline-audio");
+        cache.updateAttachmentMetadata(server, user, fileId, {{QStringLiteral("durationMs"), 24000}});
         AttachmentService service;
+        service.setCacheScope(cache, server, user);
         PostAttachmentList attachments(service);
         QJsonObject audio {
             {QStringLiteral("id"), QStringLiteral("inline-audio")},
@@ -289,18 +303,33 @@ private slots:
         QVERIFY(card && list);
         auto* launch = card->findChild<QToolButton*>(
             QStringLiteral("attachmentMediaLaunch"));
-        QVERIFY(launch);
-        launch->click();
+        QVERIFY(launch && launch->isHidden());
         auto* player = card->findChild<QWidget*>(
             QStringLiteral("qite-video-player"));
         QVERIFY(player);
+        auto* duration = player->findChild<QLabel*>(QStringLiteral("qite-video-duration"));
+        QVERIFY(duration);
+        QTRY_COMPARE(duration->text(), QStringLiteral("0:24"));
+        QVERIFY(!player->findChild<QMediaPlayer*>());
+        // A decoder observation updates the shared store without a second
+        // player or a structural message-list update.
+        auto* state = AttachmentMediaOpener::instance(service)
+            .mediaState(AttachmentMediaOpener::sourceFor(BackendFile(audio)));
+        QVERIFY(state);
+        state->setDuration(27000);
+        QCOMPARE(duration->text(), QStringLiteral("0:27"));
+        qint64 persisted = -1;
+        cache.loadAttachmentMetadata(server, user, fileId, [&](QJsonObject fields) {
+            persisted = fields.value(QStringLiteral("durationMs")).toInt();
+        });
+        QTRY_COMPARE(persisted, qint64(27000));
         auto* art = player->findChild<QWidget*>(
             QStringLiteral("qite-audio-artwork"));
         auto* controls = player->findChild<QWidget*>(
             QStringLiteral("qite-video-controls"));
         QVERIFY(art && controls);
         QVERIFY(art->isHidden());
-        QCOMPARE(player->height(), controls->sizeHint().height());
+        QTRY_COMPARE(player->height(), controls->sizeHint().height());
         const int compactHeight = list->item(0)->sizeHint().height();
         QSignalSpy changed(&attachments, &PostAttachmentList::dimensionsChanged);
 
@@ -308,10 +337,10 @@ private slots:
         // must resize synchronously without pruning/rebuilding its rows.
         player->setProperty("qite-audio-artwork-visible", true);
         QTRY_VERIFY(list->item(0)->sizeHint().height() > compactHeight);
-        QCOMPARE(player->height(), controls->sizeHint().height() + 120);
+        QTRY_COMPARE(player->height(), controls->sizeHint().height() + 120);
         player->setProperty("qite-audio-artwork-visible", false);
         QTRY_COMPARE(list->item(0)->sizeHint().height(), compactHeight);
-        QCOMPARE(player->height(), controls->sizeHint().height());
+        QTRY_COMPARE(player->height(), controls->sizeHint().height());
         QVERIFY(changed.count() >= 2);
     }
 
@@ -349,9 +378,29 @@ private slots:
             QStringLiteral("qite-video-fullscreen-button"));
         QVERIFY(popout);
         QVERIFY(fullscreen);
-        QVERIFY(!popout->isHidden()); // createPlayer() without host handler
         QVERIFY(!fullscreen->isHidden());
-        popout->click();
+        const auto toggleWindow = [&] {
+            // Automatic actions may move to Qite's overflow menu. Exercise
+            // the actual action in either presentation, not a hidden button.
+            if (!popout->isHidden()) {
+                popout->click();
+                return true;
+            }
+            auto* more = player->findChild<QToolButton*>(QStringLiteral("qite-video-more-button"));
+            if (!more || more->isHidden() || !more->menu())
+                return false;
+            auto* menu = more->menu();
+            if (!QMetaObject::invokeMethod(menu, "aboutToShow"))
+                return false;
+            for (auto* action : menu->actions()) {
+                if (action->text() == popout->toolTip() && action->isEnabled()) {
+                    action->trigger();
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(toggleWindow());
         QVERIFY(player);
         QWidget* floating = player->window();
         QVERIFY(floating);
@@ -362,11 +411,11 @@ private slots:
 
         // Returning to an existing message must put the *same* player back
         // under its QVBoxLayout. Merely changing QWidget::parent is insufficient.
-        popout->click();
+        QVERIFY(toggleWindow());
         QTRY_COMPARE(player->parentWidget(), static_cast<QWidget*>(card));
         QVERIFY(card->layout()->indexOf(player) >= 0);
         QVERIFY(list->item(0)->sizeHint().height() > floatingRowHeight);
-        popout->click();
+        QVERIFY(toggleWindow());
         QTRY_VERIFY(player->window() != attachments->window());
         floating = player->window();
 
@@ -386,7 +435,7 @@ private slots:
         std::list<BackendFile> media;
         for (const auto& spec : {
                  QPair<QString, QString>{QStringLiteral("sample.mp4"), QStringLiteral("video/mp4")},
-                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("audio/ogg")}}) {
+                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("application/octet-stream")}}) {
             QJsonObject json {
                 {QStringLiteral("id"), spec.first},
                 {QStringLiteral("name"), spec.first},
@@ -399,15 +448,27 @@ private slots:
 
         const auto cards = attachments.findChildren<AttachedVideoFile*>();
         QCOMPARE(cards.size(), 2);
+        QCoreApplication::processEvents();
+        int idlePlayers = 0;
         for (auto* card : cards) {
             QVERIFY(!card->isWindow());
             QVERIFY(!card->testAttribute(Qt::WA_NativeWindow));
             QVERIFY(card->findChildren<QMediaPlayer*>().isEmpty());
-            QVERIFY(!card->findChild<QWidget*>(
-                QStringLiteral("qite-video-frame")));
-            QVERIFY(card->findChild<QToolButton*>(
-                QStringLiteral("attachmentMediaLaunch")));
+            auto* launch = card->findChild<QToolButton*>(
+                QStringLiteral("attachmentMediaLaunch"));
+            QVERIFY(launch);
+            auto* player = card->findChild<QWidget*>(
+                QStringLiteral("qite-video-player"));
+            if (player) {
+                ++idlePlayers;
+                QVERIFY(launch->isHidden());
+                QVERIFY(player->findChild<QToolButton*>(
+                    QStringLiteral("qite-video-play")));
+            } else {
+                QVERIFY(!launch->isHidden());
+            }
         }
+        QCOMPARE(idlePlayers, 1);
     }
 #endif
 

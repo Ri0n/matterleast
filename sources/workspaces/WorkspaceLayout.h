@@ -3,6 +3,7 @@
 #include <optional>
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -41,6 +42,7 @@ public:
         // Shared DM/GM sorting is view-local and never written to a server's
         // Direct Messages category. A singleton view ignores this setting.
         QString directMessagesSorting = QStringLiteral("recent");
+        QJsonObject sidebarCollapsed = {}; // Local branch overrides, keyed by semantic identity.
     };
     struct Transition {
         QString targetProfileId;

@@ -16,6 +16,7 @@
 #include <QQuickWindow>
 #include "mobile/MobileVideoFrameSource.h"
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QInputMethod>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -40,12 +41,16 @@
 #include "mobile/MobileImageLayout.h"
 #include <QTextDocument>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
+#include "backend/PostCacheService.h"
 #include <QDir>
 #include "backend/DraftService.h"
 #include "backend/AttachmentUploadService.h"
+#include "backend/AttachmentService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "backend/types/BackendPoll.h"
+#include "backend/types/BackendChannel.h"
 
 int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runtime,
                       Mattermost::MobileController& controller, QQmlApplicationEngine& engine,
@@ -88,6 +93,44 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || !reactionGlyphs.requestImage(QStringLiteral("not-hex"), nullptr, QSize()).isNull()) {
         qWarning("Reaction glyph smoke: transparent raster or invalid input handling failed");
         return 1;
+    }
+    // Verify the real gesture does not wait for click/release to become held.
+    {
+        QQuickWindow gestureWindow;
+        gestureWindow.resize(160, 240);
+        QQmlComponent component(&engine);
+        component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("VoiceRecordGesture"));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("x"), 40}, {QStringLiteral("y"), 140},
+            {QStringLiteral("width"), 48}, {QStringLiteral("height"), 48},
+            {QStringLiteral("available"), true}}));
+        auto* gesture = qobject_cast<QQuickItem*>(object.get());
+        if (!gesture) return 1;
+        gesture->setParentItem(gestureWindow.contentItem());
+        gestureWindow.show();
+        QCoreApplication::processEvents();
+        const auto mouse = [&](QEvent::Type type, QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, pos, pos, gestureWindow.mapToGlobal(pos.toPoint()), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(&gestureWindow, &event);
+        };
+        mouse(QEvent::MouseButtonPress, {64, 164}, Qt::LeftButton, Qt::LeftButton);
+        if (!gesture->property("holding").toBool()) {
+            qWarning("Voice gesture smoke: recording gesture did not start on press");
+            return 1;
+        }
+        gesture->setProperty("recording", true);
+        gesture->setProperty("available", false);
+        mouse(QEvent::MouseMove, {64, 80}, Qt::NoButton, Qt::LeftButton);
+        if (!gesture->property("holding").toBool() || !gesture->property("locked").toBool()) {
+            qWarning("Voice gesture smoke: upward movement failed to lock");
+            return 1;
+        }
+        mouse(QEvent::MouseButtonRelease, {64, 80}, Qt::LeftButton, Qt::NoButton);
+        if (gesture->property("holding").toBool() || !gesture->property("locked").toBool())
+            return 1;
+        gesture->setProperty("recording", false);
+        if (gesture->property("locked").toBool()) return 1;
+        gestureWindow.hide();
     }
     // Exercise the same adapter that renders live bubbles, including
     // safe image fallback and rejection of unsafe URL schemes.
@@ -354,7 +397,10 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             {QStringLiteral("reactions"), QVariantList{
                 QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
                 QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
-            {QStringLiteral("media"), media}
+            {QStringLiteral("media"), media},
+            {QStringLiteral("attachments"), QVariantList{
+                QVariantMap{{"id", "voice-smoke"}, {"name", "voice-12345678-1234-1234-1234-123456789abc.m4a"}, {"audio", true}},
+                QVariantMap{{"id", "file-smoke"}, {"name", "document.pdf"}, {"audio", false}}}}
         }));
         auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
         auto* quickWindow = qobject_cast<QQuickWindow*>(window);
@@ -432,6 +478,100 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Audio rows are present inline but never start a transfer before a play request.
+            // Repeater/Loader delegates are located through the visual tree.
+            const std::function<QQuickItem*(QQuickItem*, const QString&)> findVisual =
+                [&findVisual](QQuickItem* item, const QString& name) -> QQuickItem* {
+                    if (!item) return nullptr;
+                    if (item->objectName() == name) return item;
+                    for (auto* child : item->childItems()) {
+                        if (auto* found = findVisual(child, name)) return found;
+                    }
+                    return nullptr;
+                };
+            auto* audio = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()),
+                                     QStringLiteral("inlineAudioPlayer"));
+            if (!audio || !audio->isVisible() || audio->property("selected").toBool()
+                || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
+                qWarning("Inline audio smoke: missing inline controls or eager player");
+                app.exit(1);
+                return;
+            }
+            auto* play = audio->findChild<QQuickItem*>(QStringLiteral("mediaPlayButton"));
+            auto* seek = audio->findChild<QQuickItem*>(QStringLiteral("mediaSeekSlider"));
+            if (!audio->property("voiceMessage").toBool() || !play || !seek
+                || !QQmlProperty::read(play, QStringLiteral("icon.source")).toUrl().path().endsWith(
+                    QStringLiteral("/icons/media-play.svg"))
+                || QQmlProperty::read(play, QStringLiteral("background.color")).value<QColor>().alpha() != 0) {
+                qWarning("Inline audio smoke: vector play control or compact voice layout missing");
+                app.exit(1);
+                return;
+            }
+            // Positive decoder metadata belongs to the account/file, not the
+            // selected player or recycled delegate. No network/decoder is needed
+            // to verify the metadata admission and presentation path.
+            QTemporaryDir cacheDirectory;
+            if (!cacheDirectory.isValid()) { app.exit(1); return; }
+            Mattermost::PostCacheService attachmentCache(
+                cacheDirectory.filePath(QStringLiteral("posts.sqlite3")), QByteArray(32, 'k'));
+            Mattermost::AttachmentService metadataOwner;
+            Mattermost::AttachmentService otherOwner;
+            const auto cacheServer = QStringLiteral("https://example.invalid");
+            metadataOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("alice"));
+            otherOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("bob"));
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            const auto voiceId = QStringLiteral("voice-smoke");
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
+            metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 0}});
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("videoWidth"), 640}});
+            if (audio->property("cachedDuration").toLongLong() != 24000
+                || seek->property("to").toLongLong() != 24000
+                || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
+                qWarning("Inline audio smoke: idle duration lost or transferred between files/accounts");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&otherOwner)));
+            if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            // Rebinding the same file must fetch its durable metadata without
+            // creating a player. The SQL worker delivers the result asynchronously.
+            QElapsedTimer durationWait;
+            durationWait.start();
+            while (audio->property("cachedDuration").toLongLong() != 24000
+                   && durationWait.elapsed() < 3000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(1);
+            }
+            if (audio->property("cachedDuration").toLongLong() != 24000) { app.exit(1); return; }
+            // Reuse the real application-wide playback owner: a different
+            // player must release the lazy audio decoder without losing metadata.
+            auto* playbackSession = window->findChild<QObject*>(QStringLiteral("attachmentPlaybackSession"));
+            auto* gallery = window->findChild<QObject*>(QStringLiteral("attachmentMediaGallery"));
+            if (!playbackSession || !gallery
+                || gallery->property("session").value<QObject*>() != playbackSession) {
+                qWarning("Attachment playback smoke: gallery and audio must share an owner");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("audioSession", QVariant::fromValue(playbackSession));
+            if (!QMetaObject::invokeMethod(audio, "requestPlay")
+                || !audio->property("selected").toBool()) {
+                app.exit(1);
+                return;
+            }
+            playbackSession->setProperty("activePlayer", QVariant::fromValue(gallery));
+            if (audio->property("selected").toBool()
+                || audio->property("cachedDuration").toLongLong() != 24000) {
+                qWarning("Attachment playback smoke: previous audio still owns playback or lost metadata");
+                app.exit(1);
+                return;
+            }
+            playbackSession->setProperty("activePlayer", QVariant::fromValue(static_cast<QObject*>(nullptr)));
+            metadataOwner.clearSessionState();
+            if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(nullptr)));
             const auto galleryProperty = smokeBubble->property("galleryMedia");
             const auto inlineMedia = galleryProperty.canConvert<QJSValue>()
                 ? galleryProperty.value<QJSValue>().toVariant().toList() : galleryProperty.toList();
@@ -525,6 +665,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
                 return;
+            }
+            // All channel menu actions use a real, consistently sized icon,
+            // including the optional diagnostic entry when it is enabled.
+            for (const auto* name : {"searchMessagesAction", "newConversationAction",
+                                     "browsePublicChannelsAction", "addTeamAction",
+                                     "userGroupsAction", "applicationSettingsAction",
+                                     "rtcProbeAction", "myProfileAction"}) {
+                auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
+                if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
+                    || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
+                    qWarning() << "Channels smoke: missing menu icon" << name;
+                    app.exit(1);
+                    return;
+                }
             }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
@@ -812,7 +966,137 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Simulate an edge-to-edge window with an overlapping IME, then
+            // an already resized window with the same keyboard boundary.
+            auto* pageItem = qobject_cast<QQuickItem*>(loader);
+            if (!pageItem || !pageItem->parentItem()) {
+                app.exit(1);
+                return;
+            }
+            const qreal originalBottom = pageItem->mapToScene(QPointF(0, pageItem->height())).y();
+            const qreal originalHeight = pageItem->height();
+            const auto followKeyboard = [&](int overlap) {
+                const qreal top = originalBottom - overlap;
+                window->setProperty("keyboardTop", top);
+                return waitFor([&] {
+                    return qAbs(pageItem->mapToScene(QPointF(0, pageItem->height())).y() - top) < 1
+                        && composer->mapToScene(QPointF(0, composer->height())).y() <= top + 1;
+                });
+            };
+            // The system provides intermediate geometry during opening and
+            // closing; the view must follow every sample, not animate twice.
+            for (const int overlap : {0, 35, 90, 160, 200, 120, 40, 0, 200}) {
+                if (!followKeyboard(overlap)) {
+                    qWarning() << "Composer smoke: viewport does not follow IME animation" << overlap;
+                    app.exit(1);
+                    return;
+                }
+            }
+            const int fullHeight = mainWindow->height();
+            mainWindow->resize(mainWindow->width(), fullHeight - 200);
+            if (!waitFor([&] {
+                return qAbs(pageItem->height() - (originalHeight - 200)) < 1;
+            })) {
+                qWarning("Composer smoke: IME inset applied twice");
+                app.exit(1);
+                return;
+            }
+            window->setProperty("keyboardTop", -1);
+            mainWindow->resize(mainWindow->width(), fullHeight);
+            if (!waitFor([&] { return qAbs(pageItem->height() - originalHeight) < 1; })) {
+                qWarning("Composer smoke: keyboard dismissal did not restore viewport");
+                app.exit(1);
+                return;
+            }
             const auto firstContext = controller.composerDraft().value("context").toString();
+            // Use real retained posts and the existing draft service. Quote
+            // decoration must not consume the history's stretch allocation.
+            auto* quoteChannel = storage.getChannelById(QStringLiteral("smoke-one"));
+            auto* quotePreview = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuotePreview"));
+            auto* quoteText = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteText"));
+            auto* quoteMore = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteMore"));
+            auto* quoteRemove = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteRemove"));
+            auto* quoteScroll = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteScroll"));
+            if (!quoteChannel || !quotePreview || !quoteText || !quoteMore || !quoteRemove || !quoteScroll) {
+                app.exit(1);
+                return;
+            }
+            const auto addQuote = [&](const QString& id, const QString& body) {
+                return quoteChannel->addPost(QJsonObject{{"id", id}, {"channel_id", "smoke-one"},
+                    {"user_id", "smoke-user"}, {"message", body}, {"create_at", 1000}});
+            };
+            const QString shortId = QStringLiteral("quote-short");
+            const QString longId = QStringLiteral("quote-long");
+            if (!addQuote(shortId, QStringLiteral("Pp"))
+                || !addQuote(longId, QStringLiteral("First line\nSecond line\nThird line\nFourth line\nFifth line\n").repeated(8))) {
+                app.exit(1);
+                return;
+            }
+            const auto selectQuote = [&](const QString& id) {
+                account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, QStringLiteral("quote smoke"), id);
+                return waitFor([&] { return quotePreview->isVisible()
+                    && quotePreview->property("quoteId").toString() == id; });
+            };
+            // Text and visible bindings update before the deferred Quick
+            // layout pass. Check the allocated geometry, not just the
+            // new line count, before recording a height for comparison.
+            const auto quoteLayoutReady = [&] {
+                const auto height = quotePreview->height();
+                if (qAbs(height - quotePreview->implicitHeight()) >= 1
+                    || quoteScroll->height() <= 0 || quoteText->implicitHeight() <= 0)
+                    return false;
+                const auto scrollTop = quoteScroll->mapToItem(quotePreview, QPointF()).y();
+                const auto scrollBottom = scrollTop + quoteScroll->height();
+                if (scrollTop < 0 || scrollBottom > height + 1)
+                    return false;
+                if (!quoteMore->isVisible())
+                    return true;
+                const auto moreTop = quoteMore->mapToItem(quotePreview, QPointF()).y();
+                return quoteMore->height() > 0 && moreTop >= scrollBottom - 1
+                    && moreTop + quoteMore->height() <= height + 1
+                    && height >= quoteScroll->height() + quoteMore->height();
+            };
+            const auto collapsedQuoteReady = [&] {
+                return !quotePreview->property("expanded").toBool()
+                    && quoteText->property("lineCount").toInt() == 3
+                    && quoteMore->isVisible() && quotePreview->height() <= 130
+                    && qAbs(quoteScroll->height() - quoteText->implicitHeight()) < 1
+                    && quoteLayoutReady();
+            };
+            window->setProperty("keyboardTop", originalBottom - 200);
+            if (!selectQuote(shortId) || !waitFor([&] {
+                    return quoteText->property("text").toString() == QStringLiteral("Pp")
+                        && quotePreview->height() <= 64 && !quoteMore->isVisible()
+                        && quoteLayoutReady();
+                }) || !selectQuote(longId) || !waitFor(collapsedQuoteReady)) {
+                qWarning() << "Composer smoke: quote preview is not compact or has no overflow affordance"
+                           << quotePreview->property("quoteId") << quotePreview->height()
+                           << quoteText->property("lineCount") << quoteText->property("implicitHeight")
+                           << quoteMore->isVisible() << quoteText->property("truncated");
+                app.exit(1);
+                return;
+            }
+            const auto collapsedHeight = quotePreview->height();
+            if (!QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
+                    return quotePreview->property("expanded").toBool()
+                        && quoteText->property("lineCount").toInt() > 3
+                        && quoteScroll->property("interactive").toBool()
+                        && quotePreview->height() > collapsedHeight && quotePreview->height() <= 230
+                        && quoteLayoutReady();
+                }) || !QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
+                    return collapsedQuoteReady() && qAbs(quotePreview->height() - collapsedHeight) < 1;
+                }) || !QMetaObject::invokeMethod(quoteRemove, "clicked") || !waitFor([&] {
+                    return !quotePreview->isVisible();
+                })) {
+                qWarning() << "Composer smoke: quote expansion, collapse or removal failed"
+                           << quotePreview->property("expanded") << quotePreview->height()
+                           << collapsedHeight << quoteText->property("lineCount")
+                           << quotePreview->isVisible();
+                app.exit(1);
+                return;
+            }
+            window->setProperty("keyboardTop", -1);
+            account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
             auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
             auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
             if (!priorityAction || !priorityPopup || priorityAction->property("enabled").toBool()
@@ -1060,6 +1344,24 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 || !controller.sidebarTeamTitle().contains(QStringLiteral("Team A"))
                 || controller.accountId() != QStringLiteral("a")) {
                 qWarning("Merged sidebar smoke: team swipe did not select account-qualified branch");
+                app.exit(1);
+                return;
+            }
+            // Merged DM/GM is a local group, not a server category.
+            if (sharedDms.data(CategoryCollapsedRole).toBool()) {
+                qWarning("Merged sidebar smoke: new shared DM group must be expanded");
+                app.exit(1);
+                return;
+            }
+            controller.setCategoryCollapsed(sharedDms, true);
+            if (!sharedDms.data(CategoryCollapsedRole).toBool()
+                || runtime.accounts().layout().views.last().sidebarCollapsed.isEmpty()) {
+                qWarning("Merged sidebar smoke: collapse not persisted immediately");
+                app.exit(1);
+                return;
+            }
+            controller.setCategoryCollapsed(sharedDms, false);
+            if (sharedDms.data(CategoryCollapsedRole).toBool()) {
                 app.exit(1);
                 return;
             }

@@ -11,6 +11,7 @@
 namespace Mattermost {
 
 class Account;
+class AccountManager;
 class Backend;
 class BackendChannel;
 class BackendTeam;
@@ -47,6 +48,8 @@ public:
     void refreshTeam(const QString& accountId, const QString& teamId);
     void refreshPersonalRows(SidebarTreeModel& model, const QString& accountId);
     void ensureGroupChannelDisplayName(const QString& accountId, const QString& channelId);
+    static bool branchCollapsed(const AccountManager* manager, const SidebarTreeNode& row);
+    static void saveBranchCollapsed(AccountManager* manager, SidebarTreeNode& row, bool collapsed);
     static SidebarUserData userData(const BackendUser* user);
     static SidebarChannelData channelData(const BackendChannel& channel,
                                           ConversationsManager& conversations);

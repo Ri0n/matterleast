@@ -12,9 +12,12 @@ Popup {
     }
     objectName: "attachmentMediaGallery"
     property var service: null
+    property var session: null
     signal saveRequested(var file)
     property var files: []
     readonly property int currentIndex: pages.currentIndex
+    readonly property bool immersive: visible && !!files[currentIndex]
+        && !!files[currentIndex].video && !saveDialog.visible
     readonly property var currentTransfer: pages.currentItem ? pages.currentItem.transfer : null
     property string feedback: ""
     x: 0
@@ -28,7 +31,7 @@ Popup {
     background: Rectangle { color: "#111111" }
 
     function showMedia(owner, media, index) {
-        if (!owner || index < 0 || index >= media.length) return
+        if (!owner || index < 0 || index >= media.length || media[index].audio) return
         service = owner
         files = Array.from(media)
         pages.setCurrentIndex(index)
@@ -70,7 +73,7 @@ Popup {
                         anchors.fill: parent
                         // No hidden video player or downloads on other pages.
                         active: gallery.visible && page.SwipeView.isCurrentItem && !!page.file
-                        sourceComponent: page.file && (page.file.video || page.file.audio) ? videoPage : imagePage
+                        sourceComponent: page.file && page.file.video ? videoPage : imagePage
                     }
                     Component {
                         id: imagePage
@@ -95,7 +98,34 @@ Popup {
                     Component {
                         id: videoPage
                         Item {
+                            id: videoItem
                             property alias transferSource: videoSource
+                            property real knownDuration: 0
+                            function requestMetadata() {
+                                if (gallery.service && videoSource.fileId.length)
+                                    gallery.service.requestMediaMetadata(videoSource.fileId)
+                            }
+                            Component.onCompleted: requestMetadata()
+                            Component.onDestruction: {
+                                if (gallery.session && gallery.session.activePlayer === videoItem)
+                                    gallery.session.activePlayer = null
+                            }
+                            Connections {
+                                target: gallery.session
+                                function onActivePlayerChanged() {
+                                    if (gallery.session.activePlayer !== videoItem)
+                                        player.pause()
+                                }
+                            }
+                            Connections {
+                                target: gallery.service
+                                function onMediaMetadataChanged(id, fields) {
+                                    if (id === videoSource.fileId && fields.durationMs > 0)
+                                        videoItem.knownDuration = fields.durationMs
+                                }
+                                function onAccountDataCleared() { videoItem.knownDuration = 0 }
+                                function onSessionChanged() { videoItem.requestMetadata() }
+                            }
                             MobileFileSource {
                                 id: videoSource
                                 service: gallery.service
@@ -109,21 +139,28 @@ Popup {
                                 source: videoSource.source
                                 videoOutput: output
                                 audioOutput: AudioOutput {}
+                                onDurationChanged: videoSource.updateMetadata(source, { durationMs: duration })
+                                onPlaybackStateChanged: {
+                                    if (playbackState === MediaPlayer.PlayingState && gallery.session
+                                        && gallery.session.activePlayer !== videoItem)
+                                        pause()
+                                }
                                 Component.onDestruction: stop()
                             }
                             VideoOutput {
                                 id: output
-                                visible: !page.file.audio
                                 anchors.fill: parent
                                 anchors.bottomMargin: transport.height
                                 fillMode: VideoOutput.PreserveAspectFit
                             }
-                            Label {
-                                anchors.centerIn: output
-                                visible: !!page.file.audio && !videoSource.loading && !videoSource.error.length
-                                text: "♫"
-                                font.pixelSize: 64
-                                color: "white"
+                            Connections {
+                                target: output.videoSink
+                                function onVideoSizeChanged() {
+                                    const size = output.videoSink.videoSize
+                                    if (size.width > 0 && size.height > 0)
+                                        videoSource.updateMetadata(player.source,
+                                            { videoWidth: size.width, videoHeight: size.height })
+                                }
                             }
                             BusyIndicator {
                                 anchors.centerIn: output
@@ -152,6 +189,11 @@ Popup {
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 playback: player
+                                knownDuration: videoItem.knownDuration
+                                onPlaybackStarting: {
+                                    if (gallery.session)
+                                        gallery.session.activePlayer = videoItem
+                                }
                                 loading: videoSource.loading
                                 height: implicitHeight
                             }
@@ -187,7 +229,14 @@ Popup {
             anchors.right: previousButton.left
             width: 48
             height: 56
-            text: "↓"
+            icon.source: Qt.resolvedUrl("icons/media-download.svg")
+            icon.color: "white"
+            icon.width: 24
+            icon.height: 24
+            background: Rectangle {
+                radius: 24
+                color: saveButton.down ? "#33ffffff" : "transparent"
+            }
             Accessible.name: qsTr("Save attachment")
             enabled: !!gallery.files[pages.currentIndex]
                 && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0

@@ -30,11 +30,13 @@ QString defaultDatabasePath()
     const QDir cacheRoot(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
     // Dispose of the old plaintext cache; this cache is never authoritative.
     // The new filename also ensures the old payload format is never re-used.
-    const QString legacy = cacheRoot.filePath(QStringLiteral("post-cache/posts.sqlite3"));
-    QFile::remove(legacy);
-    QFile::remove(legacy + QStringLiteral("-wal"));
-    QFile::remove(legacy + QStringLiteral("-shm"));
-    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v1.sqlite3"));
+    for (const auto* filename : {"posts.sqlite3", "posts-encrypted-v1.sqlite3", "posts-encrypted-v2.sqlite3"}) {
+        const QString path = cacheRoot.filePath(QStringLiteral("post-cache/") + QLatin1String(filename));
+        QFile::remove(path);
+        QFile::remove(path + QStringLiteral("-wal"));
+        QFile::remove(path + QStringLiteral("-shm"));
+    }
+    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v3.sqlite3"));
 }
 
 int optionInt(const char* name, int defaultValue)
@@ -173,6 +175,19 @@ public:
             store->removePost(postId);
         }
         pruneInvalidationWatermarks();
+    }
+
+    void updateAttachmentMetadata(const QString& server, const QString& userId,
+                                  const QString& fileId, const QJsonObject& changes)
+    {
+        if (selectAccount(server, userId))
+            store->updateAttachmentMetadata(fileId, changes);
+    }
+
+    QJsonObject loadAttachmentMetadata(const QString& server, const QString& userId,
+                                       const QString& fileId)
+    {
+        return selectAccount(server, userId) ? store->loadAttachmentMetadata(fileId) : QJsonObject();
     }
 
     QJsonObject loadPost(const QString& server,
@@ -443,6 +458,40 @@ void PostCacheService::removePost(const QString& server,
                                                            observationSequence);
                               },
                               Qt::QueuedConnection);
+}
+
+void PostCacheService::updateAttachmentMetadata(const QString& server, const QString& userId,
+                                                const QString& fileId, const QJsonObject& changes)
+{
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || changes.isEmpty())
+        return;
+    PostCacheWorker* const currentWorker = worker;
+    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, changes] {
+        currentWorker->updateAttachmentMetadata(server, userId, fileId, changes);
+    }, Qt::QueuedConnection);
+}
+
+void PostCacheService::loadAttachmentMetadata(const QString& server, const QString& userId,
+                                              const QString& fileId, ReadCallback callback)
+{
+    if (!callback)
+        return;
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty()) {
+        QMetaObject::invokeMethod(&callbackContext, [callback = std::move(callback)] {
+            callback({});
+        }, Qt::QueuedConnection);
+        return;
+    }
+    const QPointer<QObject> context(&callbackContext);
+    PostCacheWorker* const currentWorker = worker;
+    QMetaObject::invokeMethod(currentWorker,
+        [currentWorker, server, userId, fileId, context, callback = std::move(callback)] {
+            const auto metadata = currentWorker->loadAttachmentMetadata(server, userId, fileId);
+            if (context)
+                QMetaObject::invokeMethod(context.data(), [callback, metadata] {
+                    callback(metadata);
+                }, Qt::QueuedConnection);
+        }, Qt::QueuedConnection);
 }
 
 void PostCacheService::loadPost(const QString& server,

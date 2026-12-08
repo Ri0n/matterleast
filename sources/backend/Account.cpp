@@ -446,6 +446,9 @@ void Account::bindSessionServices(Backend* session)
     CustomEmojiService::instance(*session).setRegistry(&_emojiRegistry);
     posts().setBackend(session);
     navigation().setBackend(session);
+    if (_storage->loginUser)
+        attachments().setCacheScope(posts().cacheService(), _storage->serverEndpoint(),
+                                    _storage->loginUser->id);
     attachments().setBackend(session);
     // Outbox startup may recover unsent messages into the draft store.
     drafts().setBackend(session);

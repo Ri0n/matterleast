@@ -5,16 +5,19 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QVector>
+#include <QVariantMap>
 
 #include "HTTPConnector.h"
 
 namespace Mattermost {
 
 class Backend;
+class PostCacheService;
 class AttachmentService : public QObject
 {
     Q_OBJECT
@@ -47,12 +50,19 @@ public:
     // location after another copy of the same attachment was saved.
     QString localFilePath(const QString& fileId, qint64 expectedSize = -1,
                           const QString& preferredPath = {});
+    // Account binds the existing repository cache to a verified remote identity.
+    // The repository outlives this service.
+    void setCacheScope(PostCacheService& cache, const QString& server, const QString& userId);
+    // JSON-compatible fields; missing/null means unknown, not an erasure.
+    Q_INVOKABLE void requestMediaMetadata(const QString& fileId);
+    void updateMediaMetadata(const QString& fileId, const QVariantMap& changes);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
 
 signals:
     void sessionChanged();
     void accountDataCleared();
+    void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
 
 private:
     void cancelRequests();
@@ -70,6 +80,15 @@ private:
         QDateTime modified;
     };
     QHash<QString, QVector<LocalFile>> localFiles;
+    PostCacheService* cacheService = nullptr;
+    QString cacheServer;
+    QString cacheUserId;
+    quint64 metadataReadSequence = 0;
+    struct PendingMetadataRead {
+        quint64 sequence;
+        QJsonObject newerFields;
+    };
+    QHash<QString, PendingMetadataRead> pendingMetadataReads;
     QHash<QString, QVector<Callback>> pendingCallbacks;
 };
 

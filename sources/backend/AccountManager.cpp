@@ -140,6 +140,29 @@ void AccountManager::persist() const
             QStringLiteral("workspaces/layout"), json);
 }
 
+bool AccountManager::sidebarBranchCollapsed(const QString& key, bool fallback) const
+{
+    for (const auto& view : _layout.views)
+        if (view.id == _layout.activeViewId)
+            return view.sidebarCollapsed.value(key).toBool(fallback);
+    return fallback;
+}
+
+void AccountManager::setSidebarBranchCollapsed(const QString& key, bool collapsed)
+{
+    if (key.isEmpty())
+        return;
+    for (auto& view : _layout.views) {
+        if (view.id != _layout.activeViewId)
+            continue;
+        if (view.sidebarCollapsed.value(key) != QJsonValue(collapsed)) {
+            view.sidebarCollapsed.insert(key, collapsed);
+            persist(); // A presentation change is not a workspace topology edit.
+        }
+        return;
+    }
+}
+
 bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
                                       QString* error)
 {
@@ -167,7 +190,16 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     const QStringList oldProfileAccounts = _layout.activeProfileAccountIds();
     const QSet<QString> oldProfileIds(oldProfileAccounts.cbegin(),
                                      oldProfileAccounts.cend());
-    _layout = proposed;
+    // Topology editors may have been opened before a branch was toggled.
+    // Preserve current local presentation state for every surviving view.
+    auto updated = proposed;
+    for (auto& view : updated.views)
+        for (const auto& previous : _layout.views)
+            if (view.id == previous.id) {
+                view.sidebarCollapsed = previous.sidebarCollapsed;
+                break;
+            }
+    _layout = std::move(updated);
     QStringList activeIds;
     for (const auto& view : _layout.views)
         if (view.id == _layout.activeViewId) {

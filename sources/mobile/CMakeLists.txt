@@ -28,8 +28,8 @@ qt_add_qml_module(matterleast-mobile
         MobileVideoFrameSource.h
         MobileFileSource.h MobileFileSource.cpp
     QML_FILES Main.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml UserPickerPopup.qml ChannelDetailsPopup.qml QueuePage.qml QuickLongList.qml PasswordField.qml
-        MobileTheme.qml MobileDraftPreview.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml CallPopup.qml CallControls.qml MobileCallVideo.qml
-    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/up.svg icons/down.svg icons/send.svg icons/check.svg icons/call-video.svg icons/call-audio.svg artwork/chat-pattern.svg)
+        MobileTheme.qml MobileDraftPreview.qml VoiceRecordGesture.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml InlineAudioPlayer.qml CallPopup.qml CallControls.qml MobileCallVideo.qml
+    RESOURCES icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/up.svg icons/down.svg icons/send.svg icons/check.svg icons/call-video.svg icons/call-audio.svg icons/media-play.svg icons/media-pause.svg icons/media-download.svg icons/reply.svg icons/forward.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
 set(_sidebar_icon_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../img")
 qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
@@ -46,6 +46,7 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/trash.svg"
           "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
           "${_sidebar_icon_dir}/message-balloon.svg" "${_sidebar_icon_dir}/message-priority.svg"
+          "${_sidebar_icon_dir}/menu-poll.svg" "${_sidebar_icon_dir}/menu-info.svg" "${_sidebar_icon_dir}/members.svg"
           "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
           "${_sidebar_icon_dir}/call-start.svg" "${_sidebar_icon_dir}/call-end.svg"
           "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")
@@ -64,7 +65,7 @@ if(ANDROID)
         PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources"
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/incoming-call.wav")
     target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
-        AndroidDownloadFolder.cpp AndroidDownloadFolder.h
+        AndroidDownloadFolder.cpp AndroidDownloadFolder.h AndroidSystemBars.cpp AndroidSystemBars.h
         AndroidCallsMedia.cpp AndroidCallsMedia.h MobileCalls.cpp MobileCalls.h
         ../calls/CallsSession.cpp ../calls/CallsSession.h
         ../calls/CallsMediaMap.cpp)

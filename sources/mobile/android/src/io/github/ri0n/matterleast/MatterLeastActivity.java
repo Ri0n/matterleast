@@ -11,6 +11,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.webkit.MimeTypeMap;
@@ -18,12 +29,205 @@ import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class MatterLeastActivity extends QtActivity {
     private static final int DOWNLOAD_FOLDER_REQUEST = 411;
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
+    private boolean mediaImmersive = false;
+    private View keyboardWindow;
+    private ViewTreeObserver.OnPreDrawListener keyboardObserver;
+    private int lastKeyboardTop = Integer.MIN_VALUE;
+    private final int[] keyboardWindowLocation = new int[2];
+    private final Set<WindowInsetsAnimation> imeAnimations = new HashSet<>();
+    private static native void nativeKeyboardTopChanged(int pixels);
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        applySystemBarTheme();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            applySystemBarTheme();
+            if (mediaImmersive)
+                applyMediaImmersive();
+        }
+    }
+
+    // MobileTheme is deliberately dark independently of the system theme.
+    // Android 9/10 require the legacy UI flags. The deprecated navigation
+    // bar color still affects three-button navigation on Android 15, while
+    // gesture navigation uses the background behind the transparent bar.
+    @SuppressWarnings("deprecation")
+    private void applySystemBarTheme() {
+        Window window = getWindow();
+        if (window == null) return;
+        int background = getColor(R.color.matterleast_icon_background);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.setBackgroundDrawable(new ColorDrawable(background));
+        window.setNavigationBarColor(background);
+        if (Build.VERSION.SDK_INT >= 29)
+            window.setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null)
+                controller.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else {
+            View decor = window.getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
+
+    // Only the video presentation requests immersive mode. Revealed bars
+    // are transient and Android handles the edge gesture and timeout.
+    public static void setMediaImmersive(Context context, boolean enabled) {
+        if (!(context instanceof MatterLeastActivity))
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.mediaImmersive = enabled;
+        activity.applyMediaImmersive();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyMediaImmersive() {
+        Window window = getWindow();
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null) return;
+            if (mediaImmersive) {
+                controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+            }
+        } else {
+            View decor = window.getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int current = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(mediaImmersive ? current | flags : current & ~flags);
+        }
+    }
+
+    // Qt's own insets listener must remain installed: it owns IME visibility
+    // and the input connection. Observe the actual Qt window without consuming
+    // insets or changing the platform's resize policy.
+    public static void observeKeyboard(Context context, View view) {
+        if (!(context instanceof MatterLeastActivity) || view == null)
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.removeKeyboardObserver();
+        activity.keyboardWindow = view;
+        activity.lastKeyboardTop = Integer.MIN_VALUE;
+        activity.keyboardObserver = () -> {
+            activity.reportKeyboardTop();
+            return true;
+        };
+        view.getViewTreeObserver().addOnPreDrawListener(activity.keyboardObserver);
+        if (Build.VERSION.SDK_INT >= 30)
+            activity.observeKeyboardAnimation(view);
+        activity.reportKeyboardTop();
+    }
+
+    // Qt installs its own animation callback on the decor view while
+    // showing the IME. Install ours on the child QtWindow, not the decor,
+    // so we do not replace Qt's cursor/input connection handling.
+    @android.annotation.TargetApi(30)
+    private void observeKeyboardAnimation(View view) {
+        view.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override
+            public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0)
+                    imeAnimations.add(animation);
+            }
+
+            @Override
+            public WindowInsets onProgress(WindowInsets insets,
+                                            List<WindowInsetsAnimation> runningAnimations) {
+                if (!imeAnimations.isEmpty()) {
+                    // Visibility and root insets may already describe the
+                    // end state. Use interpolated IME geometry, including
+                    // the closing animation, until Android finishes it.
+                    reportAnimatedKeyboardTop(insets.getInsets(WindowInsets.Type.ime()).bottom);
+                }
+                return insets;
+            }
+
+            @Override
+            public void onEnd(WindowInsetsAnimation animation) {
+                if (imeAnimations.remove(animation) && imeAnimations.isEmpty())
+                    reportKeyboardTop();
+            }
+        });
+    }
+
+    @android.annotation.TargetApi(30)
+    private void reportAnimatedKeyboardTop(int bottomInset) {
+        View view = keyboardWindow;
+        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0)
+            return;
+        if (bottomInset <= 0) {
+            publishKeyboardTop(-1);
+            return;
+        }
+        view.getLocationOnScreen(keyboardWindowLocation);
+        Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        publishKeyboardTop(Math.max(0, bounds.bottom - bottomInset - keyboardWindowLocation[1]));
+    }
+
+    private void removeKeyboardObserver() {
+        if (keyboardWindow != null && Build.VERSION.SDK_INT >= 30)
+            keyboardWindow.setWindowInsetsAnimationCallback(null);
+        imeAnimations.clear();
+        if (keyboardWindow != null && keyboardObserver != null) {
+            ViewTreeObserver observer = keyboardWindow.getViewTreeObserver();
+            if (observer.isAlive())
+                observer.removeOnPreDrawListener(keyboardObserver);
+        }
+        keyboardWindow = null;
+        keyboardObserver = null;
+    }
+
+    private void reportKeyboardTop() {
+        View view = keyboardWindow;
+        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0
+                || !imeAnimations.isEmpty())
+            return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = view.getRootWindowInsets();
+            if (insets != null)
+                reportAnimatedKeyboardTop(insets.isVisible(WindowInsets.Type.ime())
+                    ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0);
+        } else {
+            // On API 28/29 the visible display frame already excludes the
+            // keyboard. The Qt layout subtracts only its remaining overlap.
+            Rect visible = new Rect();
+            view.getWindowVisibleDisplayFrame(visible);
+            view.getLocationOnScreen(keyboardWindowLocation);
+            publishKeyboardTop(visible.isEmpty() ? -1
+                : Math.max(0, visible.bottom - keyboardWindowLocation[1]));
+        }
+    }
+
+    private void publishKeyboardTop(int top) {
+        if (lastKeyboardTop != top) {
+            lastKeyboardTop = top;
+            nativeKeyboardTopChanged(top);
+        }
+    }
 
     private static SharedPreferences downloadPreferences(Context context) {
         return context.getSharedPreferences(DOWNLOAD_PREFS, Context.MODE_PRIVATE);
@@ -162,6 +366,7 @@ public class MatterLeastActivity extends QtActivity {
 
     @Override
     public void onDestroy() {
+        removeKeyboardObserver();
         CallsWebView.activityDestroyed(this);
         super.onDestroy();
     }
