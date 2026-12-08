@@ -302,12 +302,15 @@ QString MobileController::accountId() const { return _account ? _account->id() :
 QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }
 QString MobileController::channelTitle() const
 {
-    if (!_channel || !_account)
-        return {};
-    const QString title = _channel->type == BackendChannel::directChannel
-        ? _account->storage()->getUserDisplayNameByUserId(_channel->name)
-        : (_channel->display_name.isEmpty() ? _channel->name : _channel->display_name);
-    return _rootId.isEmpty() ? title : tr("Thread · %1").arg(title);
+    return _channel && _account ? conversationTitle(*_channel, _rootId) : QString{};
+}
+
+QString MobileController::conversationTitle(const BackendChannel& channel, const QString& rootId)
+{
+    const QString title = channel.type == BackendChannel::directChannel
+        ? channel.storage.getUserDisplayNameByUserId(channel.name)
+        : (channel.display_name.isEmpty() ? channel.name : channel.display_name);
+    return rootId.isEmpty() ? title : tr("Thread · %1").arg(title);
 }
 QString MobileController::channelProfileId() const
 {
@@ -891,7 +894,11 @@ QList<MobileSidebarProxy::TeamKey> MobileController::sidebarTeamKeys() const
 
 QString MobileController::sidebarTeamTitle() const
 {
-    const auto key = _sidebarProxy.selectedTeam();
+    return sidebarTeamTitleForKey(_sidebarProxy.selectedTeam());
+}
+
+QString MobileController::sidebarTeamTitleForKey(const MobileSidebarProxy::TeamKey& key) const
+{
     const auto* row = _sidebarModel.teamRows().value(key);
     if (!row)
         return {};
@@ -948,18 +955,34 @@ void MobileController::synchronizeSidebarTeam()
     emit sidebarTeamChanged();
 }
 
+int MobileController::adjacentSidebarTeamIndex(const QList<MobileSidebarProxy::TeamKey>& keys, bool forward) const
+{
+    const int current = keys.indexOf(_sidebarProxy.selectedTeam());
+    return keys.size() < 2 || current < 0 ? -1
+        : (current + (forward ? 1 : keys.size() - 1)) % keys.size();
+}
+
+QString MobileController::sidebarTeamSwipeTitle(bool forward) const
+{
+    const auto keys = sidebarTeamKeys();
+    const int target = adjacentSidebarTeamIndex(keys, forward);
+    if (target < 0)
+        return {};
+    const auto title = sidebarTeamTitleForKey(keys.at(target));
+    return title.isEmpty() ? title
+        : title + QStringLiteral("  ·  %1/%2").arg(target + 1).arg(keys.size());
+}
+
 bool MobileController::switchSidebarTeam(bool forward)
 {
     if (!_account || _channel || _collection.mode() != MobileCollectionModel::None
         || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
         return false;
     const auto keys = sidebarTeamKeys();
-    if (keys.size() < 2)
+    const int index = adjacentSidebarTeamIndex(keys, forward);
+    if (index < 0)
         return false;
-    const int current = keys.indexOf(_sidebarProxy.selectedTeam());
-    if (current < 0)
-        return false;
-    const auto target = keys.at((current + (forward ? 1 : keys.size() - 1)) % keys.size());
+    const auto target = keys.at(index);
     saveHistoryLocation();
     if (target.first != accountId() && !bindVisibleAccount(target.first))
         return false;
