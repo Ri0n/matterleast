@@ -409,4 +409,4 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 
 - #512 Android navigation: remove the Forward header button and animate the title swipe with actual adjacent history/team labels and separators. Preserve both Back actions as parent returns, reuse the existing history/session and team navigation. See [A5](android/a5-conversation-navigation.md). Repair the scroll smoke fixture (A4); current CI and physical acceptance pending.
 
-- Follow-up to merged #512: member-directory paging now uses server username ordering, with bounded display-name fallback for complete small channels and search results; retain batch role hydration. Shift Android presence badges toward the avatar corner as on Widgets. Existing integration coverage extended; CI/device verification pending.
+- #513 follow-up to merged #512: member-directory paging now uses server username ordering, with bounded display-name fallback for complete small channels and search results; retain batch role hydration. Shift Android presence badges toward the avatar corner as on Widgets. Existing integration coverage extended; CI/device verification pending.
