@@ -402,3 +402,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #509: alphabetical small-channel member lists; verify server sorting and pagination.
 
 Start with thread tab pinning and bare-URL punctuation regression fixes; these are independent of larger parity work and share one review/CI batch. Do not revive the closed duplicate attachment-cache PR #501.
+
+- Latest Android feedback: presence badges, segmented selection contrast and hidden diagnostics addressed together; Saved/Drafts/Recent Mentions confirmed working on the intended account, remove unnecessary Refresh UI. Continue #502 parity audit rather than replace working collections.

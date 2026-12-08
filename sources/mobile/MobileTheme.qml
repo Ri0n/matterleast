@@ -13,6 +13,8 @@ QtObject {
         Qt.rgba(surface.r, surface.g, surface.b, 0.72))
     readonly property color sidebarDragBackground: Qt.tint(surface,
         Qt.rgba(accent.r, accent.g, accent.b, 0.48))
+    readonly property color sidebarSelected: Qt.tint(surface,
+        Qt.rgba(accent.r, accent.g, accent.b, 0.75))
     readonly property color headerBackground: "#1d3548"
     readonly property color headerText: "#f2f7fa"
     readonly property color incomingBubble: "#2b3e4d"

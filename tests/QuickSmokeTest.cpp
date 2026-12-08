@@ -657,21 +657,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            // Menu.count includes invisible MenuItems. Keep the diagnostic
-            // hidden in the host build, without treating it as a search failure.
-            auto* probeAction = window->findChild<QQuickItem*>(QStringLiteral("rtcProbeAction"));
+            // Diagnostics are not a public hamburger action, even on builds
+            // that provide the native probe.
+            auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
             if (!channelMenu || channelMenu->property("count").toInt() != 8
-                || !probeAction || probeAction->isVisible()) {
+                || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
                 return;
             }
-            // All channel menu actions use a real, consistently sized icon,
-            // including the optional diagnostic entry when it is enabled.
+            // All public channel menu actions use a consistently sized icon.
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "rtcProbeAction", "myProfileAction"}) {
+                                     "aboutAction", "myProfileAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -679,6 +678,30 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                     app.exit(1);
                     return;
                 }
+            }
+            auto* about = window->findChild<QObject*>(QStringLiteral("mobileAboutPopup"));
+            auto* version = window->findChild<QQuickItem*>(QStringLiteral("aboutVersionButton"));
+            auto* probe = window->findChild<QQuickItem*>(QStringLiteral("aboutRtcProbeButton"));
+            if (!about || !version || !probe
+                || !QMetaObject::invokeMethod(aboutAction, "triggered")
+                || !waitFor([&] { return about->property("opened").toBool(); })
+                || about->property("diagnosticsUnlocked").toBool() || probe->isVisible()) {
+                qWarning("About smoke: diagnostics must start locked");
+                app.exit(1);
+                return;
+            }
+            for (int tap = 1; tap <= 7; ++tap) {
+                if (!QMetaObject::invokeMethod(version, "clicked")
+                    || about->property("diagnosticsUnlocked").toBool() != (tap == 7)) {
+                    qWarning("About smoke: diagnostics unlock threshold");
+                    app.exit(1);
+                    return;
+                }
+            }
+            if (!pressBack() || !waitFor([&] { return !about->property("visible").toBool(); })) {
+                qWarning("About smoke: Back must close About");
+                app.exit(1);
+                return;
             }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
@@ -1387,8 +1410,18 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             controller.activateSidebar(draftA);
-            if (controller.accountId() != QStringLiteral("a")) {
+            if (controller.accountId() != QStringLiteral("a")
+                || controller.collection()->property("mode").toInt() != 2
+                || !waitFor([&] {
+                    return window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"));
+                })) {
                 qWarning("Merged sidebar smoke: routed to wrong account");
+                app.exit(1);
+                return;
+            }
+            auto* retry = window->findChild<QQuickItem*>(QStringLiteral("collectionRetryButton"));
+            if (!retry || retry->isVisible()) {
+                qWarning("Collection smoke: healthy drafts must not show Retry");
                 app.exit(1);
                 return;
             }

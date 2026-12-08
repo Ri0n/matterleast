@@ -15,27 +15,21 @@ Item {
         anchors.fill: parent
         spacing: 4
         RowLayout {
+            visible: page.collection.mode === 4
             Layout.fillWidth: true
             Layout.margins: 8
             TextField {
                 id: search
-                visible: page.collection.mode === 4
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")
                 Component.onCompleted: text = page.collection.searchTerms
                 onAccepted: page.collection.search(text)
             }
-            Item { Layout.fillWidth: true; visible: page.collection.mode !== 4 }
             Button {
-                text: page.collection.mode === 4 ? qsTr("Search") : qsTr("Refresh")
+                text: qsTr("Search")
                 enabled: !page.collection.loading
-                onClicked: {
-                    if (page.collection.mode === 4)
-                        page.collection.search(search.text)
-                    else
-                        page.collection.refresh()
-                }
+                onClicked: page.collection.search(search.text)
             }
         }
         Label {
@@ -46,6 +40,13 @@ Item {
             text: page.controller.status.length ? page.controller.status : page.collection.status
             wrapMode: Text.WordWrap
             color: MobileTheme.secondaryText
+        }
+        Button {
+            objectName: "collectionRetryButton"
+            Layout.alignment: Qt.AlignHCenter
+            visible: page.collection.failed && page.collection.online && !page.collection.loading
+            text: qsTr("Retry")
+            onClicked: page.collection.refresh()
         }
         ListView {
             id: results

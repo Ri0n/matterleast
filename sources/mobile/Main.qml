@@ -235,6 +235,62 @@ ApplicationWindow {
         nativeNotifications: window.nativeNotifications
         nativeDownloads: window.nativeDownloads
     }
+    Popup {
+        id: aboutPopup
+        objectName: "mobileAboutPopup"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(320, parent.width - 24)
+        modal: true
+        focus: true
+        popupType: Popup.Item
+        padding: 16
+        property BackLayer backLayer: BackLayer { surface: aboutPopup }
+        property int versionTaps: 0
+        readonly property bool diagnosticsUnlocked: versionTaps >= 7
+        background: Rectangle {
+            color: MobileTheme.surface
+            radius: 14
+            border.color: MobileTheme.divider
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Button {
+                objectName: "aboutVersionButton"
+                Layout.fillWidth: true
+                text: qsTr("MatterLeast") + "\n" + Qt.application.version
+                font.pixelSize: 20
+                background: null
+                contentItem: Label {
+                    text: parent.text
+                    font: parent.font
+                    color: MobileTheme.primaryText
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                }
+                onClicked: {
+                    if (!aboutPopup.diagnosticsUnlocked)
+                        ++aboutPopup.versionTaps
+                }
+            }
+            Button {
+                objectName: "aboutRtcProbeButton"
+                Layout.fillWidth: true
+                visible: aboutPopup.diagnosticsUnlocked && !!window.rtcProbe
+                text: qsTr("WebRTC diagnostic")
+                onClicked: {
+                    aboutPopup.close()
+                    if (window.rtcProbe)
+                        window.rtcProbe.open()
+                }
+            }
+            Button {
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Close")
+                onClicked: aboutPopup.close()
+            }
+        }
+    }
     SidebarCategoryPopup {
         id: categoryPopup
         parent: Overlay.overlay
@@ -456,11 +512,10 @@ ApplicationWindow {
                         onTriggered: applicationSettingsPopup.open()
                     }
                     HeaderActionItem {
-                        objectName: "rtcProbeAction"
-                        visible: !!window.rtcProbe
-                        text: qsTr("WebRTC diagnostic")
+                        objectName: "aboutAction"
+                        text: qsTr("About")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: if (window.rtcProbe) window.rtcProbe.open()
+                        onTriggered: aboutPopup.open()
                     }
                     HeaderActionItem {
                         objectName: "myProfileAction"
@@ -1155,7 +1210,7 @@ ApplicationWindow {
                             }
                             background: Rectangle {
                                 color: modeButton.highlighted || modeButton.down
-                                    ? MobileTheme.headerBackground : "transparent"
+                                    ? MobileTheme.sidebarSelected : "transparent"
                                 radius: 9
                                 topLeftRadius: modeButton.index === 0 ? radius : 0
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
@@ -1644,10 +1699,10 @@ ApplicationWindow {
                                     visible: !!entry.userId && !entry.section
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
-                                    width: 10
-                                    height: 10
-                                    radius: 5
-                                    border.width: 1.5
+                                    width: 15
+                                    height: width
+                                    radius: width / 2
+                                    border.width: 2
                                     border.color: MobileTheme.windowBackground
                                     color: entry.presence === "online" ? "#57c987"
                                          : entry.presence === "away" ? "#dfb55b"
