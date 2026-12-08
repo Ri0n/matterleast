@@ -233,18 +233,19 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     auto* menu = new QMenu(add);
     auto* chats = menu->addAction(tr("Direct or group messages…"));
     chats->setObjectName(QStringLiteral("teamToolbarStartConversationAction"));
-    connect(chats, &QAction::triggered, this, [this] {
-        if (tree_) startConversation(tree_->boundAccountId());
+    connect(chats, &QAction::triggered, this, [this, chats] {
+        startConversation(chats->property("accountId").toString());
     });
     auto* channels = menu->addAction(tr("Browse public channels…"));
     channels->setObjectName(QStringLiteral("teamToolbarBrowseChannelsAction"));
-    connect(channels, &QAction::triggered, this, [this] {
-        if (tree_) showPublicChannels(tree_->boundAccountId(), activeTeamId());
+    connect(channels, &QAction::triggered, this, [this, channels] {
+        showPublicChannels(channels->property("accountId").toString(),
+                           channels->property("teamId").toString());
     });
     auto* teams = menu->addAction(tr("Add another team…"));
     teams->setObjectName(QStringLiteral("teamToolbarAddTeamAction"));
-    connect(teams, &QAction::triggered, this, [this] {
-        if (tree_) addAnotherTeam(tree_->boundAccountId());
+    connect(teams, &QAction::triggered, this, [this, teams] {
+        addAnotherTeam(teams->property("accountId").toString());
     });
 
     auto* chatAccounts = new QMenu(menu);
@@ -255,8 +256,16 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
         const auto accountIds = tree_ ? tree_->visibleAccountRoots() : QStringList();
         const bool merged = accountIds.size() > 1;
         chatAccounts->clear();
+        // QMenu::clear does not own the menuAction of a child QMenu.
+        for (auto* submenu : channelTeams->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly))
+            delete submenu;
         channelTeams->clear();
         teamAccounts->clear();
+        const auto directAccount = tree_ && !merged ? tree_->boundAccountId() : QString();
+        chats->setProperty("accountId", directAccount);
+        channels->setProperty("accountId", directAccount);
+        channels->setProperty("teamId", activeTeamId());
+        teams->setProperty("accountId", directAccount);
         chats->setMenu(merged ? chatAccounts : nullptr);
         channels->setMenu(merged ? channelTeams : nullptr);
         teams->setMenu(merged ? teamAccounts : nullptr);

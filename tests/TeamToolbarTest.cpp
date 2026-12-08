@@ -109,9 +109,12 @@ private slots:
             QCOMPARE(actions.first()->property("teamId").toString(), QStringLiteral("same-team"));
         }
 
+        QVERIFY(refresh());
+        QCOMPARE(channels->menu()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly).size(), 2);
         bobSession.reset();
         QVERIFY(refresh());
         QCOMPARE(chats->menu()->actions().size(), 1);
+        QCOMPARE(channels->menu()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly).size(), 1);
         QCOMPARE(chats->menu()->actions().first()->property("accountId").toString(), alice.id());
         QVERIFY(tree->setVisibleAccountRoots({alice.id()}));
         selector->refreshPresentation();

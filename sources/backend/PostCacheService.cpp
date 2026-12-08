@@ -30,18 +30,12 @@ QString defaultDatabasePath()
     const QDir cacheRoot(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
     // Dispose of the old plaintext cache; this cache is never authoritative.
     // The new filename also ensures the old payload format is never re-used.
-    const QString legacy = cacheRoot.filePath(QStringLiteral("post-cache/posts.sqlite3"));
-    QFile::remove(legacy);
-    QFile::remove(legacy + QStringLiteral("-wal"));
-    QFile::remove(legacy + QStringLiteral("-shm"));
-    const QString previous = cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v1.sqlite3"));
-    QFile::remove(previous);
-    QFile::remove(previous + QStringLiteral("-wal"));
-    QFile::remove(previous + QStringLiteral("-shm"));
-    const QString previousMetadata = cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v2.sqlite3"));
-    QFile::remove(previousMetadata);
-    QFile::remove(previousMetadata + QStringLiteral("-wal"));
-    QFile::remove(previousMetadata + QStringLiteral("-shm"));
+    for (const auto* filename : {"posts.sqlite3", "posts-encrypted-v1.sqlite3", "posts-encrypted-v2.sqlite3"}) {
+        const QString path = cacheRoot.filePath(QStringLiteral("post-cache/") + QLatin1String(filename));
+        QFile::remove(path);
+        QFile::remove(path + QStringLiteral("-wal"));
+        QFile::remove(path + QStringLiteral("-shm"));
+    }
     return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v3.sqlite3"));
 }
 

@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -83,7 +84,11 @@ private:
     QString cacheServer;
     QString cacheUserId;
     quint64 metadataReadSequence = 0;
-    QHash<QString, quint64> pendingMetadataReads;
+    struct PendingMetadataRead {
+        quint64 sequence;
+        QJsonObject newerFields;
+    };
+    QHash<QString, PendingMetadataRead> pendingMetadataReads;
     QHash<QString, QVector<Callback>> pendingCallbacks;
 };
 
