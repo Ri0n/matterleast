@@ -450,68 +450,48 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    MenuItem {
+                    component ConversationActionItem: MenuItem {
                         height: 48
                         leftPadding: 12
                         rightPadding: 12
                         font.pixelSize: 16
-                        icon.source: "qrc:/sidebar-icons/copy.svg"
                         icon.width: 22
                         icon.height: 22
                         icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
-                        text: qsTr("Copy reference")
-                        enabled: window.controller.canCopyChannelReference
-                        onTriggered: window.controller.copyChannelReference()
                         background: Rectangle {
                             radius: 8
                             color: parent.highlighted || parent.down
                                 ? MobileTheme.headerBackground : "transparent"
                         }
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         height: 48
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.pixelSize: 16
+                        icon.source: "qrc:/sidebar-icons/copy.svg"
+                        text: qsTr("Copy reference")
+                        enabled: window.controller.canCopyChannelReference
+                        onTriggered: window.controller.copyChannelReference()
+                    }
+                    ConversationActionItem {
+                        height: 48
                         icon.source: "qrc:/sidebar-icons/bell.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
                         text: window.controller.channelMuted ? qsTr("Unmute conversation")
                                                               : qsTr("Mute conversation")
                         enabled: window.controller.canSend
                         onTriggered: window.controller.toggleChannelMuted()
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.highlighted || parent.down
-                                ? MobileTheme.headerBackground : "transparent"
-                        }
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         visible: window.controller.rootId.length > 0
                         height: visible ? 48 : 0
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.pixelSize: 16
                         icon.source: "qrc:/sidebar-icons/bell.svg"
-                        icon.width: 22
-                        icon.height: 22
                         text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
                         enabled: window.controller.canToggleThreadFollowing
                         onTriggered: window.controller.toggleThreadFollowing()
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.highlighted || parent.down
-                                ? MobileTheme.headerBackground : "transparent"
-                        }
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         objectName: "mobileCallAction"
                         visible: !!window.mobileCalls && !window.controller.rootId.length
                         height: visible ? 48 : 0
                         icon.source: "qrc:/sidebar-icons/call-start.svg"
-                        icon.width: 22
-                        icon.height: 22
                         text: window.mobileCalls && window.mobileCalls.active
                               ? qsTr("Return to call") : qsTr("Join or start audio call")
                         enabled: !!window.mobileCalls && (window.mobileCalls.active
@@ -520,53 +500,44 @@ ApplicationWindow {
                             window.mobileCalls.join(window.controller.accountId,
                                 window.controller.channelId, window.controller.channelTitle)
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         objectName: "messagePriorityAction"
                         visible: !window.controller.rootId.length
                         height: visible ? 48 : 0
                         text: qsTr("Message priority")
                         icon.source: "qrc:/sidebar-icons/message-priority.svg"
-                        icon.width: 22
-                        icon.height: 22
                         enabled: window.controller.canSend && !window.controller.voiceBusy
                             && !window.controller.importingFiles
                         onTriggered: priorityPopup.showEditor()
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         height: 48
                         text: qsTr("Create poll")
+                        icon.source: "qrc:/sidebar-icons/menu-poll.svg"
                         enabled: window.controller.canSend
                         onTriggered: newPollPopup.showEditor()
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         visible: !window.controller.rootId.length
                         height: visible ? 48 : 0
                         text: qsTr("Channel information")
+                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
                         onTriggered: channelDetailsPopup.showDetails()
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         height: 48
                         text: qsTr("Members")
+                        icon.source: "qrc:/sidebar-icons/members.svg"
                         enabled: window.controller.canSend
                         onTriggered: directoryPopup.showMembers()
                     }
-                    MenuItem {
+                    ConversationActionItem {
                         visible: !window.controller.rootId.length
                         height: visible ? 48 : 0
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.pixelSize: 16
                         icon.source: "qrc:/sidebar-icons/pin.svg"
-                        icon.width: 22
-                        icon.height: 22
                         text: qsTr("Pinned messages")
                         enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
                         onTriggered: window.controller.openPinnedPosts()
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.highlighted || parent.down
-                                ? MobileTheme.headerBackground : "transparent"
-                        }
                     }
                 }
             }
@@ -2262,6 +2233,11 @@ ApplicationWindow {
                           : qsTr("Preparing or finalizing recording…")
                     color: MobileTheme.primaryText
                 }
+                Label {
+                    visible: sendButton.recordGesture && !sendButton.voiceLocked
+                    text: qsTr("Slide up to lock")
+                    color: MobileTheme.secondaryText
+                }
                 Button { text: qsTr("Cancel"); onClicked: window.controller.finishVoice(false) }
             }
             FileDialog {
@@ -2436,9 +2412,18 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
+                    property bool recordGesture: false
+                    property bool voiceLocked: false
+                    Connections {
+                        target: window.controller
+                        function onVoiceChanged() {
+                            if (!window.controller.voiceBusy && !sendButton.recordGesture)
+                                sendButton.voiceLocked = false
+                        }
+                    }
                     readonly property bool hasContent: editor.text.trim().length > 0
                         || (conversation.draftState.attachments || []).length > 0
-                    icon.source: hasContent || window.controller.voiceRecording ? Qt.resolvedUrl("icons/send.svg")
+                    icon.source: hasContent || voiceLocked ? Qt.resolvedUrl("icons/send.svg")
                         : "qrc:/sidebar-icons/voice-microphone.svg"
                     readonly property string priority: String(window.controller.composerPriority.value || "")
                     // No extra composer row: highlight the send/record affordance
@@ -2449,15 +2434,42 @@ ApplicationWindow {
                                     : hasContent ? qsTr("Send") : qsTr("Record voice message"))
                         + (priority === "urgent" ? " · " + qsTr("Urgent")
                             : priority === "important" ? " · " + qsTr("Important") : "")
-                    enabled: window.controller.voiceRecording || (window.controller.canSend
-                             && !window.controller.importingFiles && !window.controller.voiceBusy)
+                    enabled: recordGesture || (voiceLocked && window.controller.voiceRecording)
+                        || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy)
                     onClicked: {
-                        if (window.controller.voiceRecording)
+                        if (voiceLocked && window.controller.voiceRecording) {
+                            voiceLocked = false
                             window.controller.finishVoice(true)
-                        else if (!hasContent)
-                            window.controller.startVoice(editor.loadedDestination)
-                        else if (window.controller.send(editor.text, editor.loadedDestination))
+                        } else if (hasContent && window.controller.send(editor.text, editor.loadedDestination))
                             editor.reloadDraft()
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: sendButton.recordGesture || (!sendButton.hasContent && !window.controller.voiceBusy)
+                        preventStealing: true
+                        property real startY: 0
+                        onPressed: function(mouse) {
+                            startY = mouse.y
+                            sendButton.recordGesture = true
+                            sendButton.voiceLocked = false
+                            window.controller.startVoice(editor.loadedDestination)
+                        }
+                        onPositionChanged: function(mouse) {
+                            if (sendButton.recordGesture && startY - mouse.y >= 64 && window.controller.voiceRecording)
+                                sendButton.voiceLocked = true
+                        }
+                        onReleased: {
+                            sendButton.recordGesture = false
+                            if (!sendButton.voiceLocked) {
+                                // A release during a permission request must not start a late recording.
+                                window.controller.finishVoice(window.controller.voiceRecording)
+                            }
+                        }
+                        onCanceled: {
+                            sendButton.recordGesture = false
+                            sendButton.voiceLocked = false
+                            window.controller.finishVoice(false)
+                        }
                     }
                 }
             }

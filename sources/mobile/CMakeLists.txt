@@ -46,6 +46,7 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/trash.svg"
           "${_sidebar_icon_dir}/paperclip.svg" "${_sidebar_icon_dir}/emoji.svg"
           "${_sidebar_icon_dir}/message-balloon.svg" "${_sidebar_icon_dir}/message-priority.svg"
+          "${_sidebar_icon_dir}/menu-poll.svg" "${_sidebar_icon_dir}/menu-info.svg" "${_sidebar_icon_dir}/members.svg"
           "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
           "${_sidebar_icon_dir}/call-start.svg" "${_sidebar_icon_dir}/call-end.svg"
           "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")

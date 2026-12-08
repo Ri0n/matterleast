@@ -206,3 +206,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - #496: supersede the custom scene graph video renderer with Qt Multimedia VideoOutput via QVideoSink (existing Qt 6.8 baseline). Remove obsolete renderer; Quick smoke checks actual sink and aspect geometry. CI and Android flicker verification pending.
 
 - #496 merged into feat/android-quick: maintainer confirms corrected desktop image and working Android VideoOutput; all 14 checks passed on PR head. Master integration proposed; broader parity and device checks remain open.
+
+- Post-master UI polish: dark Android navigation bar appearance, consistent conversation menu icons, press/release voice capture with swipe-up lock. Existing recorder, permission generation, shared size/duration policy and outbox retained. Physical verification pending. Remaining quote, semantic highlighting and custom emoji work tracked in the main Android plan.

@@ -11,6 +11,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.graphics.Color;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.webkit.MimeTypeMap;
@@ -24,6 +30,38 @@ public class MatterLeastActivity extends QtActivity {
     private static final int DOWNLOAD_FOLDER_REQUEST = 411;
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        applySystemBarTheme();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused)
+            applySystemBarTheme();
+    }
+
+    // MobileTheme is deliberately dark independently of the system theme.
+    private void applySystemBarTheme() {
+        Window window = getWindow();
+        if (window == null) return;
+        int background = Color.rgb(21, 33, 45); // MobileTheme.windowBackground
+        window.setNavigationBarColor(background);
+        window.getDecorView().setBackgroundColor(background);
+        if (Build.VERSION.SDK_INT >= 29)
+            window.setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null)
+                controller.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else {
+            View decor = window.getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
 
     private static SharedPreferences downloadPreferences(Context context) {
         return context.getSharedPreferences(DOWNLOAD_PREFS, Context.MODE_PRIVATE);

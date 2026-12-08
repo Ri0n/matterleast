@@ -1,7 +1,7 @@
 # Android and frontend-independent architecture
 
 Status: Phase A integrated into master in [#472](https://github.com/Ri0n/matterleast/pull/472), 12/12 CI jobs passed. Phase B starts from that merge. Desktop RSS/sanitizer and broader device acceptance remain outstanding.
-Integration branch: `feat/android-quick`. Baseline: master at `a415161508c3d70547f1746543ed5d63cb07b72a`.
+Integration branch: `feat/android-quick` (merged into master in #498; subsequent work targets master). Baseline: master at `a415161508c3d70547f1746543ed5d63cb07b72a`.
 This is the task plan and acceptance contract, not a history of individual commits. Update it when decisions or ownership change. Existing subsystem contracts remain authoritative unless explicitly revised here and in the corresponding document.
 
 ## Scope and non-goals
@@ -377,3 +377,10 @@ Initial text client #473 and read observation #474 are merged, as is the first m
 ## Master integration checkpoint
 
 Maintainer considers the Android frontend ready for master integration after #496: bidirectional camera video, corrected desktop proportions and Qt Multimedia VideoOutput on Android verified on the physical device. The #496 head passed all 14 CI jobs. This is source integration, not a claim of complete feature parity or a stable Android release. Keep Android APK/Quick and mixed RTCD checks active on master PRs, retain the existing desktop Qt5/Qt6 matrix and release workflows. Remaining B5 cold FCM acceptance, B6 optional capabilities and B7 broader device/upgrade acceptance remain open. Preserve integration history with a merge commit; combined master PR verification is required before merging.
+
+## Post-integration Android polish (2026-12-08)
+- [x] Implement dark navigation bar styling for the dark mobile palette, and consistent conversation action menu icons from desktop assets. Device verification pending, especially gesture/three-button navigation with Android edge-to-edge enforcement.
+- [x] Replace tap-to-start voice recording with press/release and upward lock gesture; retain common VoiceRecordingPolicy, recorder and upload path. Releasing during asynchronous permission acquisition cancels that request. Device verification pending.
+- [ ] Reproduce quote action/compose/send/display against desktop shared ComposerDraftSession and QuotedReplyFormat; distinguish Markdown blockquotes from message replies.
+- [ ] Reuse desktop semantic highlighting for tags, mentions, channel/account references, preserving code spans and links.
+- [ ] Supply the correct account EmojiRegistry to shared MessageFormatter and allow only trusted registry emoji image sources alongside authorized attachment projections. Preserve multi-account and offline behavior; do not enable arbitrary image URLs.
