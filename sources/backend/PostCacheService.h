@@ -35,6 +35,7 @@ public:
     PostCacheService(PostCacheService&&) = delete;
     PostCacheService& operator=(PostCacheService&&) = delete;
 
+    QString attachmentDirectory() const { return attachmentFilesDirectory; }
     void storeAttachmentMetadata(const QString& server, const QString& userId,
                                  const QString& fileId, const QJsonObject& fields);
     void loadAttachmentMetadata(const QString& server, const QString& userId,
@@ -110,6 +111,7 @@ public:
 private:
     void refreshLimits();
 
+    QString attachmentFilesDirectory;
     QObject callbackContext;
     QThread workerThread;
     PostCacheWorker* worker = nullptr;

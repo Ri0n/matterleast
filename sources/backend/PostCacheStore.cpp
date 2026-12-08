@@ -1,5 +1,6 @@
 #include "PostCacheStore.h"
 #include "LocalMessageCrypto.h"
+#include "AttachmentCacheFiles.h"
 
 #include <algorithm>
 #include <utility>
@@ -676,6 +677,10 @@ bool PostCacheStore::storeAttachmentMetadata(const QString& fileId, const QJsonO
         database.rollback();
         return false;
     }
+    // A newly completed original may cross the disk budget. No scan is
+    // needed on ordinary duration or other decoder metadata updates.
+    if (fields.contains(QStringLiteral("cache_file")))
+        AttachmentCacheFiles::prune(AttachmentCacheFiles::directory(databasePath), limits.maxAttachmentBytes);
     return true;
 }
 
@@ -702,7 +707,21 @@ QJsonObject PostCacheStore::loadAttachmentMetadata(const QStringList& fileIds)
         return {};
     while (query.next()) {
         const auto id = query.value(0).toString();
-        result.insert(id, decodeAttachmentMetadata(id, query.value(1).toByteArray()));
+        auto metadata = decodeAttachmentMetadata(id, query.value(1).toByteArray());
+        const auto name = metadata.value(QStringLiteral("cache_file")).toString();
+        if (!name.isEmpty()) {
+            const auto bytes = qint64(metadata.value(QStringLiteral("cached_bytes")).toDouble());
+            const auto expectedPrefix = AttachmentCacheFiles::prefix(activeServer, activeUserId, id);
+            if (!AttachmentCacheFiles::managedName(name) || !name.startsWith(expectedPrefix + QLatin1Char('.'))
+                || bytes < 0 || !AttachmentCacheFiles::valid(
+                    QDir(AttachmentCacheFiles::directory(databasePath)).filePath(name), bytes)) {
+                // Disk eviction/deletion does not invalidate decoder metadata.
+                // Never report cached bytes based solely on a database row.
+                metadata.remove(QStringLiteral("cache_file"));
+                metadata.insert(QStringLiteral("cached_bytes"), 0);
+            }
+        }
+        result.insert(id, metadata);
     }
     query.finish();
     QSqlQuery touch(database);
@@ -735,6 +754,7 @@ void PostCacheStore::pruneAttachmentMetadata()
 void PostCacheStore::setLimits(const Limits& newLimits)
 {
     limits.maxBytes = std::max<qint64>(1, newLimits.maxBytes);
+    limits.maxAttachmentBytes = std::max<qint64>(0, newLimits.maxAttachmentBytes);
     limits.maxPosts = std::max(1, newLimits.maxPosts);
     limits.maxPostsPerThread = std::max(1, newLimits.maxPostsPerThread);
     limits.maxChannelIdleMs = std::max<qint64>(1, newLimits.maxChannelIdleMs);
@@ -744,6 +764,8 @@ void PostCacheStore::setLimits(const Limits& newLimits)
         pruneInactiveChannels();
         pruneThreadLimits();
         pruneGlobalLimits();
+        pruneAttachmentMetadata();
+        AttachmentCacheFiles::prune(AttachmentCacheFiles::directory(databasePath), limits.maxAttachmentBytes);
     }
 }
 
@@ -778,6 +800,7 @@ void PostCacheStore::maintenance()
     pruneThreadLimits();
     pruneGlobalLimits();
     pruneAttachmentMetadata();
+    AttachmentCacheFiles::prune(AttachmentCacheFiles::directory(databasePath), limits.maxAttachmentBytes);
     execStatement(QStringLiteral("PRAGMA optimize"));
     vacuumFreelist();
 }

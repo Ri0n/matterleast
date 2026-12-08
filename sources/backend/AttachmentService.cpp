@@ -3,6 +3,8 @@
 #include <utility>
 
 #include <QFileInfo>
+#include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -13,6 +15,7 @@
 
 #include "Backend.h"
 #include "PostCacheService.h"
+#include "AttachmentCacheFiles.h"
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "NetworkSessionCookieJar.h"
@@ -63,6 +66,7 @@ void AttachmentService::setCacheContext(PostCacheService& cache, const QString& 
     postCache = &cache;
     cacheServer = server;
     cacheUserId = userId;
+    cacheDirectory = cache.attachmentDirectory();
     emit accountDataCleared();
 }
 
@@ -77,6 +81,7 @@ void AttachmentService::clearSessionState()
     postCache = nullptr;
     cacheServer.clear();
     cacheUserId.clear();
+    cacheDirectory.clear();
     emit accountDataCleared();
 }
 
@@ -160,6 +165,42 @@ void AttachmentService::rememberMediaDuration(const QString& fileId, qint64 dura
         postCache->storeAttachmentMetadata(cacheServer, cacheUserId, fileId,
                                            {{QStringLiteral("duration_ms"), double(duration)}});
     emit mediaDurationChanged(fileId);
+}
+
+QString AttachmentService::mediaCachePath(const QString& fileId, const QString& fileName) const
+{
+    return AttachmentCacheFiles::path(cacheDirectory, cacheServer, cacheUserId, fileId, fileName);
+}
+
+AttachmentService::MediaFileLease AttachmentService::leaseMediaFile(const QString& path) const
+{
+    // Only our private directory participates in cache eviction. User-owned
+    // saved files retain their existing lifetime and validation contract.
+    if (path.isEmpty() || QFileInfo(path).absolutePath() != QDir(cacheDirectory).absolutePath()
+        || !AttachmentCacheFiles::managedName(QFileInfo(path).fileName())
+        || !AttachmentCacheFiles::prepareDirectory(path))
+        return {};
+    return AttachmentCacheFiles::pin(path);
+}
+
+bool AttachmentService::rememberCachedMedia(const QString& fileId, const QString& fileName,
+                                            const QString& path, qint64 expectedSize)
+{
+    if (path.isEmpty() || path != mediaCachePath(fileId, fileName))
+        return false;
+    if (!AttachmentCacheFiles::valid(path, expectedSize)) {
+        // An incomplete/mismatched original must not become a cached hit.
+        QFile::remove(path);
+        emit mediaAvailabilityChanged(fileId);
+        return false;
+    }
+    AttachmentCacheFiles::touch(path);
+    if (postCache)
+        postCache->storeAttachmentMetadata(cacheServer, cacheUserId, fileId,
+            {{QStringLiteral("cache_file"), QFileInfo(path).fileName()},
+             {QStringLiteral("cached_bytes"), double(QFileInfo(path).size())}});
+    emit mediaAvailabilityChanged(fileId);
+    return true;
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)

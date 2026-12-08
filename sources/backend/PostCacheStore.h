@@ -24,6 +24,7 @@ class PostCacheStore final : public QObject
 public:
     struct Limits {
         qint64 maxBytes = 5LL * 1024 * 1024 * 1024;
+        qint64 maxAttachmentBytes = 1000LL * 1024 * 1024;
         int maxPosts = 10000;
         int maxPostsPerThread = 1000;
         qint64 maxChannelIdleMs = 10LL * 60 * 60 * 1000;

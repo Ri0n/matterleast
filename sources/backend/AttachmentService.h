@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QByteArray>
 #include <QDateTime>
@@ -55,6 +56,13 @@ public:
     Q_INVOKABLE qint64 mediaDuration(const QString& fileId) const;
     Q_INVOKABLE void requestMediaMetadata(const QString& fileId);
     void rememberMediaDuration(const QString& fileId, qint64 duration);
+    // Managed original cache shared by the two frontends. The returned
+    // lease must be retained through download, decoding and export.
+    using MediaFileLease = std::shared_ptr<const QString>;
+    QString mediaCachePath(const QString& fileId, const QString& fileName) const;
+    MediaFileLease leaseMediaFile(const QString& path) const;
+    bool rememberCachedMedia(const QString& fileId, const QString& fileName,
+                             const QString& path, qint64 expectedSize);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
 
@@ -62,6 +70,7 @@ signals:
     void sessionChanged();
     void accountDataCleared();
     void mediaDurationChanged(const QString& fileId);
+    void mediaAvailabilityChanged(const QString& fileId);
 
 private:
     void cancelRequests();
@@ -84,6 +93,7 @@ private:
     PostCacheService* postCache = nullptr;
     QString cacheServer;
     QString cacheUserId;
+    QString cacheDirectory;
     QSet<QString> pendingMetadata;
     bool metadataReadScheduled = false;
     void loadPendingMetadata();

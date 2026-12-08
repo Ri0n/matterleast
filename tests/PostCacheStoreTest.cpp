@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 
 #include "backend/PostCacheStore.h"
+#include "backend/AttachmentCacheFiles.h"
 
 using namespace Mattermost;
 
@@ -65,7 +66,18 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QCOMPARE(cache.storePosts(posts), 1);
     const auto file = QStringLiteral("file1");
     QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 24000}}));
-    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("cached_bytes"), 4096}}));
+    const auto mediaDir = AttachmentCacheFiles::directory(directory.filePath(QStringLiteral("posts.sqlite3")));
+    const auto mediaPath = AttachmentCacheFiles::path(mediaDir, QStringLiteral("https://chat.example"),
+        QStringLiteral("alice-id"), file, QStringLiteral("voice.ogg"));
+    QVERIFY(AttachmentCacheFiles::prepareDirectory(mediaPath));
+    {
+        QFile original(mediaPath);
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        QCOMPARE(original.write(QByteArray(4096, 'a')), qint64(4096));
+    }
+    const auto lease = AttachmentCacheFiles::pin(mediaPath);
+    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("cached_bytes"), 4096},
+        {QStringLiteral("cache_file"), QFileInfo(mediaPath).fileName()}}));
     QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 0}}));
     const auto metadata = cache.loadAttachmentMetadata({file}).value(file).toObject();
     QCOMPARE(metadata.value(QStringLiteral("duration_ms")).toInt(), 24000);
@@ -97,6 +109,12 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QVERIFY(reopened.open());
     QVERIFY(reopened.setAccount(QStringLiteral("https://chat.example"), QStringLiteral("alice-id")));
     QCOMPARE(reopened.loadAttachmentMetadata({file}).value(file).toObject(), metadata);
+    AttachmentCacheFiles::prune(mediaDir, 0);
+    QVERIFY(QFileInfo::exists(mediaPath)); // Active playback/export protects it.
+    QVERIFY(QFile::remove(mediaPath)); // Simulate OS/user cache eviction.
+    const auto evicted = reopened.loadAttachmentMetadata({file}).value(file).toObject();
+    QCOMPARE(evicted.value(QStringLiteral("duration_ms")).toInt(), 24000);
+    QCOMPARE(evicted.value(QStringLiteral("cached_bytes")).toInt(), 0);
 }
 
 void PostCacheStoreTest::selectsChannelRootsAndThreadReplies()

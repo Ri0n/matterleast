@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 
 #include "PostCacheStore.h"
+#include "AttachmentCacheFiles.h"
 #include "LocalContentKeyStore.h"
 #include "LocalMessageCrypto.h"
 #include <QFile>
@@ -51,6 +52,8 @@ PostCacheStore::Limits configuredLimits()
         MiB,
         static_cast<qint64>(optionInt(
             POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT)) * MiB);
+    limits.maxAttachmentBytes = std::max<qint64>(0,
+        qint64(optionInt(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT)) * MiB);
     limits.maxPosts = std::max(
         1,
         optionInt(POST_CACHE_DISK_MAX_POSTS,
@@ -324,6 +327,7 @@ PostCacheService::PostCacheService()
 }
 
 PostCacheService::PostCacheService(QString databasePath, QByteArray testKey)
+    : attachmentFilesDirectory(AttachmentCacheFiles::directory(databasePath))
 {
     workerThread.setObjectName(QStringLiteral("MattermostPostCache"));
     worker = new PostCacheWorker(std::move(databasePath), configuredLimits());
@@ -351,6 +355,7 @@ PostCacheService::PostCacheService(QString databasePath, QByteArray testKey)
                          &callbackContext,
                          [this](const QVariant&) { refreshLimits(); });
     };
+    watchLimit(CACHE_SIZE_MB, CACHE_SIZE_MB_DEFAULT);
     watchLimit(POST_CACHE_DISK_CHANNEL_IDLE_HOURS,
                POST_CACHE_DISK_CHANNEL_IDLE_HOURS_DEFAULT);
     watchLimit(POST_CACHE_DISK_MAX_MB, POST_CACHE_DISK_MAX_MB_DEFAULT);

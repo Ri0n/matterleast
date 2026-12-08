@@ -264,3 +264,7 @@ cache receives no lookups. A maintenance pass:
 Incremental vacuum is deliberate. Full `VACUUM` can temporarily require another database-sized file
 and can block for a long time on a multi-gigabyte cache. Reclaiming at most 4096 pages per pass keeps
 the single SQLite file compact without creating a second ~5 GiB working copy.
+
+### Completed attachment originals
+
+Completed originals are outside the database, under the cache directory, with a hashed account/file identity and a sanitized format suffix. Only atomically completed, readable files of the expected size are admitted. SQLite records the cache basename and completed bytes, but every metadata lookup validates that the file still exists and matches its size; evicted files report zero cached bytes without losing duration. In-flight progress is not durable: the existing atomic downloader does not support partial range resumption. The existing attachment cache-size preference limits these originals independently of the HTTP response cache; maintenance uses filesystem LRU and skips process-wide leased paths. Oversized active files may temporarily exceed the budget. Original bytes are not encrypted; the directory is private to the OS user, and metadata remains authenticated/encrypted. Do not treat exported destinations as managed cache files.
