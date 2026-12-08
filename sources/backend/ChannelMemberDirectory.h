@@ -91,14 +91,14 @@ private:
     void finishAllRequests();
     void reapplyLoadedPages();
     void performSearch();
-    void showSearchResults(QVector<const BackendUser*> users);
+    void showSearchResults(QStringList users);
     void restorePagedMembers();
 
     Backend& backend;
     BackendChannel& channel;
     QTimer searchTimer;
     QVector<QString> memberIds;
-    QVector<const BackendUser*> searchUsers;
+    QStringList searchUsers;
     QVector<PendingRange> pendingRanges;
     QSet<int> loadedPages;
     QSet<int> inFlightPages;
