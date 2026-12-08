@@ -32,6 +32,7 @@ public:
     ~MobileCollectionModel() override;
     int mode() const { return _mode; }
     QString title() const;
+    static QString titleForMode(Mode mode);
     QString status() const;
     bool loading() const;
     bool failed() const { return _failed; }
