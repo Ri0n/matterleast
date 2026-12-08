@@ -1329,6 +1329,12 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             }
             other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
             storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
+            // Make the merged conversation list longer than the viewport.
+            for (int i = 0; i < 36; ++i) {
+                const auto id = QStringLiteral("scroll-smoke-%1").arg(i);
+                storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
+                    {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
+            }
             controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
             const auto* sidebar = controller.sidebar();
             using namespace Mattermost::SidebarItem;
@@ -1388,6 +1394,42 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Root synchronization is also scheduled by the layout change
+            // when a branch is toggled. An unchanged root must not reposition
+            // a scrolled production TreeView.
+            auto* mergedTree = window->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree"));
+            if (!mergedTree || !waitFor([&] {
+                return mergedTree->property("contentHeight").toReal() > mergedTree->height() + 180;
+            })) {
+                qWarning("Merged sidebar smoke: missing scrollable fixture");
+                app.exit(1);
+                return;
+            }
+            const auto initialScroll = mergedTree->property("originY").toReal() + 120;
+            mergedTree->setProperty("contentY", initialScroll);
+            if (!waitFor([&] {
+                return qAbs(mergedTree->property("contentY").toReal() - initialScroll) < 1;
+            }) || !QMetaObject::invokeMethod(mergedTree, "synchronizeTeamRoot")) {
+                qWarning("Merged sidebar smoke: failed to set scroll position");
+                app.exit(1);
+                return;
+            }
+            // Qt positions the view on the next layout pass, not necessarily
+            // inside the root setter.
+            QEventLoop sidebarLayout;
+            QTimer::singleShot(100, &sidebarLayout, &QEventLoop::quit);
+            sidebarLayout.exec();
+            if (mergedTree->property("contentY").toReal()
+                    - mergedTree->property("originY").toReal() < 60) {
+                qWarning("Merged sidebar smoke: unchanged root reset scroll position");
+                app.exit(1);
+                return;
+            }
+            // Reacquire model indexes after deferred reconciliation.
+            draftA = {};
+            sharedDms = {};
+            teams = 0;
+            inspect({});
             const auto sortTarget = controller.sidebarCategoryTarget(sharedDms);
             if (!sortTarget.value("mergedSorting").toBool()
                 || sortTarget.value("view").toString() != QStringLiteral("vab")
