@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.view.ViewTreeObserver;
@@ -28,6 +29,9 @@ import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class MatterLeastActivity extends QtActivity {
@@ -38,6 +42,8 @@ public class MatterLeastActivity extends QtActivity {
     private View keyboardWindow;
     private ViewTreeObserver.OnPreDrawListener keyboardObserver;
     private int lastKeyboardTop = Integer.MIN_VALUE;
+    private final int[] keyboardWindowLocation = new int[2];
+    private final Set<WindowInsetsAnimation> imeAnimations = new HashSet<>();
     private static native void nativeKeyboardTopChanged(int pixels);
 
     @Override
@@ -130,10 +136,62 @@ public class MatterLeastActivity extends QtActivity {
             return true;
         };
         view.getViewTreeObserver().addOnPreDrawListener(activity.keyboardObserver);
+        if (Build.VERSION.SDK_INT >= 30)
+            activity.observeKeyboardAnimation(view);
         activity.reportKeyboardTop();
     }
 
+    // Qt installs its own animation callback on the decor view while
+    // showing the IME. Install ours on the child QtWindow, not the decor,
+    // so we do not replace Qt's cursor/input connection handling.
+    @android.annotation.TargetApi(30)
+    private void observeKeyboardAnimation(View view) {
+        view.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override
+            public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0)
+                    imeAnimations.add(animation);
+            }
+
+            @Override
+            public WindowInsets onProgress(WindowInsets insets,
+                                            List<WindowInsetsAnimation> runningAnimations) {
+                if (!imeAnimations.isEmpty()) {
+                    // Visibility and root insets may already describe the
+                    // end state. Use interpolated IME geometry, including
+                    // the closing animation, until Android finishes it.
+                    reportAnimatedKeyboardTop(insets.getInsets(WindowInsets.Type.ime()).bottom);
+                }
+                return insets;
+            }
+
+            @Override
+            public void onEnd(WindowInsetsAnimation animation) {
+                if (imeAnimations.remove(animation) && imeAnimations.isEmpty())
+                    reportKeyboardTop();
+            }
+        });
+    }
+
+    @android.annotation.TargetApi(30)
+    private void reportAnimatedKeyboardTop(int bottomInset) {
+        View view = keyboardWindow;
+        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0)
+            return;
+        if (bottomInset <= 0) {
+            publishKeyboardTop(-1);
+            return;
+        }
+        view.getLocationOnScreen(keyboardWindowLocation);
+        Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        publishKeyboardTop(Math.max(0, bounds.bottom - bottomInset - keyboardWindowLocation[1]));
+    }
+
     private void removeKeyboardObserver() {
+        if (keyboardWindow != null && Build.VERSION.SDK_INT >= 30)
+            keyboardWindow.setWindowInsetsAnimationCallback(null);
+        imeAnimations.clear();
         if (keyboardWindow != null && keyboardObserver != null) {
             ViewTreeObserver observer = keyboardWindow.getViewTreeObserver();
             if (observer.isAlive())
@@ -145,32 +203,26 @@ public class MatterLeastActivity extends QtActivity {
 
     private void reportKeyboardTop() {
         View view = keyboardWindow;
-        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0)
+        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0
+                || !imeAnimations.isEmpty())
             return;
-        int top = -1;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsets insets = view.getRootWindowInsets();
-            if (insets == null)
-                return;
-            if (insets.isVisible(WindowInsets.Type.ime())) {
-                int bottomInset = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                if (bottomInset > 0) {
-                    int[] location = new int[2];
-                    view.getLocationOnScreen(location);
-                    Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
-                    top = Math.max(0, bounds.bottom - bottomInset - location[1]);
-                }
-            }
+            if (insets != null)
+                reportAnimatedKeyboardTop(insets.isVisible(WindowInsets.Type.ime())
+                    ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0);
         } else {
             // On API 28/29 the visible display frame already excludes the
             // keyboard. The Qt layout subtracts only its remaining overlap.
             Rect visible = new Rect();
             view.getWindowVisibleDisplayFrame(visible);
-            int[] location = new int[2];
-            view.getLocationOnScreen(location);
-            if (!visible.isEmpty())
-                top = Math.max(0, visible.bottom - location[1]);
+            view.getLocationOnScreen(keyboardWindowLocation);
+            publishKeyboardTop(visible.isEmpty() ? -1
+                : Math.max(0, visible.bottom - keyboardWindowLocation[1]));
         }
+    }
+
+    private void publishKeyboardTop(int top) {
         if (lastKeyboardTop != top) {
             lastKeyboardTop = top;
             nativeKeyboardTopChanged(top);

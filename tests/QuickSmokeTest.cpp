@@ -960,15 +960,22 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             }
             const qreal originalBottom = pageItem->mapToScene(QPointF(0, pageItem->height())).y();
             const qreal originalHeight = pageItem->height();
-            const qreal imeTop = originalBottom - 200;
-            window->setProperty("keyboardTop", imeTop);
-            if (!waitFor([&] {
-                return qAbs(pageItem->mapToScene(QPointF(0, pageItem->height())).y() - imeTop) < 1
-                    && composer->mapToScene(QPointF(0, composer->height())).y() <= imeTop + 1;
-            })) {
-                qWarning("Composer smoke: keyboard overlaps editor");
-                app.exit(1);
-                return;
+            const auto followKeyboard = [&](int overlap) {
+                const qreal top = originalBottom - overlap;
+                window->setProperty("keyboardTop", top);
+                return waitFor([&] {
+                    return qAbs(pageItem->mapToScene(QPointF(0, pageItem->height())).y() - top) < 1
+                        && composer->mapToScene(QPointF(0, composer->height())).y() <= top + 1;
+                });
+            };
+            // The system provides intermediate geometry during opening and
+            // closing; the view must follow every sample, not animate twice.
+            for (const int overlap : {0, 35, 90, 160, 200, 120, 40, 0, 200}) {
+                if (!followKeyboard(overlap)) {
+                    qWarning() << "Composer smoke: viewport does not follow IME animation" << overlap;
+                    app.exit(1);
+                    return;
+                }
             }
             const int fullHeight = mainWindow->height();
             mainWindow->resize(mainWindow->width(), fullHeight - 200);
