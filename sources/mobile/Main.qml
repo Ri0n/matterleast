@@ -1594,7 +1594,10 @@ ApplicationWindow {
                         }
                     }
                 }
-                onVisibleChanged: if (!visible) clearDrag()
+                onVisibleChanged: if (!visible) {
+                    cancelFlick()
+                    clearDrag()
+                }
                 onRowsChanged: if (dragSource.account) clearDrag()
                 Connections {
                     target: tree.model
