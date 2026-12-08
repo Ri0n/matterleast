@@ -2016,6 +2016,7 @@ ApplicationWindow {
                         }
                         forwarded: rowData.forwarded || ""
                         onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
+                        onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
                         attachmentService: window.controller.attachmentService
                         audioSession: inlineAudioSession
                         onFileActivated: function(file) {
