@@ -143,12 +143,13 @@ void UserProfileService::loadChannelMemberRolesByIds(
 
     QPointer<BackendChannel> channelGuard(&channel);
     QPointer<UserProfileService> guard(this);
+    const auto generation = _profileGeneration;
     NetworkRequest request(backend.networkSession(), QStringLiteral("channels/") + channel.id
                            + QStringLiteral("/members/ids"));
     httpConnector.post(request, QByteArrayCreator(pendingIds), HttpResponseCallback(
-        [guard, channelGuard, seen, callback = std::move(callback)](
+        [guard, channelGuard, generation, seen, callback = std::move(callback)](
             QVariant status, const QJsonDocument& doc) mutable {
-            if (guard && channelGuard
+            if (guard && channelGuard && generation == guard->_profileGeneration
                 && status.toInt() == QNetworkReply::NoError && doc.isArray()) {
                 for (const QJsonValue& value : doc.array()) {
                     const QJsonObject member = value.toObject();
