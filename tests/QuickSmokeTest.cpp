@@ -284,12 +284,26 @@ QuickLongList {
         }
         const auto before = physicalOffset();
         const auto beforeLogical = logicalOffset();
+        const auto beforeModel = model.viewportOffset();
+        if (qAbs(beforeModel - beforeLogical) > 0.5) {
+            qWarning() << "Long list flick smoke: viewport/model out of sync"
+                       << before << beforeLogical << beforeModel;
+            return 1;
+        }
         model.prepend();
         if (!viewport->property("flicking").toBool()
             || qAbs(physicalOffset() - before) > 0.01
-            || qAbs(logicalOffset() - beforeLogical - 82) > 1
-            || !waitFor([&] { return physicalOffset() < before - 10; })) {
-            qWarning("Long list flick smoke: prepend interrupted motion or displaced anchor");
+            || qAbs(logicalOffset() - beforeLogical - 82) > 1) {
+            qWarning() << "Long list flick smoke: prepend interrupted motion or displaced anchor"
+                       << "before physical/logical/model" << before << beforeLogical << beforeModel
+                       << "after" << physicalOffset() << logicalOffset() << model.viewportOffset()
+                       << "shift" << viewport->property("coordinateShift")
+                       << "moving" << viewport->property("moving")
+                       << "flicking" << viewport->property("flicking");
+            return 1;
+        }
+        if (!waitFor([&] { return physicalOffset() < before - 10; })) {
+            qWarning("Long list flick smoke: native motion did not continue after prepend");
             return 1;
         }
         model.jump(1000);
