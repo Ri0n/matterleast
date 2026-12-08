@@ -43,7 +43,12 @@ QVariantMap MobileCollectionModel::entry(const QString& key) const
 
 QString MobileCollectionModel::title() const
 {
-    switch (_mode) {
+    return titleForMode(_mode);
+}
+
+QString MobileCollectionModel::titleForMode(Mode mode)
+{
+    switch (mode) {
     case Saved: return tr("Saved");
     case Drafts: return tr("Drafts");
     case RecentMentions: return tr("Recent mentions");
