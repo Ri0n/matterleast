@@ -45,6 +45,10 @@ public class MatterLeastActivity extends QtActivity {
     }
 
     // MobileTheme is deliberately dark independently of the system theme.
+    // Android 9/10 require the legacy UI flags. The deprecated navigation
+    // bar color still affects three-button navigation on Android 15, while
+    // gesture navigation uses the background behind the transparent bar.
+    @SuppressWarnings("deprecation")
     private void applySystemBarTheme() {
         Window window = getWindow();
         if (window == null) return;
