@@ -14,8 +14,11 @@ Rectangle {
     property bool compact: false
     property bool saveAvailable: false
     property real knownDuration: 0
+    property real knownPosition: 0
+    readonly property real position: playback ? playback.position : knownPosition
     readonly property real duration: playback && playback.duration > 0 ? playback.duration : knownDuration
     signal playRequested()
+    signal playbackStarting()
     signal saveRequested()
     readonly property color foreground: compact ? MobileTheme.primaryText : "white"
     readonly property color trackColor: compact ? Qt.rgba(0.84, 0.92, 0.97, 0.32) : "#626262"
@@ -58,8 +61,11 @@ Rectangle {
                     transport.playRequested()
                 else if (transport.playing)
                     transport.playback.pause()
-                else
-                    transport.playback.play()
+                else {
+                    transport.playbackStarting()
+                    if (transport.playback)
+                        transport.playback.play()
+                }
             }
         }
         Slider {
@@ -70,7 +76,7 @@ Rectangle {
             Layout.minimumHeight: 48
             from: 0
             to: Math.max(1, transport.duration)
-            value: transport.playback ? transport.playback.position : 0
+            value: transport.position
             enabled: !!transport.playback && transport.playback.seekable
             onMoved: if (transport.playback) transport.playback.position = value
             background: Rectangle {
@@ -99,7 +105,7 @@ Rectangle {
         }
         Label {
             text: transport.duration > 0
-                ? transport.formatTime(transport.playback ? transport.playback.position : 0)
+                ? transport.formatTime(transport.position)
                     + " / " + transport.formatTime(transport.duration)
                 : "–:––"
             color: transport.foreground

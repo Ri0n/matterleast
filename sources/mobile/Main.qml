@@ -15,6 +15,8 @@ ApplicationWindow {
     property var nativeSystemBars: null
     QtObject {
         id: inlineAudioSession
+        objectName: "attachmentPlaybackSession"
+        // One owner across audio delegates, collections and gallery video.
         property var activePlayer: null
     }
     property var rtcProbe: null
@@ -263,7 +265,7 @@ ApplicationWindow {
         // Overlay.overlay includes Android's system-bar regions. The
         // content rectangle instead follows the current safe area.
         parent: window.contentItem
-        onVisibleChanged: if (visible) inlineAudioSession.activePlayer = null
+        session: inlineAudioSession
         onImmersiveChanged: {
             if (window.nativeSystemBars)
                 window.nativeSystemBars.setImmersive(immersive)

@@ -544,6 +544,30 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 QThread::msleep(1);
             }
             if (audio->property("cachedDuration").toLongLong() != 24000) { app.exit(1); return; }
+            // Reuse the real application-wide playback owner: a different
+            // player must release the lazy audio decoder without losing metadata.
+            auto* playbackSession = window->findChild<QObject*>(QStringLiteral("attachmentPlaybackSession"));
+            auto* gallery = window->findChild<QObject*>(QStringLiteral("attachmentMediaGallery"));
+            if (!playbackSession || !gallery
+                || gallery->property("session").value<QObject*>() != playbackSession) {
+                qWarning("Attachment playback smoke: gallery and audio must share an owner");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("audioSession", QVariant::fromValue(playbackSession));
+            if (!QMetaObject::invokeMethod(audio, "requestPlay")
+                || !audio->property("selected").toBool()) {
+                app.exit(1);
+                return;
+            }
+            playbackSession->setProperty("activePlayer", QVariant::fromValue(gallery));
+            if (audio->property("selected").toBool()
+                || audio->property("cachedDuration").toLongLong() != 24000) {
+                qWarning("Attachment playback smoke: previous audio still owns playback or lost metadata");
+                app.exit(1);
+                return;
+            }
+            playbackSession->setProperty("activePlayer", QVariant::fromValue(static_cast<QObject*>(nullptr)));
             metadataOwner.clearSessionState();
             if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(nullptr)));

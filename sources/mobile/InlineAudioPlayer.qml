@@ -16,6 +16,7 @@ ColumnLayout {
     readonly property bool voiceMessage: /^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|ogg)$/i.test(String(file.name || ""))
     readonly property bool playable: !!service && fileId.length > 0
     property real cachedDuration: 0
+    property real resumePosition: 0
     function requestDuration() {
         if (service && fileId.length)
             service.requestMediaMetadata(fileId)
@@ -30,7 +31,7 @@ ColumnLayout {
             if (id === root.fileId && fields.durationMs > 0)
                 root.cachedDuration = fields.durationMs
         }
-        function onAccountDataCleared() { root.cachedDuration = 0 }
+        function onAccountDataCleared() { root.deactivate(); root.cachedDuration = 0; root.resumePosition = 0 }
         function onSessionChanged() {
             if (root.cachedDuration <= 0)
                 root.requestDuration()
@@ -56,8 +57,8 @@ ColumnLayout {
             localSelected = true
         }
     }
-    onFileIdChanged: { deactivate(); rebindDuration() }
-    onServiceChanged: { deactivate(); rebindDuration() }
+    onFileIdChanged: { deactivate(); resumePosition = 0; rebindDuration() }
+    onServiceChanged: { deactivate(); resumePosition = 0; rebindDuration() }
     Component.onCompleted: requestDuration()
     onVisibleChanged: if (!visible) deactivate()
     Component.onDestruction: deactivate()
@@ -75,6 +76,7 @@ ColumnLayout {
         Layout.fillWidth: true
         compact: true
         knownDuration: root.cachedDuration
+        knownPosition: root.resumePosition
         playback: playerLoader.item ? playerLoader.item.playback : null
         loading: root.selected && (!playerLoader.item
             || (!playerLoader.item.transfer.error.length
@@ -109,8 +111,24 @@ ColumnLayout {
                 fileSize: root.file.size !== undefined ? root.file.size : -1
             }
             property MediaPlayer playback: MediaPlayer {
+                id: decoder
+                property real resumeAt: root.resumePosition
                 source: transfer.source
-                autoPlay: true
+                autoPlay: root.selected
+                onSeekableChanged: {
+                    if (seekable && resumeAt > 0) {
+                        position = resumeAt
+                        resumeAt = 0
+                    }
+                }
+                onPositionChanged: {
+                    if (root.selected && resumeAt <= 0 && String(source).length)
+                        root.resumePosition = position
+                }
+                onMediaStatusChanged: {
+                    if (mediaStatus === MediaPlayer.EndOfMedia)
+                        root.resumePosition = 0
+                }
                 onDurationChanged: transfer.updateMetadata(source, { durationMs: duration })
                 audioOutput: AudioOutput {}
                 Component.onDestruction: stop()

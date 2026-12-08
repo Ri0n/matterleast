@@ -12,6 +12,7 @@ Popup {
     }
     objectName: "attachmentMediaGallery"
     property var service: null
+    property var session: null
     signal saveRequested(var file)
     property var files: []
     readonly property int currentIndex: pages.currentIndex
@@ -105,6 +106,17 @@ Popup {
                                     gallery.service.requestMediaMetadata(videoSource.fileId)
                             }
                             Component.onCompleted: requestMetadata()
+                            Component.onDestruction: {
+                                if (gallery.session && gallery.session.activePlayer === videoItem)
+                                    gallery.session.activePlayer = null
+                            }
+                            Connections {
+                                target: gallery.session
+                                function onActivePlayerChanged() {
+                                    if (gallery.session.activePlayer !== videoItem)
+                                        player.pause()
+                                }
+                            }
                             Connections {
                                 target: gallery.service
                                 function onMediaMetadataChanged(id, fields) {
@@ -128,6 +140,11 @@ Popup {
                                 videoOutput: output
                                 audioOutput: AudioOutput {}
                                 onDurationChanged: videoSource.updateMetadata(source, { durationMs: duration })
+                                onPlaybackStateChanged: {
+                                    if (playbackState === MediaPlayer.PlayingState && gallery.session
+                                        && gallery.session.activePlayer !== videoItem)
+                                        pause()
+                                }
                                 Component.onDestruction: stop()
                             }
                             VideoOutput {
@@ -173,6 +190,10 @@ Popup {
                                 anchors.bottom: parent.bottom
                                 playback: player
                                 knownDuration: videoItem.knownDuration
+                                onPlaybackStarting: {
+                                    if (gallery.session)
+                                        gallery.session.activePlayer = videoItem
+                                }
                                 loading: videoSource.loading
                                 height: implicitHeight
                             }
