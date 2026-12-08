@@ -1717,8 +1717,9 @@ ApplicationWindow {
                                 verticalAlignment: Text.AlignVCenter
                                 text: String(entry.display || "")
                                 elide: Text.ElideRight
-                                font.bold: entry.section || !!entry.unread
-                                color: !enabled || entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                                font.bold: entry.section || !!entry.unread || !!entry.mentioned
+                                color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
+                                    entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
                             }
                             Rectangle {
                                 visible: !!entry.mentioned

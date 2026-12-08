@@ -99,10 +99,11 @@ ColumnLayout {
                         Layout.minimumWidth: 0
                         text: String(queueRow.display || "")
                         font.pixelSize: 16
-                        font.bold: !!queueRow.unread
+                        font.bold: !!queueRow.unread || !!queueRow.mentioned
                         font.underline: !!queueRow.urgent
                         elide: Text.ElideRight
-                        color: queueRow.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                        color: MobileTheme.sidebarTextColor(!!queueRow.muted,
+                            !!queueRow.unread || !!queueRow.mentioned)
                     }
                     Rectangle {
                         visible: !!queueRow.mentioned

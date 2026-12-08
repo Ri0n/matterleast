@@ -22,6 +22,13 @@ QtObject {
     readonly property color primaryText: "#f2f7fa"
     readonly property color placeholderText: "#788d9e"
     readonly property color secondaryText: "#b7ced9"
+    // Read conversations are less prominent, but still brighter than muted
+    // ones. Use the current palette rather than reducing the whole row opacity.
+    readonly property color sidebarReadText: Qt.tint(primaryText,
+        Qt.rgba(secondaryText.r, secondaryText.g, secondaryText.b, 0.65))
+    function sidebarTextColor(muted: bool, prominent: bool): color {
+        return muted ? secondaryText : prominent ? primaryText : sidebarReadText
+    }
     readonly property color senderText: "#94d9ef"
     readonly property color accent: "#2284a9"
     readonly property color divider: "#365163"
