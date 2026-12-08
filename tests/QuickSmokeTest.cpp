@@ -1071,7 +1071,9 @@ QuickLongList {
             }
             // Simulate an edge-to-edge window with an overlapping IME, then
             // an already resized window with the same keyboard boundary.
-            auto* pageItem = qobject_cast<QQuickItem*>(loader);
+            // The shell retains the sidebar at its own geometry. Check the
+            // active conversation viewport, not the full-height page host.
+            auto* pageItem = chatItem;
             if (!pageItem || !pageItem->parentItem()) {
                 app.exit(1);
                 return;
