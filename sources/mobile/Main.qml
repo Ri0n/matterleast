@@ -676,6 +676,7 @@ ApplicationWindow {
                 readonly property real pageLeft: (width - pageSpan) / 2
                 property real swipeOffset: 0
                 property bool swiping: false
+                property bool finishingSwipe: false
                 property bool teamSwipe: false
                 property string sourceTitle: ""
                 property string previousTitle: ""
@@ -698,8 +699,9 @@ ApplicationWindow {
                     swipeOffset = Math.max(-pageSpan, Math.min(pageSpan, available ? distance : distance * 0.16))
                 }
                 function finishSwipe(accept) {
-                    if (!swiping || swipeSettle.running)
+                    if (!swiping || finishingSwipe)
                         return
+                    finishingSwipe = true
                     const forward = swipeOffset < 0
                     const neighbor = forward ? nextTitle : previousTitle
                     let moved = false
@@ -707,12 +709,6 @@ ApplicationWindow {
                             && Math.abs(swipeOffset) >= Math.min(64, pageSpan * 0.4)) {
                         moved = teamSwipe ? window.controller.switchSidebarTeam(forward)
                             : window.moveHistory(forward)
-                        if (moved) {
-                            if (forward)
-                                nextTitle = text
-                            else
-                                previousTitle = text
-                        }
                     }
                     swipeSettle.to = moved ? (forward ? -pageSpan : pageSpan) : 0
                     swipeSettle.start()
@@ -726,6 +722,7 @@ ApplicationWindow {
                     onFinished: {
                         navigationTitle.swipeOffset = 0
                         navigationTitle.swiping = false
+                        navigationTitle.finishingSwipe = false
                     }
                 }
                 component TitlePage: Label {
@@ -784,7 +781,7 @@ ApplicationWindow {
                 DragHandler {
                     id: historySwipe
                     objectName: "historySwipe"
-                    enabled: !swipeSettle.running && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
+                    enabled: !navigationTitle.finishingSwipe && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
                     target: null
                     xAxis.enabled: true
                     yAxis.enabled: false
