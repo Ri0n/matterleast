@@ -1319,8 +1319,8 @@ void NavigationUiController::recordArea(ChatArea* area)
                 [this, area] { ensureTabPinAction(area); });
         area->setProperty("headerNavigationConnected", true);
     }
+    ensureTabPinAction(area);
     if (!area->isThread) {
-        ensureTabPinAction(area);
         closeThreadDockIfDifferent(area->account()->id(),
                                        area->getChannel().id);
     }
@@ -1793,7 +1793,7 @@ ChatArea* NavigationUiController::findThreadForAccount(
 
 void NavigationUiController::ensureTabPinAction(ChatArea* area)
 {
-    if (!area || area->isThread) {
+    if (!area) {
         return;
     }
 
@@ -1818,8 +1818,9 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
         connect(action, &QAction::triggered, this,
                 [this, area] {
             const int index = tabModel.findDestination(
-                area->getChannel().id, QString(), area->account()->id());
-            if (const auto* entry = tabModel.at(index)) {
+                area->getChannel().id, area->root_id, area->account()->id());
+            if (const auto* entry = tabModel.at(index);
+                entry && (!area->isThread || area->property("threadTabbed").toBool())) {
                 tabModel.setPinned(index, !entry->pinned);
                 scheduleSessionSave();
             }
@@ -1848,7 +1849,7 @@ void NavigationUiController::ensureTabPinAction(ChatArea* area)
 
 void NavigationUiController::updateTabPinAction(ChatArea* area)
 {
-    if (!area || area->isThread) {
+    if (!area) {
         return;
     }
 
@@ -1857,10 +1858,10 @@ void NavigationUiController::updateTabPinAction(ChatArea* area)
         return;
     }
 
-    const int index = tabModel.findDestination(area->getChannel().id, QString(),
+    const int index = tabModel.findDestination(area->getChannel().id, area->root_id,
                                                area->account()->id());
     const auto* entry = tabModel.at(index);
-    const bool available = entry && entry->rootId.isEmpty();
+    const bool available = entry && (!area->isThread || area->property("threadTabbed").toBool());
     const bool pinned = available && entry->pinned;
 
     action->setVisible(available);
@@ -2007,6 +2008,7 @@ void NavigationUiController::updateThreadButton(ChatArea* area)
     if (!area) {
         return;
     }
+    updateTabPinAction(area);
     auto* button = area->findChild<QToolButton*>(
         QStringLiteral("threadPresentationButton"));
     if (!button) {

@@ -614,12 +614,14 @@ void linkifyBareUrls(QTextDocument& document)
             QString href = match.captured(0);
 
             // Sentence punctuation immediately after a URL is not part of the
-            // address. Do not strip URL-significant dots from the middle/end of
-            // a path such as a date; only obvious prose delimiters are removed.
+            // address. Dots inside a path or host remain intact. For a bare
+            // URL a trailing period is prose; explicit Markdown links can
+            // still specify a URL that actually ends in a dot.
             while (!href.isEmpty()) {
                 const QChar tail = href.back();
-                if (tail == QLatin1Char(',') || tail == QLatin1Char(';')
-                    || tail == QLatin1Char('!') || tail == QLatin1Char('?')) {
+                if (tail == QLatin1Char('.') || tail == QLatin1Char(',')
+                    || tail == QLatin1Char(';') || tail == QLatin1Char('!')
+                    || tail == QLatin1Char('?')) {
                     href.chop(1);
                 } else {
                     break;

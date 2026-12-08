@@ -392,3 +392,13 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 media polish: readable vector transport and compact voice messages, desktop immediate idle audio controls with lazy decoder, common MIME/extension classification; duration unknown until decoder reports it (standard FileInfo lacks it). Keep existing video presentation and avoid per-message probing.
 
 - #499 inline audio follow-up: cache decoder-reported duration in the existing account attachment service, independent of delegate/player lifetime. Bounded, account-isolated, cleared on logout; no model reset, eager decoding or persistent metadata storage. CI/device acceptance pending.
+
+## Remaining parity and user feedback
+
+- #502: audit desktop/Android capability matrix and close remaining daily-use gaps, with real device acceptance. Existing #460 covers desktop regression.
+- #503, #507, #508: thread tab pinning, explicit thread-pane toggle, delayed DM title resolution.
+- #504, #505: shared color/theme settings and image preview visibility (compare Psi behavior).
+- #506, #510, #511: Mattermost hashtag search semantics, bare URL punctuation, own recent messages and favorite search destinations.
+- #509: alphabetical small-channel member lists; verify server sorting and pagination.
+
+Start with thread tab pinning and bare-URL punctuation regression fixes; these are independent of larger parity work and share one review/CI batch. Do not revive the closed duplicate attachment-cache PR #501.

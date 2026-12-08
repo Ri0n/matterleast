@@ -315,8 +315,14 @@ private slots:
             "2026-08-04");
 
         QTextDocument document;
-        MessageFormatter::buildMarkdownDocument(document, url);
-        QCOMPARE(firstAnchorHref(document), url);
+        for (const auto& suffix : {QString(), QStringLiteral("."), QStringLiteral(". Next sentence")}) {
+            MessageFormatter::buildMarkdownDocument(document, url + suffix);
+            QCOMPARE(firstAnchorHref(document), url);
+            QCOMPARE(document.toPlainText(), url + suffix);
+        }
+        MessageFormatter::buildMarkdownDocument(document,
+            QStringLiteral("[explicit](%1.)").arg(url));
+        QCOMPARE(firstAnchorHref(document), url + QLatin1Char('.'));
 #else
         QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
 #endif

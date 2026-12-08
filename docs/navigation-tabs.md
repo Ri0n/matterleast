@@ -55,8 +55,11 @@ model merely to change its presentation.
   Repeated middle-click, **Open in new tab**, permalink navigation or other
   navigation to the same destination activates the existing tab instead of
   creating a duplicate. This applies equally to channels, DMs/GMs and threads.
-- Pinning is a property of the semantic channel-tab entry, not of a `ChatArea`
-  widget. A pinned channel destination cannot be replaced by ordinary
+- Pinning is a property of the semantic tab entry, not of a `ChatArea`
+  widget. The header Pin/Unpin action is also available in standalone thread
+  tabs, but not in the right-hand dock or detached windows. Thread tabs already
+  are excluded from ordinary channel reuse; the pin flag is persisted and
+  restored like any other tab flag. A pinned channel destination cannot be replaced by ordinary
   navigation. If a new channel is opened while its pinned tab is active, a new
   tab is appended; if the target already exists, that existing tab is activated
   as usual. When a thread tab is active, ordinary channel navigation may reuse
