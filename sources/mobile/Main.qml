@@ -426,21 +426,6 @@ ApplicationWindow {
                 onClicked: window.goBack()
             }
             ToolButton {
-                id: forwardButton
-                objectName: "historyForwardButton"
-                anchors.left: backButton.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                height: 48
-                visible: window.historyGestureAvailable && window.controller.canHistoryForward
-                icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Forward in history")
-                onClicked: window.moveHistory(true)
-            }
-            ToolButton {
                 id: conversationMenuButton
                 objectName: "headerActionsButton"
                 anchors.right: parent.right
@@ -660,22 +645,18 @@ ApplicationWindow {
                 background: Rectangle { color: "transparent" }
                 onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
             }
-            Label {
+            Item {
+                id: navigationTitle
                 objectName: "mobileNavigationTitle"
                 visible: !window.channelSearchActive
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
-                        + (forwardButton.visible ? forwardButton.width : 0),
+                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
                         (conversationMenuButton.visible ? conversationMenuButton.width : 0)
                             + (channelSearchButton.visible ? channelSearchButton.width : 0),
                         addServerButton.visible ? addServerButton.width : 0) + 4))
-                font.pixelSize: 20
-                font.bold: true
-                color: MobileTheme.headerText
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                height: parent.height
+                clip: true
+                readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
@@ -683,38 +664,145 @@ ApplicationWindow {
                         + (window.controller.sidebarTeamCount > 1
                             ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
-                // Use the title rather than screen edges or the timeline:
-                // Android reserves edge swipes for system Back, and the media
-                // viewer already uses horizontal gestures for file navigation.
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                readonly property bool previousAvailable: window.historyGestureAvailable
+                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                        : window.controller.canHistoryBack)
+                readonly property bool nextAvailable: window.historyGestureAvailable
+                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                        : window.controller.canHistoryForward)
+                readonly property real pageSpan: Math.max(1, width - 20)
+                readonly property real pageLeft: (width - pageSpan) / 2
+                property real swipeOffset: 0
+                property bool swiping: false
+                property bool teamSwipe: false
+                property string sourceTitle: ""
+                property string previousTitle: ""
+                property string nextTitle: ""
+                function beginSwipe() {
+                    if (swipeSettle.running || !window.historyGestureAvailable)
+                        return
+                    sourceTitle = text
+                    teamSwipe = window.teamTitleVisible
+                    previousTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(false)
+                        : window.controller.historySwipeTitle(false)
+                    nextTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(true)
+                        : window.controller.historySwipeTitle(true)
+                    swiping = true
+                }
+                function updateSwipe(distance) {
+                    if (!swiping || swipeSettle.running)
+                        return
+                    const available = distance > 0 ? previousTitle.length > 0 : nextTitle.length > 0
+                    swipeOffset = Math.max(-pageSpan, Math.min(pageSpan, available ? distance : distance * 0.16))
+                }
+                function finishSwipe(accept) {
+                    if (!swiping || swipeSettle.running)
+                        return
+                    const forward = swipeOffset < 0
+                    const neighbor = forward ? nextTitle : previousTitle
+                    let moved = false
+                    if (accept && neighbor.length > 0 && window.historyGestureAvailable
+                            && Math.abs(swipeOffset) >= Math.min(64, pageSpan * 0.4)) {
+                        moved = teamSwipe ? window.controller.switchSidebarTeam(forward)
+                            : window.moveHistory(forward)
+                        if (moved) {
+                            if (forward)
+                                nextTitle = text
+                            else
+                                previousTitle = text
+                        }
+                    }
+                    swipeSettle.to = moved ? (forward ? -pageSpan : pageSpan) : 0
+                    swipeSettle.start()
+                }
+                NumberAnimation {
+                    id: swipeSettle
+                    target: navigationTitle
+                    property: "swipeOffset"
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                    onFinished: {
+                        navigationTitle.swipeOffset = 0
+                        navigationTitle.swiping = false
+                    }
+                }
+                component TitlePage: Label {
+                    width: navigationTitle.pageSpan
+                    height: navigationTitle.height
+                    leftPadding: 6
+                    rightPadding: 6
+                    font.pixelSize: 20
+                    font.bold: true
+                    color: MobileTheme.headerText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    Accessible.ignored: true
+                }
+                TitlePage {
+                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset
+                    text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
+                }
+                TitlePage {
+                    objectName: "previousNavigationTitle"
+                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset - navigationTitle.pageSpan
+                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
+                    text: navigationTitle.previousTitle
+                }
+                TitlePage {
+                    objectName: "nextNavigationTitle"
+                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset + navigationTitle.pageSpan
+                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
+                    text: navigationTitle.nextTitle
+                }
+                // The thin edges hint at adjacent pages even before a swipe.
+                Rectangle {
+                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 24
+                    color: MobileTheme.secondaryText
+                    opacity: 0.55
+                    visible: navigationTitle.swiping ? navigationTitle.previousTitle.length > 0
+                        : navigationTitle.previousAvailable
+                }
+                Rectangle {
+                    x: navigationTitle.pageLeft + navigationTitle.pageSpan + navigationTitle.swipeOffset
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 24
+                    color: MobileTheme.secondaryText
+                    opacity: 0.55
+                    visible: navigationTitle.swiping ? navigationTitle.nextTitle.length > 0
+                        : navigationTitle.nextAvailable
+                }
+                // Keep the gesture in the header: the Android screen edges
+                // and the conversation timeline retain their own gestures.
                 DragHandler {
                     id: historySwipe
                     objectName: "historySwipe"
-                    enabled: window.historyGestureAvailable
-                        && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
-                            : window.controller.canHistoryBack || window.controller.canHistoryForward)
+                    enabled: !swipeSettle.running && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
                     target: null
                     xAxis.enabled: true
                     yAxis.enabled: false
-                    property real distance: 0
-                    onActiveTranslationChanged: if (active) distance = activeTranslation.x
-                    onActiveChanged: if (active) distance = activeTranslation.x
+                    onActiveChanged: if (active) {
+                        navigationTitle.beginSwipe()
+                        navigationTitle.updateSwipe(activeTranslation.x)
+                    }
+                    onActiveTranslationChanged: if (active)
+                        navigationTitle.updateSwipe(activeTranslation.x)
                     onGrabChanged: function(transition, point) {
-                        if (transition === PointerDevice.UngrabExclusive) {
-                            const delta = distance
-                            distance = 0
-                            if (Math.abs(delta) >= 64) {
-                                if (window.teamTitleVisible)
-                                    window.controller.switchSidebarTeam(delta < 0)
-                                else
-                                    window.moveHistory(delta < 0)
-                            }
-                        } else if (transition === PointerDevice.CancelGrabExclusive) {
-                            distance = 0
-                        }
+                        if (transition === PointerDevice.UngrabExclusive)
+                            navigationTitle.finishSwipe(true)
+                        else if (transition === PointerDevice.CancelGrabExclusive)
+                            navigationTitle.finishSwipe(false)
                     }
                 }
                 TapHandler {
-                    enabled: window.teamTitleVisible && window.historyGestureAvailable
+                    enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
                     gesturePolicy: TapHandler.DragThreshold
                     onLongPressed: {
                         const target = window.controller.sidebarTeamTarget()
@@ -723,7 +811,7 @@ ApplicationWindow {
                     }
                 }
                 TapHandler {
-                    enabled: window.chatVisible && window.controller.channelProfileId.length > 0
+                    enabled: !navigationTitle.swiping && window.chatVisible && window.controller.channelProfileId.length > 0
                     onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
                 }
             }
