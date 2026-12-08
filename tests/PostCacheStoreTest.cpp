@@ -40,6 +40,7 @@ class PostCacheStoreTest final : public QObject
     Q_OBJECT
 private slots:
     void roundTripAndAccountIsolation();
+    void incompatibleSchemaIsDiscarded();
     void selectsChannelRootsAndThreadReplies();
     void tailWindowRequiresProvenanceAndKeepsCompleteSuffix();
     void enforcesThreadAndGlobalLimits();
@@ -117,6 +118,43 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     const auto evicted = reopened.loadAttachmentMetadata({file}).value(file).toObject();
     QCOMPARE(evicted.value(QStringLiteral("duration_ms")).toInt(), 24000);
     QCOMPARE(evicted.value(QStringLiteral("cached_bytes")).toInt(), 0);
+}
+
+void PostCacheStoreTest::incompatibleSchemaIsDiscarded()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("posts.sqlite3"));
+    const auto server = QStringLiteral("https://chat.example");
+    const auto user = QStringLiteral("alice");
+    const auto file = QStringLiteral("file");
+    {
+        PostCacheStore cache(path);
+        cache.setEncryptionKey(QByteArray(32, 'k'));
+        QVERIFY(cache.open());
+        QVERIFY(cache.setAccount(server, user));
+        QVERIFY(cache.recordChannelOpened(QStringLiteral("c"), QDateTime::currentMSecsSinceEpoch()));
+        QJsonObject posts;
+        insertPost(posts, makePost(QStringLiteral("post"), QStringLiteral("c"), QString(), 100));
+        QCOMPARE(cache.storePosts(posts), 1);
+        QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 12345}}));
+    }
+    const QString connection = QStringLiteral("old-attachment-cache-schema-test");
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(path);
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=3")));
+    }
+    QSqlDatabase::removeDatabase(connection);
+    PostCacheStore cache(path);
+    cache.setEncryptionKey(QByteArray(32, 'k'));
+    QVERIFY(cache.open());
+    QVERIFY(cache.setAccount(server, user));
+    QVERIFY(cache.loadPost(QStringLiteral("post")).isEmpty());
+    QVERIFY(cache.loadAttachmentMetadata({file}).value(file).toObject().isEmpty());
+    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 54321}}));
 }
 
 void PostCacheStoreTest::selectsChannelRootsAndThreadReplies()

@@ -116,7 +116,12 @@ void MobileFileSource::schedule()
         auto lease = _service->leaseMediaFile(path);
         if (lease && AttachmentCacheFiles::valid(path, expectedSize)) {
             _fileLease = lease;
-            AttachmentCacheFiles::touch(path);
+            if (!_service->rememberCachedMedia(_id, _name, path, expectedSize)) {
+                _fileLease.reset();
+                _error = tr("Attachment cache validation failed");
+                emit changed();
+                return;
+            }
             _source = QUrl::fromLocalFile(path);
             _progress = 1;
             emit changed();

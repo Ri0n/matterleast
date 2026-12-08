@@ -110,8 +110,13 @@ public:
     void storeAttachmentMetadata(const QString& server, const QString& userId,
                                  const QString& fileId, const QJsonObject& fields)
     {
-        if (selectAccount(server, userId))
+        if (selectAccount(server, userId)) {
             store->storeAttachmentMetadata(fileId, fields);
+        } else if (fields.contains(QStringLiteral("cache_file"))) {
+            // Even without a keychain/SQLite connection, bound private
+            // originals. Do not write unencrypted metadata as a fallback.
+            AttachmentCacheFiles::prune(AttachmentCacheFiles::directory(databasePath), limits.maxAttachmentBytes);
+        }
     }
 
     QJsonObject loadAttachmentMetadata(const QString& server, const QString& userId, const QStringList& fileIds)
@@ -337,11 +342,19 @@ PostCacheService::PostCacheService(QString databasePath, QByteArray testKey)
     workerThread.start();
 
     const auto provideKey = [this](const QByteArray& key) {
-        if (key.size() != LocalMessageCrypto::KeyBytes) return;
-        PostCacheWorker* currentWorker = worker;
-        QMetaObject::invokeMethod(currentWorker, [currentWorker, key] {
-            currentWorker->setEncryptionKey(key);
-        }, Qt::QueuedConnection);
+        keyResolved = true;
+        if (key.size() == LocalMessageCrypto::KeyBytes) {
+            PostCacheWorker* currentWorker = worker;
+            QMetaObject::invokeMethod(currentWorker, [currentWorker, key] {
+                currentWorker->setEncryptionKey(key);
+            }, Qt::QueuedConnection);
+        }
+        // Startup may materialize cached media before the async keychain
+        // response. Run its reads/writes in order after key delivery.
+        auto commands = std::move(pendingAttachmentCommands);
+        pendingAttachmentCommands.clear();
+        for (auto& command : commands)
+            command();
     };
     if (testKey.size() == LocalMessageCrypto::KeyBytes) {
         provideKey(testKey);
@@ -408,6 +421,12 @@ void PostCacheService::storeAttachmentMetadata(const QString& server, const QStr
 {
     if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || fields.isEmpty())
         return;
+    if (!keyResolved) {
+        pendingAttachmentCommands.append([this, server, userId, fileId, fields] {
+            storeAttachmentMetadata(server, userId, fileId, fields);
+        });
+        return;
+    }
     auto* currentWorker = worker;
     QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, fields] {
         currentWorker->storeAttachmentMetadata(server, userId, fileId, fields);
@@ -419,6 +438,12 @@ void PostCacheService::loadAttachmentMetadata(const QString& server, const QStri
 {
     if (!worker || !callback)
         return;
+    if (!keyResolved) {
+        pendingAttachmentCommands.append([this, server, userId, fileIds, callback = std::move(callback)]() mutable {
+            loadAttachmentMetadata(server, userId, fileIds, std::move(callback));
+        });
+        return;
+    }
     auto* currentWorker = worker;
     const QPointer<QObject> context(&callbackContext);
     QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileIds, context,

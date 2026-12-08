@@ -108,8 +108,14 @@ QUrl AttachmentMediaOpener::sourceFor(const BackendFile& file)
 QString AttachmentMediaOpener::cachedFilePath(const QUrl& source) const
 {
     const auto entry = _entries.value(source.toString(QUrl::FullyEncoded));
-    return entry && AttachmentCacheFiles::valid(entry->path, entry->expectedSize)
-        ? entry->path : QString();
+    if (entry)
+        return AttachmentCacheFiles::valid(entry->path, entry->expectedSize) ? entry->path : QString();
+    if (source.scheme() != QLatin1String("matterleast-media") || source.path().size() < 2)
+        return {};
+    const QUrlQuery query(source);
+    const auto size = query.queryItemValue(QStringLiteral("size")).toLongLong();
+    const auto path = _attachments.mediaCachePath(source.path().mid(1), query.queryItemValue(QStringLiteral("name")));
+    return AttachmentCacheFiles::valid(path, size > 0 ? size : -1) ? path : QString();
 }
 
 std::shared_ptr<AttachmentMediaOpener::Entry>

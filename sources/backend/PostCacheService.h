@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <QThread>
+#include <QVector>
 
 namespace Mattermost {
 
@@ -115,6 +116,8 @@ private:
     QObject callbackContext;
     QThread workerThread;
     PostCacheWorker* worker = nullptr;
+    bool keyResolved = false;
+    QVector<std::function<void()>> pendingAttachmentCommands;
 };
 
 } // namespace Mattermost
