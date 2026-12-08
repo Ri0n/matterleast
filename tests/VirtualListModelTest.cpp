@@ -148,9 +148,15 @@ private slots:
                 selected = model.index(i, 0);
         QVERIFY(selected.isValid());
         QPersistentModelIndex persistent(selected);
+        QSignalSpy offsets(&model, &VirtualListModel::offsetRequested);
         model.prepend();
-        QTRY_COMPARE(model.viewportOffset(), qreal(501 * 82));
-        QTRY_COMPARE(persistent.data(VirtualListModel::TopRole).toReal(), qreal(501 * 82));
+        // Geometry publication must already contain the corrected resident
+        // position, not leave the delegate at the old top until refresh().
+        QCOMPARE(model.viewportOffset(), qreal(501 * 82));
+        QCOMPARE(persistent.data(VirtualListModel::TopRole).toReal(), qreal(501 * 82));
+        QCOMPARE(offsets.size(), 1);
+        QCOMPARE(offsets.first().at(0).toReal(), qreal(501 * 82));
+        QVERIFY(offsets.first().at(1).toBool());
         model.rename(501, QStringLiteral("confirmed"));
         QCOMPARE(persistent.data(VirtualListModel::KeyRole).toString(), QStringLiteral("confirmed"));
         model.measure(QStringLiteral("confirmed"), 100, 300);
