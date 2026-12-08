@@ -1958,11 +1958,25 @@ ApplicationWindow {
                         else readTimer.stop()
                     }
                     onViewportActivity: if (observeReads) readTimer.restart()
-                    onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
-                        listModel.loadEarlier()
-                    onThumbDragFinished: if (atYBeginning && listModel.canLoadEarlier)
-                        listModel.loadEarlier()
-                    onUserScrollStarted: window.controller.cancelViewportRestore()
+                    function prefetchEarlier() {
+                        if (initialized && !listModel.thumbDragging && listModel.canLoadEarlier
+                                && (logicalOffset <= 0.5 || (moving && nearBeginning)))
+                            listModel.loadEarlier()
+                    }
+                    // Start before a fling reaches the currently known top,
+                    // but do not retry a failed request on every scroll frame.
+                    // Defer until any synchronous geometry commit is finished.
+                    onNearBeginningChanged: if (nearBeginning && moving)
+                        Qt.callLater(prefetchEarlier)
+                    onAtYBeginningChanged: if (atYBeginning)
+                        Qt.callLater(prefetchEarlier)
+                    onThumbDragFinished: if (atYBeginning)
+                        Qt.callLater(prefetchEarlier)
+                    onUserScrollStarted: {
+                        window.controller.cancelViewportRestore()
+                        if (nearBeginning && moving)
+                            Qt.callLater(prefetchEarlier)
+                    }
                     Timer {
                         id: readTimer
                         interval: 120
