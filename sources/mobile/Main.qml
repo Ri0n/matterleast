@@ -1153,7 +1153,14 @@ ApplicationWindow {
                             height: parent.height
                             text: modelData
                             highlighted: window.controller.queueMode === index
-                            palette.buttonText: MobileTheme.primaryText
+                            contentItem: Text {
+                                text: modeButton.text
+                                font: modeButton.font
+                                color: MobileTheme.primaryText
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
                             background: Rectangle {
                                 color: modeButton.highlighted || modeButton.down
                                     ? MobileTheme.headerBackground : "transparent"
@@ -2016,6 +2023,8 @@ ApplicationWindow {
                 Layout.rightMargin: 12
                 Layout.fillHeight: false
                 implicitHeight: quoteRow.implicitHeight
+                Layout.preferredHeight: implicitHeight
+                Layout.maximumHeight: implicitHeight
                 // The decorative bar must not participate in layout sizing.
                 visible: quoteId.length > 0
                 Rectangle {
@@ -2044,23 +2053,22 @@ ApplicationWindow {
                         Flickable {
                             id: quoteScroll
                             Layout.fillWidth: true
+                            Layout.fillHeight: false
                             Layout.preferredHeight: quotePreview.expanded
-                                ? Math.min(quoteText.contentHeight, Math.max(100, Math.min(160, conversation.height / 3)))
-                                : quoteText.contentHeight
+                                ? Math.min(quoteText.implicitHeight, Math.max(100, Math.min(160, conversation.height / 3)))
+                                : quoteText.implicitHeight
                             Layout.minimumHeight: Layout.preferredHeight
                             Layout.maximumHeight: Layout.preferredHeight
                             contentWidth: width
-                            contentHeight: quoteText.height
+                            contentHeight: quoteText.implicitHeight
                             clip: true
                             interactive: quotePreview.expanded && contentHeight > height
                             flickableDirection: Flickable.VerticalFlick
                             onInteractiveChanged: if (!interactive) contentY = 0
-                            Text {
+                            Label {
                                 id: quoteText
                                 objectName: "composerQuoteText"
                                 width: quoteScroll.width
-                                height: contentHeight
-                                font: window.font
                                 color: MobileTheme.primaryText
                                 text: conversation.draftState.quoteText || qsTr("Message reference")
                                 textFormat: Text.PlainText

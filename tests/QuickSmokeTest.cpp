@@ -1030,7 +1030,10 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                     return quoteText->property("lineCount").toInt() == 3 && quoteMore->isVisible()
                         && quotePreview->height() <= 130;
                 })) {
-                qWarning("Composer smoke: quote preview is not compact or has no overflow affordance");
+                qWarning() << "Composer smoke: quote preview is not compact or has no overflow affordance"
+                           << quotePreview->property("quoteId") << quotePreview->height()
+                           << quoteText->property("lineCount") << quoteText->property("implicitHeight")
+                           << quoteMore->isVisible() << quoteText->property("truncated");
                 app.exit(1);
                 return;
             }
