@@ -243,6 +243,8 @@ public:
     Q_INVOKABLE void back();
     bool canHistoryBack() const;
     bool canHistoryForward() const;
+    Q_INVOKABLE QString historySwipeTitle(bool forward) const;
+    Q_INVOKABLE QString sidebarTeamSwipeTitle(bool forward) const;
     Q_INVOKABLE bool historyBack();
     Q_INVOKABLE bool historyForward();
     bool voiceBusy() const;
@@ -337,6 +339,8 @@ private:
     void saveHistoryLocation();
     bool historyStep(bool forward);
     bool historyLocationAvailable(const ViewNavigationSession::Location& location) const;
+    bool historyLocationGone(const ViewNavigationSession::Location& location) const;
+    static QString conversationTitle(const BackendChannel& channel, const QString& rootId);
     bool presentHistoryLocation(const ViewNavigationSession::Location& location);
     bool _replayingHistory = false;
     void scheduleQueueRefresh();
@@ -354,6 +358,8 @@ private:
     void clearSidebar();
     void syncVisibleAccounts();
     QList<MobileSidebarProxy::TeamKey> sidebarTeamKeys() const;
+    QString sidebarTeamTitleForKey(const MobileSidebarProxy::TeamKey& key) const;
+    int adjacentSidebarTeamIndex(const QList<MobileSidebarProxy::TeamKey>& keys, bool forward) const;
     void synchronizeSidebarTeam();
     bool bindVisibleAccount(const QString& id);
     const BackendPost* actionablePost(const QString& key) const;
