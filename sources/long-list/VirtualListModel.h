@@ -16,7 +16,7 @@ class VirtualListModel : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(qreal extent READ extent NOTIFY extentChanged)
-    Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY offsetRequested)
+    Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY viewportOffsetChanged)
     Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
     Q_PROPERTY(bool thumbDragging READ thumbDragging NOTIFY edgeChanged)
 public:
@@ -42,7 +42,8 @@ public:
 signals:
     void extentChanged();
     void edgeChanged();
-    void offsetRequested(qreal offset);
+    void viewportOffsetChanged();
+    void offsetRequested(qreal offset, bool preserveMotion);
     void residentMeasurementChanged();
 
 protected:
@@ -61,7 +62,7 @@ protected:
     virtual bool restoreSpecialAnchor() { return false; }
     void scheduleRefresh();
     void reconcile(const QVector<Row>& next);
-    void publishGeometry(const LongListCore::ViewAnchor& anchor);
+    void publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion = false);
     void resetGeometry(bool preserveSeek = false);
     bool restoreSeekAnchor();
     bool resolveSeekTarget(int index, quint64 generation);
