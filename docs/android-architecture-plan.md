@@ -394,3 +394,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 inline audio follow-up: cache decoder-reported duration in the existing account attachment service, independent of delegate/player lifetime. Bounded, account-isolated, cleared on logout; no model reset, eager decoding or persistent metadata storage. CI/device acceptance pending.
 
 - Attachment cache follow-up: SQLite v4 attachment metadata table, no migration or message/file mapping duplication. Both frontends reuse account-scoped duration; binary cache and verified availability follow in the same work package. See post-cache/admission-and-persistence.md.
+
+- Attachment cache completed-original stage: separate encrypted SQLite metadata and private bounded original files, shared by Quick and Qite. No schema migration or third mapping table. Whole-file atomic downloader retained; partial byte ranges/resume intentionally not implemented. Validate file availability and protect live playback/export during eviction. CI pending.

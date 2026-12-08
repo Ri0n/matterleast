@@ -26,6 +26,7 @@ void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QSt
     const QString id = fileId;
     const QString name = fileName;
     const QString cached = cachedPath;
+    const auto dialogLease = attachments.leaseMediaFile(cached);
     const QPointer<AttachmentService> owner(&attachments);
     const auto generation = attachments.dataGeneration();
     const QPointer<QWidget> parentGuard(parent);
@@ -54,14 +55,14 @@ void AttachmentSaveFile::saveToPath(AttachmentService& attachments, const QStrin
         }
     };
 
-    // Playback already downloaded the original file into a account-owned
-    // temporary cache. Reuse it without a second HTTP request; copy outside
-    // the GUI thread and commit atomically to the user's destination.
+    // Reuse a complete original without another HTTP request. Pin managed
+    // bytes for the worker and commit atomically to the user's destination.
+    const auto lease = attachments.leaseMediaFile(cachedPath);
     const QString sourcePath = !cachedPath.isEmpty() && QFileInfo::exists(cachedPath)
         ? cachedPath : attachments.localFilePath(fileId);
     if (!sourcePath.isEmpty()) {
         auto error = std::make_shared<QString>();
-        auto* worker = QThread::create([sourcePath, destination, error] {
+        auto* worker = QThread::create([sourcePath, destination, lease, error] {
             *error = AttachmentSavePaths::copyFileAtomically(sourcePath, destination);
         });
         const auto generation = attachments.dataGeneration();

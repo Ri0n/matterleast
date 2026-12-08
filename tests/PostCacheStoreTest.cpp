@@ -75,7 +75,7 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
         QVERIFY(original.open(QIODevice::WriteOnly));
         QCOMPARE(original.write(QByteArray(4096, 'a')), qint64(4096));
     }
-    const auto lease = AttachmentCacheFiles::pin(mediaPath);
+    auto lease = AttachmentCacheFiles::pin(mediaPath);
     QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("cached_bytes"), 4096},
         {QStringLiteral("cache_file"), QFileInfo(mediaPath).fileName()}}));
     QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 0}}));
@@ -111,7 +111,9 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QCOMPARE(reopened.loadAttachmentMetadata({file}).value(file).toObject(), metadata);
     AttachmentCacheFiles::prune(mediaDir, 0);
     QVERIFY(QFileInfo::exists(mediaPath)); // Active playback/export protects it.
-    QVERIFY(QFile::remove(mediaPath)); // Simulate OS/user cache eviction.
+    lease.reset();
+    AttachmentCacheFiles::prune(mediaDir, 0);
+    QVERIFY(!QFileInfo::exists(mediaPath));
     const auto evicted = reopened.loadAttachmentMetadata({file}).value(file).toObject();
     QCOMPARE(evicted.value(QStringLiteral("duration_ms")).toInt(), 24000);
     QCOMPARE(evicted.value(QStringLiteral("cached_bytes")).toInt(), 0);

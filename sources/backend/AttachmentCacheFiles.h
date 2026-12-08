@@ -18,7 +18,7 @@ namespace Mattermost::AttachmentCacheFiles {
 // never from an attachment's untrusted filename or a user destination.
 inline QString directory(const QString& databasePath)
 {
-    return QFileInfo(databasePath).dir().filePath(QStringLiteral("attachment-files-v1"));
+    return QFileInfo(databasePath).absoluteDir().filePath(QStringLiteral("attachment-files-v1"));
 }
 
 inline QString prefix(QString server, const QString& userId, const QString& fileId)

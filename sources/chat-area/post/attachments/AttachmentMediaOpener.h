@@ -48,7 +48,7 @@ private:
     void cancelUnused(const QString& key);
 
     AttachmentService& _attachments;
-    QTemporaryDir _directory;
+    std::unique_ptr<QTemporaryDir> _directory; // Unconfigured/test fallback only.
     QHash<QString, std::shared_ptr<Entry>> _entries;
 };
 

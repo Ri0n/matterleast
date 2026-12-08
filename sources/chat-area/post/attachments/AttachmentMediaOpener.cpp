@@ -7,18 +7,17 @@
 #include <algorithm>
 #include <utility>
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QNetworkReply>
-#include <QRegularExpression>
 #include <QTimer>
 #include <QUrlQuery>
 
 #include <qitemedia.h>
 
 #include "backend/AttachmentService.h"
+#include "backend/AttachmentCacheFiles.h"
 #include "backend/types/BackendFile.h"
 
 namespace Mattermost {
@@ -30,12 +29,31 @@ struct AttachmentMediaOpener::Waiter {
 };
 
 struct AttachmentMediaOpener::Entry {
+    QString key;
     QString fileId;
+    QString fileName;
     QString path;
+    qint64 expectedSize = -1;
+    bool managed = false;
+    AttachmentService::MediaFileLease downloadLease;
     ITEMediaState* state = nullptr;
     QPointer<QNetworkReply> reply;
     QVector<std::shared_ptr<Waiter>> waiters;
 };
+
+namespace {
+// Keep a managed original alive even after its message or download entry
+// is released. Qite owns this device through the decoder's input lifetime.
+class LeasedFile final : public QFile
+{
+public:
+    LeasedFile(const QString& path, AttachmentService::MediaFileLease lease, QObject* parent)
+        : QFile(path, parent), _lease(std::move(lease)) {}
+    ~LeasedFile() override { close(); }
+private:
+    AttachmentService::MediaFileLease _lease;
+};
+}
 
 AttachmentMediaOpener& AttachmentMediaOpener::instance(AttachmentService& attachments)
 {
@@ -61,6 +79,7 @@ AttachmentMediaOpener::AttachmentMediaOpener(AttachmentService& attachments)
             const auto entry = it.value();
             if (entry->waiters.isEmpty()) continue;
             entry->reply.clear();
+            entry->downloadLease.reset();
             entry->state->setDownload(false, -1, error);
             auto waiters = std::move(entry->waiters);
             const QUrl source(it.key());
@@ -81,6 +100,7 @@ QUrl AttachmentMediaOpener::sourceFor(const BackendFile& file)
     url.setPath(QLatin1Char('/') + file.id);
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("name"), file.name);
+    query.addQueryItem(QStringLiteral("size"), QString::number(qulonglong(file.size)));
     url.setQuery(query);
     return url;
 }
@@ -88,7 +108,8 @@ QUrl AttachmentMediaOpener::sourceFor(const BackendFile& file)
 QString AttachmentMediaOpener::cachedFilePath(const QUrl& source) const
 {
     const auto entry = _entries.value(source.toString(QUrl::FullyEncoded));
-    return entry && QFileInfo::exists(entry->path) ? entry->path : QString();
+    return entry && AttachmentCacheFiles::valid(entry->path, entry->expectedSize)
+        ? entry->path : QString();
 }
 
 std::shared_ptr<AttachmentMediaOpener::Entry>
@@ -101,13 +122,13 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
         for (const auto& entry : _entries) {
             if (entry->path == path
                 || _attachments.localFilePath(
-                    entry->fileId, -1, path) == path)
+                    entry->fileId, entry->expectedSize, path) == path)
                 return entry;
         }
         return {};
     }
     if (source.scheme() != QLatin1String("matterleast-media")
-        || source.path().size() < 2 || !_directory.isValid()) {
+        || source.path().size() < 2) {
         return {};
     }
     const QString key = source.toString(QUrl::FullyEncoded);
@@ -115,22 +136,23 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
         return existing;
     }
 
-    const QString name = QUrlQuery(source).queryItemValue(QStringLiteral("name"));
-    QString extension = QFileInfo(name).suffix().toLower();
-    static const QRegularExpression safeExtension(QStringLiteral("^[a-z0-9]{1,10}$"));
-    if (!safeExtension.match(extension).hasMatch()) {
-        extension.clear();
-    }
-    const QByteArray digest = QCryptographicHash::hash(
-        key.toUtf8(), QCryptographicHash::Sha256).toHex();
-    QString filename = QString::fromLatin1(digest);
-    if (!extension.isEmpty()) {
-        filename += QLatin1Char('.') + extension;
-    }
-
     auto entry = std::make_shared<Entry>();
+    entry->key = key;
     entry->fileId = source.path().mid(1);
-    entry->path = QDir(_directory.path()).filePath(filename);
+    const QUrlQuery query(source);
+    entry->fileName = query.queryItemValue(QStringLiteral("name"));
+    const auto size = query.queryItemValue(QStringLiteral("size")).toLongLong();
+    entry->expectedSize = size > 0 ? size : -1;
+    entry->path = _attachments.mediaCachePath(entry->fileId, entry->fileName);
+    entry->managed = !entry->path.isEmpty();
+    if (!entry->managed) {
+        if (!_directory)
+            _directory = std::make_unique<QTemporaryDir>();
+        if (!_directory->isValid())
+            return {};
+        entry->path = AttachmentCacheFiles::path(_directory->path(), QStringLiteral("temporary"),
+            QStringLiteral("account"), entry->fileId, entry->fileName);
+    }
     entry->state = new ITEMediaState(this);
     entry->state->setDuration(_attachments.mediaDuration(entry->fileId));
     _attachments.requestMediaMetadata(entry->fileId);
@@ -142,10 +164,15 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
     connect(entry->state, &ITEMediaState::durationChanged, this, [this, id = entry->fileId](qint64 duration) {
         _attachments.rememberMediaDuration(id, duration);
     });
-    if (QFileInfo::exists(entry->path)
-        || !_attachments.localFilePath(entry->fileId).isEmpty()) {
-        entry->state->setCachedRanges({{0, 1}});
-    }
+    const auto refreshAvailability = [this, weak = std::weak_ptr<Entry>(entry)](const QString& id) {
+        if (const auto current = weak.lock(); current && (id.isEmpty() || id == current->fileId)) {
+            const bool available = AttachmentCacheFiles::valid(current->path, current->expectedSize)
+                || !_attachments.localFilePath(current->fileId, current->expectedSize).isEmpty();
+            current->state->setCachedRanges(available ? ITEMediaState::Ranges{{0, 1}} : ITEMediaState::Ranges{});
+        }
+    };
+    refreshAvailability(entry->fileId);
+    connect(&_attachments, &AttachmentService::mediaAvailabilityChanged, entry->state, refreshAvailability);
     _entries.insert(key, entry);
     return entry;
 }
@@ -155,17 +182,22 @@ QIODevice* AttachmentMediaOpener::open(QUrl& source)
     const auto entry = ensureEntry(source);
     if (!entry) return nullptr;
     const QString saved = _attachments
-        .localFilePath(entry->fileId, -1,
+        .localFilePath(entry->fileId, entry->expectedSize,
                        source.isLocalFile() ? source.toLocalFile() : QString());
-    const QString path = QFileInfo::exists(entry->path) ? entry->path : saved;
+    auto lease = entry->managed ? _attachments.leaseMediaFile(entry->path) : AttachmentService::MediaFileLease{};
+    const bool privateHit = (!entry->managed || lease)
+        && AttachmentCacheFiles::valid(entry->path, entry->expectedSize);
+    const QString path = privateHit ? entry->path : saved;
     if (path.isEmpty()) return nullptr;
-    auto* device = new QFile(path, this);
+    auto* device = new LeasedFile(path, privateHit ? std::move(lease) : AttachmentService::MediaFileLease{}, this);
     if (!device->open(QIODevice::ReadOnly)) {
         delete device;
         return nullptr;
     }
     // Use a local URL with the correct extension as the decoder's format hint.
     // Authentication and network access are entirely owned by AttachmentService.
+    if (privateHit && entry->managed)
+        AttachmentCacheFiles::touch(path);
     source = QUrl::fromLocalFile(path);
     return device;
 }
@@ -183,7 +215,7 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
         return {};
     }
 
-    const QString key = source.toString(QUrl::FullyEncoded);
+    const QString key = entry->key;
     const auto waiter = std::make_shared<Waiter>();
     waiter->receiver = receiver;
     waiter->done = std::move(done);
@@ -196,10 +228,11 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
 
     // A file already downloaded for this account is reusable across players.
     // Completion is queued so qite can establish its cancellation callback.
-    if (QFileInfo::exists(entry->path)
-        || !_attachments.localFilePath(entry->fileId).isEmpty()) {
+    auto hitLease = entry->managed ? _attachments.leaseMediaFile(entry->path) : AttachmentService::MediaFileLease{};
+    if (((!entry->managed || hitLease) && AttachmentCacheFiles::valid(entry->path, entry->expectedSize))
+        || !_attachments.localFilePath(entry->fileId, entry->expectedSize).isEmpty()) {
         entry->state->setCachedRanges({{0, 1}});
-        QTimer::singleShot(0, this, [guard, waiter, source] {
+        QTimer::singleShot(0, this, [guard, waiter, source, hitLease] {
             if (!guard || waiter->cancelled || !waiter->receiver) return;
             QUrl resolved = source;
             auto* device = guard->open(resolved);
@@ -210,6 +243,14 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
         return cancel;
     }
 
+    if (entry->managed && !hitLease) {
+        QTimer::singleShot(0, this, [waiter, source] {
+            if (!waiter->cancelled && waiter->receiver && waiter->done)
+                waiter->done(nullptr, source, QStringLiteral("Cannot open attachment cache"));
+        });
+        return cancel;
+    }
+    entry->state->setCachedRanges({});
     entry->waiters.push_back(waiter);
     connect(receiver, &QObject::destroyed, this, [guard, key, weak] {
         if (auto pending = weak.lock()) pending->cancelled = true;
@@ -219,9 +260,9 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
 
     entry->state->setSourceError({});
     entry->state->setDownload(true);
-    const QString fileId = source.path().mid(1);
+    entry->downloadLease = std::move(hitLease);
     entry->reply = _attachments.downloadToFile(
-        fileId, entry->path,
+        entry->fileId, entry->path,
         [guard, key](qint64 received, qint64 total) {
             if (!guard) return;
             const auto current = guard->_entries.value(key);
@@ -230,11 +271,22 @@ ITEMediaOpener::CancelOpen AttachmentMediaOpener::openAsync(
                     true, qBound(qreal(0), qreal(received) / total, qreal(1)));
             }
         },
-        [guard, key, source](const QString& error) {
+        [guard, key, source, lease = entry->downloadLease](const QString& downloadError) {
             if (!guard) return;
             const auto current = guard->_entries.value(key);
             if (!current) return;
             current->reply = nullptr;
+            current->downloadLease.reset();
+            QString error = downloadError;
+            if (error.isEmpty()) {
+                const bool valid = current->managed
+                    ? guard->_attachments.rememberCachedMedia(current->fileId, current->fileName,
+                                                               current->path, current->expectedSize)
+                    : AttachmentCacheFiles::valid(current->path, current->expectedSize);
+                if (!valid)
+                    error = QStringLiteral("Attachment size or cache validation failed");
+            }
+            if (!guard) return;
             current->state->setDownload(false, -1, error);
             if (error.isEmpty()) {
                 current->state->setCachedRanges({{0, 1}});
