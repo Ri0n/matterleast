@@ -58,6 +58,7 @@ class MobileController final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
+    Q_PROPERTY(QString activeViewId READ activeViewId NOTIFY activeViewChanged)
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
@@ -112,6 +113,7 @@ public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
     QAbstractItemModel* workspace() const;
+    QString activeViewId() const;
     void restoreWorkspaceSelection();
     void saveViewportBookmark();
     void setApplicationActive(bool active);
@@ -280,6 +282,7 @@ public:
 
 signals:
     void accountsChanged();
+    void activeViewChanged();
     void accountChanged();
     void channelChanged();
     void historyChanged();
