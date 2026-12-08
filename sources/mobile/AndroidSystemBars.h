@@ -1,30 +1,31 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include <QGuiApplication>
-#include <QJniObject>
 #include <QObject>
-#include <QVariant>
+#include <QPointer>
+#include <QWindow>
 
 namespace Mattermost {
 
-// Android UI-thread bridge; no media or account ownership here.
+// Android window chrome and IME geometry; no media or account ownership.
 class AndroidSystemBars final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(qreal keyboardTop READ keyboardTop NOTIFY keyboardTopChanged)
 public:
-    using QObject::QObject;
+    AndroidSystemBars();
+    ~AndroidSystemBars() override;
+    void observeWindow(QWindow* window);
+    qreal keyboardTop() const { return _keyboardTop; }
+    void updateKeyboardTop(int pixels);
+    Q_INVOKABLE void setImmersive(bool enabled);
 
-    Q_INVOKABLE void setImmersive(bool enabled)
-    {
-        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {
-            QJniObject::callStaticMethod<void>(
-                "io/github/ri0n/matterleast/MatterLeastActivity", "setMediaImmersive",
-                "(Landroid/content/Context;Z)V",
-                QNativeInterface::QAndroidApplication::context().object(), jboolean(enabled));
-            return {};
-        });
-    }
+signals:
+    void keyboardTopChanged();
+
+private:
+    QPointer<QWindow> _window;
+    qreal _keyboardTop = -1;
 };
 
 } // namespace Mattermost

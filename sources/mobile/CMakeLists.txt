@@ -65,7 +65,7 @@ if(ANDROID)
         PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources"
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/incoming-call.wav")
     target_sources(matterleast-mobile PRIVATE AndroidNotifications.cpp AndroidNotifications.h
-        AndroidDownloadFolder.cpp AndroidDownloadFolder.h AndroidSystemBars.h
+        AndroidDownloadFolder.cpp AndroidDownloadFolder.h AndroidSystemBars.cpp AndroidSystemBars.h
         AndroidCallsMedia.cpp AndroidCallsMedia.h MobileCalls.cpp MobileCalls.h
         ../calls/CallsSession.cpp ../calls/CallsSession.h
         ../calls/CallsMediaMap.cpp)

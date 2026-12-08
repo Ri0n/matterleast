@@ -17,7 +17,9 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
@@ -33,6 +35,10 @@ public class MatterLeastActivity extends QtActivity {
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
     private boolean mediaImmersive = false;
+    private View keyboardWindow;
+    private ViewTreeObserver.OnPreDrawListener keyboardObserver;
+    private int lastKeyboardTop = Integer.MIN_VALUE;
+    private static native void nativeKeyboardTopChanged(int pixels);
 
     @Override
     public void onCreate(Bundle state) {
@@ -106,6 +112,68 @@ public class MatterLeastActivity extends QtActivity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             int current = decor.getSystemUiVisibility();
             decor.setSystemUiVisibility(mediaImmersive ? current | flags : current & ~flags);
+        }
+    }
+
+    // Qt's own insets listener must remain installed: it owns IME visibility
+    // and the input connection. Observe the actual Qt window without consuming
+    // insets or changing the platform's resize policy.
+    public static void observeKeyboard(Context context, View view) {
+        if (!(context instanceof MatterLeastActivity) || view == null)
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.removeKeyboardObserver();
+        activity.keyboardWindow = view;
+        activity.lastKeyboardTop = Integer.MIN_VALUE;
+        activity.keyboardObserver = () -> {
+            activity.reportKeyboardTop();
+            return true;
+        };
+        view.getViewTreeObserver().addOnPreDrawListener(activity.keyboardObserver);
+        activity.reportKeyboardTop();
+    }
+
+    private void removeKeyboardObserver() {
+        if (keyboardWindow != null && keyboardObserver != null) {
+            ViewTreeObserver observer = keyboardWindow.getViewTreeObserver();
+            if (observer.isAlive())
+                observer.removeOnPreDrawListener(keyboardObserver);
+        }
+        keyboardWindow = null;
+        keyboardObserver = null;
+    }
+
+    private void reportKeyboardTop() {
+        View view = keyboardWindow;
+        if (view == null || !view.isAttachedToWindow() || view.getHeight() <= 0)
+            return;
+        int top = -1;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = view.getRootWindowInsets();
+            if (insets == null)
+                return;
+            if (insets.isVisible(WindowInsets.Type.ime())) {
+                int bottomInset = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                if (bottomInset > 0) {
+                    int[] location = new int[2];
+                    view.getLocationOnScreen(location);
+                    Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+                    top = Math.max(0, bounds.bottom - bottomInset - location[1]);
+                }
+            }
+        } else {
+            // On API 28/29 the visible display frame already excludes the
+            // keyboard. The Qt layout subtracts only its remaining overlap.
+            Rect visible = new Rect();
+            view.getWindowVisibleDisplayFrame(visible);
+            int[] location = new int[2];
+            view.getLocationOnScreen(location);
+            if (!visible.isEmpty())
+                top = Math.max(0, visible.bottom - location[1]);
+        }
+        if (lastKeyboardTop != top) {
+            lastKeyboardTop = top;
+            nativeKeyboardTopChanged(top);
         }
     }
 
@@ -246,6 +314,7 @@ public class MatterLeastActivity extends QtActivity {
 
     @Override
     public void onDestroy() {
+        removeKeyboardObserver();
         CallsWebView.activityDestroyed(this);
         super.onDestroy();
     }

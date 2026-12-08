@@ -97,6 +97,11 @@ ApplicationWindow {
     readonly property var activeBackPopup: MobileBackNavigation.topSurface
     // Isolate the IME input for the offscreen navigation regression test.
     property bool keyboardVisible: Qt.inputMethod.visible
+    // IME top in Qt window coordinates. Native Android insets are reliable
+    // even when adjustResize leaves an edge-to-edge surface at full height.
+    property real keyboardTop: nativeSystemBars ? nativeSystemBars.keyboardTop
+        : keyboardVisible && Qt.inputMethod.keyboardRectangle.height > 0
+            ? Qt.inputMethod.keyboardRectangle.y : -1
     // Android may consume Back inside the IME before delivering a key event
     // to Quick. A real keyboard dismissal while the filter owns focus also
     // exits the filter; do not close it just because the app is backgrounded.
@@ -726,6 +731,12 @@ ApplicationWindow {
         objectName: "mobilePageLoader"
         anchors.top: callBanner.bottom
         anchors.bottom: parent.bottom
+        // The ApplicationWindow content already excludes its safe-area
+        // margins and may have been resized by Android. Subtract only the
+        // residual intersection, never the keyboard's entire height.
+        anchors.bottomMargin: window.keyboardTop < 0 ? 0
+            : Math.max(0, Math.min(parent.height - callBanner.y - callBanner.height,
+                parent.y + parent.height - window.keyboardTop))
         anchors.left: parent.left
         anchors.right: parent.right
         sourceComponent: !window.catalogReady ? null

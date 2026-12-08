@@ -449,6 +449,9 @@ int main(int argc, char** argv)
     auto* mainWindow = qobject_cast<QQuickWindow*>(window);
     if (!mainWindow)
         return 1;
+#ifdef Q_OS_ANDROID
+    nativeSystemBars.observeWindow(mainWindow);
+#endif
     MobileBackFilter backFilter(mainWindow);
     app.installEventFilter(&backFilter);
     QObject::connect(&runtime.startup(), &Mattermost::ApplicationStartup::catalogLoaded, window,

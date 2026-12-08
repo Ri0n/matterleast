@@ -951,6 +951,41 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Simulate an edge-to-edge window with an overlapping IME, then
+            // an already resized window with the same keyboard boundary.
+            auto* pageItem = qobject_cast<QQuickItem*>(loader);
+            if (!pageItem || !pageItem->parentItem()) {
+                app.exit(1);
+                return;
+            }
+            const qreal originalBottom = pageItem->mapToScene(QPointF(0, pageItem->height())).y();
+            const qreal originalHeight = pageItem->height();
+            const qreal imeTop = originalBottom - 200;
+            window->setProperty("keyboardTop", imeTop);
+            if (!waitFor([&] {
+                return qAbs(pageItem->mapToScene(QPointF(0, pageItem->height())).y() - imeTop) < 1
+                    && composer->mapToScene(QPointF(0, composer->height())).y() <= imeTop + 1;
+            })) {
+                qWarning("Composer smoke: keyboard overlaps editor");
+                app.exit(1);
+                return;
+            }
+            const int fullHeight = mainWindow->height();
+            mainWindow->resize(mainWindow->width(), fullHeight - 200);
+            if (!waitFor([&] {
+                return qAbs(pageItem->height() - (originalHeight - 200)) < 1;
+            })) {
+                qWarning("Composer smoke: IME inset applied twice");
+                app.exit(1);
+                return;
+            }
+            window->setProperty("keyboardTop", -1);
+            mainWindow->resize(mainWindow->width(), fullHeight);
+            if (!waitFor([&] { return qAbs(pageItem->height() - originalHeight) < 1; })) {
+                qWarning("Composer smoke: keyboard dismissal did not restore viewport");
+                app.exit(1);
+                return;
+            }
             const auto firstContext = controller.composerDraft().value("context").toString();
             auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
             auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
