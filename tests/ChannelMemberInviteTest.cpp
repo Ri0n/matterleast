@@ -20,6 +20,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include "backend/Backend.h"
 #include "backend/UserProfileService.h"
@@ -71,11 +72,31 @@ public:
     QJsonArray requestedRoles;
     int count = 1;
     bool roleFixture = false;
+    bool displayNameFixture = false;
+    QVector<QUrlQuery> memberPageQueries;
     int roleBatchRequests = 0;
     QJsonArray roleBatchIds;
     int roleMutations = 0;
     bool denyRoleChange = false;
     QHash<QString, bool> adminOverrides;
+
+    QJsonObject profile(const QString& id) const
+    {
+        auto result = user(id);
+        if (roleFixture && id == QStringLiteral("person02"))
+            result.insert(QStringLiteral("roles"), QStringLiteral("system_admin system_user"));
+        if (displayNameFixture) {
+            if (id == QStringLiteral("person00"))
+                result.insert(QStringLiteral("first_name"), QStringLiteral("Zulu"));
+            else if (id == QStringLiteral("person01"))
+                result.insert(QStringLiteral("first_name"), QStringLiteral("alpha"));
+            else if (id == QStringLiteral("person02"))
+                result.insert(QStringLiteral("first_name"), QStringLiteral("Charlie"));
+            else if (id == QStringLiteral("person03"))
+                result.insert(QStringLiteral("first_name"), QStringLiteral("Bravo"));
+        }
+        return result;
+    }
 
     QJsonObject memberRecord(const QString& userId) const
     {
@@ -115,7 +136,8 @@ public:
                     if (data.size() < headerEnd + 4 + length) return;
                     socket->setProperty("answered", true);
                     const auto request = data.left(data.indexOf('\r')).split(' ');
-                    const QString path = QUrl(QString::fromUtf8(request.value(1))).path();
+                    const QUrl url(QString::fromUtf8(request.value(1)));
+                    const QString path = url.path();
                     paths.append(path);
                     const auto input = QJsonDocument::fromJson(data.mid(headerEnd + 4, length));
                     int status = 200;
@@ -163,10 +185,24 @@ public:
                         searches.push_back(search);
                         QJsonArray users;
                         for (int index = 0; index < 9; ++index) {
-                            const QString id = QStringLiteral("person%1").arg(index, 2, 10, QLatin1Char('0'));
+                            const int number = displayNameFixture ? 8 - index : index;
+                            const QString id = QStringLiteral("person%1").arg(number, 2, 10, QLatin1Char('0'));
                             if (search.contains("in_channel_id") && !existingMembers.contains(id)) continue;
                             if (search.contains("not_in_channel_id") && existingMembers.contains(id)) continue;
-                            users.append(user(id));
+                            users.append(profile(id));
+                        }
+                        response = QJsonDocument(users);
+                    } else if (path.endsWith("/users") && QUrlQuery(url).hasQueryItem(QStringLiteral("in_channel"))) {
+                        const QUrlQuery query(url);
+                        memberPageQueries.append(query);
+                        const int page = query.queryItemValue(QStringLiteral("page")).toInt();
+                        const int perPage = query.queryItemValue(QStringLiteral("per_page")).toInt();
+                        QJsonArray users;
+                        if (roleFixture) {
+                            for (int index = page * perPage; index < std::min(count, (page + 1) * perPage); ++index)
+                                users.append(profile(QStringLiteral("person%1").arg(index, 2, 10, QLatin1Char('0'))));
+                        } else if (page == 0) {
+                            users.append(profile(QStringLiteral("self")));
                         }
                         response = QJsonDocument(users);
                     } else if (roleFixture && path.contains("/members/person")
@@ -224,12 +260,7 @@ public:
                     } else if (path.endsWith("/users/ids")) {
                         QJsonArray users;
                         for (const auto& id : input.array()) {
-                            QJsonObject profile = user(id.toString());
-                            if (roleFixture && id.toString() == QStringLiteral("person02")) {
-                                profile.insert(QStringLiteral("roles"),
-                                               QStringLiteral("system_admin system_user"));
-                            }
-                            users.append(profile);
+                            users.append(profile(id.toString()));
                         }
                         response = QJsonDocument(users);
                     } else if (path.contains("/status/ids")) {
@@ -404,6 +435,9 @@ private slots:
     {
         MemberServer server;
         server.roleFixture = true;
+        server.displayNameFixture = true;
+        server.existingMembers = {QStringLiteral("person00"), QStringLiteral("person01"),
+                                  QStringLiteral("person02"), QStringLiteral("person03")};
         server.count = 4;
         server.extraPermissions.append(QStringLiteral("manage_channel_roles"));
         QVERIFY(server.start());
@@ -419,8 +453,14 @@ private slots:
         directory.requestRange(1, 3);
         QTRY_COMPARE(completed.size(), 2);
         QTRY_VERIFY(directory.rolePermissionReady());
-        for (int i = 0; i < 4; ++i)
-            QCOMPARE(directory.userIdAt(i), QStringLiteral("person0%1").arg(i));
+        const QStringList expected{QStringLiteral("person01"), QStringLiteral("person03"),
+                                   QStringLiteral("person02"), QStringLiteral("person00")};
+        for (int i = 0; i < expected.size(); ++i)
+            QCOMPARE(directory.userIdAt(i), expected.at(i));
+        QCOMPARE(server.memberPageQueries.size(), 1);
+        QCOMPARE(server.memberPageQueries.first().queryItemValue(QStringLiteral("in_channel")), channel->id);
+        QCOMPARE(server.memberPageQueries.first().queryItemValue(QStringLiteral("per_page")), QStringLiteral("50"));
+        QVERIFY(!server.memberPageQueries.first().hasQueryItem(QStringLiteral("sort")));
         QVERIFY(directory.userAt(0));
         QVERIFY(directory.roleState(QStringLiteral("person00")).admin);
         QVERIFY(!directory.roleState(QStringLiteral("person01")).editable);
@@ -431,9 +471,34 @@ private slots:
         QVERIFY(directory.roleState(QStringLiteral("person03")).admin);
         directory.setSearchText(QStringLiteral("person03"));
         QCOMPARE(directory.itemCount(), 1);
+        QSignalSpy resets(&directory, &ChannelMemberDirectory::resetting);
+        directory.setSearchText(QStringLiteral("person"));
+        QCOMPARE(directory.itemCount(), expected.size());
+        for (int i = 0; i < expected.size(); ++i)
+            QCOMPARE(directory.userIdAt(i), expected.at(i));
+        // The remote fixture deliberately returns a different order; wait for
+        // it to replace the immediate cached projection.
+        QTRY_COMPARE(resets.size(), 2);
+        QCOMPARE(directory.itemCount(), expected.size());
+        for (int i = 0; i < expected.size(); ++i)
+            QCOMPARE(directory.userIdAt(i), expected.at(i));
+        QCOMPARE(server.search.value(QStringLiteral("in_channel_id")).toString(), channel->id);
         directory.setSearchText({});
         QCOMPARE(directory.itemCount(), 4);
-        QCOMPARE(directory.userIdAt(0), QStringLiteral("person00"));
+        QCOMPARE(directory.userIdAt(0), expected.first());
+
+        // A multi-page channel must preserve global server username order,
+        // even when the first page's display names are deliberately inverted.
+        server.count = 60;
+        channel->member_count = 60;
+        emit channel->onUserAdded(*backend.getStorage().getUserById(QStringLiteral("person00")));
+        QCOMPARE(directory.itemCount(), 60);
+        completed.clear();
+        directory.requestRange(0, 59);
+        QTRY_COMPARE(completed.size(), 1);
+        for (int i = 0; i < 60; ++i)
+            QCOMPARE(directory.userIdAt(i), QStringLiteral("person%1").arg(i, 2, 10, QLatin1Char('0')));
+        QCOMPARE(server.memberPageQueries.size(), 3);
         emit backend.sessionEnding();
         QVERIFY(!directory.active());
         QVERIFY(!directory.userAt(0));
@@ -478,7 +543,7 @@ private slots:
         QTRY_COMPARE(labels(), expected);
         QTRY_VERIFY(dialog.property("channelRolePermissionReady").toBool());
         QVERIFY(!dialog.findChild<QComboBox*>(QStringLiteral("memberRoleEditor")));
-        QCOMPARE(server.roleBatchRequests, 0); // Paged membership already has roles.
+        QCOMPARE(server.roleBatchRequests, 1); // One batch for the ordered user page.
         const auto admin = channel->members.constFind(QStringLiteral("person00"));
         QVERIFY(admin != channel->members.cend());
         QVERIFY(admin.value().isAdmin);
@@ -506,6 +571,7 @@ private slots:
         dialog.resize(800, 520);
         dialog.show();
         QVERIFY(!channel->members.contains(QStringLiteral("person04")));
+        QTRY_COMPARE(server.roleBatchRequests, 1);
 
         auto* filter = dialog.findChild<QLineEdit*>(
             QStringLiteral("filterLineEdit"));
@@ -513,7 +579,7 @@ private slots:
         filter->setFocus();
         QTest::keyClicks(filter, "person04");
 
-        QTRY_COMPARE(server.roleBatchRequests, 1);
+        QTRY_COMPARE(server.roleBatchRequests, 2);
         QCOMPARE(server.roleBatchIds,
                  QJsonArray {QStringLiteral("person04")});
         QTRY_VERIFY(dialog.findChild<QLabel*>(
