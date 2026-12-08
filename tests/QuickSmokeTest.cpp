@@ -666,6 +666,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // All channel menu actions use a real, consistently sized icon,
+            // including the optional diagnostic entry when it is enabled.
+            for (const auto* name : {"searchMessagesAction", "newConversationAction",
+                                     "browsePublicChannelsAction", "addTeamAction",
+                                     "userGroupsAction", "applicationSettingsAction",
+                                     "rtcProbeAction", "myProfileAction"}) {
+                auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
+                if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
+                    || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
+                    qWarning() << "Channels smoke: missing menu icon" << name;
+                    app.exit(1);
+                    return;
+                }
+            }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()

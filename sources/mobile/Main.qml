@@ -111,6 +111,21 @@ ApplicationWindow {
             closeChannelSearch()
     }
 
+    component HeaderActionItem: MenuItem {
+        height: visible ? 48 : 0
+        leftPadding: 12
+        rightPadding: 12
+        font.pixelSize: 16
+        icon.width: 22
+        icon.height: 22
+        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
+        background: Rectangle {
+            radius: 8
+            color: parent.highlighted || parent.down
+                ? MobileTheme.headerBackground : "transparent"
+        }
+    }
+
     // Keep the desktop's flat composer appearance without reducing touch targets.
     component ComposerActionButton: ToolButton {
         id: actionButton
@@ -404,53 +419,53 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    component ChannelActionItem: MenuItem {
-                        height: 48
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.pixelSize: 16
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.highlighted || parent.down
-                                ? MobileTheme.headerBackground : "transparent"
-                        }
-                    }
-                    ChannelActionItem {
+                    HeaderActionItem {
                         objectName: "searchMessagesAction"
                         text: qsTr("Search messages")
+                        icon.source: "qrc:/sidebar-icons/search.svg"
                         onTriggered: if (window.channelActionsVisible) window.controller.openCollection(4)
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
+                        objectName: "newConversationAction"
                         text: qsTr("New conversation")
+                        icon.source: "qrc:/sidebar-icons/message-balloon.svg"
                         onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
+                        objectName: "browsePublicChannelsAction"
                         text: qsTr("Browse public channels")
+                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
                         onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
+                        objectName: "addTeamAction"
                         text: qsTr("Add another team")
+                        icon.source: "qrc:/sidebar-icons/add.svg"
                         onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
                         objectName: "userGroupsAction"
                         text: qsTr("User groups")
+                        icon.source: "qrc:/sidebar-icons/members.svg"
                         onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
                         objectName: "applicationSettingsAction"
                         text: qsTr("Settings")
                         icon.source: "qrc:/sidebar-icons/menu-settings.svg"
                         onTriggered: applicationSettingsPopup.open()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
                         objectName: "rtcProbeAction"
                         visible: !!window.rtcProbe
                         text: qsTr("WebRTC diagnostic")
+                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
                         onTriggered: if (window.rtcProbe) window.rtcProbe.open()
                     }
-                    ChannelActionItem {
+                    HeaderActionItem {
+                        objectName: "myProfileAction"
                         text: qsTr("My profile")
+                        icon.source: "image://sidebar-icons/member/b7ced9"
                         enabled: window.controller.accountId.length > 0
                         onTriggered: if (window.channelActionsVisible)
                             profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
@@ -472,47 +487,29 @@ ApplicationWindow {
                         border.color: MobileTheme.divider
                         border.width: 1
                     }
-                    component ConversationActionItem: MenuItem {
-                        height: 48
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.pixelSize: 16
-                        icon.width: 22
-                        icon.height: 22
-                        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.divider
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.highlighted || parent.down
-                                ? MobileTheme.headerBackground : "transparent"
-                        }
-                    }
-                    ConversationActionItem {
-                        height: 48
+                    HeaderActionItem {
                         icon.source: "qrc:/sidebar-icons/copy.svg"
                         text: qsTr("Copy reference")
                         enabled: window.controller.canCopyChannelReference
                         onTriggered: window.controller.copyChannelReference()
                     }
-                    ConversationActionItem {
-                        height: 48
+                    HeaderActionItem {
                         icon.source: "qrc:/sidebar-icons/bell.svg"
                         text: window.controller.channelMuted ? qsTr("Unmute conversation")
                                                               : qsTr("Mute conversation")
                         enabled: window.controller.canSend
                         onTriggered: window.controller.toggleChannelMuted()
                     }
-                    ConversationActionItem {
+                    HeaderActionItem {
                         visible: window.controller.rootId.length > 0
-                        height: visible ? 48 : 0
                         icon.source: "qrc:/sidebar-icons/bell.svg"
                         text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
                         enabled: window.controller.canToggleThreadFollowing
                         onTriggered: window.controller.toggleThreadFollowing()
                     }
-                    ConversationActionItem {
+                    HeaderActionItem {
                         objectName: "mobileCallAction"
                         visible: !!window.mobileCalls && !window.controller.rootId.length
-                        height: visible ? 48 : 0
                         icon.source: "qrc:/sidebar-icons/call-start.svg"
                         text: window.mobileCalls && window.mobileCalls.active
                               ? qsTr("Return to call") : qsTr("Join or start audio call")
@@ -522,40 +519,35 @@ ApplicationWindow {
                             window.mobileCalls.join(window.controller.accountId,
                                 window.controller.channelId, window.controller.channelTitle)
                     }
-                    ConversationActionItem {
+                    HeaderActionItem {
                         objectName: "messagePriorityAction"
                         visible: !window.controller.rootId.length
-                        height: visible ? 48 : 0
                         text: qsTr("Message priority")
                         icon.source: "qrc:/sidebar-icons/message-priority.svg"
                         enabled: window.controller.canSend && !window.controller.voiceBusy
                             && !window.controller.importingFiles
                         onTriggered: priorityPopup.showEditor()
                     }
-                    ConversationActionItem {
-                        height: 48
+                    HeaderActionItem {
                         text: qsTr("Create poll")
                         icon.source: "qrc:/sidebar-icons/menu-poll.svg"
                         enabled: window.controller.canSend
                         onTriggered: newPollPopup.showEditor()
                     }
-                    ConversationActionItem {
+                    HeaderActionItem {
                         visible: !window.controller.rootId.length
-                        height: visible ? 48 : 0
                         text: qsTr("Channel information")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
                         onTriggered: channelDetailsPopup.showDetails()
                     }
-                    ConversationActionItem {
-                        height: 48
+                    HeaderActionItem {
                         text: qsTr("Members")
                         icon.source: "qrc:/sidebar-icons/members.svg"
                         enabled: window.controller.canSend
                         onTriggered: directoryPopup.showMembers()
                     }
-                    ConversationActionItem {
+                    HeaderActionItem {
                         visible: !window.controller.rootId.length
-                        height: visible ? 48 : 0
                         icon.source: "qrc:/sidebar-icons/pin.svg"
                         text: qsTr("Pinned messages")
                         enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
