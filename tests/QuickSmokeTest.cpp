@@ -234,6 +234,72 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         }
         return predicate();
     };
+    // Real Flickable integration: a geometry transaction must neither
+    // reset the native flick nor displace the visible anchor.
+    {
+        class FlickFixture final : public Mattermost::VirtualListModel {
+        public:
+            FlickFixture() { resetGeometry(); }
+            void prepend() { ++count; insertGeometry(0, 1); }
+            void jump(int offset) {
+                _tail = false;
+                _offset = offset;
+                publishGeometry(_geometry.captureAnchor(_offset, false));
+            }
+        private:
+            int count = 1000;
+            int logicalCount() const override { return count; }
+            int logicalIndex(const QString&) const override { return -1; }
+            void refresh() override {}
+        } model;
+        QQmlComponent component(&engine);
+        component.setData(R"QML(
+import QtQuick
+import MatterLeast.Mobile
+QuickLongList {
+    required property var fixture
+    listModel: fixture
+    rowDelegate: Item {}
+    function startFlick() { flick(0, 1800) }
+}
+)QML", QUrl());
+        std::unique_ptr<QObject> item(component.createWithInitialProperties({
+            {QStringLiteral("width"), 300}, {QStringLiteral("height"), 400},
+            {QStringLiteral("fixture"), QVariant::fromValue(static_cast<QObject*>(&model))}}));
+        auto* viewport = qobject_cast<QQuickItem*>(item.get());
+        if (!viewport) {
+            qWarning() << "Long list flick smoke: missing viewport" << component.errorString();
+            return 1;
+        }
+        viewport->setParentItem(mainWindow->contentItem());
+        const int start = 500 * 82;
+        viewport->setProperty("contentY", start);
+        const auto physicalOffset = [&] { return viewport->property("contentY").toReal(); };
+        const auto logicalOffset = [&] { return viewport->property("logicalOffset").toReal(); };
+        if (!QMetaObject::invokeMethod(viewport, "startFlick") || !waitFor([&] {
+                return viewport->property("flicking").toBool() && physicalOffset() < start - 10;
+            })) {
+            qWarning("Long list flick smoke: native flick did not start");
+            return 1;
+        }
+        const auto before = physicalOffset();
+        const auto beforeLogical = logicalOffset();
+        model.prepend();
+        if (!viewport->property("flicking").toBool()
+            || qAbs(physicalOffset() - before) > 0.01
+            || qAbs(logicalOffset() - beforeLogical - 82) > 1
+            || !waitFor([&] { return physicalOffset() < before - 10; })) {
+            qWarning("Long list flick smoke: prepend interrupted motion or displaced anchor");
+            return 1;
+        }
+        model.jump(1000);
+        if (viewport->property("flicking").toBool()
+            || qAbs(logicalOffset() - 1000) > 0.01
+            || qAbs(viewport->property("coordinateShift").toReal()) > 0.01) {
+            qWarning("Long list flick smoke: explicit navigation did not reset motion");
+            return 1;
+        }
+    }
     // Exercise the production VideoOutput and its actual sink, independent
     // of the host smoke runner's software/offscreen rendering backend.
     {
