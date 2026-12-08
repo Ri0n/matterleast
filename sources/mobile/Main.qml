@@ -1784,6 +1784,10 @@ ApplicationWindow {
                                     visible: !!entry.userId && !entry.section
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
+                                    // Match the desktop sidebar: overlap the
+                                    // lower-right corner, not the avatar center.
+                                    anchors.rightMargin: -3
+                                    anchors.bottomMargin: -3
                                     width: 15
                                     height: width
                                     radius: width / 2
