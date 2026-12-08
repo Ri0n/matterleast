@@ -52,12 +52,12 @@ BackendFile::MediaKind BackendFile::mediaKind() const
     if (!mimeType.isEmpty() && mimeType != QLatin1String("application/octet-stream"))
         return MediaKind::None;
     const QString lowerName = name.toLower();
-    for (const auto* extension : {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}) {
-        if (lowerName.endsWith(QLatin1String(extension))) return MediaKind::Video;
+    for (const auto* suffix : {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}) {
+        if (lowerName.endsWith(QLatin1String(suffix))) return MediaKind::Video;
     }
-    for (const auto* extension : {".mp3", ".m4a", ".wav", ".flac",
+    for (const auto* suffix : {".mp3", ".m4a", ".wav", ".flac",
                                   ".ogg", ".oga", ".opus", ".aac"}) {
-        if (lowerName.endsWith(QLatin1String(extension))) return MediaKind::Audio;
+        if (lowerName.endsWith(QLatin1String(suffix))) return MediaKind::Audio;
     }
     return MediaKind::None;
 }

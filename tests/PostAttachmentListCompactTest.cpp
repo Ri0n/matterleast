@@ -12,6 +12,8 @@
 #include <QLabel>
 #include "backend/PostCacheService.h"
 #include <QToolButton>
+#include <QMenu>
+#include <QAction>
 
 #include "build-config.h"
 #include "backend/Backend.h"
@@ -327,7 +329,7 @@ private slots:
             QStringLiteral("qite-video-controls"));
         QVERIFY(art && controls);
         QVERIFY(art->isHidden());
-        QCOMPARE(player->height(), controls->sizeHint().height());
+        QTRY_COMPARE(player->height(), controls->sizeHint().height());
         const int compactHeight = list->item(0)->sizeHint().height();
         QSignalSpy changed(&attachments, &PostAttachmentList::dimensionsChanged);
 
@@ -335,10 +337,10 @@ private slots:
         // must resize synchronously without pruning/rebuilding its rows.
         player->setProperty("qite-audio-artwork-visible", true);
         QTRY_VERIFY(list->item(0)->sizeHint().height() > compactHeight);
-        QCOMPARE(player->height(), controls->sizeHint().height() + 120);
+        QTRY_COMPARE(player->height(), controls->sizeHint().height() + 120);
         player->setProperty("qite-audio-artwork-visible", false);
         QTRY_COMPARE(list->item(0)->sizeHint().height(), compactHeight);
-        QCOMPARE(player->height(), controls->sizeHint().height());
+        QTRY_COMPARE(player->height(), controls->sizeHint().height());
         QVERIFY(changed.count() >= 2);
     }
 
@@ -376,9 +378,29 @@ private slots:
             QStringLiteral("qite-video-fullscreen-button"));
         QVERIFY(popout);
         QVERIFY(fullscreen);
-        QVERIFY(!popout->isHidden()); // createPlayer() without host handler
         QVERIFY(!fullscreen->isHidden());
-        popout->click();
+        const auto toggleWindow = [&] {
+            // Automatic actions may move to Qite's overflow menu. Exercise
+            // the actual action in either presentation, not a hidden button.
+            if (!popout->isHidden()) {
+                popout->click();
+                return true;
+            }
+            auto* more = player->findChild<QToolButton*>(QStringLiteral("qite-video-more-button"));
+            if (!more || more->isHidden() || !more->menu())
+                return false;
+            auto* menu = more->menu();
+            if (!QMetaObject::invokeMethod(menu, "aboutToShow"))
+                return false;
+            for (auto* action : menu->actions()) {
+                if (action->text() == popout->toolTip() && action->isEnabled()) {
+                    action->trigger();
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(toggleWindow());
         QVERIFY(player);
         QWidget* floating = player->window();
         QVERIFY(floating);
@@ -389,11 +411,11 @@ private slots:
 
         // Returning to an existing message must put the *same* player back
         // under its QVBoxLayout. Merely changing QWidget::parent is insufficient.
-        popout->click();
+        QVERIFY(toggleWindow());
         QTRY_COMPARE(player->parentWidget(), static_cast<QWidget*>(card));
         QVERIFY(card->layout()->indexOf(player) >= 0);
         QVERIFY(list->item(0)->sizeHint().height() > floatingRowHeight);
-        popout->click();
+        QVERIFY(toggleWindow());
         QTRY_VERIFY(player->window() != attachments->window());
         floating = player->window();
 

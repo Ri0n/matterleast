@@ -155,6 +155,8 @@ AttachedVideoFile::~AttachedVideoFile()
     // QVideoPlayer::destroyed signal would otherwise run syncPresentation()
     // while the button has already been deleted by QWidget's teardown.
     // Detach our observer now, before any child starts destructing.
+    if (_controls)
+        _controls->removeEventFilter(this);
     if (_player) {
         _player->removeEventFilter(this);
         QObject::disconnect(_player, nullptr, this, nullptr);
@@ -205,6 +207,10 @@ void AttachedVideoFile::openMedia()
         }
     }
     player->installEventFilter(this);
+    if (auto* controls = player->findChild<QWidget*>(QStringLiteral("qite-video-controls"))) {
+        _controls = controls;
+        controls->installEventFilter(this);
+    }
     connect(player, &QObject::destroyed, this, [this] {
         _player = nullptr;
         syncPresentation();
@@ -278,6 +284,25 @@ void AttachedVideoFile::updateInlinePlayerSize()
 
 bool AttachedVideoFile::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == _controls && event && event->type() == QEvent::LayoutRequest
+        && _player && _player->parentWidget() == this && !_resizePending) {
+        // Qite may change toolbar metrics after polish or moving actions into
+        // overflow. Read its final size hint after the layout event completes.
+        _resizePending = true;
+        QTimer::singleShot(0, this, [this] {
+            _resizePending = false;
+            if (!_player || _player->parentWidget() != this)
+                return;
+            const auto previous = _player->size();
+            updateInlinePlayerSize();
+            if (_player->size() != previous) {
+                _ui->verticalLayout->invalidate();
+                _ui->verticalLayout->activate();
+                updateGeometry();
+                emit dimensionsChanged();
+            }
+        });
+    }
     if (watched == _player && event) {
         if (event->type() == QEvent::ParentChange) {
             // Returning a borrowed player requires reattaching its layout,

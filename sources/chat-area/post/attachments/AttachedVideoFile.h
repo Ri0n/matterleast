@@ -58,6 +58,8 @@ private:
     Ui::AttachedVideoFile* _ui = nullptr;
     QToolButton* _launch = nullptr;
     QPointer<QWidget> _player;
+    QPointer<QWidget> _controls;
+    bool _resizePending = false;
 };
 
 } // namespace Mattermost
