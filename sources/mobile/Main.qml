@@ -2044,6 +2044,7 @@ ApplicationWindow {
                         }
                         Flickable {
                             id: quoteScroll
+                            objectName: "composerQuoteScroll"
                             Layout.fillWidth: true
                             Layout.fillHeight: false
                             Layout.preferredHeight: quotePreview.expanded

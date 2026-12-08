@@ -1016,7 +1016,8 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             auto* quoteText = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteText"));
             auto* quoteMore = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteMore"));
             auto* quoteRemove = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteRemove"));
-            if (!quoteChannel || !quotePreview || !quoteText || !quoteMore || !quoteRemove) {
+            auto* quoteScroll = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteScroll"));
+            if (!quoteChannel || !quotePreview || !quoteText || !quoteMore || !quoteRemove || !quoteScroll) {
                 app.exit(1);
                 return;
             }
@@ -1036,14 +1037,38 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return waitFor([&] { return quotePreview->isVisible()
                     && quotePreview->property("quoteId").toString() == id; });
             };
+            // Text and visible bindings update before the deferred Quick
+            // layout pass. Check the allocated geometry, not just the
+            // new line count, before recording a height for comparison.
+            const auto quoteLayoutReady = [&] {
+                const auto height = quotePreview->height();
+                if (qAbs(height - quotePreview->implicitHeight()) >= 1
+                    || quoteScroll->height() <= 0 || quoteText->implicitHeight() <= 0)
+                    return false;
+                const auto scrollTop = quoteScroll->mapToItem(quotePreview, QPointF()).y();
+                const auto scrollBottom = scrollTop + quoteScroll->height();
+                if (scrollTop < 0 || scrollBottom > height + 1)
+                    return false;
+                if (!quoteMore->isVisible())
+                    return true;
+                const auto moreTop = quoteMore->mapToItem(quotePreview, QPointF()).y();
+                return quoteMore->height() > 0 && moreTop >= scrollBottom - 1
+                    && moreTop + quoteMore->height() <= height + 1
+                    && height >= quoteScroll->height() + quoteMore->height();
+            };
+            const auto collapsedQuoteReady = [&] {
+                return !quotePreview->property("expanded").toBool()
+                    && quoteText->property("lineCount").toInt() == 3
+                    && quoteMore->isVisible() && quotePreview->height() <= 130
+                    && qAbs(quoteScroll->height() - quoteText->implicitHeight()) < 1
+                    && quoteLayoutReady();
+            };
             window->setProperty("keyboardTop", originalBottom - 200);
             if (!selectQuote(shortId) || !waitFor([&] {
                     return quoteText->property("text").toString() == QStringLiteral("Pp")
-                        && quotePreview->height() <= 64 && !quoteMore->isVisible();
-                }) || !selectQuote(longId) || !waitFor([&] {
-                    return quoteText->property("lineCount").toInt() == 3 && quoteMore->isVisible()
-                        && quotePreview->height() <= 130;
-                })) {
+                        && quotePreview->height() <= 64 && !quoteMore->isVisible()
+                        && quoteLayoutReady();
+                }) || !selectQuote(longId) || !waitFor(collapsedQuoteReady)) {
                 qWarning() << "Composer smoke: quote preview is not compact or has no overflow affordance"
                            << quotePreview->property("quoteId") << quotePreview->height()
                            << quoteText->property("lineCount") << quoteText->property("implicitHeight")
@@ -1054,9 +1079,12 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             const auto collapsedHeight = quotePreview->height();
             if (!QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
                     return quotePreview->property("expanded").toBool()
-                        && quotePreview->height() > collapsedHeight && quotePreview->height() <= 230;
+                        && quoteText->property("lineCount").toInt() > 3
+                        && quoteScroll->property("interactive").toBool()
+                        && quotePreview->height() > collapsedHeight && quotePreview->height() <= 230
+                        && quoteLayoutReady();
                 }) || !QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
-                    return qAbs(quotePreview->height() - collapsedHeight) < 1;
+                    return collapsedQuoteReady() && qAbs(quotePreview->height() - collapsedHeight) < 1;
                 }) || !QMetaObject::invokeMethod(quoteRemove, "clicked") || !waitFor([&] {
                     return !quotePreview->isVisible();
                 })) {
