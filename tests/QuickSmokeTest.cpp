@@ -1430,6 +1430,8 @@ QuickLongList {
                 storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
                     {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
             }
+            other->storage()->addGroupChannel(QJsonObject{{"id", "scroll-smoke-a"}, {"type", "G"},
+                {"name", "scroll-smoke-a"}, {"display_name", "smoke-user, scroll-smoke-a"}});
             controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
             const auto* sidebar = controller.sidebar();
             using namespace Mattermost::SidebarItem;
@@ -1537,6 +1539,29 @@ QuickLongList {
             if (mergedTree->property("contentY").toReal()
                     - mergedTree->property("originY").toReal() < 60) {
                 qWarning("Merged sidebar smoke: unchanged root reset scroll position");
+                app.exit(1);
+                return;
+            }
+            // Opening a conversation must retain the production sidebar
+            // object and its position, not recreate the TreeView at row zero.
+            const QPointer<QQuickItem> retainedTree(mergedTree);
+            const auto scrollBeforeChat = mergedTree->property("contentY").toReal()
+                - mergedTree->property("originY").toReal();
+            controller.openChannel(QStringLiteral("scroll-smoke-a"));
+            if (controller.channelId() != QStringLiteral("scroll-smoke-a")
+                || !retainedTree || retainedTree->isVisible()
+                || !pressBack() || !controller.channelId().isEmpty()
+                || !waitFor([&] {
+                    auto* page = loader->property("item").value<QObject*>();
+                    return retainedTree && retainedTree->isVisible() && page
+                        && page->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) == retainedTree.data()
+                        && qAbs(retainedTree->property("contentY").toReal()
+                            - retainedTree->property("originY").toReal() - scrollBeforeChat) < 2;
+                })) {
+                qWarning() << "Sidebar smoke: chat round-trip lost the scroll position"
+                           << scrollBeforeChat << (retainedTree
+                               ? retainedTree->property("contentY").toReal()
+                                   - retainedTree->property("originY").toReal() : -1);
                 app.exit(1);
                 return;
             }
