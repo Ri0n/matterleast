@@ -387,7 +387,7 @@ private slots:
         std::list<BackendFile> media;
         for (const auto& spec : {
                  QPair<QString, QString>{QStringLiteral("sample.mp4"), QStringLiteral("video/mp4")},
-                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("audio/ogg")}}) {
+                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("application/octet-stream")}}) {
             QJsonObject json {
                 {QStringLiteral("id"), spec.first},
                 {QStringLiteral("name"), spec.first},

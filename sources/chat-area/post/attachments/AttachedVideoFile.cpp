@@ -13,6 +13,7 @@
 #include <QSizePolicy>
 #include <QStyle>
 #include <QToolButton>
+#include <QTimer>
 
 #include <algorithm>
 #include <utility>
@@ -186,10 +187,9 @@ void AttachedVideoFile::openMedia()
     player->installEventFilter(this);
     connect(player, &QObject::destroyed, this, [this] {
         _player = nullptr;
+        syncPresentation();
         if (_audio)
-            openMedia();
-        else
-            syncPresentation();
+            QTimer::singleShot(0, this, &AttachedVideoFile::openMedia);
     });
     _ui->verticalLayout->addWidget(player, 0, Qt::AlignLeft);
     updateInlinePlayerSize();

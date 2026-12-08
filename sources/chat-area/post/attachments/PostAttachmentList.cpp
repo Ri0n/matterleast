@@ -220,7 +220,7 @@ void PostAttachmentList::setFiles(
             fileWidget = new CompactAttachmentRow(attachments, *file, this);
         } else {
 #if BUILD_MULTIMEDIA
-            if (const MediaKind kind = file->mediaKind();
+            if (const auto kind = file->mediaKind();
                 kind != BackendFile::MediaKind::None) {
                 auto* mediaWidget = new AttachedVideoFile(
                     attachments, *file, kind == BackendFile::MediaKind::Audio, this);

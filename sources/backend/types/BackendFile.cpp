@@ -47,6 +47,10 @@ BackendFile::MediaKind BackendFile::mediaKind() const
     if (mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive)) {
         return MediaKind::Video;
     }
+    // A specific MIME type is authoritative. Fall back only for missing
+    // or generic file types, not e.g. an image named something.mp3.
+    if (!mimeType.isEmpty() && mimeType != QLatin1String("application/octet-stream"))
+        return MediaKind::None;
     const QString lowerName = name.toLower();
     for (const auto* extension : {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}) {
         if (lowerName.endsWith(QLatin1String(extension))) return MediaKind::Video;
