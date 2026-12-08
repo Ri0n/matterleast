@@ -384,3 +384,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - [ ] Reproduce quote action/compose/send/display against desktop shared ComposerDraftSession and QuotedReplyFormat; distinguish Markdown blockquotes from message replies.
 - [ ] Reuse desktop semantic highlighting for tags, mentions, channel/account references, preserving code spans and links.
 - [ ] Supply the correct account EmojiRegistry to shared MessageFormatter and allow only trusted registry emoji image sources alongside authorized attachment projections. Preserve multi-account and offline behavior; do not enable arbitrary image URLs.
+
+- #499 device feedback: first system-bar and recording gesture changes did not fix the reported behavior. Revised native theme and exclusive touch gesture, in-place recording timer, and recorder diagnostics; leave audio-capture diagnosis open until actual device logs/recording confirm it.

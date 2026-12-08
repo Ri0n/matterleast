@@ -21,6 +21,7 @@
                   android:label="-- %%INSERT_APP_NAME%% --"
                   android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
                   android:launchMode="singleTop"
+                  android:theme="@style/MatterLeastTheme"
                   android:windowSoftInputMode="adjustResize"
                   android:exported="true">
             <intent-filter>

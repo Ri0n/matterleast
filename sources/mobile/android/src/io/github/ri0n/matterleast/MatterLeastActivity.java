@@ -16,7 +16,8 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
-import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.WindowManager;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.webkit.MimeTypeMap;
@@ -52,9 +53,11 @@ public class MatterLeastActivity extends QtActivity {
     private void applySystemBarTheme() {
         Window window = getWindow();
         if (window == null) return;
-        int background = Color.rgb(21, 33, 45); // MobileTheme.windowBackground
+        int background = getColor(R.color.matterleast_icon_background);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.setBackgroundDrawable(new ColorDrawable(background));
         window.setNavigationBarColor(background);
-        window.getDecorView().setBackgroundColor(background);
         if (Build.VERSION.SDK_INT >= 29)
             window.setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= 30) {

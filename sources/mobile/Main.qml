@@ -2221,25 +2221,6 @@ ApplicationWindow {
                     }
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 12
-                Layout.rightMargin: 12
-                visible: window.controller.voiceBusy
-                Label {
-                    Layout.fillWidth: true
-                    text: window.controller.voiceRecording
-                          ? qsTr("Recording · %1").arg(window.controller.voiceElapsed)
-                          : qsTr("Preparing or finalizing recording…")
-                    color: MobileTheme.primaryText
-                }
-                Label {
-                    visible: sendButton.recordGesture && !sendButton.voiceLocked
-                    text: qsTr("Slide up to lock")
-                    color: MobileTheme.secondaryText
-                }
-                Button { text: qsTr("Cancel"); onClicked: window.controller.finishVoice(false) }
-            }
             FileDialog {
                 id: attachmentPicker
                 property BackLayer backLayer: BackLayer { surface: attachmentPicker; visibilityOnly: true }
@@ -2263,7 +2244,49 @@ ApplicationWindow {
                     enabled: !window.controller.voiceBusy
                     onClicked: composerEmojiPopup.showForEditor()
                 }
+                RowLayout {
+                    objectName: "voiceRecordingDisplay"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 48
+                    visible: recordGesture.holding || window.controller.voiceBusy
+                    spacing: 4
+                    Rectangle {
+                        Layout.preferredWidth: 10
+                        Layout.preferredHeight: 10
+                        radius: 5
+                        color: "#e55b54"
+                        visible: window.controller.voiceRecording
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+                        Label {
+                            Layout.fillWidth: true
+                            text: window.controller.voiceRecording ? window.controller.voiceElapsed
+                                : qsTr("Preparing…")
+                            color: MobileTheme.primaryText
+                            font.pixelSize: 18
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: recordGesture.locked ? qsTr("Recording locked")
+                                : recordGesture.holding ? qsTr("Slide up to lock") : qsTr("Finalizing…")
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                            color: MobileTheme.secondaryText
+                        }
+                    }
+                    ToolButton {
+                        text: "×"
+                        Accessible.name: qsTr("Cancel recording")
+                        onClicked: window.controller.finishVoice(false)
+                    }
+                }
                 ScrollView {
+                    visible: !recordGesture.holding && !window.controller.voiceBusy
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.preferredWidth: 0
@@ -2406,70 +2429,44 @@ ApplicationWindow {
                         attachmentPicker.open()
                     }
                 }
-                ComposerActionButton {
-                    id: sendButton
-                    objectName: "composerSendButton"
+                Item {
                     Layout.alignment: Qt.AlignBottom
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    property bool recordGesture: false
-                    property bool voiceLocked: false
-                    Connections {
-                        target: window.controller
-                        function onVoiceChanged() {
-                            if (!window.controller.voiceBusy && !sendButton.recordGesture)
-                                sendButton.voiceLocked = false
-                        }
-                    }
-                    readonly property bool hasContent: editor.text.trim().length > 0
-                        || (conversation.draftState.attachments || []).length > 0
-                    icon.source: hasContent || voiceLocked ? Qt.resolvedUrl("icons/send.svg")
-                        : "qrc:/sidebar-icons/voice-microphone.svg"
-                    readonly property string priority: String(window.controller.composerPriority.value || "")
-                    // No extra composer row: highlight the send/record affordance
-                    // while a nonstandard priority is staged.
-                    icon.color: !enabled ? MobileTheme.placeholderText
-                        : priority.length ? MobileTheme.accent : MobileTheme.primaryText
-                    Accessible.name: (window.controller.voiceRecording ? qsTr("Send recording")
-                                    : hasContent ? qsTr("Send") : qsTr("Record voice message"))
-                        + (priority === "urgent" ? " · " + qsTr("Urgent")
-                            : priority === "important" ? " · " + qsTr("Important") : "")
-                    enabled: recordGesture || (voiceLocked && window.controller.voiceRecording)
-                        || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy)
-                    onClicked: {
-                        if (voiceLocked && window.controller.voiceRecording) {
-                            voiceLocked = false
-                            window.controller.finishVoice(true)
-                        } else if (hasContent && window.controller.send(editor.text, editor.loadedDestination))
-                            editor.reloadDraft()
-                    }
-                    MouseArea {
+                    ComposerActionButton {
+                        id: sendButton
+                        objectName: "composerSendButton"
                         anchors.fill: parent
-                        enabled: sendButton.recordGesture || (!sendButton.hasContent && !window.controller.voiceBusy)
-                        preventStealing: true
-                        property real startY: 0
-                        onPressed: function(mouse) {
-                            startY = mouse.y
-                            sendButton.recordGesture = true
-                            sendButton.voiceLocked = false
-                            window.controller.startVoice(editor.loadedDestination)
+                        readonly property bool hasContent: editor.text.trim().length > 0
+                            || (conversation.draftState.attachments || []).length > 0
+                        icon.source: hasContent || recordGesture.locked ? Qt.resolvedUrl("icons/send.svg")
+                            : "qrc:/sidebar-icons/voice-microphone.svg"
+                        readonly property string priority: String(window.controller.composerPriority.value || "")
+                        icon.color: !enabled ? MobileTheme.placeholderText
+                            : priority.length ? MobileTheme.accent : MobileTheme.primaryText
+                        Accessible.name: (recordGesture.locked ? qsTr("Send recording")
+                                        : hasContent ? qsTr("Send") : qsTr("Record voice message"))
+                            + (priority === "urgent" ? " · " + qsTr("Urgent")
+                                : priority === "important" ? " · " + qsTr("Important") : "")
+                        enabled: recordGesture.holding || (recordGesture.locked && window.controller.voiceRecording)
+                            || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy)
+                        down: recordGesture.holding || pressed
+                        onClicked: {
+                            if (recordGesture.locked && window.controller.voiceRecording)
+                                window.controller.finishVoice(true)
+                            else if (hasContent && window.controller.send(editor.text, editor.loadedDestination))
+                                editor.reloadDraft()
                         }
-                        onPositionChanged: function(mouse) {
-                            if (sendButton.recordGesture && startY - mouse.y >= 64 && window.controller.voiceRecording)
-                                sendButton.voiceLocked = true
-                        }
-                        onReleased: {
-                            sendButton.recordGesture = false
-                            if (!sendButton.voiceLocked) {
-                                // A release during a permission request must not start a late recording.
-                                window.controller.finishVoice(window.controller.voiceRecording)
-                            }
-                        }
-                        onCanceled: {
-                            sendButton.recordGesture = false
-                            sendButton.voiceLocked = false
-                            window.controller.finishVoice(false)
-                        }
+                    }
+                    VoiceRecordGesture {
+                        id: recordGesture
+                        anchors.fill: parent
+                        z: 1
+                        available: window.controller.canSend && !sendButton.hasContent
+                            && !window.controller.importingFiles && !window.controller.voiceBusy
+                        recording: window.controller.voiceRecording
+                        onStartRequested: window.controller.startVoice(editor.loadedDestination)
+                        onFinishRequested: function(send) { window.controller.finishVoice(send) }
                     }
                 }
             }

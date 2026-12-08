@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<resources>
+    <!-- Qt also reads windowBackground to initialize its native window.
+         Keep the surface behind transparent system bars dark. -->
+    <style name="MatterLeastTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/matterleast_icon_background</item>
+        <item name="android:colorBackground">@color/matterleast_icon_background</item>
+        <item name="android:navigationBarColor">@color/matterleast_icon_background</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

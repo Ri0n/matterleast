@@ -2264,6 +2264,7 @@ void MobileController::startVoice(const QString& context)
         return;
     QMicrophonePermission permission;
     const auto status = qApp->checkPermission(permission);
+    qInfo() << "Mobile voice: press, microphone permission" << int(status);
     if (status == Qt::PermissionStatus::Granted) {
         startVoiceGranted(context);
         return;
@@ -2298,6 +2299,7 @@ void MobileController::startVoiceGranted(const QString& context)
     if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
             !draft.attachmentPaths.isEmpty(), false, false))
         return;
+    setStatus({});
     _voiceContext = context;
     _voiceElapsed = 0;
     QString error;
@@ -2310,6 +2312,7 @@ void MobileController::startVoiceGranted(const QString& context)
 
 void MobileController::finishVoice(bool sendRecording)
 {
+    qInfo() << "Mobile voice: finish, send" << sendRecording;
     if (!sendRecording) {
         cancelVoice();
         return;

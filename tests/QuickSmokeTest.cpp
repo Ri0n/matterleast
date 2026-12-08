@@ -16,6 +16,7 @@
 #include <QQuickWindow>
 #include "mobile/MobileVideoFrameSource.h"
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QInputMethod>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -88,6 +89,44 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || !reactionGlyphs.requestImage(QStringLiteral("not-hex"), nullptr, QSize()).isNull()) {
         qWarning("Reaction glyph smoke: transparent raster or invalid input handling failed");
         return 1;
+    }
+    // Verify the real gesture does not wait for click/release to become held.
+    {
+        QQuickWindow gestureWindow;
+        gestureWindow.resize(160, 240);
+        QQmlComponent component(&engine);
+        component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("VoiceRecordGesture"));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {QStringLiteral("x"), 40}, {QStringLiteral("y"), 140},
+            {QStringLiteral("width"), 48}, {QStringLiteral("height"), 48},
+            {QStringLiteral("available"), true}}));
+        auto* gesture = qobject_cast<QQuickItem*>(object.get());
+        if (!gesture) return 1;
+        gesture->setParentItem(gestureWindow.contentItem());
+        gestureWindow.show();
+        QCoreApplication::processEvents();
+        const auto mouse = [&](QEvent::Type type, QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, pos, pos, gestureWindow.mapToGlobal(pos.toPoint()), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(&gestureWindow, &event);
+        };
+        mouse(QEvent::MouseButtonPress, {64, 164}, Qt::LeftButton, Qt::LeftButton);
+        if (!gesture->property("holding").toBool()) {
+            qWarning("Voice gesture smoke: recording gesture did not start on press");
+            return 1;
+        }
+        gesture->setProperty("recording", true);
+        gesture->setProperty("available", false);
+        mouse(QEvent::MouseMove, {64, 80}, Qt::NoButton, Qt::LeftButton);
+        if (!gesture->property("holding").toBool() || !gesture->property("locked").toBool()) {
+            qWarning("Voice gesture smoke: upward movement failed to lock");
+            return 1;
+        }
+        mouse(QEvent::MouseButtonRelease, {64, 80}, Qt::LeftButton, Qt::NoButton);
+        if (gesture->property("holding").toBool() || !gesture->property("locked").toBool())
+            return 1;
+        gesture->setProperty("recording", false);
+        if (gesture->property("locked").toBool()) return 1;
+        gestureWindow.hide();
     }
     // Exercise the same adapter that renders live bubbles, including
     // safe image fallback and rejection of unsafe URL schemes.
