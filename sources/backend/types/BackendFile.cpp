@@ -39,4 +39,23 @@ BackendFile::BackendFile (const QJsonObject& jsonObject)
 
 BackendFile::~BackendFile () = default;
 
+BackendFile::MediaKind BackendFile::mediaKind() const
+{
+    if (mimeType.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive)) {
+        return MediaKind::Audio;
+    }
+    if (mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive)) {
+        return MediaKind::Video;
+    }
+    const QString lowerName = name.toLower();
+    for (const auto* extension : {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}) {
+        if (lowerName.endsWith(QLatin1String(extension))) return MediaKind::Video;
+    }
+    for (const auto* extension : {".mp3", ".m4a", ".wav", ".flac",
+                                  ".ogg", ".oga", ".opus", ".aac"}) {
+        if (lowerName.endsWith(QLatin1String(extension))) return MediaKind::Audio;
+    }
+    return MediaKind::None;
+}
+
 } /* namespace Mattermost */

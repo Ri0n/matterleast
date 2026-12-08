@@ -125,7 +125,10 @@ AttachedVideoFile::AttachedVideoFile(
     _launch->setFocusPolicy(Qt::StrongFocus);
     _ui->verticalLayout->addWidget(_launch, 0, Qt::AlignLeft);
     connect(_launch, &QToolButton::clicked, this, &AttachedVideoFile::openMedia);
-    syncPresentation();
+    if (_audio)
+        openMedia();
+    else
+        syncPresentation();
 }
 
 AttachedVideoFile::~AttachedVideoFile()
@@ -156,7 +159,7 @@ void AttachedVideoFile::openMedia()
 
     QWidget* player = ITEVideoController::createPlayer(
         _source, &AttachmentMediaOpener::instance(_attachments), this, {}, 0, _audio,
-        _audio); // In messages, only real album art warrants the tall area.
+        _audio, !_audio); // Audio shows idle controls; only real album art warrants extra height.
     new AttachmentMediaSaveMenu(_attachments, _source, _fileName, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The
     // surrounding chat sets a bounded, aspect-correct inline size; detached
@@ -183,8 +186,10 @@ void AttachedVideoFile::openMedia()
     player->installEventFilter(this);
     connect(player, &QObject::destroyed, this, [this] {
         _player = nullptr;
-        syncPresentation();
-        emit dimensionsChanged();
+        if (_audio)
+            openMedia();
+        else
+            syncPresentation();
     });
     _ui->verticalLayout->addWidget(player, 0, Qt::AlignLeft);
     updateInlinePlayerSize();

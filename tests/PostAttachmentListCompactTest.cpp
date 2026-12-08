@@ -289,11 +289,12 @@ private slots:
         QVERIFY(card && list);
         auto* launch = card->findChild<QToolButton*>(
             QStringLiteral("attachmentMediaLaunch"));
-        QVERIFY(launch);
-        launch->click();
+        QVERIFY(launch && launch->isHidden());
         auto* player = card->findChild<QWidget*>(
             QStringLiteral("qite-video-player"));
         QVERIFY(player);
+        QCoreApplication::processEvents();
+        QVERIFY(!player->findChild<QMediaPlayer*>());
         auto* art = player->findChild<QWidget*>(
             QStringLiteral("qite-audio-artwork"));
         auto* controls = player->findChild<QWidget*>(
@@ -399,15 +400,27 @@ private slots:
 
         const auto cards = attachments.findChildren<AttachedVideoFile*>();
         QCOMPARE(cards.size(), 2);
+        QCoreApplication::processEvents();
+        int idlePlayers = 0;
         for (auto* card : cards) {
             QVERIFY(!card->isWindow());
             QVERIFY(!card->testAttribute(Qt::WA_NativeWindow));
             QVERIFY(card->findChildren<QMediaPlayer*>().isEmpty());
-            QVERIFY(!card->findChild<QWidget*>(
-                QStringLiteral("qite-video-frame")));
-            QVERIFY(card->findChild<QToolButton*>(
-                QStringLiteral("attachmentMediaLaunch")));
+            auto* launch = card->findChild<QToolButton*>(
+                QStringLiteral("attachmentMediaLaunch"));
+            QVERIFY(launch);
+            auto* player = card->findChild<QWidget*>(
+                QStringLiteral("qite-video-player"));
+            if (player) {
+                ++idlePlayers;
+                QVERIFY(launch->isHidden());
+                QVERIFY(player->findChild<QToolButton*>(
+                    QStringLiteral("qite-video-play")));
+            } else {
+                QVERIFY(!launch->isHidden());
+            }
         }
+        QCOMPARE(idlePlayers, 1);
     }
 #endif
 

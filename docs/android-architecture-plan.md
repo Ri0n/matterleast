@@ -388,3 +388,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 device feedback: first system-bar and recording gesture changes did not fix the reported behavior. Revised native theme and exclusive touch gesture, in-place recording timer, and recorder diagnostics; leave audio-capture diagnosis open until actual device logs/recording confirm it.
 
 - #499 follow-up: inline audio controls shared with gallery video; lazy single active inline player and native Android immersive mode for video only, safe-area gallery layout. Verify real device playback, transient system-bar gestures and return to chat.
+
+- #499 media polish: readable vector transport and compact voice messages, desktop immediate idle audio controls with lazy decoder, common MIME/extension classification; duration unknown until decoder reports it (standard FileInfo lacks it). Keep existing video presentation and avoid per-message probing.

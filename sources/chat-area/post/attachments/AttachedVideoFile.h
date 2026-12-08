@@ -20,7 +20,8 @@ namespace Mattermost {
 class AttachmentService;
 class BackendFile;
 
-// Lazily creates qite's raster media player. A floating player is reparented
+// Audio shows Qite's idle controls immediately; video creates its surface on demand.
+// In both cases decoder and transfer start only on Play. A floating player is reparented
 // into its own window and stays alive even if the owning message is destroyed.
 class AttachedVideoFile final : public QWidget
 {

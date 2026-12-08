@@ -47,28 +47,6 @@ namespace Mattermost {
 
 namespace {
 
-#if BUILD_MULTIMEDIA
-enum class MediaKind { None, Video, Audio };
-
-MediaKind mediaKind(const BackendFile& file)
-{
-    if (file.mimeType.startsWith(QLatin1String("audio/"), Qt::CaseInsensitive)) {
-        return MediaKind::Audio;
-    }
-    if (file.mimeType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive)) {
-        return MediaKind::Video;
-    }
-    const QString name = file.name.toLower();
-    for (const auto* extension : {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}) {
-        if (name.endsWith(QLatin1String(extension))) return MediaKind::Video;
-    }
-    for (const auto* extension : {".mp3", ".m4a", ".wav", ".flac",
-                                  ".ogg", ".oga", ".opus", ".aac"}) {
-        if (name.endsWith(QLatin1String(extension))) return MediaKind::Audio;
-    }
-    return MediaKind::None;
-}
-#endif
 
 // Keep the existing attachment widgets as independent mouse/context-menu
 // targets. The group is just a single geometry row in the outer file list.
@@ -242,10 +220,10 @@ void PostAttachmentList::setFiles(
             fileWidget = new CompactAttachmentRow(attachments, *file, this);
         } else {
 #if BUILD_MULTIMEDIA
-            if (const MediaKind kind = mediaKind(*file);
-                kind != MediaKind::None) {
+            if (const MediaKind kind = file->mediaKind();
+                kind != BackendFile::MediaKind::None) {
                 auto* mediaWidget = new AttachedVideoFile(
-                    attachments, *file, kind == MediaKind::Audio, this);
+                    attachments, *file, kind == BackendFile::MediaKind::Audio, this);
                 fileWidget = mediaWidget;
                 connect(mediaWidget, &AttachedVideoFile::dimensionsChanged,
                         this, [this] {

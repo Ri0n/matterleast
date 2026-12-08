@@ -33,6 +33,8 @@ class BackendFile {
 public:
 	BackendFile (const QJsonObject& jsonObject);
 	virtual ~BackendFile ();
+    enum class MediaKind { None, Video, Audio };
+    MediaKind mediaKind() const;
 public:
 	QString				id;
 	QString				name;

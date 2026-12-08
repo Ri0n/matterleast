@@ -181,7 +181,14 @@ Popup {
             anchors.right: previousButton.left
             width: 48
             height: 56
-            text: "↓"
+            icon.source: Qt.resolvedUrl("icons/media-download.svg")
+            icon.color: "white"
+            icon.width: 24
+            icon.height: 24
+            background: Rectangle {
+                radius: 24
+                color: saveButton.down ? "#33ffffff" : "transparent"
+            }
             Accessible.name: qsTr("Save attachment")
             enabled: !!gallery.files[pages.currentIndex]
                 && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0

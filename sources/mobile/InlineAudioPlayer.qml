@@ -13,6 +13,7 @@ ColumnLayout {
     property bool localSelected: false
     readonly property bool selected: session ? session.activePlayer === root : localSelected
     readonly property string fileId: String(file.id || "")
+    readonly property bool voiceMessage: /^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|ogg)$/i.test(String(file.name || ""))
     readonly property bool playable: !!service && fileId.length > 0
     signal saveRequested()
     spacing: 0
@@ -39,24 +40,14 @@ ColumnLayout {
     onVisibleChanged: if (!visible) deactivate()
     Component.onDestruction: deactivate()
 
-    RowLayout {
+    Label {
         Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            text: String(root.file.name || qsTr("Audio"))
-            textFormat: Text.PlainText
-            elide: Text.ElideMiddle
-            color: MobileTheme.primaryText
-        }
-        ToolButton {
-            Layout.preferredWidth: 40
-            Layout.preferredHeight: 40
-            text: "↓"
-            Accessible.name: qsTr("Save attachment")
-            enabled: root.playable
-            onClicked: root.saveRequested()
-        }
+        Layout.minimumWidth: 0
+        visible: !root.voiceMessage
+        text: String(root.file.name || qsTr("Audio"))
+        textFormat: Text.PlainText
+        elide: Text.ElideMiddle
+        color: MobileTheme.primaryText
     }
     MediaTransportControls {
         Layout.fillWidth: true
@@ -66,7 +57,9 @@ ColumnLayout {
             || (!playerLoader.item.transfer.error.length
                 && !String(playerLoader.item.transfer.source).length))
         requestable: root.playable
+        saveAvailable: root.playable
         onPlayRequested: root.requestPlay()
+        onSaveRequested: root.saveRequested()
     }
     Label {
         Layout.fillWidth: true

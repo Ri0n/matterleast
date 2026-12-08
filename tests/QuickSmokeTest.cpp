@@ -395,7 +395,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
             {QStringLiteral("media"), media},
             {QStringLiteral("attachments"), QVariantList{
-                QVariantMap{{"id", "voice-smoke"}, {"name", "voice.m4a"}, {"audio", true}},
+                QVariantMap{{"id", "voice-smoke"}, {"name", "voice-12345678-1234-1234-1234-123456789abc.m4a"}, {"audio", true}},
                 QVariantMap{{"id", "file-smoke"}, {"name", "document.pdf"}, {"audio", false}}}}
         }));
         auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
@@ -479,6 +479,16 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             if (!audio || !audio->isVisible() || audio->property("selected").toBool()
                 || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
                 qWarning("Inline audio smoke: missing inline controls or eager player");
+                app.exit(1);
+                return;
+            }
+            auto* play = audio->findChild<QQuickItem*>(QStringLiteral("mediaPlayButton"));
+            auto* seek = audio->findChild<QQuickItem*>(QStringLiteral("mediaSeekSlider"));
+            if (!audio->property("voiceMessage").toBool() || !play || !seek
+                || !QQmlProperty::read(play, QStringLiteral("icon.source")).toUrl().path().endsWith(
+                    QStringLiteral("/icons/media-play.svg"))
+                || QQmlProperty::read(play, QStringLiteral("background.color")).value<QColor>().alpha() != 0) {
+                qWarning("Inline audio smoke: vector play control or compact voice layout missing");
                 app.exit(1);
                 return;
             }
