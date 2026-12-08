@@ -25,6 +25,7 @@ class PostCacheService final
 {
 public:
     using ReadCallback = std::function<void(QJsonObject)>;
+    using DurationCallback = std::function<void(qint64)>;
 
     PostCacheService();
     explicit PostCacheService(QString databasePath, QByteArray testKey = {});
@@ -52,6 +53,11 @@ public:
                     const QString& userId,
                     const QString& postId,
                     quint64 observationSequence);
+
+    void storeAttachmentDuration(const QString& server, const QString& userId,
+                                 const QString& fileId, qint64 duration);
+    void loadAttachmentDuration(const QString& server, const QString& userId,
+                                const QString& fileId, DurationCallback callback);
 
     /** Read one cached post asynchronously; empty object means miss/error. */
     void loadPost(const QString& server,

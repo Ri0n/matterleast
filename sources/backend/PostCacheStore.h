@@ -56,6 +56,10 @@ public:
     /** Upsert full Mattermost post JSON objects keyed by their post id. */
     int storePosts(const QJsonObject& postsObject);
 
+    // Immutable attachment identity is independent of post snapshot revisions.
+    bool storeAttachmentDuration(const QString& fileId, qint64 duration);
+    qint64 loadAttachmentDuration(const QString& fileId);
+
     /** Load one cached post and refresh its LRU access timestamp. */
     QJsonObject loadPost(const QString& postId);
 

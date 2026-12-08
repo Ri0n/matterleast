@@ -137,11 +137,17 @@ INDEX(account_id, last_opened_at)
 ```
 
 `root_id == ''` identifies channel roots. A non-empty `root_id` identifies replies in that thread.
-Attachments themselves are not stored here; only the post JSON and attachment metadata already
-contained in it are cached.
+Attachment content is not stored here. The `attachments` table uses
+`PRIMARY KEY(account_id, file_id) WITHOUT ROWID` and stores positive decoder duration and last
+access independently of the post JSON. No mapping table is needed because each post already
+contains its file IDs. Reads and writes use the existing SQL worker and the verified server/user
+identity. The metadata has a global 100,000-row maintenance limit and does not disappear when a
+post snapshot is updated or evicted. Schema 4 uses a new disposable database filename rather
+than migrating the previous cache. Persistent file bytes and downloaded ranges remain follow-up work.
 
-The cache is intentionally not encrypted at rest in this first implementation. Account scoping
-prevents accidental cross-account reuse inside the client, but it is not filesystem encryption.
+Post payloads are authenticated and encrypted with the existing device key. Indexed identifiers,
+timestamps and technical attachment duration are not encrypted. Account scoping prevents accidental
+cross-account reuse; it is not filesystem encryption.
 
 ## SQLite thread ownership and asynchronous writes
 

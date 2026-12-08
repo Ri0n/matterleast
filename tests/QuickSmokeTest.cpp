@@ -41,6 +41,8 @@
 #include "mobile/MobileImageLayout.h"
 #include <QTextDocument>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
+#include "backend/PostCacheService.h"
 #include <QDir>
 #include "backend/DraftService.h"
 #include "backend/AttachmentUploadService.h"
@@ -476,7 +478,18 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             // Audio rows are present inline but never start a transfer before a play request.
-            auto* audio = smokeBubble->findChild<QQuickItem*>(QStringLiteral("inlineAudioPlayer"));
+            // Repeater/Loader delegates are located through the visual tree.
+            const std::function<QQuickItem*(QQuickItem*, const QString&)> findVisual =
+                [&findVisual](QQuickItem* item, const QString& name) -> QQuickItem* {
+                    if (!item) return nullptr;
+                    if (item->objectName() == name) return item;
+                    for (auto* child : item->childItems()) {
+                        if (auto* found = findVisual(child, name)) return found;
+                    }
+                    return nullptr;
+                };
+            auto* audio = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()),
+                                     QStringLiteral("inlineAudioPlayer"));
             if (!audio || !audio->isVisible() || audio->property("selected").toBool()
                 || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
                 qWarning("Inline audio smoke: missing inline controls or eager player");
@@ -496,8 +509,15 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             // Positive decoder metadata belongs to the account/file, not the
             // selected player or recycled delegate. No network/decoder is needed
             // to verify the metadata admission and presentation path.
+            QTemporaryDir cacheDirectory;
+            if (!cacheDirectory.isValid()) { app.exit(1); return; }
+            Mattermost::PostCacheService attachmentCache(
+                cacheDirectory.filePath(QStringLiteral("posts.sqlite3")), QByteArray(32, 'k'));
             Mattermost::AttachmentService metadataOwner;
             Mattermost::AttachmentService otherOwner;
+            const auto cacheServer = QStringLiteral("https://example.invalid");
+            metadataOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("alice"));
+            otherOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("bob"));
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
             const auto voiceId = QStringLiteral("voice-smoke");
             metadataOwner.rememberMediaDuration(voiceId, 24000);
@@ -505,7 +525,6 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             metadataOwner.rememberMediaDuration(voiceId, 0);
             if (audio->property("cachedDuration").toLongLong() != 24000
                 || seek->property("to").toLongLong() != 24000
-                || otherOwner.mediaDuration(voiceId) != 0
                 || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
                 qWarning("Inline audio smoke: idle duration lost or transferred between files/accounts");
                 app.exit(1);
@@ -514,6 +533,15 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&otherOwner)));
             if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            // Rebinding the same file must fetch its durable metadata without
+            // creating a player. The SQL worker delivers the result asynchronously.
+            QElapsedTimer durationWait;
+            durationWait.start();
+            while (audio->property("cachedDuration").toLongLong() != 24000
+                   && durationWait.elapsed() < 3000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(1);
+            }
             if (audio->property("cachedDuration").toLongLong() != 24000) { app.exit(1); return; }
             metadataOwner.clearSessionState();
             if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }

@@ -15,18 +15,26 @@ ColumnLayout {
     readonly property string fileId: String(file.id || "")
     readonly property bool voiceMessage: /^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|ogg)$/i.test(String(file.name || ""))
     readonly property bool playable: !!service && fileId.length > 0
-    property int durationRevision: 0
-    readonly property real cachedDuration: {
-        const revision = durationRevision
-        return service && fileId.length ? service.mediaDuration(fileId) : 0
+    property real cachedDuration: 0
+    function requestDuration() {
+        if (service && fileId.length)
+            service.requestMediaDuration(fileId)
+    }
+    function rebindDuration() {
+        cachedDuration = 0
+        requestDuration()
     }
     Connections {
         target: root.service
-        function onMediaDurationChanged(id) {
+        function onMediaDurationChanged(id, duration) {
             if (id === root.fileId)
-                ++root.durationRevision
+                root.cachedDuration = duration
         }
-        function onAccountDataCleared() { ++root.durationRevision }
+        function onAccountDataCleared() { root.cachedDuration = 0 }
+        function onSessionChanged() {
+            if (root.cachedDuration <= 0)
+                root.requestDuration()
+        }
     }
     signal saveRequested()
     spacing: 0
@@ -48,8 +56,9 @@ ColumnLayout {
             localSelected = true
         }
     }
-    onFileIdChanged: deactivate()
-    onServiceChanged: deactivate()
+    onFileIdChanged: { deactivate(); rebindDuration() }
+    onServiceChanged: { deactivate(); rebindDuration() }
+    Component.onCompleted: requestDuration()
     onVisibleChanged: if (!visible) deactivate()
     Component.onDestruction: deactivate()
 

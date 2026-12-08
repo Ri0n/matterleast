@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "Backend.h"
+#include "PostCacheService.h"
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "NetworkSessionCookieJar.h"
@@ -55,7 +56,10 @@ void AttachmentService::clearSessionState()
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
-    mediaDurations.clear();
+    pendingDurationReads.clear();
+    cacheService = nullptr;
+    cacheServer.clear();
+    cacheUserId.clear();
     emit accountDataCleared();
 }
 
@@ -79,18 +83,44 @@ void AttachmentService::cancelRequests()
     downloadManager.clearAccessCache();
 }
 
-qint64 AttachmentService::mediaDuration(const QString& fileId) const
+void AttachmentService::setCacheScope(PostCacheService& cache, const QString& server,
+                                      const QString& userId)
 {
-    const auto* duration = mediaDurations.object(fileId);
-    return duration ? *duration : 0;
+    if (cacheService == &cache && cacheServer == server && cacheUserId == userId)
+        return;
+    if (cacheService)
+        clearSessionState();
+    cacheService = &cache;
+    cacheServer = server;
+    cacheUserId = userId;
+}
+
+void AttachmentService::requestMediaDuration(const QString& fileId)
+{
+    if (!cacheService || fileId.isEmpty() || pendingDurationReads.contains(fileId))
+        return;
+    const auto sequence = ++durationReadSequence;
+    pendingDurationReads.insert(fileId, sequence);
+    const QPointer<AttachmentService> guard(this);
+    cacheService->loadAttachmentDuration(cacheServer, cacheUserId, fileId,
+        [guard, fileId, sequence](qint64 duration) {
+            if (!guard || guard->pendingDurationReads.value(fileId) != sequence)
+                return;
+            guard->pendingDurationReads.remove(fileId);
+            if (duration > 0)
+                emit guard->mediaDurationChanged(fileId, duration);
+        });
 }
 
 void AttachmentService::rememberMediaDuration(const QString& fileId, qint64 duration)
 {
-    if (fileId.isEmpty() || duration <= 0 || mediaDuration(fileId) == duration)
+    if (fileId.isEmpty() || duration <= 0)
         return;
-    mediaDurations.insert(fileId, new qint64(duration));
-    emit mediaDurationChanged(fileId);
+    // A late cache read must not overwrite a newer decoder observation.
+    pendingDurationReads.remove(fileId);
+    if (cacheService)
+        cacheService->storeAttachmentDuration(cacheServer, cacheUserId, fileId, duration);
+    emit mediaDurationChanged(fileId, duration);
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)

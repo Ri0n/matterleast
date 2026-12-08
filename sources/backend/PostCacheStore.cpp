@@ -22,7 +22,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcPostCache, "mattermost.cache.posts", QtWarningMsg)
 
-constexpr int SchemaVersion = 3;
+constexpr int SchemaVersion = 4;
 constexpr int InitialMaintenanceDelayMs = 15 * 1000;
 constexpr int LruTouchGranularityMs = 60 * 1000;
 constexpr int VacuumMinFreePages = 128;
@@ -168,6 +168,20 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
         return false;
     }
 
+    if (!execStatement(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS attachments ("
+            " account_id INTEGER NOT NULL,"
+            " file_id TEXT NOT NULL,"
+            " duration_ms INTEGER NOT NULL,"
+            " last_access INTEGER NOT NULL,"
+            " PRIMARY KEY(account_id, file_id),"
+            " FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE"
+            ") WITHOUT ROWID"))
+        || !execStatement(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS attachments_lru_idx ON attachments(last_access)"))) {
+        return false;
+    }
+
     // Tail-window provenance is intentionally separate from post rows. A bag
     // of cached rows does not prove adjacency because direct lookups, LRU
     // eviction and reaction invalidation can create holes. The ordered ID list
@@ -269,6 +283,53 @@ bool PostCacheStore::recordChannelOpened(const QString& channelId, qint64 opened
         return false;
     }
     return true;
+}
+
+bool PostCacheStore::storeAttachmentDuration(const QString& fileId, qint64 duration)
+{
+    if (!hasAccount() || fileId.isEmpty() || duration <= 0)
+        return false;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "INSERT INTO attachments(account_id, file_id, duration_ms, last_access) "
+        "VALUES(?, ?, ?, ?) ON CONFLICT(account_id, file_id) DO UPDATE SET "
+        "duration_ms=excluded.duration_ms, last_access=excluded.last_access"));
+    query.addBindValue(accountId);
+    query.addBindValue(fileId);
+    query.addBindValue(duration);
+    query.addBindValue(nowMs());
+    if (!query.exec()) {
+        qCWarning(lcPostCache) << "cannot store attachment duration" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+qint64 PostCacheStore::loadAttachmentDuration(const QString& fileId)
+{
+    if (!hasAccount() || fileId.isEmpty())
+        return 0;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "SELECT duration_ms, last_access FROM attachments WHERE account_id=? AND file_id=?"));
+    query.addBindValue(accountId);
+    query.addBindValue(fileId);
+    if (!query.exec() || !query.next())
+        return 0;
+    const qint64 duration = query.value(0).toLongLong();
+    const qint64 lastAccess = query.value(1).toLongLong();
+    query.finish();
+    const qint64 now = nowMs();
+    if (now - lastAccess >= LruTouchGranularityMs) {
+        query.prepare(QStringLiteral(
+            "UPDATE attachments SET last_access=? WHERE account_id=? AND file_id=?"));
+        query.addBindValue(now);
+        query.addBindValue(accountId);
+        query.addBindValue(fileId);
+        if (!query.exec())
+            qCWarning(lcPostCache) << "cannot touch attachment metadata" << query.lastError().text();
+    }
+    return duration;
 }
 
 int PostCacheStore::storePosts(const QJsonObject& postsObject)
@@ -639,6 +700,12 @@ void PostCacheStore::maintenance()
     pruneInactiveChannels();
     pruneThreadLimits();
     pruneGlobalLimits();
+    // Small technical metadata has its own global bound, independent of
+    // post eviction. Keep the most recently used attachment identities.
+    execStatement(QStringLiteral(
+        "DELETE FROM attachments WHERE (account_id, file_id) IN ("
+        "SELECT account_id, file_id FROM attachments ORDER BY last_access DESC, account_id, file_id "
+        "LIMIT -1 OFFSET 100000)"));
     execStatement(QStringLiteral("PRAGMA optimize"));
     vacuumFreelist();
 }

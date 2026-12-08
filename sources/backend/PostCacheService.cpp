@@ -34,7 +34,11 @@ QString defaultDatabasePath()
     QFile::remove(legacy);
     QFile::remove(legacy + QStringLiteral("-wal"));
     QFile::remove(legacy + QStringLiteral("-shm"));
-    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v1.sqlite3"));
+    const QString previous = cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v1.sqlite3"));
+    QFile::remove(previous);
+    QFile::remove(previous + QStringLiteral("-wal"));
+    QFile::remove(previous + QStringLiteral("-shm"));
+    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v2.sqlite3"));
 }
 
 int optionInt(const char* name, int defaultValue)
@@ -173,6 +177,19 @@ public:
             store->removePost(postId);
         }
         pruneInvalidationWatermarks();
+    }
+
+    void storeAttachmentDuration(const QString& server, const QString& userId,
+                                 const QString& fileId, qint64 duration)
+    {
+        if (selectAccount(server, userId))
+            store->storeAttachmentDuration(fileId, duration);
+    }
+
+    qint64 loadAttachmentDuration(const QString& server, const QString& userId,
+                                  const QString& fileId)
+    {
+        return selectAccount(server, userId) ? store->loadAttachmentDuration(fileId) : 0;
     }
 
     QJsonObject loadPost(const QString& server,
@@ -443,6 +460,40 @@ void PostCacheService::removePost(const QString& server,
                                                            observationSequence);
                               },
                               Qt::QueuedConnection);
+}
+
+void PostCacheService::storeAttachmentDuration(const QString& server, const QString& userId,
+                                               const QString& fileId, qint64 duration)
+{
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || duration <= 0)
+        return;
+    PostCacheWorker* const currentWorker = worker;
+    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, duration] {
+        currentWorker->storeAttachmentDuration(server, userId, fileId, duration);
+    }, Qt::QueuedConnection);
+}
+
+void PostCacheService::loadAttachmentDuration(const QString& server, const QString& userId,
+                                              const QString& fileId, DurationCallback callback)
+{
+    if (!callback)
+        return;
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty()) {
+        QMetaObject::invokeMethod(&callbackContext, [callback = std::move(callback)] {
+            callback(0);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    const QPointer<QObject> context(&callbackContext);
+    PostCacheWorker* const currentWorker = worker;
+    QMetaObject::invokeMethod(currentWorker,
+        [currentWorker, server, userId, fileId, context, callback = std::move(callback)] {
+            const auto duration = currentWorker->loadAttachmentDuration(server, userId, fileId);
+            if (context)
+                QMetaObject::invokeMethod(context.data(), [callback, duration] {
+                    callback(duration);
+                }, Qt::QueuedConnection);
+        }, Qt::QueuedConnection);
 }
 
 void PostCacheService::loadPost(const QString& server,

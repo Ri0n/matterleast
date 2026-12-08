@@ -101,6 +101,7 @@ public:
     void detachBackend(Backend& backend);
     void clear();
     bool online() const;
+    PostCacheService& cacheService() { return postCache; }
     void setChannelUpdatesRequested(QObject& consumer, BackendChannel& channel, bool requested);
 
     /** Fetch one post by id and quietly merge it into its known channel cache. */

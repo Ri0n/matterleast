@@ -54,6 +54,7 @@ class PostCacheServiceTest : public QObject
 private slots:
     void asyncReadsFollowQueuedWrites();
     void liveLimitChangesReachExistingWorker();
+    void attachmentDurationSurvivesRestart();
 };
 
 void PostCacheServiceTest::asyncReadsFollowQueuedWrites()
@@ -153,6 +154,35 @@ void PostCacheServiceTest::liveLimitChangesReachExistingWorker()
     QVERIFY(after.contains(QStringLiteral("three")));
 
     maxPosts->setValue(previousMaxPosts);
+}
+
+void PostCacheServiceTest::attachmentDurationSurvivesRestart()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("posts.sqlite3"));
+    const auto server = QStringLiteral("https://example.invalid");
+    const auto user = QStringLiteral("alice");
+    const auto file = QStringLiteral("file");
+    const QByteArray key(32, 'k');
+    {
+        PostCacheService service(path, key);
+        service.storeAttachmentDuration(server, user, file, 24000);
+        service.storeAttachmentDuration(server, user, file, 0);
+        service.storeAttachmentDuration(server, QStringLiteral("bob"), file, 17000);
+    }
+    PostCacheService service(path, key);
+    qint64 duration = -1;
+    service.loadAttachmentDuration(server, user, file, [&](qint64 value) { duration = value; });
+    QTRY_COMPARE(duration, qint64(24000));
+    duration = -1;
+    service.loadAttachmentDuration(server, QStringLiteral("bob"), file,
+                                   [&](qint64 value) { duration = value; });
+    QTRY_COMPARE(duration, qint64(17000));
+    duration = -1;
+    service.loadAttachmentDuration(server, QStringLiteral("charlie"), file,
+                                   [&](qint64 value) { duration = value; });
+    QTRY_COMPARE(duration, qint64(0));
 }
 
 QTEST_MAIN(PostCacheServiceTest)

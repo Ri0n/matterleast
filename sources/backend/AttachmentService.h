@@ -5,7 +5,6 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
-#include <QCache>
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -16,6 +15,7 @@
 namespace Mattermost {
 
 class Backend;
+class PostCacheService;
 class AttachmentService : public QObject
 {
     Q_OBJECT
@@ -48,8 +48,10 @@ public:
     // location after another copy of the same attachment was saved.
     QString localFilePath(const QString& fileId, qint64 expectedSize = -1,
                           const QString& preferredPath = {});
-    // Lightweight account-scoped metadata; no decoder or file ownership.
-    Q_INVOKABLE qint64 mediaDuration(const QString& fileId) const;
+    // Account binds the existing repository cache to a verified remote identity.
+    // The repository outlives this service.
+    void setCacheScope(PostCacheService& cache, const QString& server, const QString& userId);
+    Q_INVOKABLE void requestMediaDuration(const QString& fileId);
     void rememberMediaDuration(const QString& fileId, qint64 duration);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
@@ -57,7 +59,7 @@ public:
 signals:
     void sessionChanged();
     void accountDataCleared();
-    void mediaDurationChanged(const QString& fileId);
+    void mediaDurationChanged(const QString& fileId, qint64 duration);
 
 private:
     void cancelRequests();
@@ -75,7 +77,11 @@ private:
         QDateTime modified;
     };
     QHash<QString, QVector<LocalFile>> localFiles;
-    QCache<QString, qint64> mediaDurations{4096};
+    PostCacheService* cacheService = nullptr;
+    QString cacheServer;
+    QString cacheUserId;
+    quint64 durationReadSequence = 0;
+    QHash<QString, quint64> pendingDurationReads;
     QHash<QString, QVector<Callback>> pendingCallbacks;
 };
 
