@@ -672,8 +672,7 @@ ApplicationWindow {
                 readonly property bool nextAvailable: window.historyGestureAvailable
                     && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
                         : window.controller.canHistoryForward)
-                readonly property real pageSpan: Math.max(1, width - 20)
-                readonly property real pageLeft: (width - pageSpan) / 2
+                readonly property real pageSpan: Math.max(1, width)
                 property real swipeOffset: 0
                 property bool swiping: false
                 property bool finishingSwipe: false
@@ -728,8 +727,8 @@ ApplicationWindow {
                 component TitlePage: Label {
                     width: navigationTitle.pageSpan
                     height: navigationTitle.height
-                    leftPadding: 6
-                    rightPadding: 6
+                    leftPadding: 2
+                    rightPadding: 2
                     font.pixelSize: 20
                     font.bold: true
                     color: MobileTheme.headerText
@@ -740,41 +739,39 @@ ApplicationWindow {
                     Accessible.ignored: true
                 }
                 TitlePage {
-                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset
+                    x: navigationTitle.swipeOffset
                     text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
                 }
                 TitlePage {
                     objectName: "previousNavigationTitle"
-                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset - navigationTitle.pageSpan
+                    x: navigationTitle.swipeOffset - navigationTitle.pageSpan
                     visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
                     text: navigationTitle.previousTitle
                 }
                 TitlePage {
                     objectName: "nextNavigationTitle"
-                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset + navigationTitle.pageSpan
+                    x: navigationTitle.swipeOffset + navigationTitle.pageSpan
                     visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
                     text: navigationTitle.nextTitle
                 }
-                // The thin edges hint at adjacent pages even before a swipe.
+                // Separate moving titles without reserving space in the resting header.
                 Rectangle {
-                    x: navigationTitle.pageLeft + navigationTitle.swipeOffset
+                    x: navigationTitle.swipeOffset
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
                     height: 24
                     color: MobileTheme.secondaryText
                     opacity: 0.55
-                    visible: navigationTitle.swiping ? navigationTitle.previousTitle.length > 0
-                        : navigationTitle.previousAvailable
+                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
                 }
                 Rectangle {
-                    x: navigationTitle.pageLeft + navigationTitle.pageSpan + navigationTitle.swipeOffset
+                    x: navigationTitle.pageSpan + navigationTitle.swipeOffset
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
                     height: 24
                     color: MobileTheme.secondaryText
                     opacity: 0.55
-                    visible: navigationTitle.swiping ? navigationTitle.nextTitle.length > 0
-                        : navigationTitle.nextAvailable
+                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
                 }
                 // Keep the gesture in the header: the Android screen edges
                 // and the conversation timeline retain their own gestures.
