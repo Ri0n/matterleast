@@ -1396,9 +1396,13 @@ QuickLongList {
                 return;
             }
             controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/second"));
+            // Search remains one semantic destination: a new query updates
+            // its bookmark, rather than creating a second search page.
             if (searchCollection->searchTerms() != QStringLiteral("#second")
                 || !controller.historyBack()
-                || searchCollection->searchTerms() != QStringLiteral("#testing")
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                || !controller.historyForward()
+                || searchCollection->searchTerms() != QStringLiteral("#second")
                 || !controller.historyBack()
                 || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
                 qWarning("History smoke: successive hashtag search history failed");

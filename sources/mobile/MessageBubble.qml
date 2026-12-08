@@ -94,6 +94,16 @@ Item {
         }
     }
 
+    TextMetrics {
+        id: senderMetrics
+        text: root.author
+        font: senderName.font
+    }
+    TextMetrics {
+        id: timestampMetrics
+        text: footer.text
+        font: footer.font
+    }
     Rectangle {
         id: bubble
         readonly property real inset: 12
@@ -101,8 +111,8 @@ Item {
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
         y: 3
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
-                        Math.max(88, body.implicitWidth + 2 * inset,
-                                 senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
+                        Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
+                                 root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -410,7 +420,7 @@ Item {
                         + (root.reactionInteractive ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
-                implicitWidth: actionWidth + (footer.visible ? footer.implicitWidth + (hasActions ? 6 : 0) : 0)
+                implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
                 implicitHeight: Math.max(reactionFlow.visible ? reactionFlow.implicitHeight : 0,
                                          footer.visible ? footer.implicitHeight : 0)
                 height: implicitHeight
@@ -519,7 +529,7 @@ Item {
                     visible: root.timestamp.length > 0 || root.delivery.length > 0
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    width: Math.min(implicitWidth, Math.max(0, parent.width -
+                    width: Math.min(Math.ceil(timestampMetrics.advanceWidth), Math.max(0, parent.width -
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
