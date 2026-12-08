@@ -2079,12 +2079,16 @@ void NavigationUiController::attachThread(ChatArea* area)
 
     bool restored = restoreThreadPaneWidth(*contentSplitter,
                                            _preferredThreadPaneWidth);
+    bool restoredLegacy = false;
     if (!restored && !threadSplitterStateRestored
         && !_legacyThreadSplitterState.isEmpty()) {
-        restored = contentSplitter->restoreState(_legacyThreadSplitterState);
+        restored = restoredLegacy = contentSplitter->restoreState(_legacyThreadSplitterState);
+        contentSplitter->setHandleWidth(ThinSplitter::VisibleHandleExtent);
     }
     ensureThreadPaneExpanded(*contentSplitter,
                              !restored && !threadSplitterStateRestored);
+    if (restoredLegacy)
+        balanceRestoredThreadPane(*contentSplitter);
     threadSplitterStateRestored = true;
     updateThreadButton(area);
     recordArea(area);
