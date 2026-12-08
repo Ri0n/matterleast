@@ -183,7 +183,10 @@ Popup {
                             width: 34
                             height: 38
                             Accessible.name: String(modelData.name)
-                            contentItem: EmojiGlyph { presentation: modelData }
+                            contentItem: EmojiGlyph {
+                                presentation: modelData
+                                rasterizeUnicode: true
+                            }
                             onClicked: popup.invoke("react", String(modelData.name))
                         }
                     }
@@ -191,6 +194,7 @@ Popup {
                 ActionRow {
                     visible: popup.details.online === true
                     text: qsTr("Add reaction")
+                    icon.source: "qrc:/sidebar-icons/emoji.svg"
                     onClicked: popup.mode = "react"
                 }
                 ActionRow {
@@ -200,6 +204,7 @@ Popup {
                 }
                 ActionRow {
                     text: qsTr("Quote message")
+                    icon.source: Qt.resolvedUrl("icons/reply.svg")
                     onClicked: popup.invoke("quote")
                 }
                 ActionRow {
@@ -229,6 +234,7 @@ Popup {
                 ActionRow {
                     visible: popup.details.online === true
                     text: qsTr("Forward message")
+                    icon.source: Qt.resolvedUrl("icons/forward.svg")
                     onClicked: popup.openForward()
                 }
                 ActionRow {

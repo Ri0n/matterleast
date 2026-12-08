@@ -50,6 +50,7 @@
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "backend/types/BackendPoll.h"
+#include "backend/types/BackendChannel.h"
 
 int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runtime,
                       Mattermost::MobileController& controller, QQmlApplicationEngine& engine,
@@ -994,6 +995,60 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             const auto firstContext = controller.composerDraft().value("context").toString();
+            // Use real retained posts and the existing draft service. Quote
+            // decoration must not consume the history's stretch allocation.
+            auto* quoteChannel = storage.getChannelById(QStringLiteral("smoke-one"));
+            auto* quotePreview = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuotePreview"));
+            auto* quoteText = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteText"));
+            auto* quoteMore = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteMore"));
+            auto* quoteRemove = chatPage->findChild<QQuickItem*>(QStringLiteral("composerQuoteRemove"));
+            if (!quoteChannel || !quotePreview || !quoteText || !quoteMore || !quoteRemove) {
+                app.exit(1);
+                return;
+            }
+            const auto addQuote = [&](const QString& id, const QString& body) {
+                return quoteChannel->addPost(QJsonObject{{"id", id}, {"channel_id", "smoke-one"},
+                    {"user_id", "smoke-user"}, {"message", body}, {"create_at", 1000}});
+            };
+            const QString shortId = QStringLiteral("quote-short");
+            const QString longId = QStringLiteral("quote-long");
+            if (!addQuote(shortId, QStringLiteral("Pp"))
+                || !addQuote(longId, QStringLiteral("First line\nSecond line\nThird line\nFourth line\nFifth line\n").repeated(8))) {
+                app.exit(1);
+                return;
+            }
+            const auto selectQuote = [&](const QString& id) {
+                account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, QStringLiteral("quote smoke"), id);
+                return waitFor([&] { return quotePreview->isVisible()
+                    && quotePreview->property("quoteId").toString() == id; });
+            };
+            window->setProperty("keyboardTop", originalBottom - 200);
+            if (!selectQuote(shortId) || !waitFor([&] {
+                    return quoteText->property("text").toString() == QStringLiteral("Pp")
+                        && quotePreview->height() <= 64 && !quoteMore->isVisible();
+                }) || !selectQuote(longId) || !waitFor([&] {
+                    return quoteText->property("lineCount").toInt() == 3 && quoteMore->isVisible()
+                        && quotePreview->height() <= 130;
+                })) {
+                qWarning("Composer smoke: quote preview is not compact or has no overflow affordance");
+                app.exit(1);
+                return;
+            }
+            const auto collapsedHeight = quotePreview->height();
+            if (!QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
+                    return quotePreview->property("expanded").toBool()
+                        && quotePreview->height() > collapsedHeight && quotePreview->height() <= 230;
+                }) || !QMetaObject::invokeMethod(quoteMore, "clicked") || !waitFor([&] {
+                    return qAbs(quotePreview->height() - collapsedHeight) < 1;
+                }) || !QMetaObject::invokeMethod(quoteRemove, "clicked") || !waitFor([&] {
+                    return !quotePreview->isVisible();
+                })) {
+                qWarning("Composer smoke: quote expansion, collapse or removal failed");
+                app.exit(1);
+                return;
+            }
+            window->setProperty("keyboardTop", -1);
+            account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
             auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
             auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
             if (!priorityAction || !priorityPopup || priorityAction->property("enabled").toBool()

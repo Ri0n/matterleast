@@ -1987,41 +1987,91 @@ ApplicationWindow {
                     onClicked: window.controller.finishRecoveredDraft(conversation.draftState.context)
                 }
             }
-            RowLayout {
+            Item {
+                id: quotePreview
+                objectName: "composerQuotePreview"
+                readonly property string quoteId: String(conversation.draftState.quote || "")
+                readonly property string context: String(conversation.draftState.context || "")
+                property bool expanded: false
+                onQuoteIdChanged: expanded = false
+                onContextChanged: expanded = false
                 Layout.fillWidth: true
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
-                visible: String(conversation.draftState.quote || "").length > 0
+                Layout.fillHeight: false
+                implicitHeight: quoteRow.implicitHeight
+                // The decorative bar must not participate in layout sizing.
+                visible: quoteId.length > 0
                 Rectangle {
-                    Layout.preferredWidth: 3
-                    Layout.fillHeight: true
+                    width: 3
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
                     radius: 1
                     color: MobileTheme.senderText
                 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 0
-                    Label {
+                RowLayout {
+                    id: quoteRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 9
+                    spacing: 4
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: conversation.draftState.quoteAuthor || qsTr("Quoted reply")
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: MobileTheme.senderText
+                        Layout.minimumWidth: 0
+                        spacing: 0
+                        Label {
+                            Layout.fillWidth: true
+                            text: conversation.draftState.quoteAuthor || qsTr("Quoted reply")
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: MobileTheme.senderText
+                        }
+                        Flickable {
+                            id: quoteScroll
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(quoteText.implicitHeight,
+                                quotePreview.expanded ? Math.max(60, Math.min(160, conversation.height / 3))
+                                    : quoteText.implicitHeight)
+                            contentWidth: width
+                            contentHeight: quoteText.height
+                            clip: true
+                            interactive: quotePreview.expanded && contentHeight > height
+                            flickableDirection: Flickable.VerticalFlick
+                            onInteractiveChanged: if (!interactive) contentY = 0
+                            Label {
+                                id: quoteText
+                                objectName: "composerQuoteText"
+                                width: quoteScroll.width
+                                height: implicitHeight
+                                text: conversation.draftState.quoteText || qsTr("Message reference")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                maximumLineCount: quotePreview.expanded ? 2147483647 : 3
+                                elide: quotePreview.expanded ? Text.ElideNone : Text.ElideRight
+                            }
+                            ScrollBar.vertical: ScrollBar {
+                                policy: quoteScroll.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                            }
+                        }
+                        ToolButton {
+                            objectName: "composerQuoteMore"
+                            visible: quotePreview.expanded || quoteText.truncated
+                            text: quotePreview.expanded ? qsTr("Show less") : qsTr("Show more…")
+                            palette.buttonText: MobileTheme.senderText
+                            Layout.preferredHeight: 32
+                            focusPolicy: Qt.NoFocus
+                            background: Item {}
+                            onClicked: quotePreview.expanded = !quotePreview.expanded
+                        }
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        text: conversation.draftState.quoteText || qsTr("Message reference")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
+                    ComposerActionButton {
+                        objectName: "composerQuoteRemove"
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        Layout.alignment: Qt.AlignTop
+                        icon.source: Qt.resolvedUrl("icons/close.svg")
+                        Accessible.name: qsTr("Remove quote")
+                        onClicked: window.controller.clearDraftQuote(conversation.draftState.context)
                     }
-                }
-                ToolButton {
-                    text: "×"
-                    Accessible.name: qsTr("Remove quote")
-                    onClicked: window.controller.clearDraftQuote(conversation.draftState.context)
                 }
             }
             ListView {
