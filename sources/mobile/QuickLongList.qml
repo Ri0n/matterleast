@@ -30,7 +30,9 @@ Flickable {
     function syncViewport() {
         if (!initialized)
             return
-        listModel.setViewport(logicalOffset, height, width)
+        // contentYChanged can run before the derived QML binding updates.
+        // Read the underlying coordinates in the synchronous model callback.
+        listModel.setViewport(contentY + coordinateShift, height, width)
         viewportActivity()
     }
     onMovementStarted: {
@@ -53,8 +55,8 @@ Flickable {
     Connections {
         target: viewport.listModel
         function onOffsetRequested(offset, preserveMotion) {
-            if (preserveMotion && viewport.moving && !thumb.pressed) {
-                const delta = offset - viewport.logicalOffset
+            if (preserveMotion && (viewport.moving || viewport.flicking || viewport.dragging) && !thumb.pressed) {
+                const delta = offset - (viewport.contentY + viewport.coordinateShift)
                 // The model quantizes to logical pixels. Don't accumulate
                 // subpixel rounding corrections on every measurement.
                 if (Math.abs(delta) > 0.5)
@@ -95,7 +97,7 @@ Flickable {
                 viewport.userScrollStarted()
                 viewport.listModel.beginThumbDrag()
             } else {
-                viewport.listModel.endThumbDrag(viewport.logicalOffset)
+                viewport.listModel.endThumbDrag(viewport.contentY + viewport.coordinateShift)
                 viewport.thumbDragFinished()
                 viewport.viewportActivity()
             }
