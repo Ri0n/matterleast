@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <algorithm>
 
 #include <QJsonArray>
 #include <QJsonDocument>
