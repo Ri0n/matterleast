@@ -2442,12 +2442,9 @@ void PostWidget::activateDefault()
         return;
     }
     if (!parentChatArea->isThread && presentationMode_ == PresentationMode::Interactive) {
-        if (post.root_id.isEmpty()) {
-            openThreadWindow();
-        } else {
-            if (_account) _account->navigation().openThread(
-                parentChatArea->getChannel().id, post.root_id);
-        }
+        if (_account) _account->navigation().openThread(
+            parentChatArea->getChannel().id,
+            post.root_id.isEmpty() ? post.id : post.root_id);
     }
 }
 
@@ -2457,8 +2454,7 @@ void PostWidget::openThreadWindow()
         return;
     }
 
-    if (_account) _account->navigation().openThread(
-        parentChatArea->getChannel().id, post.id);
+    emit parentChatArea->threadToggleRequested(post.id);
 }
 
 void PostWidget::markAsDeleted()

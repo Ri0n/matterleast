@@ -235,6 +235,62 @@ ApplicationWindow {
         nativeNotifications: window.nativeNotifications
         nativeDownloads: window.nativeDownloads
     }
+    Popup {
+        id: aboutPopup
+        objectName: "mobileAboutPopup"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(320, parent.width - 24)
+        modal: true
+        focus: true
+        popupType: Popup.Item
+        padding: 16
+        property BackLayer backLayer: BackLayer { surface: aboutPopup }
+        property int versionTaps: 0
+        readonly property bool diagnosticsUnlocked: versionTaps >= 7
+        background: Rectangle {
+            color: MobileTheme.surface
+            radius: 14
+            border.color: MobileTheme.divider
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Button {
+                objectName: "aboutVersionButton"
+                Layout.fillWidth: true
+                text: qsTr("MatterLeast") + "\n" + Qt.application.version
+                font.pixelSize: 20
+                background: null
+                contentItem: Label {
+                    text: parent.text
+                    font: parent.font
+                    color: MobileTheme.primaryText
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                }
+                onClicked: {
+                    if (!aboutPopup.diagnosticsUnlocked)
+                        ++aboutPopup.versionTaps
+                }
+            }
+            Button {
+                objectName: "aboutRtcProbeButton"
+                Layout.fillWidth: true
+                visible: aboutPopup.diagnosticsUnlocked && !!window.rtcProbe
+                text: qsTr("WebRTC diagnostic")
+                onClicked: {
+                    aboutPopup.close()
+                    if (window.rtcProbe)
+                        window.rtcProbe.open()
+                }
+            }
+            Button {
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Close")
+                onClicked: aboutPopup.close()
+            }
+        }
+    }
     SidebarCategoryPopup {
         id: categoryPopup
         parent: Overlay.overlay
@@ -370,21 +426,6 @@ ApplicationWindow {
                 onClicked: window.goBack()
             }
             ToolButton {
-                id: forwardButton
-                objectName: "historyForwardButton"
-                anchors.left: backButton.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                height: 48
-                visible: window.historyGestureAvailable && window.controller.canHistoryForward
-                icon.source: Qt.resolvedUrl("icons/chevron-right.svg")
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Forward in history")
-                onClicked: window.moveHistory(true)
-            }
-            ToolButton {
                 id: conversationMenuButton
                 objectName: "headerActionsButton"
                 anchors.right: parent.right
@@ -456,11 +497,10 @@ ApplicationWindow {
                         onTriggered: applicationSettingsPopup.open()
                     }
                     HeaderActionItem {
-                        objectName: "rtcProbeAction"
-                        visible: !!window.rtcProbe
-                        text: qsTr("WebRTC diagnostic")
+                        objectName: "aboutAction"
+                        text: qsTr("About")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: if (window.rtcProbe) window.rtcProbe.open()
+                        onTriggered: aboutPopup.open()
                     }
                     HeaderActionItem {
                         objectName: "myProfileAction"
@@ -605,22 +645,18 @@ ApplicationWindow {
                 background: Rectangle { color: "transparent" }
                 onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
             }
-            Label {
+            Item {
+                id: navigationTitle
                 objectName: "mobileNavigationTitle"
                 visible: !window.channelSearchActive
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 2 * (Math.max((backButton.visible ? backButton.width : 0)
-                        + (forwardButton.visible ? forwardButton.width : 0),
+                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
                         (conversationMenuButton.visible ? conversationMenuButton.width : 0)
                             + (channelSearchButton.visible ? channelSearchButton.width : 0),
                         addServerButton.visible ? addServerButton.width : 0) + 4))
-                font.pixelSize: 20
-                font.bold: true
-                color: MobileTheme.headerText
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                height: parent.height
+                clip: true
+                readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
                     : window.collectionVisible ? window.controller.collection.title
@@ -628,38 +664,139 @@ ApplicationWindow {
                         + (window.controller.sidebarTeamCount > 1
                             ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
-                // Use the title rather than screen edges or the timeline:
-                // Android reserves edge swipes for system Back, and the media
-                // viewer already uses horizontal gestures for file navigation.
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                readonly property bool previousAvailable: window.historyGestureAvailable
+                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                        : window.controller.canHistoryBack)
+                readonly property bool nextAvailable: window.historyGestureAvailable
+                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                        : window.controller.canHistoryForward)
+                readonly property real pageSpan: Math.max(1, width)
+                property real swipeOffset: 0
+                property bool swiping: false
+                property bool finishingSwipe: false
+                property bool teamSwipe: false
+                property string sourceTitle: ""
+                property string previousTitle: ""
+                property string nextTitle: ""
+                function beginSwipe() {
+                    if (swipeSettle.running || !window.historyGestureAvailable)
+                        return
+                    sourceTitle = text
+                    teamSwipe = window.teamTitleVisible
+                    previousTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(false)
+                        : window.controller.historySwipeTitle(false)
+                    nextTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(true)
+                        : window.controller.historySwipeTitle(true)
+                    swiping = true
+                }
+                function updateSwipe(distance) {
+                    if (!swiping || swipeSettle.running)
+                        return
+                    const available = distance > 0 ? previousTitle.length > 0 : nextTitle.length > 0
+                    swipeOffset = Math.max(-pageSpan, Math.min(pageSpan, available ? distance : distance * 0.16))
+                }
+                function finishSwipe(accept) {
+                    if (!swiping || finishingSwipe)
+                        return
+                    finishingSwipe = true
+                    const forward = swipeOffset < 0
+                    const neighbor = forward ? nextTitle : previousTitle
+                    let moved = false
+                    if (accept && neighbor.length > 0 && window.historyGestureAvailable
+                            && Math.abs(swipeOffset) >= Math.min(64, pageSpan * 0.4)) {
+                        moved = teamSwipe ? window.controller.switchSidebarTeam(forward)
+                            : window.moveHistory(forward)
+                    }
+                    swipeSettle.to = moved ? (forward ? -pageSpan : pageSpan) : 0
+                    swipeSettle.start()
+                }
+                NumberAnimation {
+                    id: swipeSettle
+                    target: navigationTitle
+                    property: "swipeOffset"
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                    onFinished: {
+                        navigationTitle.swipeOffset = 0
+                        navigationTitle.swiping = false
+                        navigationTitle.finishingSwipe = false
+                    }
+                }
+                component TitlePage: Label {
+                    width: navigationTitle.pageSpan
+                    height: navigationTitle.height
+                    leftPadding: 2
+                    rightPadding: 2
+                    font.pixelSize: 20
+                    font.bold: true
+                    color: MobileTheme.headerText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    Accessible.ignored: true
+                }
+                TitlePage {
+                    x: navigationTitle.swipeOffset
+                    text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
+                }
+                TitlePage {
+                    objectName: "previousNavigationTitle"
+                    x: navigationTitle.swipeOffset - navigationTitle.pageSpan
+                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
+                    text: navigationTitle.previousTitle
+                }
+                TitlePage {
+                    objectName: "nextNavigationTitle"
+                    x: navigationTitle.swipeOffset + navigationTitle.pageSpan
+                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
+                    text: navigationTitle.nextTitle
+                }
+                // Separate moving titles without reserving space in the resting header.
+                Rectangle {
+                    x: navigationTitle.swipeOffset
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 24
+                    color: MobileTheme.secondaryText
+                    opacity: 0.55
+                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
+                }
+                Rectangle {
+                    x: navigationTitle.pageSpan + navigationTitle.swipeOffset
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 24
+                    color: MobileTheme.secondaryText
+                    opacity: 0.55
+                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
+                }
+                // Keep the gesture in the header: the Android screen edges
+                // and the conversation timeline retain their own gestures.
                 DragHandler {
                     id: historySwipe
                     objectName: "historySwipe"
-                    enabled: window.historyGestureAvailable
-                        && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
-                            : window.controller.canHistoryBack || window.controller.canHistoryForward)
+                    enabled: !navigationTitle.finishingSwipe && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
                     target: null
                     xAxis.enabled: true
                     yAxis.enabled: false
-                    property real distance: 0
-                    onActiveTranslationChanged: if (active) distance = activeTranslation.x
-                    onActiveChanged: if (active) distance = activeTranslation.x
+                    onActiveChanged: if (active) {
+                        navigationTitle.beginSwipe()
+                        navigationTitle.updateSwipe(activeTranslation.x)
+                    }
+                    onActiveTranslationChanged: if (active)
+                        navigationTitle.updateSwipe(activeTranslation.x)
                     onGrabChanged: function(transition, point) {
-                        if (transition === PointerDevice.UngrabExclusive) {
-                            const delta = distance
-                            distance = 0
-                            if (Math.abs(delta) >= 64) {
-                                if (window.teamTitleVisible)
-                                    window.controller.switchSidebarTeam(delta < 0)
-                                else
-                                    window.moveHistory(delta < 0)
-                            }
-                        } else if (transition === PointerDevice.CancelGrabExclusive) {
-                            distance = 0
-                        }
+                        if (transition === PointerDevice.UngrabExclusive)
+                            navigationTitle.finishSwipe(true)
+                        else if (transition === PointerDevice.CancelGrabExclusive)
+                            navigationTitle.finishSwipe(false)
                     }
                 }
                 TapHandler {
-                    enabled: window.teamTitleVisible && window.historyGestureAvailable
+                    enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
                     gesturePolicy: TapHandler.DragThreshold
                     onLongPressed: {
                         const target = window.controller.sidebarTeamTarget()
@@ -668,7 +805,7 @@ ApplicationWindow {
                     }
                 }
                 TapHandler {
-                    enabled: window.chatVisible && window.controller.channelProfileId.length > 0
+                    enabled: !navigationTitle.swiping && window.chatVisible && window.controller.channelProfileId.length > 0
                     onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
                 }
             }
@@ -1155,7 +1292,7 @@ ApplicationWindow {
                             }
                             background: Rectangle {
                                 color: modeButton.highlighted || modeButton.down
-                                    ? MobileTheme.headerBackground : "transparent"
+                                    ? MobileTheme.sidebarSelected : "transparent"
                                 radius: 9
                                 topLeftRadius: modeButton.index === 0 ? radius : 0
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
@@ -1447,11 +1584,14 @@ ApplicationWindow {
                     function onLayoutAboutToBeChanged() { if (tree.dragSource.account) tree.clearDrag() }
                     function onModelAboutToBeReset() { if (tree.dragSource.account) tree.clearDrag() }
                 }
-                // A filtered-out root is invalidated by TreeView during the
-                // proxy's row removals. Apply the new root after those signals,
-                // even if the new proxy index has the same row number.
+                // A filtered-out root is invalidated by TreeView during proxy
+                // row removals. Reapply the actual index after those signals,
+                // but never assign an unchanged root: Qt scrolls to row zero
+                // on every setRootIndex(), including a redundant assignment.
                 function synchronizeTeamRoot() {
-                    rootIndex = window.controller.sidebarTeamRootIndex
+                    const target = window.controller.sidebarTeamRootIndex
+                    if (rootIndex != target)
+                        rootIndex = target
                 }
                 Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
                 Connections {
@@ -1644,10 +1784,10 @@ ApplicationWindow {
                                     visible: !!entry.userId && !entry.section
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
-                                    width: 10
-                                    height: 10
-                                    radius: 5
-                                    border.width: 1.5
+                                    width: 15
+                                    height: width
+                                    radius: width / 2
+                                    border.width: 2
                                     border.color: MobileTheme.windowBackground
                                     color: entry.presence === "online" ? "#57c987"
                                          : entry.presence === "away" ? "#dfb55b"
@@ -1662,8 +1802,9 @@ ApplicationWindow {
                                 verticalAlignment: Text.AlignVCenter
                                 text: String(entry.display || "")
                                 elide: Text.ElideRight
-                                font.bold: entry.section || !!entry.unread
-                                color: !enabled || entry.muted ? MobileTheme.secondaryText : MobileTheme.primaryText
+                                font.bold: entry.section || !!entry.unread || !!entry.mentioned
+                                color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
+                                    entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
                             }
                             Rectangle {
                                 visible: !!entry.mentioned
@@ -1817,11 +1958,25 @@ ApplicationWindow {
                         else readTimer.stop()
                     }
                     onViewportActivity: if (observeReads) readTimer.restart()
-                    onAtYBeginningChanged: if (initialized && atYBeginning && listModel.canLoadEarlier)
-                        listModel.loadEarlier()
-                    onThumbDragFinished: if (atYBeginning && listModel.canLoadEarlier)
-                        listModel.loadEarlier()
-                    onUserScrollStarted: window.controller.cancelViewportRestore()
+                    function prefetchEarlier() {
+                        if (initialized && !listModel.thumbDragging && listModel.canLoadEarlier
+                                && (logicalOffset <= 0.5 || (moving && nearBeginning)))
+                            listModel.loadEarlier()
+                    }
+                    // Start before a fling reaches the currently known top,
+                    // but do not retry a failed request on every scroll frame.
+                    // Defer until any synchronous geometry commit is finished.
+                    onNearBeginningChanged: if (nearBeginning && moving)
+                        Qt.callLater(prefetchEarlier)
+                    onAtYBeginningChanged: if (atYBeginning)
+                        Qt.callLater(prefetchEarlier)
+                    onThumbDragFinished: if (atYBeginning)
+                        Qt.callLater(prefetchEarlier)
+                    onUserScrollStarted: {
+                        window.controller.cancelViewportRestore()
+                        if (nearBeginning && moving)
+                            Qt.callLater(prefetchEarlier)
+                    }
                     Timer {
                         id: readTimer
                         interval: 120

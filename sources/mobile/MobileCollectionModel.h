@@ -22,6 +22,7 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
+    Q_PROPERTY(bool failed READ failed NOTIFY changed)
     Q_PROPERTY(bool canLoad READ canLoad NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
 public:
@@ -31,8 +32,10 @@ public:
     ~MobileCollectionModel() override;
     int mode() const { return _mode; }
     QString title() const;
+    static QString titleForMode(Mode mode);
     QString status() const;
     bool loading() const;
+    bool failed() const { return _failed; }
     bool canLoad() const;
     bool online() const;
     int rowCount(const QModelIndex& parent = {}) const override;

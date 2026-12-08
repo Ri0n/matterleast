@@ -1271,6 +1271,13 @@ private slots:
             navigation.openThreadInTab("channel", rootId(202));
             auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
             QCOMPARE(tabs->count(), 3);
+            auto* thread = ui.findThread("channel", rootId(202));
+            QVERIFY(thread);
+            auto* threadPin = thread->findChild<QAction*>(QStringLiteral("tabPinAction"));
+            QVERIFY(threadPin && threadPin->isVisible() && threadPin->isEnabled());
+            QCOMPARE(threadPin->text(), QStringLiteral("Pin tab"));
+            threadPin->trigger();
+            QCOMPARE(threadPin->text(), QStringLiteral("Unpin tab"));
             tabs->moveTab(2, 1);
             tabs->setCurrentIndex(1);
             auto* channel = backend.getStorage().getChannelById("channel");
@@ -1287,6 +1294,7 @@ private slots:
             const auto saved = QJsonDocument::fromJson(MLOptions::instance()->value<QByteArray>(key)).object();
             QCOMPARE(saved.value("tabs").toArray().size(), 3);
             QCOMPARE(saved.value("tabs").toArray().at(1).toObject().value("root").toString(), rootId(202));
+            QVERIFY(saved.value("tabs").toArray().at(1).toObject().value("pinned").toBool());
             QCOMPARE(saved.value("active_tab").toObject().value("root").toString(), rootId(202));
             QCOMPARE(saved.value("threads").toArray().size(), 2);
             // The same process/account cache is not used by the next Backend.
@@ -1306,7 +1314,13 @@ private slots:
             auto* tabs = window.findChild<QTabBar*>(QStringLiteral("navigationTabs"));
             QCOMPARE(tabs->count(), 3);
             QCOMPARE(tabs->currentIndex(), 1);
-            QVERIFY(ui.findThread("channel", rootId(202))->property("threadTabbed").toBool());
+            auto* restoredThread = ui.findThread("channel", rootId(202));
+            QVERIFY(restoredThread && restoredThread->property("threadTabbed").toBool());
+            auto* restoredPin = restoredThread->findChild<QAction*>(QStringLiteral("tabPinAction"));
+            QVERIFY(restoredPin && restoredPin->isVisible() && restoredPin->isEnabled());
+            QCOMPARE(restoredPin->text(), QStringLiteral("Unpin tab"));
+            restoredPin->trigger();
+            QCOMPARE(restoredPin->text(), QStringLiteral("Pin tab"));
             auto* dock = ui.findThread("channel", rootId(203));
             QVERIFY(dock);
             auto* stack = window.findChild<QStackedWidget*>(QStringLiteral("threadStack"));
@@ -2597,6 +2611,21 @@ private slots:
         QCOMPARE(dock->currentWidget(), static_cast<QWidget*>(
             ui.findThread(QStringLiteral("channel_other"), rootId(723))));
         QTRY_VERIFY(!ui.findThread(QStringLiteral("channel"), rootId(722)));
+
+        // Only the explicit message affordance toggles the matching dock.
+        // Ordinary semantic navigation remains idempotent.
+        navigation.openThread(QStringLiteral("channel_other"), rootId(723));
+        QVERIFY(!dock->isHidden());
+        auto* parentPage = channels->getCurrentPage();
+        emit parentPage->threadToggleRequested(rootId(723));
+        QTRY_VERIFY(dock->isHidden());
+        QTRY_VERIFY(!ui.findThread(QStringLiteral("channel_other"), rootId(723)));
+        emit parentPage->threadToggleRequested(rootId(723));
+        QTRY_VERIFY(!dock->isHidden());
+        QTRY_VERIFY(ui.findThread(QStringLiteral("channel_other"), rootId(723)));
+        emit parentPage->threadToggleRequested(rootId(721));
+        QTRY_VERIFY(ui.findThread(QStringLiteral("channel_other"), rootId(721)));
+        QVERIFY(!dock->isHidden());
     }
 
     void contextualThreadsRouteAwayFromPinnedAndIndependentTabs()

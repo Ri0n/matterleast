@@ -874,6 +874,8 @@ void ChatArea::deinit()
 void ChatArea::bindDirectPeer()
 {
     auto* user = account_.storage()->getUserById(channel.name);
+    if (user)
+        ui->titleLabel->setText(channel.display_name);
     if (!user || directPeer_ == user) {
         return;
     }

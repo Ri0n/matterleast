@@ -590,7 +590,11 @@ private slots:
         });
         QVERIFY(channel);
         QCOMPARE(channel->name, kUserId);
+        QCOMPARE(channel->display_name, kUserId);
         ChatArea area(&account, *channel, QString(), false);
+        auto* title = area.findChild<QLabel*>(QStringLiteral("titleLabel"));
+        QVERIFY(title);
+        QCOMPARE(title->text(), kUserId);
         auto* avatar = area.findChild<PresenceAvatarLabel*>(QStringLiteral("userAvatar"));
         QVERIFY(avatar);
         const auto avatarImage = [avatar] {
@@ -608,6 +612,14 @@ private slots:
         peer->avatar_picture_update = peer->last_picture_update;
         peer->status = QStringLiteral("online");
         emit UserProfileService::instance(backend).profileResolved(kUserId);
+        QCOMPARE(channel->display_name, QStringLiteral("Resolved Author"));
+        QCOMPARE(title->text(), channel->display_name);
+        auto renamed = userJson();
+        renamed.insert(QStringLiteral("first_name"), QStringLiteral("Renamed"));
+        QCOMPARE(storage.addUser(renamed), peer);
+        emit UserProfileService::instance(backend).profileResolved(kUserId);
+        QCOMPARE(channel->display_name, QStringLiteral("Renamed Author"));
+        QCOMPARE(title->text(), channel->display_name);
         const QImage online = avatarImage();
         QVERIFY(!online.isNull());
         avatar->setStatus(QStringLiteral("online"));

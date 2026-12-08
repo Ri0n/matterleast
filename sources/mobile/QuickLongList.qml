@@ -14,6 +14,14 @@ Flickable {
     signal userScrollStarted()
     signal thumbDragFinished()
     property bool initialized: false
+    // A passive geometry correction translates the content coordinate
+    // system, not the native Flickable animation. The opposing margins
+    // translate both scroll bounds without changing the scrollable length.
+    property real coordinateShift: 0
+    readonly property real logicalOffset: contentY + coordinateShift
+    readonly property bool nearBeginning: height > 0 && logicalOffset <= height
+    topMargin: coordinateShift
+    bottomMargin: -coordinateShift
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, listModel.extent)
@@ -22,7 +30,9 @@ Flickable {
     function syncViewport() {
         if (!initialized)
             return
-        listModel.setViewport(contentY, height, width)
+        // contentYChanged can run before the derived QML binding updates.
+        // Read the underlying coordinates in the synchronous model callback.
+        listModel.setViewport(contentY + coordinateShift, height, width)
         viewportActivity()
     }
     onMovementStarted: {
@@ -44,8 +54,25 @@ Flickable {
     }
     Connections {
         target: viewport.listModel
-        function onOffsetRequested(offset) {
-            viewport.contentY = offset
+        function onOffsetRequested(offset, preserveMotion) {
+            if (preserveMotion && (viewport.moving || viewport.flicking || viewport.dragging) && !thumb.pressed) {
+                const delta = offset - (viewport.contentY + viewport.coordinateShift)
+                // The model quantizes to logical pixels. Don't accumulate
+                // subpixel rounding corrections on every measurement.
+                if (Math.abs(delta) > 0.5)
+                    viewport.coordinateShift += delta
+            } else {
+                if (!preserveMotion) {
+                    // Explicit navigation is allowed to interrupt motion.
+                    if (viewport.moving)
+                        viewport.cancelFlick()
+                    viewport.coordinateShift = 0
+                }
+                const target = offset - viewport.coordinateShift
+                // Even assigning the same contentY resets Qt's timeline.
+                if (viewport.contentY !== target)
+                    viewport.contentY = target
+            }
             viewport.viewportActivity()
         }
         function onExtentChanged() { viewport.viewportActivity() }
@@ -54,9 +81,14 @@ Flickable {
         function onResidentMeasurementChanged() { viewport.viewportActivity() }
         function onEdgeChanged() { viewport.viewportActivity() }
     }
-    Repeater {
-        model: viewport.listModel
-        delegate: viewport.rowDelegate
+    Item {
+        y: -viewport.coordinateShift
+        width: viewport.width
+        height: viewport.contentHeight
+        Repeater {
+            model: viewport.listModel
+            delegate: viewport.rowDelegate
+        }
     }
     ScrollBar.vertical: ScrollBar {
         id: thumb
@@ -65,7 +97,7 @@ Flickable {
                 viewport.userScrollStarted()
                 viewport.listModel.beginThumbDrag()
             } else {
-                viewport.listModel.endThumbDrag(viewport.contentY)
+                viewport.listModel.endThumbDrag(viewport.contentY + viewport.coordinateShift)
                 viewport.thumbDragFinished()
                 viewport.viewportActivity()
             }

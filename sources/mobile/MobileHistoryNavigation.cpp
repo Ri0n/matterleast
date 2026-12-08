@@ -117,6 +117,59 @@ bool MobileController::historyLocationAvailable(const Location& location) const
     return true;
 }
 
+bool MobileController::historyLocationGone(const Location& location) const
+{
+    auto* session = historySession();
+    auto* owner = _manager.account(location.accountId);
+    const auto* channel = owner && (location.isChat() || location.kind == Location::Kind::Pinned)
+        ? owner->storage()->getChannelById(location.channelId) : nullptr;
+    const auto* root = channel && !location.rootId.isEmpty()
+        ? channel->postIdToPost.value(location.rootId, nullptr) : nullptr;
+    return !location.valid() || !owner || !owner->record() || !session
+        || !session->allowsAccount(location.accountId)
+        || (channel && channel->delete_at)
+        || (root && (root->isDeleted || root->hidden || !root->root_id.isEmpty()));
+}
+
+QString MobileController::historySwipeTitle(bool forward) const
+{
+    auto* session = historySession();
+    if (!session || _draftSession.recovered())
+        return {};
+    const auto snapshot = session->snapshot();
+    const auto& entries = forward ? snapshot.forward : snapshot.back;
+    for (auto it = entries.crbegin(); it != entries.crend(); ++it) {
+        const auto& location = *it;
+        if (!historyLocationAvailable(location)) {
+            if (historyLocationGone(location))
+                continue;
+            return {}; // Temporarily unavailable, just like historyStep().
+        }
+        switch (location.kind) {
+        case Location::Kind::Chat:
+            return conversationTitle(*_manager.account(location.accountId)->storage()
+                ->getChannelById(location.channelId), location.rootId);
+        case Location::Kind::ChannelList: {
+            if (location.queueMode != 0)
+                return tr("Conversations");
+            const auto keys = sidebarTeamKeys();
+            const int position = keys.indexOf({location.accountId, location.teamContextId});
+            const auto title = sidebarTeamTitleForKey({location.accountId, location.teamContextId});
+            if (title.isEmpty())
+                return tr("Conversations");
+            return keys.size() > 1 && position >= 0
+                ? title + QStringLiteral("  ·  %1/%2").arg(position + 1).arg(keys.size()) : title;
+        }
+        case Location::Kind::Saved: return MobileCollectionModel::titleForMode(MobileCollectionModel::Saved);
+        case Location::Kind::Drafts: return MobileCollectionModel::titleForMode(MobileCollectionModel::Drafts);
+        case Location::Kind::RecentMentions: return MobileCollectionModel::titleForMode(MobileCollectionModel::RecentMentions);
+        case Location::Kind::Search: return MobileCollectionModel::titleForMode(MobileCollectionModel::Search);
+        case Location::Kind::Pinned: return MobileCollectionModel::titleForMode(MobileCollectionModel::Pinned);
+        }
+    }
+    return {};
+}
+
 bool MobileController::presentHistoryLocation(const Location& location)
 {
     if (!historyLocationAvailable(location))
@@ -177,17 +230,7 @@ bool MobileController::historyStep(bool forward)
     auto& entries = forward ? snapshot.forward : snapshot.back;
     const auto oldSize = entries.size();
     while (!entries.isEmpty() && !historyLocationAvailable(entries.last())) {
-        const auto& location = entries.last();
-        auto* owner = _manager.account(location.accountId);
-        const auto* channel = owner && (location.isChat() || location.kind == Location::Kind::Pinned)
-            ? owner->storage()->getChannelById(location.channelId) : nullptr;
-        const auto* root = channel && !location.rootId.isEmpty()
-            ? channel->postIdToPost.value(location.rootId, nullptr) : nullptr;
-        const bool gone = !location.valid() || !owner || !owner->record()
-            || !session->allowsAccount(location.accountId)
-            || (channel && channel->delete_at)
-            || (root && (root->isDeleted || root->hidden || !root->root_id.isEmpty()));
-        if (!gone)
+        if (!historyLocationGone(entries.last()))
             break; // A cold/offline destination may become available again.
         entries.removeLast();
     }

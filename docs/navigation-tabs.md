@@ -55,8 +55,11 @@ model merely to change its presentation.
   Repeated middle-click, **Open in new tab**, permalink navigation or other
   navigation to the same destination activates the existing tab instead of
   creating a duplicate. This applies equally to channels, DMs/GMs and threads.
-- Pinning is a property of the semantic channel-tab entry, not of a `ChatArea`
-  widget. A pinned channel destination cannot be replaced by ordinary
+- Pinning is a property of the semantic tab entry, not of a `ChatArea`
+  widget. The header Pin/Unpin action is also available in standalone thread
+  tabs, but not in the right-hand dock or detached windows. Thread tabs already
+  are excluded from ordinary channel reuse; the pin flag is persisted and
+  restored like any other tab flag. A pinned channel destination cannot be replaced by ordinary
   navigation. If a new channel is opened while its pinned tab is active, a new
   tab is appended; if the target already exists, that existing tab is activated
   as usual. When a thread tab is active, ordinary channel navigation may reuse
@@ -306,3 +309,5 @@ Semantic route resolution in `AppNavigationService` uses an optional frontend bi
 
 ### Restoring the right-hand pane
 When the preferred thread width or a legacy splitter state leaves the main chat narrower than 300 logical pixels, restore both panes to equal shares of their combined available width (excluding the handle), subject to widget minimum sizes. Healthy saved widths are unchanged. This is a restoration safeguard, not a minimum-width restriction on dragging.
+
+- The explicit Open thread affordance (including the reply summary) toggles only an already visible matching dock, with account/channel/root identity checked. Other semantic navigation (permalinks, history, queues, double click, and explicit tab opening) keeps its existing activation semantics. Closing reuses normal dock retirement and records the remaining central page; the existing contextual navigation test exercises repeat, reopen and switch (#507).

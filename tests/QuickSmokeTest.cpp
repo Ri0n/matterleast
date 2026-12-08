@@ -234,6 +234,86 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         }
         return predicate();
     };
+    // Real Flickable integration: a geometry transaction must neither
+    // reset the native flick nor displace the visible anchor.
+    {
+        class FlickFixture final : public Mattermost::VirtualListModel {
+        public:
+            FlickFixture() { resetGeometry(); }
+            void prepend() { ++count; insertGeometry(0, 1); }
+            void jump(int offset) {
+                _tail = false;
+                _offset = offset;
+                publishGeometry(_geometry.captureAnchor(_offset, false));
+            }
+        private:
+            int count = 1000;
+            int logicalCount() const override { return count; }
+            int logicalIndex(const QString&) const override { return -1; }
+            void refresh() override {}
+        } model;
+        QQmlComponent component(&engine);
+        component.setData(R"QML(
+import QtQuick
+import MatterLeast.Mobile
+QuickLongList {
+    required property var fixture
+    listModel: fixture
+    rowDelegate: Item {}
+    function startFlick() { flick(0, 1800) }
+}
+)QML", QUrl());
+        std::unique_ptr<QObject> item(component.createWithInitialProperties({
+            {QStringLiteral("width"), 300}, {QStringLiteral("height"), 400},
+            {QStringLiteral("fixture"), QVariant::fromValue(static_cast<QObject*>(&model))}}));
+        auto* viewport = qobject_cast<QQuickItem*>(item.get());
+        if (!viewport) {
+            qWarning() << "Long list flick smoke: missing viewport" << component.errorString();
+            return 1;
+        }
+        viewport->setParentItem(mainWindow->contentItem());
+        const int start = 500 * 82;
+        viewport->setProperty("contentY", start);
+        const auto physicalOffset = [&] { return viewport->property("contentY").toReal(); };
+        const auto logicalOffset = [&] { return viewport->property("logicalOffset").toReal(); };
+        if (!QMetaObject::invokeMethod(viewport, "startFlick") || !waitFor([&] {
+                return viewport->property("flicking").toBool() && physicalOffset() < start - 10;
+            })) {
+            qWarning("Long list flick smoke: native flick did not start");
+            return 1;
+        }
+        const auto before = physicalOffset();
+        const auto beforeLogical = logicalOffset();
+        const auto beforeModel = model.viewportOffset();
+        if (qAbs(beforeModel - beforeLogical) > 0.5) {
+            qWarning() << "Long list flick smoke: viewport/model out of sync"
+                       << before << beforeLogical << beforeModel;
+            return 1;
+        }
+        model.prepend();
+        if (!viewport->property("flicking").toBool()
+            || qAbs(physicalOffset() - before) > 0.01
+            || qAbs(logicalOffset() - beforeLogical - 82) > 1) {
+            qWarning() << "Long list flick smoke: prepend interrupted motion or displaced anchor"
+                       << "before physical/logical/model" << before << beforeLogical << beforeModel
+                       << "after" << physicalOffset() << logicalOffset() << model.viewportOffset()
+                       << "shift" << viewport->property("coordinateShift")
+                       << "moving" << viewport->property("moving")
+                       << "flicking" << viewport->property("flicking");
+            return 1;
+        }
+        if (!waitFor([&] { return physicalOffset() < before - 10; })) {
+            qWarning("Long list flick smoke: native motion did not continue after prepend");
+            return 1;
+        }
+        model.jump(1000);
+        if (viewport->property("flicking").toBool()
+            || qAbs(logicalOffset() - 1000) > 0.01
+            || qAbs(viewport->property("coordinateShift").toReal()) > 0.01) {
+            qWarning("Long list flick smoke: explicit navigation did not reset motion");
+            return 1;
+        }
+    }
     // Exercise the production VideoOutput and its actual sink, independent
     // of the host smoke runner's software/offscreen rendering backend.
     {
@@ -657,21 +737,20 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            // Menu.count includes invisible MenuItems. Keep the diagnostic
-            // hidden in the host build, without treating it as a search failure.
-            auto* probeAction = window->findChild<QQuickItem*>(QStringLiteral("rtcProbeAction"));
+            // Diagnostics are not a public hamburger action, even on builds
+            // that provide the native probe.
+            auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
             if (!channelMenu || channelMenu->property("count").toInt() != 8
-                || !probeAction || probeAction->isVisible()) {
+                || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
                 return;
             }
-            // All channel menu actions use a real, consistently sized icon,
-            // including the optional diagnostic entry when it is enabled.
+            // All public channel menu actions use a consistently sized icon.
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "rtcProbeAction", "myProfileAction"}) {
+                                     "aboutAction", "myProfileAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -679,6 +758,30 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                     app.exit(1);
                     return;
                 }
+            }
+            auto* about = window->findChild<QObject*>(QStringLiteral("mobileAboutPopup"));
+            auto* version = window->findChild<QQuickItem*>(QStringLiteral("aboutVersionButton"));
+            auto* probe = window->findChild<QQuickItem*>(QStringLiteral("aboutRtcProbeButton"));
+            if (!about || !version || !probe
+                || !QMetaObject::invokeMethod(aboutAction, "triggered")
+                || !waitFor([&] { return about->property("opened").toBool(); })
+                || about->property("diagnosticsUnlocked").toBool() || probe->isVisible()) {
+                qWarning("About smoke: diagnostics must start locked");
+                app.exit(1);
+                return;
+            }
+            for (int tap = 1; tap <= 7; ++tap) {
+                if (!QMetaObject::invokeMethod(version, "clicked")
+                    || about->property("diagnosticsUnlocked").toBool() != (tap == 7)) {
+                    qWarning("About smoke: diagnostics unlock threshold");
+                    app.exit(1);
+                    return;
+                }
+            }
+            if (!pressBack() || !waitFor([&] { return !about->property("visible").toBool(); })) {
+                qWarning("About smoke: Back must close About");
+                app.exit(1);
+                return;
             }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
@@ -1241,10 +1344,25 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            auto* forwardButton = window->findChild<QQuickItem*>(QStringLiteral("historyForwardButton"));
-            if (!forwardButton || !forwardButton->isVisible()
+            auto* swipeTitle = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationTitle"));
+            const auto firstTitle = controller.historySwipeTitle(true);
+            // Exercise the production swipe presentation and its settling
+            // animation without depending on host mouse grab timing.
+            if (!swipeTitle || window->findChild<QObject*>(QStringLiteral("historyForwardButton"))
+                || !controller.canHistoryForward() || firstTitle.isEmpty()
+                || !QMetaObject::invokeMethod(swipeTitle, "beginSwipe")
+                || !QMetaObject::invokeMethod(swipeTitle, "updateSwipe", Q_ARG(QVariant, -24.0))
+                || !QMetaObject::invokeMethod(swipeTitle, "finishSwipe", Q_ARG(QVariant, true))
+                || !waitFor([&] { return !swipeTitle->property("swiping").toBool(); })
+                || !controller.channelId().isEmpty()
                 || !controller.canHistoryForward()
-                || !QMetaObject::invokeMethod(forwardButton, "clicked")
+                || !QMetaObject::invokeMethod(swipeTitle, "beginSwipe")
+                || !QMetaObject::invokeMethod(swipeTitle, "updateSwipe", Q_ARG(QVariant, -90.0))
+                || swipeTitle->property("swipeOffset").toReal() >= -60
+                || swipeTitle->property("nextTitle").toString() != firstTitle
+                || !QMetaObject::invokeMethod(swipeTitle, "finishSwipe", Q_ARG(QVariant, true))
+                || !waitFor([&] { return !swipeTitle->property("swiping").toBool(); })
+                || swipeTitle->property("text").toString() != firstTitle
                 || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))
                 || !pressBack() || !controller.channelId().isEmpty()
                 || !controller.canHistoryForward()) {
@@ -1306,6 +1424,12 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             }
             other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
             storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
+            // Make the merged conversation list longer than the viewport.
+            for (int i = 0; i < 36; ++i) {
+                const auto id = QStringLiteral("scroll-smoke-%1").arg(i);
+                storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
+                    {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
+            }
             controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
             const auto* sidebar = controller.sidebar();
             using namespace Mattermost::SidebarItem;
@@ -1365,6 +1489,62 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Root synchronization is also scheduled by the layout change
+            // when a branch is toggled. An unchanged root must not reposition
+            // a scrolled production TreeView.
+            QQuickItem* mergedTree = nullptr;
+            if (!waitFor([&] {
+                auto* page = loader->property("item").value<QObject*>();
+                mergedTree = page ? page->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
+                sharedDms = {};
+                teams = 0;
+                inspect({});
+                return mergedTree && mergedTree->height() > 0
+                    && sharedDms.isValid() && sidebar->rowCount(sharedDms) >= 30;
+            })) {
+                qWarning("Merged sidebar smoke: missing long model fixture");
+                app.exit(1);
+                return;
+            }
+            // Expand the fixture explicitly: automatic branch expansion is
+            // delegate-driven, and an offscreen group need not have a delegate.
+            if (!QMetaObject::invokeMethod(mergedTree, "expandToIndex",
+                    Q_ARG(QModelIndex, sidebar->index(0, 0, sharedDms)))
+                || !QMetaObject::invokeMethod(mergedTree, "forceLayout")
+                || !waitFor([&] {
+                    return mergedTree->property("contentHeight").toReal() > mergedTree->height() + 180;
+                })) {
+                qWarning() << "Merged sidebar smoke: missing scrollable fixture"
+                           << mergedTree->property("rows") << mergedTree->property("contentHeight")
+                           << mergedTree->height();
+                app.exit(1);
+                return;
+            }
+            const auto initialScroll = mergedTree->property("originY").toReal() + 120;
+            mergedTree->setProperty("contentY", initialScroll);
+            if (!waitFor([&] {
+                return qAbs(mergedTree->property("contentY").toReal() - initialScroll) < 1;
+            }) || !QMetaObject::invokeMethod(mergedTree, "synchronizeTeamRoot")) {
+                qWarning("Merged sidebar smoke: failed to set scroll position");
+                app.exit(1);
+                return;
+            }
+            // Qt positions the view on the next layout pass, not necessarily
+            // inside the root setter.
+            QEventLoop sidebarLayout;
+            QTimer::singleShot(100, &sidebarLayout, &QEventLoop::quit);
+            sidebarLayout.exec();
+            if (mergedTree->property("contentY").toReal()
+                    - mergedTree->property("originY").toReal() < 60) {
+                qWarning("Merged sidebar smoke: unchanged root reset scroll position");
+                app.exit(1);
+                return;
+            }
+            // Reacquire model indexes after deferred reconciliation.
+            draftA = {};
+            sharedDms = {};
+            teams = 0;
+            inspect({});
             const auto sortTarget = controller.sidebarCategoryTarget(sharedDms);
             if (!sortTarget.value("mergedSorting").toBool()
                 || sortTarget.value("view").toString() != QStringLiteral("vab")
@@ -1387,8 +1567,18 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 return;
             }
             controller.activateSidebar(draftA);
-            if (controller.accountId() != QStringLiteral("a")) {
+            if (controller.accountId() != QStringLiteral("a")
+                || controller.collection()->property("mode").toInt() != 2
+                || !waitFor([&] {
+                    return window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"));
+                })) {
                 qWarning("Merged sidebar smoke: routed to wrong account");
+                app.exit(1);
+                return;
+            }
+            auto* retry = window->findChild<QQuickItem*>(QStringLiteral("collectionRetryButton"));
+            if (!retry || retry->isVisible()) {
+                qWarning("Collection smoke: healthy drafts must not show Retry");
                 app.exit(1);
                 return;
             }

@@ -478,6 +478,17 @@ BackendUser* Storage::addUser (const QJsonObject& json, bool isLoggedInUser)
 		matterpollUser = user;
 	}
 
+    // The direct channel may have been admitted before the peer profile.
+    // Keep its canonical local label in sync for every presentation.
+    if (auto* direct = getDirectChannelByUserId(userId)) {
+        if (!directChannels.members.contains(user))
+            directChannels.members.append(user);
+        const auto name = user->getDisplayName();
+        if (!name.isEmpty() && direct->display_name != name) {
+            direct->display_name = name;
+            emit direct->onUpdated();
+        }
+    }
 	return user;
 }
 

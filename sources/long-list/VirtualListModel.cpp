@@ -178,11 +178,11 @@ void VirtualListModel::remapGeometry()
         }
     }
     if (!restoreSpecialAnchor() && !restoreSeekAnchor())
-        publishGeometry(anchor);
+        publishGeometry(anchor, true);
 }
 
 
-void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor)
+void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion)
 {
     if (_tail)
         _offset = _geometry.maximumOffset(_height);
@@ -190,9 +190,28 @@ void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor)
         _offset = qBound<qint64>(0, _geometry.restoreAnchor(anchor, _offset, _height),
                                  _geometry.maximumOffset(_height));
     _adjusting = true;
+    // Reposition the bounded resident projection in this transaction, before
+    // moving the viewport. Payload/demand reconciliation remains deferred.
+    int firstChanged = -1;
+    int lastChanged = -1;
+    for (int row = 0; row < _rows.size(); ++row) {
+        const int logical = logicalIndex(_rows.at(row).key);
+        if (logical < 0 || logical >= _geometry.size())
+            continue;
+        const auto top = _geometry.prefixHeight(logical);
+        if (_rows.at(row).top == top)
+            continue;
+        _rows[row].top = top;
+        if (firstChanged < 0)
+            firstChanged = row;
+        lastChanged = row;
+    }
+    if (firstChanged >= 0)
+        emit dataChanged(index(firstChanged), index(lastChanged), {TopRole});
     emit extentChanged();
     emit edgeChanged();
-    emit offsetRequested(qreal(_offset));
+    emit viewportOffsetChanged();
+    emit offsetRequested(qreal(_offset), preserveMotion);
     _adjusting = false;
     scheduleRefresh();
 }
@@ -225,7 +244,9 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
     }
     const auto previousRange = desiredRange();
     const auto maximum = _geometry.maximumOffset(_height);
-    _offset = qBound<qint64>(0, qRound64(offset), maximum);
+    const auto nextOffset = qBound<qint64>(0, qRound64(offset), maximum);
+    const bool offsetChanged = _offset != nextOffset;
+    _offset = nextOffset;
     // Match the desktop's exact bottom intent. A fitting list cannot
     // infer a new sticky-end intent merely from its zero scroll range.
     const bool nextTail = maximum > 0 ? offset >= qreal(maximum) : _tail;
@@ -233,6 +254,8 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
         _tail = nextTail;
         emit edgeChanged();
     }
+    if (offsetChanged)
+        emit viewportOffsetChanged();
     // Moving within the same logical buffer does not rebuild payload maps.
     // Source changes and geometry transactions schedule their own refresh.
     if (previousRange != desiredRange())
@@ -306,7 +329,7 @@ void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& meas
     if ((geometryChanged || residentChanged) && (restoreSpecialAnchor() || restoreSeekAnchor())) {
         // Explicit semantic navigation owns the resulting offset.
     } else if (geometryChanged) {
-        publishGeometry(anchor);
+        publishGeometry(anchor, true);
     }
     if (residentChanged)
         emit residentMeasurementChanged();
@@ -416,7 +439,7 @@ void VirtualListModel::insertGeometry(int first, int count)
     _geometry.insert(first, count, EstimatedHeight);
     demandCoordinatesChanged();
     if (!restoreSpecialAnchor() && !restoreSeekAnchor())
-        publishGeometry(anchor);
+        publishGeometry(anchor, true);
 }
 
 void VirtualListModel::removeGeometry(int first, int count)
@@ -427,7 +450,7 @@ void VirtualListModel::removeGeometry(int first, int count)
     _geometry.remove(first, count);
     demandCoordinatesChanged();
     if (!restoreSpecialAnchor() && !restoreSeekAnchor())
-        publishGeometry(anchor);
+        publishGeometry(anchor, true);
 }
 
 void VirtualListModel::promoteRow(const QString& oldKey, const QString& newKey, const QVariantMap& payload)

@@ -115,3 +115,5 @@ Priority metadata is staged by `pending_post_id` in `PostCreateService`, so retr
 ## Rendering boundary
 
 Raw-Markdown editing and the formatting toolbar remain independent of ordinary received-message formatting. The one post-aware bridge required by uploaded inline images is deliberately narrow: standard Mattermost `/api/v4/files/<file_id>` image nodes are resolved through the injected authenticated attachment loader and the same claimed file IDs are suppressed from the separate attachment list. No WYSIWYG/editor state is consumed by the message-log renderer.
+
+- Bare HTTP(S) link fallback excludes a trailing sentence period from the clickable range, retaining it in the displayed text. Internal dots and explicit Markdown link targets remain unchanged (#510).

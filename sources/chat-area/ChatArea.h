@@ -153,6 +153,7 @@ signals:
     /** Emitted before an active channel timeline is detached. */
     void aboutToDeactivate();
     void searchInConversationRequested(const QString& channelId);
+    void threadToggleRequested(const QString& rootId);
     void headerActionsChanged();
 
 private slots:

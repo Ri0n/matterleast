@@ -392,3 +392,19 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 media polish: readable vector transport and compact voice messages, desktop immediate idle audio controls with lazy decoder, common MIME/extension classification; duration unknown until decoder reports it (standard FileInfo lacks it). Keep existing video presentation and avoid per-message probing.
 
 - #499 inline audio follow-up: cache decoder-reported duration in the existing account attachment service, independent of delegate/player lifetime. Bounded, account-isolated, cleared on logout; no model reset, eager decoding or persistent metadata storage. CI/device acceptance pending.
+
+## Remaining parity and user feedback
+
+- #502: audit desktop/Android capability matrix and close remaining daily-use gaps, with real device acceptance. Existing #460 covers desktop regression.
+- #503, #507, #508: thread tab pinning, explicit thread-pane toggle, delayed DM title resolution.
+- #504, #505: shared color/theme settings and image preview visibility (compare Psi behavior).
+- #506, #510, #511: Mattermost hashtag search semantics, bare URL punctuation, own recent messages and favorite search destinations.
+- #509: alphabetical small-channel member lists; verify server sorting and pagination.
+
+Start with thread tab pinning and bare-URL punctuation regression fixes; these are independent of larger parity work and share one review/CI batch. Do not revive the closed duplicate attachment-cache PR #501.
+
+- Latest Android feedback: presence badges, segmented selection contrast and hidden diagnostics addressed together; Saved/Drafts/Recent Mentions confirmed working on the intended account, remove unnecessary Refresh UI. Continue #502 parity audit rather than replace working collections.
+
+- #508: canonical DM label refreshed when late user profile or rename arrives; #509: shared member directory locale-aware case-insensitive display-name sort for a full single page (up to 50), deterministic user-ID tie-breaker. Retain existing membership-role endpoint and server paging for large channels; do not add a duplicate `/users` request. #507: explicit desktop message affordance toggles the exact visible dock only. Existing tests extended; full CI pending.
+
+- #512 Android navigation: remove the Forward header button and animate the title swipe with actual adjacent history/team labels and separators. Preserve both Back actions as parent returns, reuse the existing history/session and team navigation. See [A5](android/a5-conversation-navigation.md). Repair the scroll smoke fixture (A4); current CI and physical acceptance pending.

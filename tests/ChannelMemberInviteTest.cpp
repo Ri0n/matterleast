@@ -210,10 +210,10 @@ public:
                     } else if (path.endsWith("/members")) {
                         if (roleFixture) {
                             response = QJsonDocument(QJsonArray {
-                                memberRecord(QStringLiteral("person00")),
+                                memberRecord(QStringLiteral("person03")),
                                 memberRecord(QStringLiteral("person01")),
-                                memberRecord(QStringLiteral("person02")),
-                                memberRecord(QStringLiteral("person03"))
+                                memberRecord(QStringLiteral("person00")),
+                                memberRecord(QStringLiteral("person02"))
                             });
                         } else {
                             response = QJsonDocument(QJsonArray {
@@ -419,7 +419,8 @@ private slots:
         directory.requestRange(1, 3);
         QTRY_COMPARE(completed.size(), 2);
         QTRY_VERIFY(directory.rolePermissionReady());
-        QCOMPARE(directory.userIdAt(0), QStringLiteral("person00"));
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(directory.userIdAt(i), QStringLiteral("person0%1").arg(i));
         QVERIFY(directory.userAt(0));
         QVERIFY(directory.roleState(QStringLiteral("person00")).admin);
         QVERIFY(!directory.roleState(QStringLiteral("person01")).editable);
