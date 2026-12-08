@@ -44,6 +44,7 @@
 #include <QDir>
 #include "backend/DraftService.h"
 #include "backend/AttachmentUploadService.h"
+#include "backend/AttachmentService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "backend/types/BackendPoll.h"
@@ -492,6 +493,31 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Positive decoder metadata belongs to the account/file, not the
+            // selected player or recycled delegate. No network/decoder is needed
+            // to verify the metadata admission and presentation path.
+            Mattermost::AttachmentService metadataOwner;
+            Mattermost::AttachmentService otherOwner;
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            const auto voiceId = QStringLiteral("voice-smoke");
+            metadataOwner.rememberMediaDuration(voiceId, 24000);
+            metadataOwner.rememberMediaDuration(QStringLiteral("other-voice"), 17000);
+            metadataOwner.rememberMediaDuration(voiceId, 0);
+            if (audio->property("cachedDuration").toLongLong() != 24000
+                || seek->property("to").toLongLong() != 24000
+                || otherOwner.mediaDuration(voiceId) != 0
+                || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
+                qWarning("Inline audio smoke: idle duration lost or transferred between files/accounts");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&otherOwner)));
+            if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            if (audio->property("cachedDuration").toLongLong() != 24000) { app.exit(1); return; }
+            metadataOwner.clearSessionState();
+            if (audio->property("cachedDuration").toLongLong() != 0) { app.exit(1); return; }
+            smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(nullptr)));
             const auto galleryProperty = smokeBubble->property("galleryMedia");
             const auto inlineMedia = galleryProperty.canConvert<QJSValue>()
                 ? galleryProperty.value<QJSValue>().toVariant().toList() : galleryProperty.toList();

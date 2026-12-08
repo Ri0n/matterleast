@@ -15,6 +15,19 @@ ColumnLayout {
     readonly property string fileId: String(file.id || "")
     readonly property bool voiceMessage: /^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|ogg)$/i.test(String(file.name || ""))
     readonly property bool playable: !!service && fileId.length > 0
+    property int durationRevision: 0
+    readonly property real cachedDuration: {
+        const revision = durationRevision
+        return service && fileId.length ? service.mediaDuration(fileId) : 0
+    }
+    Connections {
+        target: root.service
+        function onMediaDurationChanged(id) {
+            if (id === root.fileId)
+                ++root.durationRevision
+        }
+        function onAccountDataCleared() { ++root.durationRevision }
+    }
     signal saveRequested()
     spacing: 0
 
@@ -52,6 +65,7 @@ ColumnLayout {
     MediaTransportControls {
         Layout.fillWidth: true
         compact: true
+        knownDuration: root.cachedDuration
         playback: playerLoader.item ? playerLoader.item.playback : null
         loading: root.selected && (!playerLoader.item
             || (!playerLoader.item.transfer.error.length
@@ -88,6 +102,7 @@ ColumnLayout {
             property MediaPlayer playback: MediaPlayer {
                 source: transfer.source
                 autoPlay: true
+                onDurationChanged: transfer.rememberDuration(source, duration)
                 audioOutput: AudioOutput {}
                 Component.onDestruction: stop()
             }

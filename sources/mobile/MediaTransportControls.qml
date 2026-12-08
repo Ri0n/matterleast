@@ -13,6 +13,8 @@ Rectangle {
     property bool requestable: false
     property bool compact: false
     property bool saveAvailable: false
+    property real knownDuration: 0
+    readonly property real duration: playback && playback.duration > 0 ? playback.duration : knownDuration
     signal playRequested()
     signal saveRequested()
     readonly property color foreground: compact ? MobileTheme.primaryText : "white"
@@ -67,7 +69,7 @@ Rectangle {
             Layout.minimumWidth: 0
             Layout.minimumHeight: 48
             from: 0
-            to: Math.max(1, transport.playback ? transport.playback.duration : 0)
+            to: Math.max(1, transport.duration)
             value: transport.playback ? transport.playback.position : 0
             enabled: !!transport.playback && transport.playback.seekable
             onMoved: if (transport.playback) transport.playback.position = value
@@ -96,8 +98,9 @@ Rectangle {
             }
         }
         Label {
-            text: transport.playback && transport.playback.duration > 0
-                ? transport.formatTime(transport.playback.position) + " / " + transport.formatTime(transport.playback.duration)
+            text: transport.duration > 0
+                ? transport.formatTime(transport.playback ? transport.playback.position : 0)
+                    + " / " + transport.formatTime(transport.duration)
                 : "–:––"
             color: transport.foreground
             font.pixelSize: transport.compact ? 12 : 14

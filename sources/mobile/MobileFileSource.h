@@ -43,6 +43,7 @@ public:
     QString error() const { return _error; }
     bool saving() const { return _saving; }
     Q_INVOKABLE void retry();
+    Q_INVOKABLE void rememberDuration(const QUrl& source, qint64 duration);
     Q_INVOKABLE QUrl suggestedSaveUrl() const;
     bool defaultSaveAvailable() const;
     Q_INVOKABLE bool saveDefault();

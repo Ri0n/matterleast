@@ -390,3 +390,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 follow-up: inline audio controls shared with gallery video; lazy single active inline player and native Android immersive mode for video only, safe-area gallery layout. Verify real device playback, transient system-bar gestures and return to chat.
 
 - #499 media polish: readable vector transport and compact voice messages, desktop immediate idle audio controls with lazy decoder, common MIME/extension classification; duration unknown until decoder reports it (standard FileInfo lacks it). Keep existing video presentation and avoid per-message probing.
+
+- #499 inline audio follow-up: cache decoder-reported duration in the existing account attachment service, independent of delegate/player lifetime. Bounded, account-isolated, cleared on logout; no model reset, eager decoding or persistent metadata storage. CI/device acceptance pending.

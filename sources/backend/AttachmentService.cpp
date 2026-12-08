@@ -55,6 +55,7 @@ void AttachmentService::clearSessionState()
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
+    mediaDurations.clear();
     emit accountDataCleared();
 }
 
@@ -76,6 +77,20 @@ void AttachmentService::cancelRequests()
         reply->deleteLater();
     }
     downloadManager.clearAccessCache();
+}
+
+qint64 AttachmentService::mediaDuration(const QString& fileId) const
+{
+    const auto* duration = mediaDurations.object(fileId);
+    return duration ? *duration : 0;
+}
+
+void AttachmentService::rememberMediaDuration(const QString& fileId, qint64 duration)
+{
+    if (fileId.isEmpty() || duration <= 0 || mediaDuration(fileId) == duration)
+        return;
+    mediaDurations.insert(fileId, new qint64(duration));
+    emit mediaDurationChanged(fileId);
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)
