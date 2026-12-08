@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
+import android.view.WindowInsets;
 import android.graphics.drawable.ColorDrawable;
 import android.view.WindowManager;
 import android.provider.Settings;
@@ -31,6 +32,7 @@ public class MatterLeastActivity extends QtActivity {
     private static final int DOWNLOAD_FOLDER_REQUEST = 411;
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
+    private boolean mediaImmersive = false;
 
     @Override
     public void onCreate(Bundle state) {
@@ -41,8 +43,11 @@ public class MatterLeastActivity extends QtActivity {
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused)
+        if (focused) {
             applySystemBarTheme();
+            if (mediaImmersive)
+                applyMediaImmersive();
+        }
     }
 
     // MobileTheme is deliberately dark independently of the system theme.
@@ -67,6 +72,40 @@ public class MatterLeastActivity extends QtActivity {
         } else {
             View decor = window.getDecorView();
             decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
+
+    // Only the video presentation requests immersive mode. Revealed bars
+    // are transient and Android handles the edge gesture and timeout.
+    public static void setMediaImmersive(Context context, boolean enabled) {
+        if (!(context instanceof MatterLeastActivity))
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.mediaImmersive = enabled;
+        activity.applyMediaImmersive();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyMediaImmersive() {
+        Window window = getWindow();
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null) return;
+            if (mediaImmersive) {
+                controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+            }
+        } else {
+            View decor = window.getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int current = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(mediaImmersive ? current | flags : current & ~flags);
         }
     }
 

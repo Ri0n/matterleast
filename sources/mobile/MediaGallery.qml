@@ -15,6 +15,8 @@ Popup {
     signal saveRequested(var file)
     property var files: []
     readonly property int currentIndex: pages.currentIndex
+    readonly property bool immersive: visible && !!files[currentIndex]
+        && !!files[currentIndex].video && !saveDialog.visible
     readonly property var currentTransfer: pages.currentItem ? pages.currentItem.transfer : null
     property string feedback: ""
     x: 0
@@ -28,7 +30,7 @@ Popup {
     background: Rectangle { color: "#111111" }
 
     function showMedia(owner, media, index) {
-        if (!owner || index < 0 || index >= media.length) return
+        if (!owner || index < 0 || index >= media.length || media[index].audio) return
         service = owner
         files = Array.from(media)
         pages.setCurrentIndex(index)
@@ -70,7 +72,7 @@ Popup {
                         anchors.fill: parent
                         // No hidden video player or downloads on other pages.
                         active: gallery.visible && page.SwipeView.isCurrentItem && !!page.file
-                        sourceComponent: page.file && (page.file.video || page.file.audio) ? videoPage : imagePage
+                        sourceComponent: page.file && page.file.video ? videoPage : imagePage
                     }
                     Component {
                         id: imagePage
@@ -113,17 +115,9 @@ Popup {
                             }
                             VideoOutput {
                                 id: output
-                                visible: !page.file.audio
                                 anchors.fill: parent
                                 anchors.bottomMargin: transport.height
                                 fillMode: VideoOutput.PreserveAspectFit
-                            }
-                            Label {
-                                anchors.centerIn: output
-                                visible: !!page.file.audio && !videoSource.loading && !videoSource.error.length
-                                text: "♫"
-                                font.pixelSize: 64
-                                color: "white"
                             }
                             BusyIndicator {
                                 anchors.centerIn: output

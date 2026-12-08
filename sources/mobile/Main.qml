@@ -12,6 +12,11 @@ ApplicationWindow {
     required property var fontCodec
     property var nativeNotifications: null
     property var nativeDownloads: null
+    property var nativeSystemBars: null
+    QtObject {
+        id: inlineAudioSession
+        property var activePlayer: null
+    }
     property var rtcProbe: null
     property var mobileCalls: null
     Binding {
@@ -255,7 +260,14 @@ ApplicationWindow {
     }
     MediaGallery {
         id: gallery
-        parent: Overlay.overlay
+        // Overlay.overlay includes Android's system-bar regions. The
+        // content rectangle instead follows the current safe area.
+        parent: window.contentItem
+        onVisibleChanged: if (visible) inlineAudioSession.activePlayer = null
+        onImmersiveChanged: {
+            if (window.nativeSystemBars)
+                window.nativeSystemBars.setImmersive(immersive)
+        }
         onSaveRequested: function(file) {
             const owner = gallery.service
             gallery.close()
@@ -263,7 +275,10 @@ ApplicationWindow {
         }
         Connections {
             target: window.controller
-            function onChannelChanged() { if (gallery.visible) gallery.close() }
+            function onChannelChanged() {
+                inlineAudioSession.activePlayer = null
+                if (gallery.visible) gallery.close()
+            }
             function onAccountChanged() {
                 if (gallery.visible && gallery.service !== window.controller.attachmentService)
                     gallery.close()
@@ -1729,11 +1744,9 @@ ApplicationWindow {
         CollectionPage {
             objectName: "mobileCollectionPage"
             controller: window.controller
+            audioSession: inlineAudioSession
             onFileRequested: function(file) {
-                if (file.audio)
-                    gallery.showMedia(window.controller.attachmentService, [file], 0)
-                else
-                    filePopup.showFile(window.controller.attachmentService, file)
+                filePopup.showFile(window.controller.attachmentService, file)
             }
             onMediaRequested: function(media, index) {
                 gallery.showMedia(window.controller.attachmentService, media, index)
@@ -1821,11 +1834,9 @@ ApplicationWindow {
                         forwarded: rowData.forwarded || ""
                         onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
                         attachmentService: window.controller.attachmentService
+                        audioSession: inlineAudioSession
                         onFileActivated: function(file) {
-                            if (file.audio)
-                                gallery.showMedia(window.controller.attachmentService, [file], 0)
-                            else
-                                filePopup.showFile(window.controller.attachmentService, file)
+                            filePopup.showFile(window.controller.attachmentService, file)
                         }
                         reactions: rowData.reactions || []
                         emojiController: window.controller

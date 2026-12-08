@@ -393,7 +393,10 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             {QStringLiteral("reactions"), QVariantList{
                 QVariantMap{{"name", "+1"}, {"count", 2}, {"mine", true}},
                 QVariantMap{{"name", "custom"}, {"count", 1}, {"mine", false}}}},
-            {QStringLiteral("media"), media}
+            {QStringLiteral("media"), media},
+            {QStringLiteral("attachments"), QVariantList{
+                QVariantMap{{"id", "voice-smoke"}, {"name", "voice.m4a"}, {"audio", true}},
+                QVariantMap{{"id", "file-smoke"}, {"name", "document.pdf"}, {"audio", false}}}}
         }));
         auto* bubble = qobject_cast<QQuickItem*>(smokeBubble.get());
         auto* quickWindow = qobject_cast<QQuickWindow*>(window);
@@ -468,6 +471,14 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
                 || background(thread).alpha() != 0 || !addReaction->isVisible()) {
                 qWarning("Message footer smoke: empty thread/reaction affordances failed");
+                app.exit(1);
+                return;
+            }
+            // Audio rows are present inline but never start a transfer before a play request.
+            auto* audio = smokeBubble->findChild<QQuickItem*>(QStringLiteral("inlineAudioPlayer"));
+            if (!audio || !audio->isVisible() || audio->property("selected").toBool()
+                || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {
+                qWarning("Inline audio smoke: missing inline controls or eager player");
                 app.exit(1);
                 return;
             }

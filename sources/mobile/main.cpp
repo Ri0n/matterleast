@@ -33,6 +33,7 @@
 #include <cstring>
 #endif
 #include "AndroidDownloadFolder.h"
+#include "AndroidSystemBars.h"
 #include "AndroidRtcProbe.h"
 #include "AndroidCallsMedia.h"
 #include "MobileCalls.h"
@@ -337,6 +338,7 @@ int main(int argc, char** argv)
                      &push, &Mattermost::AndroidPush::queueOpen);
 #endif
     Mattermost::AndroidDownloadFolder nativeDownloads;
+    Mattermost::AndroidSystemBars nativeSystemBars;
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
     Mattermost::AndroidRtcProbe rtcProbe;
 #endif
@@ -421,6 +423,8 @@ int main(int argc, char** argv)
                              QVariant::fromValue(static_cast<QObject*>(&nativeNotifications)));
     initialProperties.insert(QStringLiteral("nativeDownloads"),
                              QVariant::fromValue(static_cast<QObject*>(&nativeDownloads)));
+    initialProperties.insert(QStringLiteral("nativeSystemBars"),
+                             QVariant::fromValue(static_cast<QObject*>(&nativeSystemBars)));
 #ifdef MATTERLEAST_ANDROID_RTC_PROBE
     initialProperties.insert(QStringLiteral("rtcProbe"),
                              QVariant::fromValue(static_cast<QObject*>(&rtcProbe)));

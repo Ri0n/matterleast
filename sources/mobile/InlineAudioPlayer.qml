@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtMultimedia
+
+ColumnLayout {
+    id: root
+    objectName: "inlineAudioPlayer"
+    required property var file
+    property var service: null
+    property var session: null
+    property bool localSelected: false
+    readonly property bool selected: session ? session.activePlayer === root : localSelected
+    readonly property string fileId: String(file.id || "")
+    readonly property bool playable: !!service && fileId.length > 0
+    signal saveRequested()
+    spacing: 0
+
+    function deactivate() {
+        if (session && session.activePlayer === root)
+            session.activePlayer = null
+        localSelected = false
+    }
+    function requestPlay() {
+        if (!playable)
+            return
+        if (selected) {
+            if (playerLoader.item)
+                playerLoader.item.transfer.retry()
+        } else if (session) {
+            session.activePlayer = root
+        } else {
+            localSelected = true
+        }
+    }
+    onFileIdChanged: deactivate()
+    onServiceChanged: deactivate()
+    onVisibleChanged: if (!visible) deactivate()
+    Component.onDestruction: deactivate()
+
+    RowLayout {
+        Layout.fillWidth: true
+        Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: String(root.file.name || qsTr("Audio"))
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            color: MobileTheme.primaryText
+        }
+        ToolButton {
+            Layout.preferredWidth: 40
+            Layout.preferredHeight: 40
+            text: "↓"
+            Accessible.name: qsTr("Save attachment")
+            enabled: root.playable
+            onClicked: root.saveRequested()
+        }
+    }
+    MediaTransportControls {
+        Layout.fillWidth: true
+        compact: true
+        playback: playerLoader.item ? playerLoader.item.playback : null
+        loading: root.selected && (!playerLoader.item
+            || (!playerLoader.item.transfer.error.length
+                && !String(playerLoader.item.transfer.source).length))
+        requestable: root.playable
+        onPlayRequested: root.requestPlay()
+    }
+    Label {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: text.length > 0
+        color: MobileTheme.secondaryText
+        text: playerLoader.item ? (playerLoader.item.transfer.error
+            || playerLoader.item.playback.errorString) : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+    Loader {
+        id: playerLoader
+        // The virtual list may contain many voice messages. Only an explicit
+        // play request creates a decoder or starts a private file transfer.
+        active: root.selected && root.playable
+        visible: false
+        sourceComponent: QtObject {
+            property MobileFileSource transfer: MobileFileSource {
+                objectName: "inlineAudioSource"
+                service: root.service
+                fileId: root.fileId
+                fileName: String(root.file.name || "")
+                fileSize: root.file.size !== undefined ? root.file.size : -1
+            }
+            property MediaPlayer playback: MediaPlayer {
+                source: transfer.source
+                autoPlay: true
+                audioOutput: AudioOutput {}
+                Component.onDestruction: stop()
+            }
+        }
+    }
+}

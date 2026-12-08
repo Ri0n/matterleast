@@ -386,3 +386,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - [ ] Supply the correct account EmojiRegistry to shared MessageFormatter and allow only trusted registry emoji image sources alongside authorized attachment projections. Preserve multi-account and offline behavior; do not enable arbitrary image URLs.
 
 - #499 device feedback: first system-bar and recording gesture changes did not fix the reported behavior. Revised native theme and exclusive touch gesture, in-place recording timer, and recorder diagnostics; leave audio-capture diagnosis open until actual device logs/recording confirm it.
+
+- #499 follow-up: inline audio controls shared with gallery video; lazy single active inline player and native Android immersive mode for video only, safe-area gallery layout. Verify real device playback, transient system-bar gestures and return to chat.
