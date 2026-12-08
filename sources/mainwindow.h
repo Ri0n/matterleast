@@ -105,7 +105,8 @@ public:
                                    bool reachedOldest, bool reachedNewest,
                                    bool preserveIfOpen);
     void openMessageSearchInChannel(const QString& channelId);
-    void openMessageSearchForBackend(Backend& source, const QString& channelId);
+    void openMessageSearchForBackend(Backend& source, const QString& channelId,
+                                     const QString& hashtag = {});
 
 	void changeEvent (QEvent* event) override;
 	void closeEvent(QCloseEvent *event) override;

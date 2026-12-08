@@ -471,7 +471,7 @@ void PostCollectionView::refreshDrafts()
 }
 
 void PostCollectionView::activateSearch(const QString& preferredTeamId,
-                                        const QString& presetTerms)
+                                        const QString& presetTerms, bool submit)
 {
     if (mode != Mode::Search) {
         return;
@@ -496,6 +496,8 @@ void PostCollectionView::activateSearch(const QString& preferredTeamId,
     QTextCursor cursor = searchEdit->textCursor();
     cursor.movePosition(QTextCursor::End);
     searchEdit->setTextCursor(cursor);
+    if (submit)
+        startSearch();
 }
 
 void PostCollectionView::activatePinned(BackendChannel& channel)

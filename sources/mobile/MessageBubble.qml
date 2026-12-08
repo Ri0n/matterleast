@@ -25,6 +25,13 @@ Item {
     signal structuredActionRequested(string action)
     property string forwarded: ""
     signal referenceActivated(string id)
+    signal hashtagActivated(string link)
+    function activateLink(link) {
+        if (link.startsWith("mattermost-hashtag:"))
+            hashtagActivated(link)
+        else
+            MobileMarkdown.openLink(link)
+    }
     signal fileActivated(var file)
     property var attachmentService: null
     property var audioSession: null
@@ -159,7 +166,7 @@ Item {
                 wrapMode: Text.Wrap
                 color: MobileTheme.primaryText
                 clip: true
-                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                onLinkActivated: function(link) { root.activateLink(link) }
             }
             Repeater {
                 model: root.markdownProjection.parts
@@ -176,7 +183,7 @@ Item {
                             font: body.font
                             color: MobileTheme.primaryText
                             wrapMode: Text.Wrap
-                            onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                            onLinkActivated: function(link) { root.activateLink(link) }
                         }
                     }
                     Component {
@@ -235,7 +242,7 @@ Item {
                     textFormat: Text.RichText
                     color: MobileTheme.primaryText
                     wrapMode: Text.Wrap
-                    onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                    onLinkActivated: function(link) { root.activateLink(link) }
                 }
                 Repeater {
                     model: root.poll.options || []
@@ -274,7 +281,7 @@ Item {
                             MobileTheme.primaryText, MobileTheme.senderText)
                         color: MobileTheme.primaryText
                         wrapMode: Text.Wrap
-                        onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                        onLinkActivated: function(link) { root.activateLink(link) }
                     }
                     Rectangle {
                         width: parent.width
@@ -300,7 +307,7 @@ Item {
                                     MobileTheme.primaryText, MobileTheme.senderText)
                                 color: MobileTheme.primaryText
                                 wrapMode: Text.Wrap
-                                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                                onLinkActivated: function(link) { root.activateLink(link) }
                             }
                             Repeater {
                                 model: structuredCard.modelData.actions || []

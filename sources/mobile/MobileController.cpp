@@ -41,6 +41,7 @@
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/HashtagLink.h"
 #include "navigation/ConversationReference.h"
 #include <QGuiApplication>
 #include <QClipboard>
@@ -2022,12 +2023,24 @@ bool MobileController::removePinnedEntry(const QString& key)
 
 void MobileController::openCollection(int mode)
 {
+    openCollectionWithTerms(mode, {});
+}
+
+void MobileController::openHashtagSearch(const QString& link)
+{
+    const auto term = HashtagLink::term(QUrl(link));
+    if (!term.isEmpty())
+        openCollectionWithTerms(MobileCollectionModel::Search, term);
+}
+
+void MobileController::openCollectionWithTerms(int mode, const QString& terms)
+{
     if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
         return;
     saveHistoryLocation();
     closeChannel();
     closeCollection();
-    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode));
+    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode), terms);
     recordHistoryLocation();
     setStatus({});
 }

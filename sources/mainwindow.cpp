@@ -314,6 +314,11 @@ void MainWindow::observeAccount(Account& account)
                 *owner, channelId, rootId, postId, contextPostIds,
                 reachedOldest, reachedNewest);
     });
+    connect(&service, &AppNavigationService::hashtagSearchRequested, context,
+            [this, owner](const QString& term) {
+        if (auto* session = owner ? owner->backend() : nullptr)
+            openMessageSearchForBackend(*session, {}, term);
+    });
     connect(&service, &AppNavigationService::externalUrlRequested, context,
             [](const QUrl& url) { QDesktopServices::openUrl(url); });
 
@@ -1111,7 +1116,8 @@ void MainWindow::openMessageSearchInChannel(const QString& channelId)
     openMessageSearchForBackend(backendInstance(), channelId);
 }
 
-void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId)
+void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId,
+                                            const QString& hashtag)
 {
     auto* account = navigationAccount(ui->channelList->accountIdForBackend(&source));
     if (!account || !NavigationUiController::instance(*this).canPresentBackend(source)) return;
@@ -1152,7 +1158,8 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     // back even though its tree row did not otherwise change.
     ui->channelList->setCurrentItem(nullptr);
     showCollectionPage(searchMessagesPage);
-    searchMessagesPage->activateSearch(preferredTeamId, presetTerms);
+    searchMessagesPage->activateSearch(preferredTeamId,
+        hashtag.isEmpty() ? presetTerms : hashtag, !hashtag.isEmpty());
 }
 
 void MainWindow::openDirectMessageSearch()

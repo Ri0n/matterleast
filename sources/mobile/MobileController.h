@@ -227,6 +227,7 @@ public:
     void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void openCollection(int mode);
+    Q_INVOKABLE void openHashtagSearch(const QString& link);
     Q_INVOKABLE void openPinnedPosts();
     Q_INVOKABLE bool removePinnedEntry(const QString& key);
     Q_INVOKABLE void activateCollectionEntry(const QString& key);
@@ -335,6 +336,7 @@ private:
     void dispatchPostAction(const BackendPost& post, const QString& action,
                             std::function<void(bool, const QString&)> finished);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
+    void openCollectionWithTerms(int mode, const QString& terms);
     void closeCollection();
     ViewNavigationSession* historySession() const;
     ViewNavigationSession::Location currentHistoryLocation() const;
