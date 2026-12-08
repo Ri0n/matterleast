@@ -1432,6 +1432,10 @@ QuickLongList {
                 storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
                     {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
             }
+            // Group channel admission requires the owning account's self
+            // profile, including when the fixture has no live transport.
+            if (!other->storage()->loginUser)
+                other->storage()->addUser(QJsonObject{{"id", "smoke-user-a"}, {"username", "smoke-user-a"}}, true);
             other->storage()->addGroupChannel(QJsonObject{{"id", "scroll-smoke-a"}, {"type", "G"},
                 {"name", "scroll-smoke-a"}, {"display_name", "smoke-user, scroll-smoke-a"}});
             controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
