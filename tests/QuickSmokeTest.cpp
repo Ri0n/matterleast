@@ -1549,7 +1549,10 @@ QuickLongList {
                 - mergedTree->property("originY").toReal();
             controller.openChannel(QStringLiteral("scroll-smoke-a"));
             if (controller.channelId() != QStringLiteral("scroll-smoke-a")
-                || !retainedTree || retainedTree->isVisible()
+                || !waitFor([&] {
+                    return retainedTree && !retainedTree->isVisible()
+                        && editor() && editor()->isVisible();
+                })
                 || !pressBack() || !controller.channelId().isEmpty()
                 || !waitFor([&] {
                     auto* page = loader->property("item").value<QObject*>();
