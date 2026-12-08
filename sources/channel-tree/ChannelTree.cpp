@@ -259,7 +259,7 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     if (_visibleAccountRootIds == accountIds) {
         updateSidebarAccountLabels(*sidebarModel(), labels);
         const QScopedValueRollback<bool> guard(renderingSidebar, true);
-        auto* root = sidebarModel()->root();
+        auto* root = sidebarModel()->rootNode();
         for (int i = 0; root && i < root->childCount(); ++i) {
             auto* row = root->childNode(i);
             setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
