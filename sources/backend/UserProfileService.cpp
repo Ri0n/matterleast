@@ -672,14 +672,6 @@ void UserProfileService::resolveReferences(BackendUser& user)
 {
     Storage& storage = backend.getStorage();
 
-    if (BackendChannel* directChannel = storage.getDirectChannelByUserId(user.id)) {
-        directChannel->display_name = user.getDisplayName();
-        if (!storage.directChannels.members.contains(&user)) {
-            storage.directChannels.members.push_back(&user);
-        }
-        emit directChannel->onUpdated();
-    }
-
     for (auto teamIt = storage.teams.begin(); teamIt != storage.teams.end(); ++teamIt) {
         auto memberIt = teamIt->second.members.find(user.id);
         if (memberIt != teamIt->second.members.end()) {
