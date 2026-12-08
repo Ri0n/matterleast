@@ -55,6 +55,7 @@ signals:
     /** Emitted synchronously whenever a newer semantic navigation supersedes pending work. */
     void navigationStarted();
     void externalUrlRequested(const QUrl& url);
+    void hashtagSearchRequested(const QString& term);
 
     void channelRequested(const QString& channelId,
                           const QString& postId,
