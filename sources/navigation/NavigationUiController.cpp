@@ -1317,6 +1317,23 @@ void NavigationUiController::recordArea(ChatArea* area)
         });
         connect(area, &ChatArea::headerActionsChanged, this,
                 [this, area] { ensureTabPinAction(area); });
+        connect(area, &ChatArea::threadToggleRequested, this,
+                [this, area](const QString& rootId) {
+            auto& owner = *area->account();
+            if (!canPresentAccount(owner) || rootId.isEmpty())
+                return;
+            const auto channelId = area->getChannel().id;
+            auto* docked = threadStack && !threadStack->isHidden()
+                ? qobject_cast<ChatArea*>(threadStack->currentWidget()) : nullptr;
+            if (docked && docked->account() == &owner
+                && docked->getChannel().id == channelId && docked->root_id == rootId) {
+                owner.navigation().beginNavigation();
+                closeThreadDockIfDifferent({}, {}, true);
+                recordArea(area);
+                return;
+            }
+            owner.navigation().openThread(channelId, rootId);
+        });
         area->setProperty("headerNavigationConnected", true);
     }
     ensureTabPinAction(area);

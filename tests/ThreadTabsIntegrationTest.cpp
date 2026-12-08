@@ -2611,6 +2611,21 @@ private slots:
         QCOMPARE(dock->currentWidget(), static_cast<QWidget*>(
             ui.findThread(QStringLiteral("channel_other"), rootId(723))));
         QTRY_VERIFY(!ui.findThread(QStringLiteral("channel"), rootId(722)));
+
+        // Only the explicit message affordance toggles the matching dock.
+        // Ordinary semantic navigation remains idempotent.
+        navigation.openThread(QStringLiteral("channel_other"), rootId(723));
+        QVERIFY(!dock->isHidden());
+        auto* parentPage = channels->getCurrentPage();
+        emit parentPage->threadToggleRequested(rootId(723));
+        QTRY_VERIFY(dock->isHidden());
+        QTRY_VERIFY(!ui.findThread(QStringLiteral("channel_other"), rootId(723)));
+        emit parentPage->threadToggleRequested(rootId(723));
+        QTRY_VERIFY(!dock->isHidden());
+        QTRY_VERIFY(ui.findThread(QStringLiteral("channel_other"), rootId(723)));
+        emit parentPage->threadToggleRequested(rootId(721));
+        QTRY_VERIFY(ui.findThread(QStringLiteral("channel_other"), rootId(721)));
+        QVERIFY(!dock->isHidden());
     }
 
     void contextualThreadsRouteAwayFromPinnedAndIndependentTabs()

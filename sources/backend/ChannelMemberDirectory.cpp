@@ -28,6 +28,7 @@
 #include <memory>
 #include <utility>
 #include <QRegularExpression>
+#include <QCollator>
 
 #include "Backend.h"
 #include "ChannelMemberPagePolicy.h"
@@ -262,6 +263,26 @@ void ChannelMemberDirectory::loadMemberPage(int page)
             if (!decision.acceptPage) {
                 guard->completePage(page, false);
                 return;
+            }
+            // Only sort a complete one-page membership snapshot. Sorting
+            // individual pages of a larger channel would break global order.
+            if (page == 0 && guard->memberCount <= ChannelMemberPageSize
+                && userIds.size() == guard->memberCount) {
+                const auto& storage = guard->backend.getStorage();
+                QCollator collator;
+                collator.setCaseSensitivity(Qt::CaseInsensitive);
+                // Compute each display name once, not for every comparison.
+                QVector<QPair<QString, QString>> names;
+                names.reserve(userIds.size());
+                for (const auto& id : std::as_const(userIds))
+                    names.append({storage.getUserDisplayNameByUserId(id), id});
+                std::sort(names.begin(), names.end(),
+                    [&collator](const auto& left, const auto& right) {
+                        const int order = collator.compare(left.first, right.first);
+                        return order != 0 ? order < 0 : left.second < right.second;
+                    });
+                for (int i = 0; i < names.size(); ++i)
+                    userIds[i] = names.at(i).second;
             }
             for (int offset = 0; offset < decision.availableCount; ++offset)
                 guard->memberIds[pageStart + offset] = userIds.at(offset);

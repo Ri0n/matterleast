@@ -309,3 +309,5 @@ Semantic route resolution in `AppNavigationService` uses an optional frontend bi
 
 ### Restoring the right-hand pane
 When the preferred thread width or a legacy splitter state leaves the main chat narrower than 300 logical pixels, restore both panes to equal shares of their combined available width (excluding the handle), subject to widget minimum sizes. Healthy saved widths are unchanged. This is a restoration safeguard, not a minimum-width restriction on dragging.
+
+- The explicit Open thread affordance (including the reply summary) toggles only an already visible matching dock, with account/channel/root identity checked. Other semantic navigation (permalinks, history, queues, double click, and explicit tab opening) keeps its existing activation semantics. Closing reuses normal dock retirement and records the remaining central page; the existing contextual navigation test exercises repeat, reopen and switch (#507).

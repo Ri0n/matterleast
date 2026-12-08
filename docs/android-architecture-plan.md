@@ -404,3 +404,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 Start with thread tab pinning and bare-URL punctuation regression fixes; these are independent of larger parity work and share one review/CI batch. Do not revive the closed duplicate attachment-cache PR #501.
 
 - Latest Android feedback: presence badges, segmented selection contrast and hidden diagnostics addressed together; Saved/Drafts/Recent Mentions confirmed working on the intended account, remove unnecessary Refresh UI. Continue #502 parity audit rather than replace working collections.
+
+- #508: canonical DM label refreshed when late user profile or rename arrives; #509: shared member directory locale-aware case-insensitive display-name sort for a full single page (up to 50), deterministic user-ID tie-breaker. Retain existing membership-role endpoint and server paging for large channels; do not add a duplicate `/users` request. #507: explicit desktop message affordance toggles the exact visible dock only. Existing tests extended; full CI pending.

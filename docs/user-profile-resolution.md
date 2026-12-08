@@ -16,3 +16,5 @@ an older status response for the same user.
 
 `UserProfileRecoveryTest.cpp` covers late profile binding, retries after a
 temporary HTTP failure, and ordering when presence changes during a fetch.
+
+- A late or renamed DM peer updates the canonical normalized channel display name in `Storage::addUser()` and emits the existing channel update signal. A header waiting for `profileResolved` also refreshes its label even when the peer object was already bound. The existing late-peer recovery test covers both name resolution and rename (#508).
