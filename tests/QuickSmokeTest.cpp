@@ -1264,10 +1264,25 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
-            auto* forwardButton = window->findChild<QQuickItem*>(QStringLiteral("historyForwardButton"));
-            if (!forwardButton || !forwardButton->isVisible()
+            auto* swipeTitle = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationTitle"));
+            const auto firstTitle = controller.historySwipeTitle(true);
+            // Exercise the production swipe presentation and its settling
+            // animation without depending on host mouse grab timing.
+            if (!swipeTitle || window->findChild<QObject*>(QStringLiteral("historyForwardButton"))
+                || !controller.canHistoryForward() || firstTitle.isEmpty()
+                || !QMetaObject::invokeMethod(swipeTitle, "beginSwipe")
+                || !QMetaObject::invokeMethod(swipeTitle, "updateSwipe", Q_ARG(QVariant, -24.0))
+                || !QMetaObject::invokeMethod(swipeTitle, "finishSwipe", Q_ARG(QVariant, true))
+                || !waitFor([&] { return !swipeTitle->property("swiping").toBool(); })
+                || !controller.channelId().isEmpty()
                 || !controller.canHistoryForward()
-                || !QMetaObject::invokeMethod(forwardButton, "clicked")
+                || !QMetaObject::invokeMethod(swipeTitle, "beginSwipe")
+                || !QMetaObject::invokeMethod(swipeTitle, "updateSwipe", Q_ARG(QVariant, -90.0))
+                || swipeTitle->property("swipeOffset").toReal() >= -60
+                || swipeTitle->property("nextTitle").toString() != firstTitle
+                || !QMetaObject::invokeMethod(swipeTitle, "finishSwipe", Q_ARG(QVariant, true))
+                || !waitFor([&] { return !swipeTitle->property("swiping").toBool(); })
+                || swipeTitle->property("text").toString() != firstTitle
                 || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))
                 || !pressBack() || !controller.channelId().isEmpty()
                 || !controller.canHistoryForward()) {
@@ -1397,11 +1412,31 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             // Root synchronization is also scheduled by the layout change
             // when a branch is toggled. An unchanged root must not reposition
             // a scrolled production TreeView.
-            auto* mergedTree = window->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree"));
-            if (!mergedTree || !waitFor([&] {
-                return mergedTree->property("contentHeight").toReal() > mergedTree->height() + 180;
+            QQuickItem* mergedTree = nullptr;
+            if (!waitFor([&] {
+                auto* page = loader->property("item").value<QObject*>();
+                mergedTree = page ? page->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
+                sharedDms = {};
+                teams = 0;
+                inspect({});
+                return mergedTree && mergedTree->height() > 0
+                    && sharedDms.isValid() && sidebar->rowCount(sharedDms) >= 30;
             })) {
-                qWarning("Merged sidebar smoke: missing scrollable fixture");
+                qWarning("Merged sidebar smoke: missing long model fixture");
+                app.exit(1);
+                return;
+            }
+            // Expand the fixture explicitly: automatic branch expansion is
+            // delegate-driven, and an offscreen group need not have a delegate.
+            if (!QMetaObject::invokeMethod(mergedTree, "expandToIndex",
+                    Q_ARG(QModelIndex, sidebar->index(0, 0, sharedDms)))
+                || !QMetaObject::invokeMethod(mergedTree, "forceLayout")
+                || !waitFor([&] {
+                    return mergedTree->property("contentHeight").toReal() > mergedTree->height() + 180;
+                })) {
+                qWarning() << "Merged sidebar smoke: missing scrollable fixture"
+                           << mergedTree->property("rows") << mergedTree->property("contentHeight")
+                           << mergedTree->height();
                 app.exit(1);
                 return;
             }
