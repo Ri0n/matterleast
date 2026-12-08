@@ -1502,11 +1502,14 @@ ApplicationWindow {
                     function onLayoutAboutToBeChanged() { if (tree.dragSource.account) tree.clearDrag() }
                     function onModelAboutToBeReset() { if (tree.dragSource.account) tree.clearDrag() }
                 }
-                // A filtered-out root is invalidated by TreeView during the
-                // proxy's row removals. Apply the new root after those signals,
-                // even if the new proxy index has the same row number.
+                // A filtered-out root is invalidated by TreeView during proxy
+                // row removals. Reapply the actual index after those signals,
+                // but never assign an unchanged root: Qt scrolls to row zero
+                // on every setRootIndex(), including a redundant assignment.
                 function synchronizeTeamRoot() {
-                    rootIndex = window.controller.sidebarTeamRootIndex
+                    const target = window.controller.sidebarTeamRootIndex
+                    if (rootIndex != target)
+                        rootIndex = target
                 }
                 Component.onCompleted: Qt.callLater(synchronizeTeamRoot)
                 Connections {
