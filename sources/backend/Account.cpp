@@ -113,8 +113,12 @@ AppNavigationService& Account::navigation()
 
 AttachmentService& Account::attachments()
 {
-    if (!_attachments)
+    if (!_attachments) {
         _attachments = std::make_unique<AttachmentService>();
+        if (const auto* configuration = record(); configuration && !configuration->serverUserId.isEmpty())
+            _attachments->setCacheContext(posts().cacheService(), configuration->serverBaseUrl,
+                                           configuration->serverUserId);
+    }
     return *_attachments;
 }
 
@@ -446,7 +450,10 @@ void Account::bindSessionServices(Backend* session)
     CustomEmojiService::instance(*session).setRegistry(&_emojiRegistry);
     posts().setBackend(session);
     navigation().setBackend(session);
-    attachments().setBackend(session);
+    auto& attachmentService = attachments();
+    attachmentService.setCacheContext(posts().cacheService(), _storage->serverEndpoint(),
+                                      session->getLoginUser().id);
+    attachmentService.setBackend(session);
     // Outbox startup may recover unsent messages into the draft store.
     drafts().setBackend(session);
     outbox().setBackend(session);

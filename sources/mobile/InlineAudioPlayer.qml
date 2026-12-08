@@ -26,7 +26,7 @@ ColumnLayout {
             if (id === root.fileId)
                 ++root.durationRevision
         }
-        function onAccountDataCleared() { ++root.durationRevision }
+        function onAccountDataCleared() { ++root.durationRevision; root.requestMetadata() }
     }
     signal saveRequested()
     spacing: 0
@@ -48,8 +48,13 @@ ColumnLayout {
             localSelected = true
         }
     }
-    onFileIdChanged: deactivate()
-    onServiceChanged: deactivate()
+    function requestMetadata() {
+        if (service && fileId.length)
+            service.requestMediaMetadata(fileId)
+    }
+    onFileIdChanged: { deactivate(); requestMetadata() }
+    onServiceChanged: { deactivate(); requestMetadata() }
+    Component.onCompleted: requestMetadata()
     onVisibleChanged: if (!visible) deactivate()
     Component.onDestruction: deactivate()
 

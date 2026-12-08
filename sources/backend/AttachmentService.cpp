@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "Backend.h"
+#include "PostCacheService.h"
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "NetworkSessionCookieJar.h"
@@ -50,12 +51,32 @@ void AttachmentService::detachBackend(Backend& session)
         setBackend(nullptr);
 }
 
+void AttachmentService::setCacheContext(PostCacheService& cache, const QString& server, const QString& userId)
+{
+    if (postCache == &cache && cacheServer == server && cacheUserId == userId)
+        return;
+    ++accountGeneration;
+    pendingMetadata.clear();
+    metadataReadScheduled = false;
+    mediaDurations.clear();
+    localFiles.clear();
+    postCache = &cache;
+    cacheServer = server;
+    cacheUserId = userId;
+    emit accountDataCleared();
+}
+
 void AttachmentService::clearSessionState()
 {
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
     mediaDurations.clear();
+    pendingMetadata.clear();
+    metadataReadScheduled = false;
+    postCache = nullptr;
+    cacheServer.clear();
+    cacheUserId.clear();
     emit accountDataCleared();
 }
 
@@ -85,11 +106,59 @@ qint64 AttachmentService::mediaDuration(const QString& fileId) const
     return duration ? *duration : 0;
 }
 
+void AttachmentService::requestMediaMetadata(const QString& fileId)
+{
+    if (!postCache || cacheServer.isEmpty() || cacheUserId.isEmpty() || fileId.isEmpty()
+        || mediaDurations.contains(fileId) || pendingMetadata.contains(fileId))
+        return;
+    pendingMetadata.insert(fileId);
+    if (!metadataReadScheduled) {
+        metadataReadScheduled = true;
+        const auto generation = accountGeneration;
+        QTimer::singleShot(0, this, [this, generation] {
+            if (generation == accountGeneration)
+                loadPendingMetadata();
+        });
+    }
+}
+
+void AttachmentService::loadPendingMetadata()
+{
+    if (!postCache || pendingMetadata.isEmpty()) {
+        metadataReadScheduled = false;
+        return;
+    }
+    const QStringList batch = QStringList(pendingMetadata.values()).mid(0, 256);
+    const auto generation = accountGeneration;
+    const QPointer<AttachmentService> guard(this);
+    postCache->loadAttachmentMetadata(cacheServer, cacheUserId, batch,
+        [guard, generation, batch](const QJsonObject& rows) {
+            if (!guard || guard->accountGeneration != generation)
+                return;
+            for (const auto& id : batch) {
+                guard->pendingMetadata.remove(id);
+                // A decoder can deliver newer data while SQLite is reading.
+                if (guard->mediaDurations.contains(id) || !rows.contains(id))
+                    continue;
+                const auto duration = qint64(rows.value(id).toObject().value(QStringLiteral("duration_ms")).toDouble());
+                guard->mediaDurations.insert(id, new qint64(qMax<qint64>(0, duration)));
+                if (duration > 0)
+                    emit guard->mediaDurationChanged(id);
+                if (!guard || guard->accountGeneration != generation)
+                    return;
+            }
+            guard->loadPendingMetadata();
+        });
+}
+
 void AttachmentService::rememberMediaDuration(const QString& fileId, qint64 duration)
 {
     if (fileId.isEmpty() || duration <= 0 || mediaDuration(fileId) == duration)
         return;
     mediaDurations.insert(fileId, new qint64(duration));
+    if (postCache)
+        postCache->storeAttachmentMetadata(cacheServer, cacheUserId, fileId,
+                                           {{QStringLiteral("duration_ms"), double(duration)}});
     emit mediaDurationChanged(fileId);
 }
 

@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QCache>
+#include <QSet>
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -16,6 +17,7 @@
 namespace Mattermost {
 
 class Backend;
+class PostCacheService;
 class AttachmentService : public QObject
 {
     Q_OBJECT
@@ -26,6 +28,7 @@ public:
     explicit AttachmentService(QObject* parent = nullptr);
     ~AttachmentService() override;
     void setBackend(Backend* session);
+    void setCacheContext(PostCacheService& cache, const QString& server, const QString& userId);
     void detachBackend(Backend& session);
     bool online() const { return !backend.isNull(); }
     quint64 dataGeneration() const { return accountGeneration; }
@@ -50,6 +53,7 @@ public:
                           const QString& preferredPath = {});
     // Lightweight account-scoped metadata; no decoder or file ownership.
     Q_INVOKABLE qint64 mediaDuration(const QString& fileId) const;
+    Q_INVOKABLE void requestMediaMetadata(const QString& fileId);
     void rememberMediaDuration(const QString& fileId, qint64 duration);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
@@ -75,7 +79,14 @@ private:
         QDateTime modified;
     };
     QHash<QString, QVector<LocalFile>> localFiles;
+    // Disposable, bounded RAM projection of the durable attachment rows.
     QCache<QString, qint64> mediaDurations{4096};
+    PostCacheService* postCache = nullptr;
+    QString cacheServer;
+    QString cacheUserId;
+    QSet<QString> pendingMetadata;
+    bool metadataReadScheduled = false;
+    void loadPendingMetadata();
     QHash<QString, QVector<Callback>> pendingCallbacks;
 };
 

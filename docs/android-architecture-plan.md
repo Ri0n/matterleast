@@ -392,3 +392,5 @@ Maintainer considers the Android frontend ready for master integration after #49
 - #499 media polish: readable vector transport and compact voice messages, desktop immediate idle audio controls with lazy decoder, common MIME/extension classification; duration unknown until decoder reports it (standard FileInfo lacks it). Keep existing video presentation and avoid per-message probing.
 
 - #499 inline audio follow-up: cache decoder-reported duration in the existing account attachment service, independent of delegate/player lifetime. Bounded, account-isolated, cleared on logout; no model reset, eager decoding or persistent metadata storage. CI/device acceptance pending.
+
+- Attachment cache follow-up: SQLite v4 attachment metadata table, no migration or message/file mapping duplication. Both frontends reuse account-scoped duration; binary cache and verified availability follow in the same work package. See post-cache/admission-and-persistence.md.

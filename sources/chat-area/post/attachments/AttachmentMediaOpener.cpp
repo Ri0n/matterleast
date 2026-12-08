@@ -132,6 +132,16 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
     entry->fileId = source.path().mid(1);
     entry->path = QDir(_directory.path()).filePath(filename);
     entry->state = new ITEMediaState(this);
+    entry->state->setDuration(_attachments.mediaDuration(entry->fileId));
+    _attachments.requestMediaMetadata(entry->fileId);
+    connect(&_attachments, &AttachmentService::mediaDurationChanged, entry->state,
+        [this, id = entry->fileId, state = entry->state](const QString& changedId) {
+            if (changedId == id)
+                state->setDuration(_attachments.mediaDuration(id));
+        });
+    connect(entry->state, &ITEMediaState::durationChanged, this, [this, id = entry->fileId](qint64 duration) {
+        _attachments.rememberMediaDuration(id, duration);
+    });
     if (QFileInfo::exists(entry->path)
         || !_attachments.localFilePath(entry->fileId).isEmpty()) {
         entry->state->setCachedRanges({{0, 1}});
