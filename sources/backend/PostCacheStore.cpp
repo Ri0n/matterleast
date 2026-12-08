@@ -22,7 +22,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcPostCache, "mattermost.cache.posts", QtWarningMsg)
 
-constexpr int SchemaVersion = 3;
+constexpr int SchemaVersion = 4;
 constexpr int InitialMaintenanceDelayMs = 15 * 1000;
 constexpr int LruTouchGranularityMs = 60 * 1000;
 constexpr int VacuumMinFreePages = 128;
@@ -100,6 +100,7 @@ bool PostCacheStore::open()
     }
 
     if (!initializeSchema(newDatabase)) {
+        database.rollback();
         database.close();
         return false;
     }
@@ -129,6 +130,17 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
         || !execStatement(QStringLiteral("PRAGMA foreign_keys=ON"))
         || !execStatement(QStringLiteral("PRAGMA busy_timeout=5000"))) {
         return false;
+    }
+
+    // Account workers share this file. Serialize replacement so a second
+    // worker cannot discard tables just initialized by the first.
+    if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
+        return false;
+    if (pragmaValue(QStringLiteral("user_version")) != SchemaVersion) {
+        for (const auto* table : {"attachments", "tail_windows", "channel_usage", "posts", "accounts"}) {
+            if (!execStatement(QStringLiteral("DROP TABLE IF EXISTS ") + QString::fromLatin1(table)))
+                return false;
+        }
     }
 
     if (!execStatement(QStringLiteral(
@@ -186,6 +198,18 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
     }
 
     if (!execStatement(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS attachments ("
+            " account_id INTEGER NOT NULL,"
+            " file_id TEXT NOT NULL,"
+            " last_access INTEGER NOT NULL,"
+            " metadata BLOB NOT NULL,"
+            " PRIMARY KEY(account_id, file_id),"
+            " FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE"
+            ") WITHOUT ROWID"))) {
+        return false;
+    }
+
+    if (!execStatement(QStringLiteral(
             "CREATE INDEX IF NOT EXISTS posts_timeline_idx "
             "ON posts(account_id, channel_id, root_id, create_at, post_id)"))
         || !execStatement(QStringLiteral(
@@ -193,7 +217,10 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
         || !execStatement(QStringLiteral(
             "CREATE INDEX IF NOT EXISTS channel_usage_open_idx "
             "ON channel_usage(account_id, last_opened_at)"))
-        || !execStatement(QStringLiteral("PRAGMA user_version=%1").arg(SchemaVersion))) {
+        || !execStatement(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS attachments_lru_idx ON attachments(last_access)"))
+        || !execStatement(QStringLiteral("PRAGMA user_version=%1").arg(SchemaVersion))
+        || !execStatement(QStringLiteral("COMMIT"))) {
         return false;
     }
 
@@ -594,6 +621,117 @@ bool PostCacheStore::removePost(const QString& postId)
     return true;
 }
 
+QByteArray PostCacheStore::attachmentContext(const QString& fileId) const
+{
+    return QByteArrayLiteral("attachment-cache-v1:") + QByteArray::number(accountId)
+        + QByteArray(1, char(0)) + fileId.toUtf8();
+}
+
+QJsonObject PostCacheStore::decodeAttachmentMetadata(const QString& fileId, const QByteArray& payload) const
+{
+    QByteArray cleartext;
+    if (!LocalMessageCrypto::decrypt(payload, _encryptionKey, attachmentContext(fileId), &cleartext))
+        return {};
+    return QJsonDocument::fromJson(cleartext).object();
+}
+
+bool PostCacheStore::storeAttachmentMetadata(const QString& fileId, const QJsonObject& fields)
+{
+    if (!hasAccount() || fileId.isEmpty() || fields.isEmpty())
+        return false;
+    // Serialize read/merge/write with other account workers. Decoder metadata
+    // and file availability are independent patches, not whole-row snapshots.
+    if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
+        return false;
+    QSqlQuery read(database);
+    read.prepare(QStringLiteral("SELECT metadata FROM attachments WHERE account_id=? AND file_id=?"));
+    read.addBindValue(accountId);
+    read.addBindValue(fileId);
+    if (!read.exec()) {
+        database.rollback();
+        return false;
+    }
+    auto merged = read.next() ? decodeAttachmentMetadata(fileId, read.value(0).toByteArray()) : QJsonObject{};
+    read.finish();
+    for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+        if (it.key() == QLatin1String("duration_ms") && it.value().toDouble() <= 0)
+            continue;
+        merged.insert(it.key(), it.value());
+    }
+    const QByteArray payload = LocalMessageCrypto::encrypt(
+        QJsonDocument(merged).toJson(QJsonDocument::Compact), _encryptionKey, attachmentContext(fileId));
+    if (payload.isEmpty()) {
+        database.rollback();
+        return false;
+    }
+    QSqlQuery write(database);
+    write.prepare(QStringLiteral(
+        "INSERT INTO attachments(account_id,file_id,last_access,metadata) VALUES(?,?,?,?) "
+        "ON CONFLICT(account_id,file_id) DO UPDATE SET last_access=excluded.last_access,metadata=excluded.metadata"));
+    write.addBindValue(accountId);
+    write.addBindValue(fileId);
+    write.addBindValue(nowMs());
+    write.addBindValue(payload);
+    if (!write.exec() || !database.commit()) {
+        database.rollback();
+        return false;
+    }
+    return true;
+}
+
+QJsonObject PostCacheStore::loadAttachmentMetadata(const QStringList& fileIds)
+{
+    QJsonObject result;
+    if (!hasAccount() || fileIds.isEmpty())
+        return result;
+    // A single SELECT per materialization burst, with bounded bind count
+    // for older SQLite builds. Empty objects distinguish misses from failure.
+    const auto ids = fileIds.mid(0, 256);
+    QStringList placeholders;
+    for (const auto& id : ids) {
+        placeholders.append(QStringLiteral("?"));
+        result.insert(id, QJsonObject{});
+    }
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT file_id,metadata FROM attachments WHERE account_id=? AND file_id IN (")
+                  + placeholders.join(QLatin1Char(',')) + QLatin1Char(')'));
+    query.addBindValue(accountId);
+    for (const auto& id : ids)
+        query.addBindValue(id);
+    if (!query.exec())
+        return {};
+    while (query.next()) {
+        const auto id = query.value(0).toString();
+        result.insert(id, decodeAttachmentMetadata(id, query.value(1).toByteArray()));
+    }
+    query.finish();
+    QSqlQuery touch(database);
+    touch.prepare(QStringLiteral("UPDATE attachments SET last_access=? WHERE account_id=? AND last_access<? AND file_id IN (")
+                  + placeholders.join(QLatin1Char(',')) + QLatin1Char(')'));
+    const auto now = nowMs();
+    touch.addBindValue(now);
+    touch.addBindValue(accountId);
+    touch.addBindValue(now - LruTouchGranularityMs);
+    for (const auto& id : ids)
+        touch.addBindValue(id);
+    if (!touch.exec())
+        qCWarning(lcPostCache) << "cannot touch attachment metadata" << touch.lastError().text();
+    return result;
+}
+
+void PostCacheStore::pruneAttachmentMetadata()
+{
+    // Independent from post eviction: forwarding and later refetches can
+    // reuse metadata even after the original post was removed.
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "DELETE FROM attachments WHERE (account_id,file_id) IN ("
+        "SELECT account_id,file_id FROM attachments ORDER BY last_access DESC LIMIT -1 OFFSET ?)"));
+    query.addBindValue(qint64(limits.maxPosts) * 4);
+    if (!query.exec())
+        qCWarning(lcPostCache) << "cannot prune attachment metadata" << query.lastError().text();
+}
+
 void PostCacheStore::setLimits(const Limits& newLimits)
 {
     limits.maxBytes = std::max<qint64>(1, newLimits.maxBytes);
@@ -639,6 +777,7 @@ void PostCacheStore::maintenance()
     pruneInactiveChannels();
     pruneThreadLimits();
     pruneGlobalLimits();
+    pruneAttachmentMetadata();
     execStatement(QStringLiteral("PRAGMA optimize"));
     vacuumFreelist();
 }

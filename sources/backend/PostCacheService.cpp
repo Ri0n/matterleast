@@ -104,6 +104,18 @@ public:
         if (key.size() == LocalMessageCrypto::KeyBytes) _encryptionKey = key;
     }
 
+    void storeAttachmentMetadata(const QString& server, const QString& userId,
+                                 const QString& fileId, const QJsonObject& fields)
+    {
+        if (selectAccount(server, userId))
+            store->storeAttachmentMetadata(fileId, fields);
+    }
+
+    QJsonObject loadAttachmentMetadata(const QString& server, const QString& userId, const QStringList& fileIds)
+    {
+        return selectAccount(server, userId) ? store->loadAttachmentMetadata(fileIds) : QJsonObject{};
+    }
+
     void recordChannelOpened(const QString& server,
                              const QString& userId,
                              const QString& channelId,
@@ -384,6 +396,34 @@ PostCacheService::~PostCacheService()
         workerThread.wait();
     }
     worker = nullptr;
+}
+
+void PostCacheService::storeAttachmentMetadata(const QString& server, const QString& userId,
+                                               const QString& fileId, const QJsonObject& fields)
+{
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || fields.isEmpty())
+        return;
+    auto* currentWorker = worker;
+    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, fields] {
+        currentWorker->storeAttachmentMetadata(server, userId, fileId, fields);
+    }, Qt::QueuedConnection);
+}
+
+void PostCacheService::loadAttachmentMetadata(const QString& server, const QString& userId,
+                                              const QStringList& fileIds, ReadCallback callback)
+{
+    if (!worker || !callback)
+        return;
+    auto* currentWorker = worker;
+    const QPointer<QObject> context(&callbackContext);
+    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileIds, context,
+                                            callback = std::move(callback)]() mutable {
+        auto result = currentWorker->loadAttachmentMetadata(server, userId, fileIds);
+        if (context)
+            QMetaObject::invokeMethod(context.data(), [callback = std::move(callback), result = std::move(result)]() mutable {
+                callback(std::move(result));
+            }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 void PostCacheService::recordChannelOpened(const QString& server,

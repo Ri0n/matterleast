@@ -63,6 +63,13 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     insertPost(posts, makePost(QStringLiteral("p1"), QStringLiteral("c1"),
                                QString(), 100, message));
     QCOMPARE(cache.storePosts(posts), 1);
+    const auto file = QStringLiteral("file1");
+    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 24000}}));
+    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("cached_bytes"), 4096}}));
+    QVERIFY(cache.storeAttachmentMetadata(file, {{QStringLiteral("duration_ms"), 0}}));
+    const auto metadata = cache.loadAttachmentMetadata({file}).value(file).toObject();
+    QCOMPARE(metadata.value(QStringLiteral("duration_ms")).toInt(), 24000);
+    QCOMPARE(metadata.value(QStringLiteral("cached_bytes")).toInt(), 4096);
 
     const QJsonObject loaded = cache.loadPost(QStringLiteral("p1"));
     QCOMPARE(loaded.value(QStringLiteral("p1")).toObject()
@@ -76,10 +83,20 @@ void PostCacheStoreTest::roundTripAndAccountIsolation()
     QVERIFY(cache.setAccount(QStringLiteral("https://chat.example"),
                              QStringLiteral("bob-id")));
     QVERIFY(cache.loadPost(QStringLiteral("p1")).isEmpty());
+    QVERIFY(cache.loadAttachmentMetadata({file}).value(file).toObject().isEmpty());
 
     QVERIFY(cache.setAccount(QStringLiteral("https://chat.example"),
                              QStringLiteral("alice-id")));
     QVERIFY(!cache.loadPost(QStringLiteral("p1")).isEmpty());
+    QVERIFY(cache.removePost(QStringLiteral("p1")));
+    QCOMPARE(cache.loadAttachmentMetadata({file}).value(file).toObject(), metadata);
+
+    // A separate connection must reuse the new schema rather than reset it.
+    PostCacheStore reopened(directory.filePath(QStringLiteral("posts.sqlite3")));
+    reopened.setEncryptionKey(QByteArray(32, 'k'));
+    QVERIFY(reopened.open());
+    QVERIFY(reopened.setAccount(QStringLiteral("https://chat.example"), QStringLiteral("alice-id")));
+    QCOMPARE(reopened.loadAttachmentMetadata({file}).value(file).toObject(), metadata);
 }
 
 void PostCacheStoreTest::selectsChannelRootsAndThreadReplies()

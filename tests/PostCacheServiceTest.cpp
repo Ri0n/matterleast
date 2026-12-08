@@ -74,6 +74,14 @@ void PostCacheServiceTest::asyncReadsFollowQueuedWrites()
     posts.insert(QStringLiteral("reply"),
                  makePost(QStringLiteral("reply"), channel, root, 200));
     service.storePosts(server, user, posts, 1);
+    const auto file = QStringLiteral("audio-file");
+    service.storeAttachmentMetadata(server, user, file, {{QStringLiteral("duration_ms"), 12345}});
+    const auto attachment = waitForRead([&](PostCacheService::ReadCallback callback) {
+        service.loadAttachmentMetadata(server, user, {file, QStringLiteral("missing")}, std::move(callback));
+    });
+    QCOMPARE(attachment.value(file).toObject().value(QStringLiteral("duration_ms")).toInt(), 12345);
+    QVERIFY(attachment.contains(QStringLiteral("missing")));
+    QVERIFY(attachment.value(QStringLiteral("missing")).toObject().isEmpty());
     service.storeChannelTailWindow(server, user, channel, { root });
     service.storeThreadTailWindow(server, user, channel, root,
                                   { QStringLiteral("reply") });

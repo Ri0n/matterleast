@@ -137,11 +137,26 @@ INDEX(account_id, last_opened_at)
 ```
 
 `root_id == ''` identifies channel roots. A non-empty `root_id` identifies replies in that thread.
-Attachments themselves are not stored here; only the post JSON and attachment metadata already
-contained in it are cached.
+The local attachment metadata table is independent of post bodies:
+```text
+attachments
+    account_id
+    file_id
+    last_access
+    metadata BLOB
+PRIMARY KEY(account_id, file_id) WITHOUT ROWID
+INDEX(last_access)
+```
 
-The cache is intentionally not encrypted at rest in this first implementation. Account scoping
-prevents accidental cross-account reuse inside the client, but it is not filesystem encryption.
+The existing post JSON is the forward mapping (file IDs); no third mapping table is required.
+Metadata patches are merged on the existing SQLite worker, with authenticated encryption scoped
+to account and file ID. Reads are batched by visible file IDs (up to 256 per query).
+Unknown duration does not overwrite known duration. The durable table has its own LRU capped
+at four times the configured post-count limit. Binary data remains outside SQLite.
+Schema version 4 discards incompatible cache tables in a serialized transaction instead of
+migrating disposable cache data. Post and local metadata payloads are encrypted at rest;
+indexed identities and ordering metadata are not encrypted. This is not full-database or
+filesystem encryption.
 
 ## SQLite thread ownership and asynchronous writes
 

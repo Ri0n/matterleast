@@ -35,6 +35,11 @@ public:
     PostCacheService(PostCacheService&&) = delete;
     PostCacheService& operator=(PostCacheService&&) = delete;
 
+    void storeAttachmentMetadata(const QString& server, const QString& userId,
+                                 const QString& fileId, const QJsonObject& fields);
+    void loadAttachmentMetadata(const QString& server, const QString& userId,
+                                const QStringList& fileIds, ReadCallback callback);
+
     /** Queue one channel-open observation for persistent admission policy. */
     void recordChannelOpened(const QString& server,
                              const QString& userId,

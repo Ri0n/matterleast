@@ -85,6 +85,10 @@ public:
     /** Invalidate a post whose durable raw representation is no longer trusted. */
     bool removePost(const QString& postId);
 
+    // Local metadata is independent of raw server post snapshots.
+    bool storeAttachmentMetadata(const QString& fileId, const QJsonObject& fields);
+    QJsonObject loadAttachmentMetadata(const QStringList& fileIds);
+
     void setLimits(const Limits& newLimits);
     Limits currentLimits() const { return limits; }
     Stats stats() const;
@@ -105,6 +109,9 @@ private:
     bool pruneInactiveChannels();
     bool pruneThreadLimits();
     bool pruneGlobalLimits();
+    void pruneAttachmentMetadata();
+    QJsonObject decodeAttachmentMetadata(const QString& fileId, const QByteArray& payload) const;
+    QByteArray attachmentContext(const QString& fileId) const;
     void vacuumFreelist();
 
     QString databasePath;
