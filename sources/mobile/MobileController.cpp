@@ -227,6 +227,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &UserGroupsModel::clear);
+    connect(&_manager, &AccountManager::activeViewChanged, this, &MobileController::activeViewChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::historyChanged);
     connect(this, &MobileController::accountChanged, this, &MobileController::historyChanged);
@@ -248,6 +249,7 @@ MobileController::~MobileController()
 }
 
 QAbstractItemModel* MobileController::workspace() const { return _manager.workspaceTreeModel(); }
+QString MobileController::activeViewId() const { return _manager.activeViewId(); }
 
 void MobileController::restoreWorkspaceSelection()
 {
