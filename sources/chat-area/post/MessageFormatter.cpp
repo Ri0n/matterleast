@@ -1,4 +1,5 @@
 #include "MessageFormatter.h"
+#include "navigation/HashtagLink.h"
 
 #include <algorithm>
 
@@ -586,7 +587,7 @@ bool rangeAlreadyFormattedAsLinkOrCode(QTextDocument& document, int position, in
 {
     QTextCursor cursor(&document);
     for (int i = 0; i < length; ++i) {
-        cursor.setPosition(position + i);
+        cursor.setPosition(position + i + 1);
         const QTextCharFormat format = cursor.charFormat();
         if (format.isAnchor() || format.fontFixedPitch()) {
             return true;
@@ -657,6 +658,34 @@ void linkifyBareUrls(QTextDocument& document)
         format.setAnchorHref(replacement.href);
         format.setFontUnderline(true);
         cursor.mergeCharFormat(format);
+    }
+}
+
+void linkifyHashtags(QTextDocument& document)
+{
+    for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        const auto blockFormat = block.blockFormat();
+        if (blockFormat.nonBreakableLines()
+            || blockFormat.hasProperty(QTextFormat::BlockCodeFence)
+            || blockFormat.hasProperty(QTextFormat::BlockCodeLanguage))
+            continue;
+        const QString text = block.text();
+        auto matches = HashtagLink::expression().globalMatch(text);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const int position = block.position() + int(match.capturedStart());
+            const int length = int(match.capturedLength());
+            if (rangeAlreadyFormattedAsLinkOrCode(document, position, length))
+                continue;
+            QTextCursor cursor(&document);
+            cursor.setPosition(position);
+            cursor.setPosition(position + length, QTextCursor::KeepAnchor);
+            QTextCharFormat format;
+            format.setAnchor(true);
+            format.setAnchorHref(HashtagLink::href(match.captured()));
+            format.setForeground(QGuiApplication::palette().color(QPalette::Link));
+            cursor.mergeCharFormat(format);
+        }
     }
 }
 
@@ -943,6 +972,7 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
     // Complete only bare http(s) links after Markdown parsing so explicit links
     // and code spans keep their existing semantics.
     linkifyBareUrls(document);
+    linkifyHashtags(document);
 
     // Emoji are applied after Markdown parsing. Custom emoji are inserted as
     // QTextImageFormat objects, so enabling raw user HTML is unnecessary.
