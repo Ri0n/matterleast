@@ -855,25 +855,45 @@ ApplicationWindow {
             }
         }
     }
-    Loader {
+    Item {
         id: pageLoader
         objectName: "mobilePageLoader"
         anchors.top: callBanner.bottom
         anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        // Keep one bounded sidebar presentation while navigating within a
+        // workspace. Recreating TreeView loses its scroll and expansion
+        // geometry even when the underlying sidebar model is unchanged.
+        readonly property bool showSidebar: sidebarLoader.active && !window.loginVisible
+            && !window.chatVisible && !window.collectionVisible
+        readonly property var item: showSidebar ? sidebarLoader.item : contentLoader.item
         // The ApplicationWindow content already excludes its safe-area
         // margins and may have been resized by Android. Subtract only the
         // residual intersection, never the keyboard's entire height.
-        anchors.bottomMargin: window.keyboardTop < 0 ? 0
-            : Math.max(0, Math.min(parent.height - callBanner.y - callBanner.height,
-                parent.y + parent.height - window.keyboardTop))
-        anchors.left: parent.left
-        anchors.right: parent.right
-        sourceComponent: !window.catalogReady ? null
-                       : window.loginVisible ? loginPage
-                       : window.controller.channelId.length > 0 ? conversationPage
-                       : window.collectionVisible ? collectionPage
-                       : window.controller.accountId.length > 0 ? channelPage
-                       : accountsPage
+        readonly property real keyboardInset: window.keyboardTop < 0 ? 0
+            : Math.max(0, Math.min(height, parent.y + parent.height - window.keyboardTop))
+        Loader {
+            id: sidebarLoader
+            anchors.fill: parent
+            // The hidden sidebar must not be resized by the chat composer IME.
+            anchors.bottomMargin: visible ? pageLoader.keyboardInset : 0
+            active: window.catalogReady && window.controller.accountId.length > 0
+            visible: pageLoader.showSidebar
+            enabled: visible
+            sourceComponent: channelPage
+        }
+        Loader {
+            id: contentLoader
+            anchors.fill: parent
+            anchors.bottomMargin: pageLoader.keyboardInset
+            active: window.catalogReady && !pageLoader.showSidebar
+            visible: active
+            sourceComponent: window.loginVisible ? loginPage
+                           : window.chatVisible ? conversationPage
+                           : window.collectionVisible ? collectionPage
+                           : accountsPage
+        }
     }
 
     Rectangle {
@@ -1622,7 +1642,7 @@ ApplicationWindow {
                             tree.clearDrag()
                     }
                 }
-                property string teamPage: window.controller.sidebarTeamIdentity
+                property string teamPage: window.controller.activeViewId + "/" + window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
                     clearDrag()
                     dragRequest = ""
