@@ -652,7 +652,8 @@ bool PostCacheStore::storeAttachmentMetadata(const QString& fileId, const QJsonO
         database.rollback();
         return false;
     }
-    auto merged = read.next() ? decodeAttachmentMetadata(fileId, read.value(0).toByteArray()) : QJsonObject{};
+    const auto previous = read.next() ? decodeAttachmentMetadata(fileId, read.value(0).toByteArray()) : QJsonObject{};
+    auto merged = previous;
     read.finish();
     for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
         if (it.key() == QLatin1String("duration_ms") && it.value().toDouble() <= 0)
@@ -679,7 +680,9 @@ bool PostCacheStore::storeAttachmentMetadata(const QString& fileId, const QJsonO
     }
     // A newly completed original may cross the disk budget. No scan is
     // needed on ordinary duration or other decoder metadata updates.
-    if (fields.contains(QStringLiteral("cache_file")))
+    if (fields.contains(QStringLiteral("cache_file"))
+        && (previous.value(QStringLiteral("cache_file")) != merged.value(QStringLiteral("cache_file"))
+            || previous.value(QStringLiteral("cached_bytes")) != merged.value(QStringLiteral("cached_bytes"))))
         AttachmentCacheFiles::prune(AttachmentCacheFiles::directory(databasePath), limits.maxAttachmentBytes);
     return true;
 }

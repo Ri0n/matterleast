@@ -16,6 +16,12 @@ ColumnLayout {
     readonly property bool voiceMessage: /^voice-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|ogg)$/i.test(String(file.name || ""))
     readonly property bool playable: !!service && fileId.length > 0
     property int durationRevision: 0
+    property int availabilityRevision: 0
+    readonly property bool cached: {
+        const revision = availabilityRevision
+        return service && fileId.length ? service.mediaCached(fileId, String(file.name || ""),
+            file.size !== undefined ? file.size : -1) : false
+    }
     readonly property real cachedDuration: {
         const revision = durationRevision
         return service && fileId.length ? service.mediaDuration(fileId) : 0
@@ -26,7 +32,15 @@ ColumnLayout {
             if (id === root.fileId)
                 ++root.durationRevision
         }
-        function onAccountDataCleared() { ++root.durationRevision; root.requestMetadata() }
+        function onMediaAvailabilityChanged(id) {
+            if (!id.length || id === root.fileId)
+                ++root.availabilityRevision
+        }
+        function onAccountDataCleared() {
+            ++root.durationRevision
+            ++root.availabilityRevision
+            root.requestMetadata()
+        }
     }
     signal saveRequested()
     spacing: 0
@@ -71,6 +85,8 @@ ColumnLayout {
         Layout.fillWidth: true
         compact: true
         knownDuration: root.cachedDuration
+        cached: root.cached
+        downloadProgress: playerLoader.item ? playerLoader.item.transfer.progress : 0
         playback: playerLoader.item ? playerLoader.item.playback : null
         loading: root.selected && (!playerLoader.item
             || (!playerLoader.item.transfer.error.length

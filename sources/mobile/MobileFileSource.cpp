@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MobileFileSource.h"
+#include "backend/AttachmentCacheFiles.h"
 #include "chat-area/post/attachments/AttachmentSavePaths.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidDownloadFolder.h"
@@ -87,6 +88,7 @@ void MobileFileSource::reset()
         reply->abort();
     _source = QUrl();
     _directory.reset();
+    _fileLease.reset();
     _loading = false;
     _saving = false;
     _progress = 0;
@@ -109,20 +111,37 @@ void MobileFileSource::schedule()
             emit changed();
             return;
         }
+        QString path = _service->mediaCachePath(_id, _name);
+        const auto expectedSize = _size > 0 ? _size : -1;
+        auto lease = _service->leaseMediaFile(path);
+        if (lease && AttachmentCacheFiles::valid(path, expectedSize)) {
+            _fileLease = lease;
+            AttachmentCacheFiles::touch(path);
+            _source = QUrl::fromLocalFile(path);
+            _progress = 1;
+            emit changed();
+            return;
+        }
         if (!_service->online()) {
             _error = tr("Attachment unavailable offline");
             emit changed();
             return;
         }
-        auto directory = std::make_shared<QTemporaryDir>();
-        if (!directory->isValid()) {
-            _error = tr("Cannot create private attachment storage");
-            emit changed();
-            return;
+        // If the verified account cache cannot be used, preserve the old
+        // private temporary-file behavior rather than preventing playback.
+        std::shared_ptr<QTemporaryDir> directory;
+        if (!lease) {
+            directory = std::make_shared<QTemporaryDir>();
+            if (!directory->isValid()) {
+                _error = tr("Cannot create private attachment storage");
+                emit changed();
+                return;
+            }
+            path = directory->filePath(AttachmentSavePaths::safeName(_name));
         }
         _directory = directory;
+        _fileLease = lease;
         const auto generation = ++_generation;
-        const QString path = directory->filePath(AttachmentSavePaths::safeName(_name));
         _loading = true;
         emit changed();
         const QPointer<MobileFileSource> self(this);
@@ -132,15 +151,25 @@ void MobileFileSource::schedule()
                     self->_progress = total > 0 ? qBound<qreal>(0, qreal(received) / total, 1) : 0;
                     emit self->changed();
                 }
-            }, [self, generation, path, directory](const QString& error) {
+            }, [self, generation, path, directory, lease, expectedSize](const QString& error) {
                 if (!self || self->_generation != generation)
                     return;
                 self->_reply.clear();
                 self->_loading = false;
                 self->_error = error;
                 if (error.isEmpty()) {
-                    self->_source = QUrl::fromLocalFile(path);
-                    self->_progress = 1;
+                    const bool valid = lease
+                        ? self->_service && self->_service->rememberCachedMedia(
+                            self->_id, self->_name, path, expectedSize)
+                        : AttachmentCacheFiles::valid(path, expectedSize);
+                    if (!self || self->_generation != generation)
+                        return;
+                    if (valid) {
+                        self->_source = QUrl::fromLocalFile(path);
+                        self->_progress = 1;
+                    } else {
+                        self->_error = tr("Attachment size or cache validation failed");
+                    }
                 }
                 emit self->changed();
             });
@@ -207,11 +236,12 @@ bool MobileFileSource::startSave(const QUrl& destination, const QString& folder)
     const auto viewGeneration = _generation;
     const auto id = _id;
     const QPointer<AttachmentService> owner(_service);
-    const auto directory = _directory; // Retain the private source through the explicit export.
+    const auto directory = _directory;
+    const auto lease = _fileLease; // Retain managed or fallback source through export.
     auto error = std::make_shared<QString>();
     const auto name = AttachmentSavePaths::safeName(_name);
     _saving = true;
-    auto* worker = QThread::create([sourcePath, targetPath, provider, folder, name, directory, error] {
+    auto* worker = QThread::create([sourcePath, targetPath, provider, folder, name, directory, lease, error] {
 #ifdef Q_OS_ANDROID
         if (!folder.isEmpty()) {
             if (!AndroidDownloadFolder::exportFile(folder, sourcePath, name))

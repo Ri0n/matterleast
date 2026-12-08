@@ -109,6 +109,7 @@ Popup {
                             MediaPlayer {
                                 id: player
                                 source: videoSource.source
+                                onDurationChanged: videoSource.rememberDuration(source, duration)
                                 videoOutput: output
                                 audioOutput: AudioOutput {}
                                 Component.onDestruction: stop()
@@ -147,6 +148,7 @@ Popup {
                                 anchors.bottom: parent.bottom
                                 playback: player
                                 loading: videoSource.loading
+                                downloadProgress: videoSource.progress
                                 height: implicitHeight
                             }
                         }

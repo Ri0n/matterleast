@@ -14,11 +14,14 @@ Rectangle {
     property bool compact: false
     property bool saveAvailable: false
     property real knownDuration: 0
+    property bool cached: false
+    property real downloadProgress: 0
     readonly property real duration: playback && playback.duration > 0 ? playback.duration : knownDuration
     signal playRequested()
     signal saveRequested()
     readonly property color foreground: compact ? MobileTheme.primaryText : "white"
-    readonly property color trackColor: compact ? Qt.rgba(0.84, 0.92, 0.97, 0.32) : "#626262"
+    readonly property color trackColor: compact
+        ? Qt.rgba(0.84, 0.92, 0.97, cached ? 0.48 : 0.26) : "#626262"
     readonly property color progressColor: compact ? "#b4edff" : "#ffffff"
 
     component TransportButton: ToolButton {
@@ -53,6 +56,7 @@ Rectangle {
                 || (transport.playback !== null && String(transport.playback.source).length > 0))
             icon.source: Qt.resolvedUrl(transport.playing ? "icons/media-pause.svg" : "icons/media-play.svg")
             Accessible.name: transport.playing ? qsTr("Pause") : qsTr("Play")
+            Accessible.description: transport.cached ? qsTr("Available offline") : ""
             onClicked: {
                 if (!transport.playback || !String(transport.playback.source).length)
                     transport.playRequested()
@@ -98,7 +102,9 @@ Rectangle {
             }
         }
         Label {
-            text: transport.duration > 0
+            text: transport.loading && transport.downloadProgress > 0
+                ? Math.floor(transport.downloadProgress * 100) + "%"
+                : transport.duration > 0
                 ? transport.formatTime(transport.playback ? transport.playback.position : 0)
                     + " / " + transport.formatTime(transport.duration)
                 : "–:––"

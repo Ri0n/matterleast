@@ -28,6 +28,8 @@ AttachmentService::AttachmentService(QObject* parent)
     // The streaming manager is separate: QSaveFile receives chunks without
     // holding an entire attachment in RAM. Cookies belong to the session.
     downloadManager.setCookieJar(new NetworkSessionCookieJar(&downloadManager));
+    connect(&cacheWatcher, &QFileSystemWatcher::directoryChanged, this,
+        [this](const QString&) { emit mediaAvailabilityChanged(QString()); });
 }
 
 AttachmentService::~AttachmentService()
@@ -66,7 +68,14 @@ void AttachmentService::setCacheContext(PostCacheService& cache, const QString& 
     postCache = &cache;
     cacheServer = server;
     cacheUserId = userId;
+    if (!cacheWatcher.directories().isEmpty())
+        cacheWatcher.removePaths(cacheWatcher.directories());
     cacheDirectory = cache.attachmentDirectory();
+    // One directory watch, never one watch per message. It also handles
+    // eviction by a different account worker and OS cache clearing.
+    if (!cacheDirectory.isEmpty() && AttachmentCacheFiles::prepareDirectory(
+            QDir(cacheDirectory).filePath(QStringLiteral("placeholder"))))
+        cacheWatcher.addPath(cacheDirectory);
     emit accountDataCleared();
 }
 
@@ -81,6 +90,8 @@ void AttachmentService::clearSessionState()
     postCache = nullptr;
     cacheServer.clear();
     cacheUserId.clear();
+    if (!cacheWatcher.directories().isEmpty())
+        cacheWatcher.removePaths(cacheWatcher.directories());
     cacheDirectory.clear();
     emit accountDataCleared();
 }
@@ -172,11 +183,17 @@ QString AttachmentService::mediaCachePath(const QString& fileId, const QString& 
     return AttachmentCacheFiles::path(cacheDirectory, cacheServer, cacheUserId, fileId, fileName);
 }
 
+bool AttachmentService::mediaCached(const QString& fileId, const QString& fileName, qint64 expectedSize) const
+{
+    return AttachmentCacheFiles::valid(mediaCachePath(fileId, fileName), expectedSize > 0 ? expectedSize : -1);
+}
+
 AttachmentService::MediaFileLease AttachmentService::leaseMediaFile(const QString& path) const
 {
     // Only our private directory participates in cache eviction. User-owned
     // saved files retain their existing lifetime and validation contract.
-    if (path.isEmpty() || QFileInfo(path).absolutePath() != QDir(cacheDirectory).absolutePath()
+    if (cacheDirectory.isEmpty() || path.isEmpty()
+        || QFileInfo(path).absolutePath() != QDir(cacheDirectory).absolutePath()
         || !AttachmentCacheFiles::managedName(QFileInfo(path).fileName())
         || !AttachmentCacheFiles::prepareDirectory(path))
         return {};

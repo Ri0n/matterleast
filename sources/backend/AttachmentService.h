@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QCache>
 #include <QSet>
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -60,6 +61,7 @@ public:
     // lease must be retained through download, decoding and export.
     using MediaFileLease = std::shared_ptr<const QString>;
     QString mediaCachePath(const QString& fileId, const QString& fileName) const;
+    Q_INVOKABLE bool mediaCached(const QString& fileId, const QString& fileName, qint64 expectedSize) const;
     MediaFileLease leaseMediaFile(const QString& path) const;
     bool rememberCachedMedia(const QString& fileId, const QString& fileName,
                              const QString& path, qint64 expectedSize);
@@ -94,6 +96,7 @@ private:
     QString cacheServer;
     QString cacheUserId;
     QString cacheDirectory;
+    QFileSystemWatcher cacheWatcher;
     QSet<QString> pendingMetadata;
     bool metadataReadScheduled = false;
     void loadPendingMetadata();

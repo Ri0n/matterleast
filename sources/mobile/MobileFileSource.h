@@ -10,8 +10,8 @@
 #include "backend/AttachmentService.h"
 
 namespace Mattermost {
-// One explicitly opened file. Reuse account-owned saved destinations;
-// otherwise own a private streamed original for the active presentation.
+// One explicitly opened file. Reuse account-owned saved destinations and
+// the bounded shared original cache; retain the source through export.
 class MobileFileSource : public QObject
 {
     Q_OBJECT
@@ -60,7 +60,8 @@ private:
     bool startSave(const QUrl& destination, const QString& folder);
     QPointer<AttachmentService> _service;
     QPointer<QNetworkReply> _reply;
-    std::shared_ptr<QTemporaryDir> _directory;
+    std::shared_ptr<QTemporaryDir> _directory; // Unconfigured/test fallback only.
+    AttachmentService::MediaFileLease _fileLease;
     QString _id;
     QString _name;
     qint64 _size = -1;
