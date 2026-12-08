@@ -38,6 +38,14 @@
 #include <QHash>
 #include <QUrl>
 
+#ifdef Q_OS_UNIX
+#include <QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
 #include <QOperatingSystemVersion>
 #endif
@@ -504,6 +512,81 @@ inline void MattermostApplication::toggleShowWindow()
 
 } /* namespace Mattermost */
 
+#ifdef Q_OS_UNIX
+namespace {
+
+// The signal handler may run on any thread. Only async-signal-safe writes
+// are allowed there; all Qt shutdown and persistence run in the GUI thread.
+volatile sig_atomic_t quitSignalFd = -1;
+
+void requestQuitFromSignal(int)
+{
+    const int savedErrno = errno;
+    const int fd = quitSignalFd;
+    if (fd >= 0) {
+        const char byte = 1;
+        ssize_t result;
+        do {
+            result = ::write(fd, &byte, sizeof(byte));
+        } while (result < 0 && errno == EINTR);
+        // A full nonblocking pipe already contains a pending quit request.
+    }
+    errno = savedErrno;
+}
+
+class UnixQuitSignals
+{
+public:
+    explicit UnixQuitSignals(QCoreApplication& app)
+    {
+        if (::pipe(fds) != 0) {
+            qWarning("Cannot create Unix quit signal pipe");
+            return;
+        }
+        for (int fd : fds) {
+            if (::fcntl(fd, F_SETFL, O_NONBLOCK) < 0
+                || ::fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+                qWarning("Cannot configure Unix quit signal pipe");
+                return;
+            }
+        }
+        notifier = std::make_unique<QSocketNotifier>(fds[0], QSocketNotifier::Read);
+        QObject::connect(notifier.get(), &QSocketNotifier::activated, &app, [this, &app] {
+            notifier->setEnabled(false);
+            app.quit();
+        });
+        quitSignalFd = fds[1];
+        struct sigaction action {};
+        action.sa_handler = requestQuitFromSignal;
+        ::sigemptyset(&action.sa_mask);
+        // A repeated signal may terminate a stuck shutdown normally.
+        action.sa_flags = SA_RESETHAND;
+        intInstalled = ::sigaction(SIGINT, &action, &oldInt) == 0;
+        termInstalled = ::sigaction(SIGTERM, &action, &oldTerm) == 0;
+        if (!intInstalled || !termInstalled)
+            qWarning("Cannot install all Unix quit signal handlers");
+    }
+
+    ~UnixQuitSignals()
+    {
+        if (intInstalled) ::sigaction(SIGINT, &oldInt, nullptr);
+        if (termInstalled) ::sigaction(SIGTERM, &oldTerm, nullptr);
+        quitSignalFd = -1;
+        notifier.reset();
+        for (int fd : fds)
+            if (fd >= 0) ::close(fd);
+    }
+
+private:
+    int fds[2] {-1, -1};
+    std::unique_ptr<QSocketNotifier> notifier;
+    struct sigaction oldInt {}, oldTerm {};
+    bool intInstalled = false, termInstalled = false;
+};
+
+} // namespace
+#endif
+
 int main( int argc, char *argv[])
 {
     // Install before QApplication and Backend constructors emit diagnostics.
@@ -620,6 +703,9 @@ int main( int argc, char *argv[])
     Mattermost::AttachmentUploadService::pruneOrphanedLocalFiles(
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
         stateDir, QDateTime::currentDateTimeUtc().addDays(-7));
+#ifdef Q_OS_UNIX
+    UnixQuitSignals quitSignals(app);
+#endif
     app.start();
     return app.exec();
 }

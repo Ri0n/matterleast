@@ -303,3 +303,6 @@ production windows. The QtCore snapshot test also links the dated migration
 implementation to exercise the actual import path.
 
 Semantic route resolution in `AppNavigationService` uses an optional frontend binding: the existing-destination activator is scoped to a weak QObject owner, and external links are emitted as data. Desktop `MainWindow` binds those signals to its existing presentation controller and browser adapter. The resolver does not include Widgets or launch a browser itself.
+
+### Restoring the right-hand pane
+When the preferred thread width or a legacy splitter state leaves the main chat narrower than 300 logical pixels, restore both panes to equal shares of their combined available width (excluding the handle), subject to widget minimum sizes. Healthy saved widths are unchanged. This is a restoration safeguard, not a minimum-width restriction on dragging.

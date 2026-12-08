@@ -20,6 +20,20 @@ inline int expandedThreadPaneWidth(const QSplitter& splitter)
         ? widths.at(1) : 0;
 }
 
+// Correct restored geometry, not manual splitter dragging. The equal split
+// is best effort when the available width or widget minima make 300px impossible.
+inline bool balanceRestoredThreadPane(QSplitter& splitter)
+{
+    if (splitter.count() != 2 || splitter.widget(1)->isHidden())
+        return false;
+    const auto widths = splitter.sizes();
+    if (widths.size() != 2 || widths.at(0) >= 300 || widths.at(1) <= 0)
+        return false;
+    const int total = widths.at(0) + widths.at(1);
+    splitter.setSizes({total / 2, total - total / 2});
+    return true;
+}
+
 inline bool restoreThreadPaneWidth(QSplitter& splitter, int preferredWidth)
 {
     if (preferredWidth <= 0 || splitter.count() != 2
@@ -33,6 +47,7 @@ inline bool restoreThreadPaneWidth(QSplitter& splitter, int preferredWidth)
     const int total = widths.at(0) + widths.at(1);
     const int right = std::min(total - 1, preferredWidth);
     splitter.setSizes({total - right, right});
+    balanceRestoredThreadPane(splitter);
     return true;
 }
 

@@ -65,6 +65,26 @@ private slots:
         QCOMPARE(splitter.sizes(), before);
     }
 
+    void legacyRestoreBalancesNarrowMainPane()
+    {
+        QSplitter splitter(Qt::Horizontal);
+        splitter.addWidget(new QWidget);
+        splitter.addWidget(new QWidget);
+        splitter.setHandleWidth(1);
+        splitter.resize(901, 600);
+        splitter.show();
+        QCoreApplication::processEvents();
+        splitter.setSizes({200, 700});
+        const QByteArray saved = splitter.saveState();
+        splitter.setSizes({600, 300});
+
+        QVERIFY(splitter.restoreState(saved));
+        ensureThreadPaneExpanded(splitter);
+        QVERIFY(balanceRestoredThreadPane(splitter));
+        QCOMPARE(splitter.sizes(), (QList<int>{450, 450}));
+        QVERIFY(!balanceRestoredThreadPane(splitter));
+    }
+
     void forceDefaultOverridesInitialGeometry()
     {
         QSplitter splitter(Qt::Horizontal);
