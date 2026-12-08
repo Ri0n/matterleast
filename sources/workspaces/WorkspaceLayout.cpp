@@ -356,7 +356,8 @@ QByteArray WorkspaceLayout::toJson() const
             {QStringLiteral("profileId"), view.profileId},
             {QStringLiteral("name"), view.name},
             {QStringLiteral("accountIds"), jsonIds(view.accountIds)},
-            {QStringLiteral("directMessagesSorting"), view.directMessagesSorting}});
+            {QStringLiteral("directMessagesSorting"), view.directMessagesSorting},
+            {QStringLiteral("sidebarCollapsed"), view.sidebarCollapsed}});
 
     return QJsonDocument(QJsonObject{
         {QStringLiteral("version"), 2},
@@ -463,6 +464,13 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             }
             view.directMessagesSorting =
                 object.value(QStringLiteral("directMessagesSorting")).toString();
+        }
+        const auto collapsed = object.value(QStringLiteral("sidebarCollapsed"));
+        if (collapsed.isObject()) {
+            const auto entries = collapsed.toObject();
+            for (auto it = entries.constBegin(); it != entries.constEnd(); ++it)
+                if (it.value().isBool())
+                    view.sidebarCollapsed.insert(it.key(), it.value());
         }
         layout.views.append(view);
     }

@@ -1043,7 +1043,10 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 }) || !QMetaObject::invokeMethod(quoteRemove, "clicked") || !waitFor([&] {
                     return !quotePreview->isVisible();
                 })) {
-                qWarning("Composer smoke: quote expansion, collapse or removal failed");
+                qWarning() << "Composer smoke: quote expansion, collapse or removal failed"
+                           << quotePreview->property("expanded") << quotePreview->height()
+                           << collapsedHeight << quoteText->property("lineCount")
+                           << quotePreview->isVisible();
                 app.exit(1);
                 return;
             }

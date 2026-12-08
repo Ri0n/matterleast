@@ -258,6 +258,20 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     }
     if (_visibleAccountRootIds == accountIds) {
         updateSidebarAccountLabels(*sidebarModel(), labels);
+        const QScopedValueRollback<bool> guard(renderingSidebar, true);
+        auto* root = sidebarModel()->root();
+        for (int i = 0; root && i < root->childCount(); ++i) {
+            auto* row = root->childNode(i);
+            setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+        }
+        for (auto* team : sidebarModel()->teamRows()) {
+            setNodeExpanded(team, !SidebarChannelSources::branchCollapsed(_accountManager, *team));
+            for (int i = 0; i < team->childCount(); ++i) {
+                auto* row = team->childNode(i);
+                if (row->data(ItemKindRole).toInt() == CategoryItemKind)
+                    setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+            }
+        }
         return true;
     }
 
@@ -282,7 +296,7 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         QFont bold;
         bold.setBold(true);
         row->setData(Qt::FontRole, bold);
-        setNodeExpanded(row, true);
+        setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
     }
     for (auto* team : roots.teams)
         setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
@@ -459,7 +473,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
         QFont teamFont;
         teamFont.setBold(true);
         teamList->setData(Qt::FontRole, teamFont);
-        setNodeExpanded(teamList, true);
+        setNodeExpanded(teamList, !SidebarChannelSources::branchCollapsed(_accountManager, *teamList));
         header()->setSectionResizeMode(0, QHeaderView::Stretch);
     }
     setNodeHidden(teamList, !accountVisible(key.first));
@@ -569,6 +583,8 @@ void ChannelTree::refreshMergedConversations()
                 ? context.storage->getChannelById(row->data(ItemIdRole).toString()) : nullptr)
             decorateChannelItem(*row, *channel);
     }
+    setNodeExpanded(_sharedConversationsRoot,
+        !SidebarChannelSources::branchCollapsed(_accountManager, *_sharedConversationsRoot));
     if (projectPage)
         selectChannelForAccount(page->getChannel().id, page->account()->id());
 }
@@ -1309,7 +1325,11 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
 
 void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
 {
-    if (!item || item->data(ItemKindRole).toInt() != CategoryItemKind)
+    if (!item)
+        return;
+    if (_accountManager)
+        SidebarChannelSources::saveBranchCollapsed(_accountManager, *item, collapsed);
+    if (item->data(ItemKindRole).toInt() != CategoryItemKind)
         return;
     Backend* owner = backendForRow(item);
     if (!owner)

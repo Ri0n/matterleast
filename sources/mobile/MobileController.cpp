@@ -1090,7 +1090,24 @@ void MobileController::refreshChannels()
                  {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
         }
     }
+    // Apply local overrides only after server category reconciliation.
+    for (auto* team : _sidebarModel.teamRows()) {
+        team->setData(SidebarItem::CategoryCollapsedRole,
+            SidebarChannelSources::branchCollapsed(&_manager, *team));
+        for (int i = 0; i < team->childCount(); ++i) {
+            auto* row = team->childNode(i);
+            if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Category)
+                row->setData(SidebarItem::CategoryCollapsedRole,
+                    SidebarChannelSources::branchCollapsed(&_manager, *row));
+        }
+    }
+    for (const auto& id : _visibleAccountIds)
+        if (auto* root = sidebarAccountRoot(_sidebarModel, id))
+            root->setData(SidebarItem::CategoryCollapsedRole,
+                SidebarChannelSources::branchCollapsed(&_manager, *root));
     if (_sharedConversations) {
+        _sharedConversations->setData(SidebarItem::CategoryCollapsedRole,
+            SidebarChannelSources::branchCollapsed(&_manager, *_sharedConversations));
         bool alphabetical = false;
         for (const auto& view : _manager.layout().views) {
             if (view.id == _manager.activeViewId()) {
@@ -1405,7 +1422,10 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
 void MobileController::setCategoryCollapsed(const QModelIndex& index, bool collapsed)
 {
     auto* row = _sidebarModel.node(_sidebarProxy.mapToSource(index));
-    if (!row || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category)
+    if (!row)
+        return;
+    SidebarChannelSources::saveBranchCollapsed(&_manager, *row, collapsed);
+    if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category)
         return;
     const auto id = row->data(SidebarItem::AccountIdRole).toString();
     if (auto* owner = _sidebar.account(id))

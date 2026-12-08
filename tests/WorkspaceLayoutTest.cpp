@@ -129,6 +129,8 @@ private slots:
         WorkspaceLayout layout = sampleLayout();
         QCOMPARE(layout.views[0].directMessagesSorting, QStringLiteral("recent"));
         layout.views[0].directMessagesSorting = QStringLiteral("alpha");
+        layout.views[0].sidebarCollapsed.insert(QStringLiteral("merged"), true);
+        layout.views[0].sidebarCollapsed.insert(QStringLiteral("category"), false);
         QVERIFY(layout.validate());
         QCOMPARE(layout.views[1].directMessagesSorting, QStringLiteral("recent"));
 
@@ -137,6 +139,10 @@ private slots:
         const auto restored = WorkspaceLayout::fromJson(encoded);
         QVERIFY(restored.has_value());
         QCOMPARE(restored->views[0].directMessagesSorting, QStringLiteral("alpha"));
+        QVERIFY(restored->views[0].sidebarCollapsed.value(QStringLiteral("merged")).toBool());
+        QVERIFY(restored->views[0].sidebarCollapsed.contains(QStringLiteral("category")));
+        QVERIFY(!restored->views[0].sidebarCollapsed.value(QStringLiteral("category")).toBool());
+        QVERIFY(restored->views[1].sidebarCollapsed.isEmpty());
         QCOMPARE(restored->views[1].directMessagesSorting, QStringLiteral("recent"));
         QCOMPARE(restored->toJson(), encoded);
 

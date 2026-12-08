@@ -1132,19 +1132,45 @@ ApplicationWindow {
                 tree.clearDrag()
                 return true
             }
-            RowLayout {
+            Rectangle {
+                objectName: "sidebarModePanel"
                 Layout.fillWidth: true
                 Layout.margins: 6
-                spacing: 4
-                Repeater {
-                    model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
-                    delegate: Button {
-                        required property int index
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        highlighted: window.controller.queueMode === index
-                        onClicked: window.controller.setQueueMode(index)
+                implicitHeight: 44
+                radius: 10
+                color: MobileTheme.surface
+                border.color: MobileTheme.divider
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    Repeater {
+                        model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
+                        delegate: Button {
+                            id: modeButton
+                            required property int index
+                            required property string modelData
+                            width: parent.width / 3
+                            height: parent.height
+                            text: modelData
+                            highlighted: window.controller.queueMode === index
+                            palette.buttonText: MobileTheme.primaryText
+                            background: Rectangle {
+                                color: modeButton.highlighted || modeButton.down
+                                    ? MobileTheme.headerBackground : "transparent"
+                                radius: 9
+                                topLeftRadius: modeButton.index === 0 ? radius : 0
+                                bottomLeftRadius: modeButton.index === 0 ? radius : 0
+                                topRightRadius: modeButton.index === 2 ? radius : 0
+                                bottomRightRadius: modeButton.index === 2 ? radius : 0
+                                Rectangle {
+                                    visible: modeButton.index !== 0
+                                    width: 1
+                                    height: parent.height
+                                    color: MobileTheme.divider
+                                }
+                            }
+                            onClicked: window.controller.setQueueMode(index)
+                        }
                     }
                 }
             }
@@ -1183,7 +1209,6 @@ ApplicationWindow {
                 model: window.controller.sidebar
                 interactive: !dragSource.account
                 columnWidthProvider: function(column) { return width }
-                property var initializedTeams: ({})
                 property var dragSource: ({})
                 property int dragRow: -1
                 property bool dragAfter: false
@@ -1463,7 +1488,6 @@ ApplicationWindow {
                     clearDrag()
                     dragRequest = ""
                     dragError = ""
-                    initializedTeams = ({})
                     contentY = originY
                 }
                 delegate: Item {
@@ -1497,7 +1521,7 @@ ApplicationWindow {
                             return
                         if (section) {
                             const next = !expanded
-                            if (kind === 2 && !channelSearchField.text.trim().length)
+                            if (!channelSearchField.text.trim().length)
                                 window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
                             if (next)
                                 tree.expand(row)
@@ -1686,24 +1710,15 @@ ApplicationWindow {
                         onClicked: entry.showContext()
                     }
                     function synchronizeBranch() {
-                        if (!hasChildren)
+                        if (!section || !hasChildren || pooled || row < 0)
                             return
-                        if (kind === 1 || kind === 6 || kind === 7) {
-                            const key = JSON.stringify([kind, accountId || "", teamId || ""])
-                            if (!tree.initializedTeams[key]) {
-                                tree.initializedTeams[key] = true
-                                if (!expanded)
-                                    tree.expand(row)
-                            }
-                        } else if (kind === 2) {
-                            const shouldExpand = channelSearchField.text.trim().length > 0
-                                                 || !categoryCollapsed
-                            if (shouldExpand !== expanded) {
-                                if (shouldExpand)
-                                    tree.expand(row)
-                                else
-                                    tree.collapse(row)
-                            }
+                        const shouldExpand = channelSearchField.text.trim().length > 0
+                                             || !categoryCollapsed
+                        if (shouldExpand !== expanded) {
+                            if (shouldExpand)
+                                tree.expand(row)
+                            else
+                                tree.collapse(row)
                         }
                     }
                     function scheduleBranchSynchronization() {
@@ -1712,6 +1727,7 @@ ApplicationWindow {
                             Qt.callLater(synchronizeBranch)
                     }
                     onHasChildrenChanged: scheduleBranchSynchronization()
+                    onRowChanged: scheduleBranchSynchronization()
                     onCategoryCollapsedChanged: scheduleBranchSynchronization()
                     Component.onCompleted: scheduleBranchSynchronization()
                     TableView.onPooled: pooled = true
@@ -2028,20 +2044,24 @@ ApplicationWindow {
                         Flickable {
                             id: quoteScroll
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(quoteText.implicitHeight,
-                                quotePreview.expanded ? Math.max(60, Math.min(160, conversation.height / 3))
-                                    : quoteText.implicitHeight)
+                            Layout.preferredHeight: quotePreview.expanded
+                                ? Math.min(quoteText.contentHeight, Math.max(100, Math.min(160, conversation.height / 3)))
+                                : quoteText.contentHeight
+                            Layout.minimumHeight: Layout.preferredHeight
+                            Layout.maximumHeight: Layout.preferredHeight
                             contentWidth: width
                             contentHeight: quoteText.height
                             clip: true
                             interactive: quotePreview.expanded && contentHeight > height
                             flickableDirection: Flickable.VerticalFlick
                             onInteractiveChanged: if (!interactive) contentY = 0
-                            Label {
+                            Text {
                                 id: quoteText
                                 objectName: "composerQuoteText"
                                 width: quoteScroll.width
-                                height: implicitHeight
+                                height: contentHeight
+                                font: window.font
+                                color: MobileTheme.primaryText
                                 text: conversation.draftState.quoteText || qsTr("Message reference")
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap

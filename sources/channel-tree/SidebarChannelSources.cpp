@@ -6,6 +6,9 @@
 #include <utility>
 
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
+#include <QJsonArray>
+#include <QJsonDocument>
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
@@ -17,6 +20,38 @@
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
+
+namespace {
+QString branchKey(const SidebarTreeNode& row)
+{
+    const int kind = row.data(SidebarItem::KindRole).toInt();
+    if (kind != SidebarItem::Team && kind != SidebarItem::Category
+        && kind != SidebarItem::AccountRoot && kind != SidebarItem::SharedConversations)
+        return {};
+    return QString::fromUtf8(QJsonDocument(QJsonArray{kind,
+        row.data(SidebarItem::AccountIdRole).toString(),
+        row.data(SidebarItem::TeamIdRole).toString(),
+        row.data(SidebarItem::IdRole).toString()}).toJson(QJsonDocument::Compact));
+}
+}
+
+bool SidebarChannelSources::branchCollapsed(const AccountManager* manager, const SidebarTreeNode& row)
+{
+    const auto key = branchKey(row);
+    const bool fallback = row.data(SidebarItem::KindRole).toInt() == SidebarItem::Category
+        && row.data(SidebarItem::CategoryCollapsedRole).toBool();
+    return manager && !key.isEmpty() ? manager->sidebarBranchCollapsed(key, fallback) : fallback;
+}
+
+void SidebarChannelSources::saveBranchCollapsed(AccountManager* manager, SidebarTreeNode& row, bool collapsed)
+{
+    const auto key = branchKey(row);
+    if (key.isEmpty())
+        return;
+    if (manager)
+        manager->setSidebarBranchCollapsed(key, collapsed);
+    row.setData(SidebarItem::CategoryCollapsedRole, collapsed);
+}
 
 SidebarChannelSources::SidebarChannelSources(QObject* parent) : QObject(parent) {}
 
