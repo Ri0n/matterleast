@@ -1166,7 +1166,20 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
 
     const bool custom = category->isCustom();
     const bool muted = category->muted;
-    const bool collapsed = category->collapsed;
+    auto categoryRow = [&]() -> SidebarTreeNode* {
+        auto* team = sidebarModel()->teamRows().value(
+            {accountId.isEmpty() ? boundAccountId() : accountId, teamId}, nullptr);
+        for (int i = 0; team && i < team->childCount(); ++i) {
+            auto* row = team->childNode(i);
+            if (row->data(ItemKindRole).toInt() == CategoryItemKind
+                && row->data(ItemIdRole).toString() == categoryId)
+                return row;
+        }
+        return nullptr;
+    };
+    const auto* categoryNode = categoryRow();
+    const bool collapsed = categoryNode ? SidebarChannelSources::branchCollapsed(_accountManager, *categoryNode)
+                               : category->collapsed;
     const QString currentSorting = category->effectiveSorting();
 
     QMenu menu(this);
@@ -1254,18 +1267,14 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         changed.muted = !changed.muted;
         update(std::move(changed));
     } else if (chosen == collapse) {
-        SidebarTreeNode* row = nullptr;
-        SidebarTreeNode* team = sidebarModel()->teamRows().value(
-            {accountId.isEmpty() ? boundAccountId() : accountId, teamId}, nullptr);
-        for (int i = 0; team && i < team->childCount(); ++i) {
-            SidebarTreeNode* candidate = team->childNode(i);
-            if (candidate->data(ItemIdRole).toString() == categoryId) {
-                row = candidate;
-                break;
+        if (auto* target = categoryRow()) {
+            const bool wasCollapsed = SidebarChannelSources::branchCollapsed(_accountManager, *target);
+            setCategoryCollapsed(target, !wasCollapsed);
+            // Updating server categories may reconcile the tree synchronously.
+            if (auto* current = categoryRow()) {
+                const QScopedValueRollback<bool> guard(renderingSidebar, true);
+                setNodeExpanded(current, wasCollapsed);
             }
-        }
-        if (row) {
-            setNodeExpanded(row, liveCategory->collapsed);
         } else {
             SidebarCategory changed = *liveCategory;
             changed.collapsed = !changed.collapsed;

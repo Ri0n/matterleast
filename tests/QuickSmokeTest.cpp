@@ -1302,6 +1302,24 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 app.exit(1);
                 return;
             }
+            // Merged DM/GM is a local group, not a server category.
+            if (sharedDms.data(CategoryCollapsedRole).toBool()) {
+                qWarning("Merged sidebar smoke: new shared DM group must be expanded");
+                app.exit(1);
+                return;
+            }
+            controller.setCategoryCollapsed(sharedDms, true);
+            if (!sharedDms.data(CategoryCollapsedRole).toBool()
+                || runtime.accounts().layout().views.last().sidebarCollapsed.isEmpty()) {
+                qWarning("Merged sidebar smoke: collapse not persisted immediately");
+                app.exit(1);
+                return;
+            }
+            controller.setCategoryCollapsed(sharedDms, false);
+            if (sharedDms.data(CategoryCollapsedRole).toBool()) {
+                app.exit(1);
+                return;
+            }
             const auto sortTarget = controller.sidebarCategoryTarget(sharedDms);
             if (!sortTarget.value("mergedSorting").toBool()
                 || sortTarget.value("view").toString() != QStringLiteral("vab")

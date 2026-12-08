@@ -190,7 +190,16 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     const QStringList oldProfileAccounts = _layout.activeProfileAccountIds();
     const QSet<QString> oldProfileIds(oldProfileAccounts.cbegin(),
                                      oldProfileAccounts.cend());
-    _layout = proposed;
+    // Topology editors may have been opened before a branch was toggled.
+    // Preserve current local presentation state for every surviving view.
+    auto updated = proposed;
+    for (auto& view : updated.views)
+        for (const auto& previous : _layout.views)
+            if (view.id == previous.id) {
+                view.sidebarCollapsed = previous.sidebarCollapsed;
+                break;
+            }
+    _layout = std::move(updated);
     QStringList activeIds;
     for (const auto& view : _layout.views)
         if (view.id == _layout.activeViewId) {
