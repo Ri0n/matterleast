@@ -477,6 +477,8 @@ void PostCollectionView::activateSearch(const QString& preferredTeamId,
         return;
     }
     rebuildSearchScopes(preferredTeamId);
+    if (submit && scopeCombo)
+        scopeCombo->setCurrentIndex(0); // Match the account-wide mobile search.
     if (!searchEdit) {
         return;
     }

@@ -145,6 +145,11 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || !html.contains(QStringLiteral("https://example.com"))
         || markdown.openLink(QStringLiteral("file:///private.png")))
         return 1;
+    const auto tagHtml = markdown.render(QStringLiteral("#testing `#code`"),
+        app.font(), QColor(Qt::white), QColor(Qt::cyan));
+    if (!tagHtml.contains(QStringLiteral("mattermost-hashtag:/testing"))
+        || tagHtml.contains(QStringLiteral("mattermost-hashtag:/code")))
+        return 1;
     Mattermost::MobileImageLayout imageLayout;
     const QVariantList media {
         QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
@@ -1382,8 +1387,25 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            controller.openCollection(4);
+            controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/testing"));
             auto* searchCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            if (!searchCollection || searchCollection->searchTerms() != QStringLiteral("#testing")
+                || searchCollection->property("mode").toInt() != 4) {
+                qWarning("History smoke: hashtag must open a prefilled search");
+                app.exit(1);
+                return;
+            }
+            controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/second"));
+            if (searchCollection->searchTerms() != QStringLiteral("#second")
+                || !controller.historyBack()
+                || searchCollection->searchTerms() != QStringLiteral("#testing")
+                || !controller.historyBack()
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
+                qWarning("History smoke: successive hashtag search history failed");
+                app.exit(1);
+                return;
+            }
+            controller.openCollection(4);
             if (!searchCollection) {
                 app.exit(1);
                 return;

@@ -13,6 +13,7 @@
 
 #include "backend/emoji/EmojiRegistry.h"
 #include "chat-area/post/MessageFormatter.h"
+#include "navigation/HashtagLink.h"
 
 using namespace Mattermost;
 
@@ -323,6 +324,36 @@ private slots:
         MessageFormatter::buildMarkdownDocument(document,
             QStringLiteral("[explicit](%1.)").arg(url));
         QCOMPARE(firstAnchorHref(document), url + QLatin1Char('.'));
+#else
+        QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
+#endif
+    }
+
+    void mattermostHashtags()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        QTextDocument document;
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral(
+            "#ab #123test not#test (#test.) #test-one/#test_two #тема "
+            "**#bold** `#code` [#label](https://example.com/#fragment) "
+            "https://example.org/#fragment\n\n```\n#fenced\n```"));
+        QStringList tags;
+        for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                const auto tag = HashtagLink::term(QUrl(fragment.charFormat().anchorHref()));
+                if (!tag.isEmpty()) {
+                    QCOMPARE(fragment.text(), tag);
+                    tags.append(tag);
+                }
+            }
+        }
+        const QStringList expected{QStringLiteral("#test"), QStringLiteral("#test-one"),
+            QStringLiteral("#test_two"), QStringLiteral("#тема"), QStringLiteral("#bold")};
+        QCOMPARE(tags, expected);
+        QVERIFY(HashtagLink::term(QUrl(QStringLiteral("mattermost-hashtag:/test?extra=1"))).isEmpty());
+        QVERIFY(HashtagLink::term(QUrl(QStringLiteral("mattermost-hashtag://host/test"))).isEmpty());
+        QVERIFY(HashtagLink::term(QUrl(QStringLiteral("mattermost-hashtag:/ab"))).isEmpty());
 #else
         QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
 #endif
