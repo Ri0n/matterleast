@@ -9,6 +9,8 @@
 #include <QLayout>
 #include <QTemporaryDir>
 #include <QListWidget>
+#include <QLabel>
+#include "backend/PostCacheService.h"
 #include <QToolButton>
 
 #include "build-config.h"
@@ -23,6 +25,8 @@
 #include "chat-area/post/attachments/CompactAttachmentRow.h"
 #if BUILD_MULTIMEDIA
 #include "chat-area/post/attachments/AttachedVideoFile.h"
+#include "chat-area/post/attachments/AttachmentMediaOpener.h"
+#include <qitemedia.h>
 #include <QMediaPlayer>
 #include <QPointer>
 #endif
@@ -275,7 +279,15 @@ private slots:
 
     void inlineAudioOnlyReservesArtworkSpaceWhenCoverExists()
     {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PostCacheService cache(directory.filePath(QStringLiteral("posts.sqlite3")), QByteArray(32, 'k'));
+        const auto server = QStringLiteral("https://example.invalid");
+        const auto user = QStringLiteral("alice");
+        const auto fileId = QStringLiteral("inline-audio");
+        cache.storeAttachmentDuration(server, user, fileId, 24000);
         AttachmentService service;
+        service.setCacheScope(cache, server, user);
         PostAttachmentList attachments(service);
         QJsonObject audio {
             {QStringLiteral("id"), QStringLiteral("inline-audio")},
@@ -293,8 +305,20 @@ private slots:
         auto* player = card->findChild<QWidget*>(
             QStringLiteral("qite-video-player"));
         QVERIFY(player);
-        QCoreApplication::processEvents();
+        auto* duration = player->findChild<QLabel*>(QStringLiteral("qite-video-duration"));
+        QVERIFY(duration);
+        QTRY_COMPARE(duration->text(), QStringLiteral("0:24"));
         QVERIFY(!player->findChild<QMediaPlayer*>());
+        // A decoder observation updates the shared store without a second
+        // player or a structural message-list update.
+        auto* state = AttachmentMediaOpener::instance(service)
+            .mediaState(AttachmentMediaOpener::sourceFor(BackendFile(audio)));
+        QVERIFY(state);
+        state->setDuration(27000);
+        QCOMPARE(duration->text(), QStringLiteral("0:27"));
+        qint64 persisted = -1;
+        cache.loadAttachmentDuration(server, user, fileId, [&](qint64 value) { persisted = value; });
+        QTRY_COMPARE(persisted, qint64(27000));
         auto* art = player->findChild<QWidget*>(
             QStringLiteral("qite-audio-artwork"));
         auto* controls = player->findChild<QWidget*>(

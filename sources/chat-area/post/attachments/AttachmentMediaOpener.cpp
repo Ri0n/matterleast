@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QUrlQuery>
 
@@ -33,6 +34,7 @@ struct AttachmentMediaOpener::Entry {
     QString fileId;
     QString path;
     ITEMediaState* state = nullptr;
+    bool restoringDuration = false;
     QPointer<QNetworkReply> reply;
     QVector<std::shared_ptr<Waiter>> waiters;
 };
@@ -137,6 +139,21 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
         entry->state->setCachedRanges({{0, 1}});
     }
     _entries.insert(key, entry);
+    const std::weak_ptr<Entry> weak(entry);
+    connect(&_attachments, &AttachmentService::mediaDurationChanged, entry->state,
+            [weak](const QString& fileId, qint64 duration) {
+        const auto current = weak.lock();
+        if (!current || current->fileId != fileId || current->state->duration() == duration)
+            return;
+        QScopedValueRollback<bool> restoring(current->restoringDuration, true);
+        current->state->setDuration(duration);
+    });
+    connect(entry->state, &ITEMediaState::durationChanged, this, [this, weak](qint64 duration) {
+        const auto current = weak.lock();
+        if (current && !current->restoringDuration)
+            _attachments.rememberMediaDuration(current->fileId, duration);
+    });
+    _attachments.requestMediaDuration(entry->fileId);
     return entry;
 }
 
