@@ -285,7 +285,7 @@ private slots:
         const auto server = QStringLiteral("https://example.invalid");
         const auto user = QStringLiteral("alice");
         const auto fileId = QStringLiteral("inline-audio");
-        cache.storeAttachmentDuration(server, user, fileId, 24000);
+        cache.updateAttachmentMetadata(server, user, fileId, {{QStringLiteral("durationMs"), 24000}});
         AttachmentService service;
         service.setCacheScope(cache, server, user);
         PostAttachmentList attachments(service);
@@ -317,7 +317,9 @@ private slots:
         state->setDuration(27000);
         QCOMPARE(duration->text(), QStringLiteral("0:27"));
         qint64 persisted = -1;
-        cache.loadAttachmentDuration(server, user, fileId, [&](qint64 value) { persisted = value; });
+        cache.loadAttachmentMetadata(server, user, fileId, [&](QJsonObject fields) {
+            persisted = fields.value(QStringLiteral("durationMs")).toInt();
+        });
         QTRY_COMPARE(persisted, qint64(27000));
         auto* art = player->findChild<QWidget*>(
             QStringLiteral("qite-audio-artwork"));

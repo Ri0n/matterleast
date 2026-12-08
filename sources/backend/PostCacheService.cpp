@@ -38,7 +38,11 @@ QString defaultDatabasePath()
     QFile::remove(previous);
     QFile::remove(previous + QStringLiteral("-wal"));
     QFile::remove(previous + QStringLiteral("-shm"));
-    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v2.sqlite3"));
+    const QString previousMetadata = cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v2.sqlite3"));
+    QFile::remove(previousMetadata);
+    QFile::remove(previousMetadata + QStringLiteral("-wal"));
+    QFile::remove(previousMetadata + QStringLiteral("-shm"));
+    return cacheRoot.filePath(QStringLiteral("post-cache/posts-encrypted-v3.sqlite3"));
 }
 
 int optionInt(const char* name, int defaultValue)
@@ -179,17 +183,17 @@ public:
         pruneInvalidationWatermarks();
     }
 
-    void storeAttachmentDuration(const QString& server, const QString& userId,
-                                 const QString& fileId, qint64 duration)
+    void updateAttachmentMetadata(const QString& server, const QString& userId,
+                                  const QString& fileId, const QJsonObject& changes)
     {
         if (selectAccount(server, userId))
-            store->storeAttachmentDuration(fileId, duration);
+            store->updateAttachmentMetadata(fileId, changes);
     }
 
-    qint64 loadAttachmentDuration(const QString& server, const QString& userId,
-                                  const QString& fileId)
+    QJsonObject loadAttachmentMetadata(const QString& server, const QString& userId,
+                                       const QString& fileId)
     {
-        return selectAccount(server, userId) ? store->loadAttachmentDuration(fileId) : 0;
+        return selectAccount(server, userId) ? store->loadAttachmentMetadata(fileId) : QJsonObject();
     }
 
     QJsonObject loadPost(const QString& server,
@@ -462,25 +466,25 @@ void PostCacheService::removePost(const QString& server,
                               Qt::QueuedConnection);
 }
 
-void PostCacheService::storeAttachmentDuration(const QString& server, const QString& userId,
-                                               const QString& fileId, qint64 duration)
+void PostCacheService::updateAttachmentMetadata(const QString& server, const QString& userId,
+                                                const QString& fileId, const QJsonObject& changes)
 {
-    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || duration <= 0)
+    if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty() || changes.isEmpty())
         return;
     PostCacheWorker* const currentWorker = worker;
-    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, duration] {
-        currentWorker->storeAttachmentDuration(server, userId, fileId, duration);
+    QMetaObject::invokeMethod(currentWorker, [currentWorker, server, userId, fileId, changes] {
+        currentWorker->updateAttachmentMetadata(server, userId, fileId, changes);
     }, Qt::QueuedConnection);
 }
 
-void PostCacheService::loadAttachmentDuration(const QString& server, const QString& userId,
-                                              const QString& fileId, DurationCallback callback)
+void PostCacheService::loadAttachmentMetadata(const QString& server, const QString& userId,
+                                              const QString& fileId, ReadCallback callback)
 {
     if (!callback)
         return;
     if (!worker || server.isEmpty() || userId.isEmpty() || fileId.isEmpty()) {
         QMetaObject::invokeMethod(&callbackContext, [callback = std::move(callback)] {
-            callback(0);
+            callback({});
         }, Qt::QueuedConnection);
         return;
     }
@@ -488,10 +492,10 @@ void PostCacheService::loadAttachmentDuration(const QString& server, const QStri
     PostCacheWorker* const currentWorker = worker;
     QMetaObject::invokeMethod(currentWorker,
         [currentWorker, server, userId, fileId, context, callback = std::move(callback)] {
-            const auto duration = currentWorker->loadAttachmentDuration(server, userId, fileId);
+            const auto metadata = currentWorker->loadAttachmentMetadata(server, userId, fileId);
             if (context)
-                QMetaObject::invokeMethod(context.data(), [callback, duration] {
-                    callback(duration);
+                QMetaObject::invokeMethod(context.data(), [callback, metadata] {
+                    callback(metadata);
                 }, Qt::QueuedConnection);
         }, Qt::QueuedConnection);
 }

@@ -97,7 +97,23 @@ Popup {
                     Component {
                         id: videoPage
                         Item {
+                            id: videoItem
                             property alias transferSource: videoSource
+                            property real knownDuration: 0
+                            function requestMetadata() {
+                                if (gallery.service && videoSource.fileId.length)
+                                    gallery.service.requestMediaMetadata(videoSource.fileId)
+                            }
+                            Component.onCompleted: requestMetadata()
+                            Connections {
+                                target: gallery.service
+                                function onMediaMetadataChanged(id, fields) {
+                                    if (id === videoSource.fileId && fields.durationMs > 0)
+                                        videoItem.knownDuration = fields.durationMs
+                                }
+                                function onAccountDataCleared() { videoItem.knownDuration = 0 }
+                                function onSessionChanged() { videoItem.requestMetadata() }
+                            }
                             MobileFileSource {
                                 id: videoSource
                                 service: gallery.service
@@ -111,6 +127,7 @@ Popup {
                                 source: videoSource.source
                                 videoOutput: output
                                 audioOutput: AudioOutput {}
+                                onDurationChanged: videoSource.updateMetadata(source, { durationMs: duration })
                                 Component.onDestruction: stop()
                             }
                             VideoOutput {
@@ -118,6 +135,15 @@ Popup {
                                 anchors.fill: parent
                                 anchors.bottomMargin: transport.height
                                 fillMode: VideoOutput.PreserveAspectFit
+                            }
+                            Connections {
+                                target: output.videoSink
+                                function onVideoSizeChanged() {
+                                    const size = output.videoSink.videoSize
+                                    if (size.width > 0 && size.height > 0)
+                                        videoSource.updateMetadata(player.source,
+                                            { videoWidth: size.width, videoHeight: size.height })
+                                }
                             }
                             BusyIndicator {
                                 anchors.centerIn: output
@@ -146,6 +172,7 @@ Popup {
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 playback: player
+                                knownDuration: videoItem.knownDuration
                                 loading: videoSource.loading
                                 height: implicitHeight
                             }

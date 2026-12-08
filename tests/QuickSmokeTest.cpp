@@ -520,9 +520,10 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             otherOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("bob"));
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
             const auto voiceId = QStringLiteral("voice-smoke");
-            metadataOwner.rememberMediaDuration(voiceId, 24000);
-            metadataOwner.rememberMediaDuration(QStringLiteral("other-voice"), 17000);
-            metadataOwner.rememberMediaDuration(voiceId, 0);
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
+            metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 0}});
+            metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("videoWidth"), 640}});
             if (audio->property("cachedDuration").toLongLong() != 24000
                 || seek->property("to").toLongLong() != 24000
                 || audio->findChild<QObject*>(QStringLiteral("inlineAudioSource"))) {

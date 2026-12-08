@@ -54,7 +54,7 @@ class PostCacheServiceTest : public QObject
 private slots:
     void asyncReadsFollowQueuedWrites();
     void liveLimitChangesReachExistingWorker();
-    void attachmentDurationSurvivesRestart();
+    void attachmentMetadataSurvivesRestart();
 };
 
 void PostCacheServiceTest::asyncReadsFollowQueuedWrites()
@@ -156,7 +156,7 @@ void PostCacheServiceTest::liveLimitChangesReachExistingWorker()
     maxPosts->setValue(previousMaxPosts);
 }
 
-void PostCacheServiceTest::attachmentDurationSurvivesRestart()
+void PostCacheServiceTest::attachmentMetadataSurvivesRestart()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -167,22 +167,26 @@ void PostCacheServiceTest::attachmentDurationSurvivesRestart()
     const QByteArray key(32, 'k');
     {
         PostCacheService service(path, key);
-        service.storeAttachmentDuration(server, user, file, 24000);
-        service.storeAttachmentDuration(server, user, file, 0);
-        service.storeAttachmentDuration(server, QStringLiteral("bob"), file, 17000);
+        service.updateAttachmentMetadata(server, user, file, {{QStringLiteral("durationMs"), 24000}});
+        service.updateAttachmentMetadata(server, user, file, {{QStringLiteral("videoWidth"), 640},
+                                                              {QStringLiteral("videoHeight"), 480}});
+        service.updateAttachmentMetadata(server, user, file, {{QStringLiteral("durationMs"), QJsonValue(QJsonValue::Null)}});
+        service.updateAttachmentMetadata(server, QStringLiteral("bob"), file, {{QStringLiteral("durationMs"), 17000}});
     }
     PostCacheService service(path, key);
-    qint64 duration = -1;
-    service.loadAttachmentDuration(server, user, file, [&](qint64 value) { duration = value; });
-    QTRY_COMPARE(duration, qint64(24000));
-    duration = -1;
-    service.loadAttachmentDuration(server, QStringLiteral("bob"), file,
-                                   [&](qint64 value) { duration = value; });
-    QTRY_COMPARE(duration, qint64(17000));
-    duration = -1;
-    service.loadAttachmentDuration(server, QStringLiteral("charlie"), file,
-                                   [&](qint64 value) { duration = value; });
-    QTRY_COMPARE(duration, qint64(0));
+    const auto read = [&](const QString& account) {
+        return waitForRead([&](PostCacheService::ReadCallback callback) {
+            service.loadAttachmentMetadata(server, account, file, std::move(callback));
+        });
+    };
+    const auto alice = read(user);
+    QCOMPARE(alice.value(QStringLiteral("durationMs")).toInt(), 24000);
+    QCOMPARE(alice.value(QStringLiteral("videoWidth")).toInt(), 640);
+    QCOMPARE(alice.value(QStringLiteral("videoHeight")).toInt(), 480);
+    const auto bob = read(QStringLiteral("bob"));
+    QCOMPARE(bob.value(QStringLiteral("durationMs")).toInt(), 17000);
+    QVERIFY(!bob.contains(QStringLiteral("videoWidth")));
+    QVERIFY(read(QStringLiteral("charlie")).isEmpty());
 }
 
 QTEST_MAIN(PostCacheServiceTest)

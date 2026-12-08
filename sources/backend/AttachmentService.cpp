@@ -56,7 +56,7 @@ void AttachmentService::clearSessionState()
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
-    pendingDurationReads.clear();
+    pendingMetadataReads.clear();
     cacheService = nullptr;
     cacheServer.clear();
     cacheUserId.clear();
@@ -95,32 +95,47 @@ void AttachmentService::setCacheScope(PostCacheService& cache, const QString& se
     cacheUserId = userId;
 }
 
-void AttachmentService::requestMediaDuration(const QString& fileId)
+void AttachmentService::requestMediaMetadata(const QString& fileId)
 {
-    if (!cacheService || fileId.isEmpty() || pendingDurationReads.contains(fileId))
+    if (!cacheService || fileId.isEmpty() || pendingMetadataReads.contains(fileId))
         return;
-    const auto sequence = ++durationReadSequence;
-    pendingDurationReads.insert(fileId, sequence);
+    const auto sequence = ++metadataReadSequence;
+    pendingMetadataReads.insert(fileId, sequence);
     const QPointer<AttachmentService> guard(this);
-    cacheService->loadAttachmentDuration(cacheServer, cacheUserId, fileId,
-        [guard, fileId, sequence](qint64 duration) {
-            if (!guard || guard->pendingDurationReads.value(fileId) != sequence)
+    cacheService->loadAttachmentMetadata(cacheServer, cacheUserId, fileId,
+        [guard, fileId, sequence](QJsonObject metadata) {
+            if (!guard || guard->pendingMetadataReads.value(fileId) != sequence)
                 return;
-            guard->pendingDurationReads.remove(fileId);
-            if (duration > 0)
-                emit guard->mediaDurationChanged(fileId, duration);
+            guard->pendingMetadataReads.remove(fileId);
+            if (!metadata.isEmpty())
+                emit guard->mediaMetadataChanged(fileId, metadata.toVariantMap());
         });
 }
 
-void AttachmentService::rememberMediaDuration(const QString& fileId, qint64 duration)
+void AttachmentService::updateMediaMetadata(const QString& fileId, const QVariantMap& changes)
 {
-    if (fileId.isEmpty() || duration <= 0)
+    if (fileId.isEmpty() || changes.isEmpty())
         return;
-    // A late cache read must not overwrite a newer decoder observation.
-    pendingDurationReads.remove(fileId);
-    if (cacheService)
-        cacheService->storeAttachmentDuration(cacheServer, cacheUserId, fileId, duration);
-    emit mediaDurationChanged(fileId, duration);
+    auto fields = QJsonObject::fromVariantMap(changes);
+    for (auto it = fields.begin(); it != fields.end();) {
+        const bool dimension = it.key() == QLatin1String("videoWidth")
+            || it.key() == QLatin1String("videoHeight");
+        if (it->isNull() || it->isUndefined()
+            || ((dimension || it.key() == QLatin1String("durationMs")) && it->toDouble() <= 0))
+            it = fields.erase(it);
+        else
+            ++it;
+    }
+    if (fields.isEmpty())
+        return;
+    // Reissue an outstanding read after the write, preserving other cached fields.
+    const bool pending = pendingMetadataReads.remove(fileId) > 0;
+    if (cacheService) {
+        cacheService->updateAttachmentMetadata(cacheServer, cacheUserId, fileId, fields);
+        if (pending)
+            requestMediaMetadata(fileId);
+    }
+    emit mediaMetadataChanged(fileId, fields.toVariantMap());
 }
 
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)

@@ -22,7 +22,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcPostCache, "mattermost.cache.posts", QtWarningMsg)
 
-constexpr int SchemaVersion = 4;
+constexpr int SchemaVersion = 5;
 constexpr int InitialMaintenanceDelayMs = 15 * 1000;
 constexpr int LruTouchGranularityMs = 60 * 1000;
 constexpr int VacuumMinFreePages = 128;
@@ -172,7 +172,7 @@ bool PostCacheStore::initializeSchema(bool newDatabase)
             "CREATE TABLE IF NOT EXISTS attachments ("
             " account_id INTEGER NOT NULL,"
             " file_id TEXT NOT NULL,"
-            " duration_ms INTEGER NOT NULL,"
+            " metadata BLOB NOT NULL,"
             " last_access INTEGER NOT NULL,"
             " PRIMARY KEY(account_id, file_id),"
             " FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE"
@@ -285,40 +285,68 @@ bool PostCacheStore::recordChannelOpened(const QString& channelId, qint64 opened
     return true;
 }
 
-bool PostCacheStore::storeAttachmentDuration(const QString& fileId, qint64 duration)
+bool PostCacheStore::updateAttachmentMetadata(const QString& fileId, const QJsonObject& changes)
 {
-    if (!hasAccount() || fileId.isEmpty() || duration <= 0)
+    if (!hasAccount() || fileId.isEmpty() || changes.isEmpty())
         return false;
-    QSqlQuery query(database);
-    query.prepare(QStringLiteral(
-        "INSERT INTO attachments(account_id, file_id, duration_ms, last_access) "
-        "VALUES(?, ?, ?, ?) ON CONFLICT(account_id, file_id) DO UPDATE SET "
-        "duration_ms=excluded.duration_ms, last_access=excluded.last_access"));
-    query.addBindValue(accountId);
-    query.addBindValue(fileId);
-    query.addBindValue(duration);
-    query.addBindValue(nowMs());
-    if (!query.exec()) {
-        qCWarning(lcPostCache) << "cannot store attachment duration" << query.lastError().text();
+    // Serialize the merge across repository workers sharing this database.
+    if (!execStatement(QStringLiteral("BEGIN IMMEDIATE")))
+        return false;
+    const auto previous = loadAttachmentMetadata(fileId);
+    auto metadata = previous;
+    for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) {
+        if (!it->isNull() && !it->isUndefined())
+            metadata.insert(it.key(), it.value());
+    }
+    if (metadata == previous) {
+        if (execStatement(QStringLiteral("COMMIT")))
+            return true;
+        execStatement(QStringLiteral("ROLLBACK"));
         return false;
     }
-    return true;
-}
-
-qint64 PostCacheStore::loadAttachmentDuration(const QString& fileId)
-{
-    if (!hasAccount() || fileId.isEmpty())
-        return 0;
+    const auto context = QByteArrayLiteral("attachment-cache-v1:")
+        + QByteArray::number(accountId) + QByteArray(1, char(0)) + fileId.toUtf8();
+    const auto payload = LocalMessageCrypto::encrypt(
+        QJsonDocument(metadata).toJson(QJsonDocument::Compact), _encryptionKey, context);
     QSqlQuery query(database);
     query.prepare(QStringLiteral(
-        "SELECT duration_ms, last_access FROM attachments WHERE account_id=? AND file_id=?"));
+        "INSERT INTO attachments(account_id, file_id, metadata, last_access) "
+        "VALUES(?, ?, ?, ?) ON CONFLICT(account_id, file_id) DO UPDATE SET "
+        "metadata=excluded.metadata, last_access=excluded.last_access"));
+    query.addBindValue(accountId);
+    query.addBindValue(fileId);
+    query.addBindValue(payload);
+    query.addBindValue(nowMs());
+    const bool written = !payload.isEmpty() && query.exec();
+    if (!written)
+        qCWarning(lcPostCache) << "cannot store attachment metadata" << query.lastError().text();
+    query.finish();
+    if (written && execStatement(QStringLiteral("COMMIT")))
+        return true;
+    execStatement(QStringLiteral("ROLLBACK"));
+    return false;
+}
+
+QJsonObject PostCacheStore::loadAttachmentMetadata(const QString& fileId)
+{
+    if (!hasAccount() || fileId.isEmpty())
+        return {};
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "SELECT metadata, last_access FROM attachments WHERE account_id=? AND file_id=?"));
     query.addBindValue(accountId);
     query.addBindValue(fileId);
     if (!query.exec() || !query.next())
-        return 0;
-    const qint64 duration = query.value(0).toLongLong();
+        return {};
+    const auto payload = query.value(0).toByteArray();
     const qint64 lastAccess = query.value(1).toLongLong();
     query.finish();
+    const auto context = QByteArrayLiteral("attachment-cache-v1:")
+        + QByteArray::number(accountId) + QByteArray(1, char(0)) + fileId.toUtf8();
+    QByteArray json;
+    if (!LocalMessageCrypto::decrypt(payload, _encryptionKey, context, &json))
+        return {};
+    const auto metadata = QJsonDocument::fromJson(json).object();
     const qint64 now = nowMs();
     if (now - lastAccess >= LruTouchGranularityMs) {
         query.prepare(QStringLiteral(
@@ -329,7 +357,7 @@ qint64 PostCacheStore::loadAttachmentDuration(const QString& fileId)
         if (!query.exec())
             qCWarning(lcPostCache) << "cannot touch attachment metadata" << query.lastError().text();
     }
-    return duration;
+    return metadata;
 }
 
 int PostCacheStore::storePosts(const QJsonObject& postsObject)

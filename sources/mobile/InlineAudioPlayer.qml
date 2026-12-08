@@ -18,7 +18,7 @@ ColumnLayout {
     property real cachedDuration: 0
     function requestDuration() {
         if (service && fileId.length)
-            service.requestMediaDuration(fileId)
+            service.requestMediaMetadata(fileId)
     }
     function rebindDuration() {
         cachedDuration = 0
@@ -26,9 +26,9 @@ ColumnLayout {
     }
     Connections {
         target: root.service
-        function onMediaDurationChanged(id, duration) {
-            if (id === root.fileId)
-                root.cachedDuration = duration
+        function onMediaMetadataChanged(id, fields) {
+            if (id === root.fileId && fields.durationMs > 0)
+                root.cachedDuration = fields.durationMs
         }
         function onAccountDataCleared() { root.cachedDuration = 0 }
         function onSessionChanged() {
@@ -111,7 +111,7 @@ ColumnLayout {
             property MediaPlayer playback: MediaPlayer {
                 source: transfer.source
                 autoPlay: true
-                onDurationChanged: transfer.rememberDuration(source, duration)
+                onDurationChanged: transfer.updateMetadata(source, { durationMs: duration })
                 audioOutput: AudioOutput {}
                 Component.onDestruction: stop()
             }

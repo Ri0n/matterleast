@@ -140,10 +140,11 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
     }
     _entries.insert(key, entry);
     const std::weak_ptr<Entry> weak(entry);
-    connect(&_attachments, &AttachmentService::mediaDurationChanged, entry->state,
-            [weak](const QString& fileId, qint64 duration) {
+    connect(&_attachments, &AttachmentService::mediaMetadataChanged, entry->state,
+            [weak](const QString& fileId, const QVariantMap& fields) {
         const auto current = weak.lock();
-        if (!current || current->fileId != fileId || current->state->duration() == duration)
+        const auto duration = fields.value(QStringLiteral("durationMs")).toLongLong();
+        if (!current || current->fileId != fileId || duration <= 0 || current->state->duration() == duration)
             return;
         QScopedValueRollback<bool> restoring(current->restoringDuration, true);
         current->state->setDuration(duration);
@@ -151,9 +152,9 @@ AttachmentMediaOpener::ensureEntry(const QUrl& source)
     connect(entry->state, &ITEMediaState::durationChanged, this, [this, weak](qint64 duration) {
         const auto current = weak.lock();
         if (current && !current->restoringDuration)
-            _attachments.rememberMediaDuration(current->fileId, duration);
+            _attachments.updateMediaMetadata(current->fileId, {{QStringLiteral("durationMs"), duration}});
     });
-    _attachments.requestMediaDuration(entry->fileId);
+    _attachments.requestMediaMetadata(entry->fileId);
     return entry;
 }
 

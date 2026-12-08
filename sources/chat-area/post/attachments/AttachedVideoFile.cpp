@@ -126,10 +126,27 @@ AttachedVideoFile::AttachedVideoFile(
     _launch->setFocusPolicy(Qt::StrongFocus);
     _ui->verticalLayout->addWidget(_launch, 0, Qt::AlignLeft);
     connect(_launch, &QToolButton::clicked, this, &AttachedVideoFile::openMedia);
-    if (_audio)
+    if (_audio) {
         openMedia();
-    else
+    } else {
+        connect(&_attachments, &AttachmentService::mediaMetadataChanged, this,
+                [this](const QString& id, const QVariantMap& fields) {
+            const QSize size(fields.value(QStringLiteral("videoWidth")).toInt(),
+                             fields.value(QStringLiteral("videoHeight")).toInt());
+            if (id != _fileId || size.isEmpty() || _videoSize == size)
+                return;
+            _videoSize = size;
+            if (_player && _player->parentWidget() == this) {
+                updateInlinePlayerSize();
+                _ui->verticalLayout->invalidate();
+                _ui->verticalLayout->activate();
+                updateGeometry();
+                emit dimensionsChanged();
+            }
+        });
+        _attachments.requestMediaMetadata(_fileId);
         syncPresentation();
+    }
 }
 
 AttachedVideoFile::~AttachedVideoFile()
@@ -173,6 +190,8 @@ void AttachedVideoFile::openMedia()
                     this, [this](const QSize& size) {
                 if (!size.isValid() || _videoSize == size) return;
                 _videoSize = size;
+                _attachments.updateMediaMetadata(_fileId, {{QStringLiteral("videoWidth"), size.width()},
+                                                          {QStringLiteral("videoHeight"), size.height()}});
                 updateInlinePlayerSize();
                 if (_player && _player->parentWidget() == this) {
                     _ui->verticalLayout->invalidate();
@@ -181,7 +200,8 @@ void AttachedVideoFile::openMedia()
                     emit dimensionsChanged();
                 }
             });
-            _videoSize = frame->videoSize();
+            if (!frame->videoSize().isEmpty())
+                _videoSize = frame->videoSize();
         }
     }
     player->installEventFilter(this);

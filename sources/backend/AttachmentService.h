@@ -9,6 +9,7 @@
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QVector>
+#include <QVariantMap>
 
 #include "HTTPConnector.h"
 
@@ -51,15 +52,16 @@ public:
     // Account binds the existing repository cache to a verified remote identity.
     // The repository outlives this service.
     void setCacheScope(PostCacheService& cache, const QString& server, const QString& userId);
-    Q_INVOKABLE void requestMediaDuration(const QString& fileId);
-    void rememberMediaDuration(const QString& fileId, qint64 duration);
+    // JSON-compatible fields; missing/null means unknown, not an erasure.
+    Q_INVOKABLE void requestMediaMetadata(const QString& fileId);
+    void updateMediaMetadata(const QString& fileId, const QVariantMap& changes);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
 
 signals:
     void sessionChanged();
     void accountDataCleared();
-    void mediaDurationChanged(const QString& fileId, qint64 duration);
+    void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
 
 private:
     void cancelRequests();
@@ -80,8 +82,8 @@ private:
     PostCacheService* cacheService = nullptr;
     QString cacheServer;
     QString cacheUserId;
-    quint64 durationReadSequence = 0;
-    QHash<QString, quint64> pendingDurationReads;
+    quint64 metadataReadSequence = 0;
+    QHash<QString, quint64> pendingMetadataReads;
     QHash<QString, QVector<Callback>> pendingCallbacks;
 };
 
