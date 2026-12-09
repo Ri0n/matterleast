@@ -5,7 +5,7 @@
 #include <QLabel>
 #include <QShowEvent>
 #include <QSignalBlocker>
-#include <QTabWidget>
+#include <QStackedWidget>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -30,13 +30,6 @@ MainWindow* owningMainWindow(QWidget* widget)
     return nullptr;
 }
 
-QTabWidget* settingsTabs(SettingsWindow& window)
-{
-    const auto tabs = window.findChildren<QTabWidget*>(
-        QString(), Qt::FindDirectChildrenOnly);
-    return tabs.isEmpty() ? nullptr : tabs.front();
-}
-
 } // namespace
 
 void SettingsWindow::showEvent(QShowEvent* event)
@@ -48,8 +41,7 @@ void SettingsWindow::showEvent(QShowEvent* event)
     }
 
     MainWindow* mainWindow = owningMainWindow(parentWidget());
-    QTabWidget* tabs = settingsTabs(*this);
-    if (!mainWindow || !tabs) {
+    if (!mainWindow || !pages_) {
         return;
     }
 
@@ -58,7 +50,7 @@ void SettingsWindow::showEvent(QShowEvent* event)
     pluginsPageAdded_ = true;
     auto& manager = *pluginManager;
 
-    auto* page = new QWidget(tabs);
+    auto* page = new QWidget(pages_);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(8);
@@ -182,7 +174,7 @@ void SettingsWindow::showEvent(QShowEvent* event)
     paths->setWordWrap(true);
     layout->addWidget(paths);
 
-    tabs->addTab(page, tr("Plugins"));
+    addSettingsPage(page, tr("Plugins"));
 }
 
 } // namespace Mattermost
