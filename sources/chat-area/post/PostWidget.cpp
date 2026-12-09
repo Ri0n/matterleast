@@ -70,6 +70,7 @@
 #include "ForwardPostDialog.h"
 #include "Settings.h"
 #include "graphics/AppearancePalette.h"
+#include "ui/ApplicationAppearance.h"
 #include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
@@ -1087,8 +1088,7 @@ void PostWidget::applyChatTheme(const QString& theme)
 
 void PostWidget::refreshBubbleColors()
 {
-    const QString scheme = MLOptions::instance()->value<QString>(
-        APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    const QString scheme = effectiveApplicationColorScheme();
     if (AppearancePalette::isManualScheme(scheme)) {
         const auto chat = AppearancePalette::forScheme(scheme).chat;
         bubbleIncomingColor_ = chat.incoming;
