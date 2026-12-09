@@ -87,8 +87,6 @@ if(WIN32)
         MINIZ_NO_ZLIB_APIS)
 endif()
 
-configure_file(build-config.h.in ${CMAKE_CURRENT_SOURCE_DIR}/sources/build-config.h)
-
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(CMAKE_AUTOUIC ON)
@@ -145,6 +143,14 @@ set(PRODUCT_VENDOR "MatterLeast contributors")
 set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 
 option(QT_6 "Prefer Qt6" ON)
+option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
+
+# Keep configuration local to each build: Android and desktop may use the
+# same checkout with different multimedia settings. Remove the obsolete
+# generated source-tree header so quoted includes cannot resolve to it.
+file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/sources/build-config.h")
+configure_file(build-config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/build-config.h")
+include_directories(BEFORE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
     "Build only the extracted QtCore libraries and their tests (not a client)" OFF)
 option(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY
@@ -209,7 +215,6 @@ if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
     return()
 endif()
 
-option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Network Sql WebSockets REQUIRED)
 
 if(NOT MATTERLEAST_WITHOUT_WIDGETS)

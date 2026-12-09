@@ -110,6 +110,8 @@ endif()
 if(TARGET matterleast-widgets)
     add_executable(post-attachment-list-compact-test
         PostAttachmentListCompactTest.cpp)
+    target_compile_definitions(post-attachment-list-compact-test PRIVATE
+        MATTERLEAST_EXPECT_MULTIMEDIA=$<BOOL:${BUILD_MULTIMEDIA}>)
     target_link_libraries(post-attachment-list-compact-test PRIVATE
         matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
     add_test(NAME post-attachment-list-compact-test

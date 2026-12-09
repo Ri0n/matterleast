@@ -16,6 +16,9 @@
 #include <QAction>
 
 #include "build-config.h"
+
+static_assert(BUILD_MULTIMEDIA == MATTERLEAST_EXPECT_MULTIMEDIA,
+              "The generated configuration must belong to this build");
 #include "backend/Backend.h"
 #include "backend/AttachmentService.h"
 #include "AccountTestSession.h"
@@ -481,7 +484,8 @@ private slots:
         std::list<BackendFile> media;
         for (const auto& spec : {
                  QPair<QString, QString>{QStringLiteral("sample.mp4"), QStringLiteral("video/mp4")},
-                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("application/octet-stream")}}) {
+                 QPair<QString, QString>{QStringLiteral("voice.ogg"), QStringLiteral("application/octet-stream")},
+                 QPair<QString, QString>{QStringLiteral("ADAT-FAIL.wav"), QStringLiteral("audio/vnd.wave")}}) {
             QJsonObject json {
                 {QStringLiteral("id"), spec.first},
                 {QStringLiteral("name"), spec.first},
@@ -490,10 +494,10 @@ private slots:
             };
             media.emplace_back(json);
         }
-        attachments.setFiles(media, QStringLiteral("Test"));
+        attachments.setFiles(media, QStringLiteral("Test"), true);
 
         const auto cards = attachments.findChildren<AttachedVideoFile*>();
-        QCOMPARE(cards.size(), 2);
+        QCOMPARE(cards.size(), 3);
         QCoreApplication::processEvents();
         int idlePlayers = 0;
         for (auto* card : cards) {
@@ -514,7 +518,11 @@ private slots:
                 QVERIFY(!launch->isHidden());
             }
         }
-        QCOMPARE(idlePlayers, 1);
+        QCOMPARE(idlePlayers, 2);
+        attachments.setFiles(media, QStringLiteral("Test"), false);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(attachments.findChildren<AttachedVideoFile*>().isEmpty());
+        QCOMPARE(attachments.findChildren<CompactAttachmentRow*>().size(), 3);
     }
 #endif
 
