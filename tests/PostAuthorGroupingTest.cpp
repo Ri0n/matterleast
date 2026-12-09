@@ -4,6 +4,7 @@
 #include <QHBoxLayout>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
+#include <QJsonArray>
 #include <QLocale>
 #include <QPalette>
 #include <QPushButton>
@@ -23,6 +24,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/PostListWidget.h"
 #include "AccountTestSession.h"
 
 using namespace Mattermost;
@@ -389,6 +391,37 @@ private slots:
         QVERIFY(outgoing.authorRunContinuation());
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(outBody->maximumWidth(), QWIDGETSIZE_MAX);
+
+        class HoverProbe : public PostListWidget {
+        public:
+            using PostListWidget::hoverHighlightOverlayColor;
+        } list;
+        QVERIFY(list.hoverHighlightOverlayColor().alpha() > 0);
+        option->setValue(QStringLiteral("bubble"));
+        QCOMPARE(list.hoverHighlightOverlayColor().alpha(), 0);
+
+        auto bot = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("cccccccccccccccccccccccccc"),
+            QStringLiteral("bot"), localMs(QDate(2026, 11, 4), QTime(13, 2))));
+        bot->message.clear();
+        bot->props = QJsonObject{{QStringLiteral("attachments"), QJsonArray{
+            QJsonObject{{QStringLiteral("text"), QStringLiteral(
+                "Merge request is ready, please take a look. You are listed as a reviewer.")}}
+        }}};
+        PostWidget botWidget(account, *bot, nullptr, nullptr);
+        botWidget.resize(1000, 200);
+        botWidget.show();
+        auto* botBody = botWidget.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(botBody);
+        const auto cardName = QStringLiteral("mattermostStructuredPostContent");
+        QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
+        QTRY_VERIFY(botBody->width() >= 400);
+        // Rebuilding on palette changes must not accumulate old card widgets
+        // after they were reparented into the body by the new layout.
+        QPalette palette = botWidget.palette();
+        palette.setColor(QPalette::Window, QColor("#334455"));
+        botWidget.setPalette(palette);
+        QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
     }
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()
