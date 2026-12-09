@@ -872,9 +872,10 @@ void MessageContentWidget::setEmojiRegistry(EmojiRegistry* registry)
 
 void MessageContentWidget::setInlineAttachmentContext(
     const QSet<QString>& imageFileIds,
-    InlineImageLoader imageLoader)
+    InlineImageLoader imageLoader, bool showPreviews)
 {
     _inlineImageCandidates = imageFileIds;
+    _showInlineImagePreviews = showPreviews;
     _inlineImageLoader = std::move(imageLoader);
     if (!_sourceMessage.isEmpty()) {
         setMessage(_sourceMessage);
@@ -1145,6 +1146,7 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
     }
 
     QSet<QString> requestedResources;
+    QVector<QPair<int, int>> hiddenImages;
     QTextDocument* document = browser->document();
     for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
         for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it) {
@@ -1160,6 +1162,10 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
                 continue;
             }
 
+            if (!_showInlineImagePreviews) {
+                hiddenImages.append({fragment.position(), fragment.length()});
+                continue;
+            }
             _inlineAttachmentFileIds.insert(fileId);
             if (!_inlineImageLoader || requestedResources.contains(source)) {
                 continue;
@@ -1167,6 +1173,12 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
             requestedResources.insert(source);
             requestInlineImage(browser, QUrl(source), fileId);
         }
+    }
+    for (auto it = hiddenImages.crbegin(); it != hiddenImages.crend(); ++it) {
+        QTextCursor cursor(document);
+        cursor.setPosition(it->first);
+        cursor.setPosition(it->first + it->second, QTextCursor::KeepAnchor);
+        cursor.insertText(tr("[Image]"), QTextCharFormat());
     }
 }
 

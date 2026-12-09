@@ -599,7 +599,28 @@ PostWidget::PostWidget(Account& account,
 		connect(attachments.get(), &PostAttachmentList::dimensionsChanged,
 		        this, &PostWidget::dimensionsChanged);
 		ui->verticalLayout->addWidget(attachments.get());
-        attachments->setFiles(post.files, post.getDisplayAuthorName());
+        auto* previewOption = MLOptions::instance()->optionObject<bool>(
+            DOWNLOAD_IMAGE_PREVIEWS, DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
+        const auto applyPreviewPolicy = [this, previewOption] {
+            const bool visible = attachmentService().imagePreviewsVisible(
+                this->post.id, previewOption->value().toBool());
+            if (attachments->imagePreviewsVisible() == visible && attachments->filesInitialized())
+                return;
+            attachments->setFiles(this->post.files, this->post.getDisplayAuthorName(), visible);
+        };
+        connect(previewOption, &MLOptionObject::changed, presentationConnections_,
+            [applyPreviewPolicy](const QVariant&) { applyPreviewPolicy(); });
+        connect(&attachmentService(), &AttachmentService::imagePreviewVisibilityChanged,
+            presentationConnections_, [this, applyPreviewPolicy](const QString& id) {
+                if (id.isEmpty() || id == this->post.id)
+                    applyPreviewPolicy();
+            });
+        connect(attachments.get(), &PostAttachmentList::imagePreviewToggleRequested,
+            this, [this] {
+                attachmentService().setImagePreviewsVisible(
+                    this->post.id, !attachments->imagePreviewsVisible());
+            });
+        applyPreviewPolicy();
 	}
 
 	if (presentationMode_ != PresentationMode::Pending

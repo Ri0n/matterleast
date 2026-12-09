@@ -140,7 +140,7 @@ public:
     Backend* session() const;
     EmojiRegistry& emojiRegistry() const;
 
-    void prepareInlineAttachmentContext()
+    void prepareInlineAttachmentContext(bool showPreviews = true)
     {
         if (!messageContent) {
             return;
@@ -168,7 +168,7 @@ public:
                 } else {
                     attachmentService->retrievePreview(fileId, callback);
                 }
-            });
+            }, showPreviews);
 
         // setInlineAttachmentContext() rematerializes the QTextBrowser children
         // when a message is already present. Reattach PostWidget-owned link,
