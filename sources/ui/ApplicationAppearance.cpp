@@ -111,7 +111,7 @@ private:
         if (custom) {
             const auto palette = AppearancePalette::forScheme(effective).widgetPalette();
             overridden_ = true;
-            if (app_.palette() != palette)
+            if (app_.palette() != palette.resolve(app_.palette()))
                 QApplication::setPalette(palette);
         } else if (overridden_) {
             overridden_ = false;
