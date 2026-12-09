@@ -20,6 +20,7 @@
 #include "backend/types/BackendPost.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
+#include "backend/ServerUiService.h"
 #include "backend/WebappPluginService.h"
 
 namespace Mattermost {
@@ -102,6 +103,39 @@ KTalkService::KTalkService(Backend& backend)
     connect(&plugins, &WebappPluginService::pluginsChanged,
             this, &KTalkService::refreshAvailability);
 
+    meetingDeadline_.setSingleShot(true);
+    meetingDeadline_.setInterval(45000);
+    connect(&meetingDeadline_, &QTimer::timeout, this, [this] {
+        finishMeeting(tr("KTalk did not return a meeting link in time. Check the conversation for the meeting post."));
+    });
+    connect(&backend_, &Backend::sessionEnding, this, [this] {
+        meetingDeadline_.stop();
+        pendingMeeting_ = {};
+        ++meetingGeneration_;
+        eventMeetingUrl_.clear();
+        meetingAccepted_ = false;
+    });
+    connect(&ServerUiService::instance(backend_), &ServerUiService::customWebSocketEventReceived,
+        this, [this](const QString& event, const QJsonObject& data, const QJsonObject& broadcast) {
+            if (!pendingMeeting_ || event != QStringLiteral("custom_") + pluginId_
+                    + QStringLiteral("_ktalk_meeting_started"))
+                return;
+            const auto channel = data.value(QStringLiteral("channel_id")).toString(
+                broadcast.value(QStringLiteral("channel_id")).toString());
+            const auto root = data.value(QStringLiteral("root_id")).toString();
+            if ((!channel.isEmpty() && channel != meetingChannel_)
+                || (data.contains(QStringLiteral("root_id")) && root != meetingRoot_))
+                return;
+            const auto url = httpUrl(data.value(QStringLiteral("meeting_url")).toString());
+            if (url.isEmpty())
+                return;
+            // The event can precede the POST response. Never open on an
+            // event alone: only a locally accepted creation may consume it.
+            if (eventMeetingUrl_.isEmpty())
+                eventMeetingUrl_ = url;
+            if (meetingAccepted_)
+                finishMeeting({}, eventMeetingUrl_);
+        });
     refreshAvailability();
     plugins.ensureLoaded();
 }
@@ -121,6 +155,8 @@ void KTalkService::refreshAvailability()
     if (pluginId_ != detectedPluginId) {
         httpConnector_.reset();
         pluginId_ = detectedPluginId;
+        if (pendingMeeting_)
+            finishMeeting(tr("KTalk integration changed while starting the meeting."));
         iconRequested_ = false;
         iconData_.clear();
         emit iconChanged();
@@ -186,6 +222,20 @@ void KTalkService::startMeeting(const QString& channelId, const QString& rootId,
             completion(tr("KTalk integration is not available on this server."), {});
         return;
     }
+    if (pendingMeeting_) {
+        if (completion)
+            completion(tr("A KTalk meeting is already being created."), {});
+        return;
+    }
+    if (!completion)
+        return;
+    pendingMeeting_ = std::move(completion);
+    meetingChannel_ = channelId;
+    meetingRoot_ = rootId;
+    eventMeetingUrl_.clear();
+    meetingAccepted_ = false;
+    const auto generation = ++meetingGeneration_;
+    meetingDeadline_.start();
     QJsonObject payload {
         {QStringLiteral("channel_id"), channelId},
         {QStringLiteral("topic"), QString()},
@@ -196,9 +246,9 @@ void KTalkService::startMeeting(const QString& channelId, const QString& rootId,
     NetworkRequest request(
         backend_.networkSession(), QString(), pluginPath(activePluginId, QLatin1String(StartMeetingSuffix)));
     httpConnector_.post(request, payload, HttpResponseCallback(
-        [this, activePluginId, completion = std::move(completion)](QVariant status,
+        [this, activePluginId, generation](QVariant status,
                                             QByteArray data, const QNetworkReply& reply) {
-            if (activePluginId != pluginId_)
+            if (!pendingMeeting_ || generation != meetingGeneration_ || activePluginId != pluginId_)
                 return;
             QString error = responseError(data);
             if (status.toInt() != QNetworkReply::NoError && error.isEmpty()) {
@@ -206,20 +256,38 @@ void KTalkService::startMeeting(const QString& channelId, const QString& rootId,
                 if (error.isEmpty())
                     error = tr("Error occurred while starting the KTalk meeting.");
             }
-            QUrl url;
-            if (error.isEmpty()) {
-                // The meeting URL belongs to this HTTP request, unlike the
-                // user-wide WebSocket event delivered to other devices.
-                url = httpUrl(QJsonDocument::fromJson(data).object()
-                    .value(QStringLiteral("meeting_url")).toString());
-                if (url.isEmpty())
-                    error = tr("KTalk did not return a valid meeting link. Check the conversation for the meeting post.");
-                else
-                    qCDebug(lcKTalk) << "KTalk meeting creation accepted";
+            if (!error.isEmpty()) {
+                finishMeeting(error);
+                return;
             }
-            if (completion)
-                completion(error, url);
+
+            const auto url = httpUrl(QJsonDocument::fromJson(data).object()
+                .value(QStringLiteral("meeting_url")).toString());
+            meetingAccepted_ = true;
+            qCDebug(lcKTalk) << "KTalk meeting creation accepted"
+                             << "responseHasLink=" << !url.isEmpty()
+                             << "eventHasLink=" << !eventMeetingUrl_.isEmpty();
+            if (!url.isEmpty())
+                finishMeeting({}, url);
+            else if (!eventMeetingUrl_.isEmpty())
+                finishMeeting({}, eventMeetingUrl_);
+            // Otherwise wait for the plugin's meeting-start event.
         }));
+}
+
+void KTalkService::finishMeeting(const QString& error, const QUrl& url)
+{
+    meetingDeadline_.stop();
+    ++meetingGeneration_;
+    auto completion = std::move(pendingMeeting_);
+    pendingMeeting_ = {};
+    const auto result = url; // May alias eventMeetingUrl_.
+    eventMeetingUrl_.clear();
+    meetingChannel_.clear();
+    meetingRoot_.clear();
+    meetingAccepted_ = false;
+    if (completion)
+        completion(error, result);
 }
 
 } // namespace Mattermost
