@@ -668,6 +668,7 @@ private:
         }
 #endif
         view_.state = State::Loading;
+        view_.quietLoading = !view_.path.isEmpty() || service_->hasCachedOriginal(file.id);
         emit changed(view_);
         const auto valid = [guard, generation] { return guard && guard->generation_ == generation; };
         const auto finish = [guard, valid](QImage image) {
