@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QFrame>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
@@ -415,7 +416,29 @@ private slots:
         QVERIFY(botBody);
         const auto cardName = QStringLiteral("mattermostStructuredPostContent");
         QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
-        QTRY_VERIFY(botBody->width() >= 400);
+        auto* fontOption = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        const auto savedFont = fontOption->value();
+        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(savedFont); });
+        auto* author = botWidget.findChild<QLabel*>(QStringLiteral("authorName"));
+        QVERIFY(author);
+        auto font = QApplication::font();
+        font.setBold(false);
+        font.setPointSize(10);
+        fontOption->setValue(font.toString());
+        const int padding = botBody->layout()->contentsMargins().left()
+            + botBody->layout()->contentsMargins().right();
+        const auto expectedWidth = [&] {
+            return qCeil(QFontMetricsF(font).averageCharWidth() * 60) + padding;
+        };
+        QTRY_COMPARE(botBody->maximumWidth(), expectedWidth());
+        const int smallWidth = botBody->maximumWidth();
+        font.setPointSize(16);
+        fontOption->setValue(font.toString());
+        QTRY_COMPARE(botBody->maximumWidth(), expectedWidth());
+        QVERIFY(botBody->maximumWidth() > smallWidth);
+        botWidget.resize(260, 200);
+        QTRY_VERIFY(botBody->maximumWidth() <= 260 * 85 / 100);
         // Rebuilding on palette changes must not accumulate old card widgets
         // after they were reparented into the body by the new layout.
         QPalette palette = botWidget.palette();
