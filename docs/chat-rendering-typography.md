@@ -117,3 +117,17 @@ Markdown lists retain native hanging indents and vertical spacing. Sequential
 pasted inline-code number markers beginning at 1 are interpreted as a list;
 isolated inline code and fenced code are unchanged. HTTP(S) anchors receive
 the palette Link foreground and underlining consistently.
+
+## Global media preview policy
+
+The existing config/imagePreviews option is now labeled Show media previews
+and applies to image, audio and video attachments. Per-post overrides and their
+UI controls are removed. Disabled previews use file metadata rows and explicit
+open/save actions, without creating preview decoders. Image open shares the
+existing FilePreview path (saved original first; server rasterization for SVG).
+Audio/video open uses Qite with the existing account-scoped source provider;
+Android uses its existing media gallery. Single inline images are scaled with
+KeepAspectRatio to the actual attachment viewport, also bounded by configured
+maximum dimensions. Multiple-image justified grids are unchanged. No migration
+of the stored setting is required. Regression checks cover saved-image opening
+and global preview state; CI and visual validation pending.
