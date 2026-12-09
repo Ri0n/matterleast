@@ -125,7 +125,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"))}, {"value", QStringLiteral("twilight")}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"))}, {"value", QStringLiteral("lagoon")}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"))}, {"value", QStringLiteral("sandstone")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"))}, {"value", QStringLiteral("lavender")}}}}}});
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"))}, {"value", QStringLiteral("lavender")}}}}});
     if (features.desktop) {
         add(CHAT_THEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat theme"), "choice",
             QString::fromLatin1(CHAT_THEME_DEFAULT),
