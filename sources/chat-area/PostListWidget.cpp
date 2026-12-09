@@ -32,6 +32,7 @@
 #include "backend/Backend.h"
 #include "Settings.h"
 #include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 #include "ui/ApplicationAppearance.h"
 #include "options/MLOptions.h"
 #include <QPainter>
@@ -184,7 +185,7 @@ void PostListWidget::refreshChatWallpaper()
     bubbleTheme_ = MLOptions::instance()->value<QString>(
         CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT)) == QLatin1String("bubble");
     const QString scheme = effectiveApplicationColorScheme();
-    const bool manual = AppearancePalette::isManualScheme(scheme);
+    const bool manual = AppearanceScheme::isManualScheme(scheme);
     const auto colors = AppearancePalette::forScheme(scheme);
     chatBackground_ = manual ? colors.chat.background : QColor();
     if (bubbleTheme_) {
