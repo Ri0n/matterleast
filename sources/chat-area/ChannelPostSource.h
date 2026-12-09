@@ -101,6 +101,7 @@ private:
     void seedUnknownNewestPost();
     void hydrateCachedTail();
     void validateCachedTail();
+    void validateStartupTail();
     void resyncAfterCursor(const QString& cursor);
     void removeLogicalRange(int first, int count);
     void placePage(int page, const QStringList& chronologicalIds,
@@ -132,6 +133,9 @@ private:
     bool _recoveryInFlight = false;
     bool _recoveryPending = false;
     bool beforeRequestInFlight = false;
+    bool startupTailSatisfied = false;
+    bool startupValidationDeferred = false;
+    int tailPageRequests = 0;
 
     // Shared reconciliation state lets concurrent top-edge/range requests wait
     // on one absolute-page boundary search instead of starting competing probes.

@@ -887,7 +887,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                                context.reachedNewest,
                                inTab);
         },
-        true);
+        true, contextFetchPerSide);
 }
 
 } // namespace Mattermost

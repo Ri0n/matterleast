@@ -160,7 +160,7 @@ public:
     void loadChannelAround(BackendChannel& channel,
                            const QString& postId,
                            ContextCallback callback,
-                           bool forceContext = false);
+                           bool forceContext = false, int perSide = 0);
 
     /**
      * Fetch a thread page in the forward/down direction. Mattermost treats
@@ -266,6 +266,8 @@ private:
     void applyServerPostEdit(const QString& channelId, const QJsonObject& post);
     void coalescedGet(const QString& path, JsonCallback callback);
 
+    void loadChannelAroundCursor(BackendChannel& channel, const QString& postId,
+                                 int perSide, ContextCallback callback);
     void loadChannelCursor(BackendChannel& channel,
                            const QString& direction,
                            const QString& cursorPostId,

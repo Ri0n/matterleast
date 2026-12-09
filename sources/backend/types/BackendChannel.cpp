@@ -186,7 +186,6 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 		newPost->hidden = true;
 		BackendPost* rootPost = findPostById(rootId);
 		if (rootPost) {
-			qDebug() << rootPost->id <<  rootPost->message;
 			bool rootChanged = !rootPost->has_thread;
 			rootPost->has_thread = true;
 			if (!knownReplyIdentity
@@ -227,7 +226,7 @@ BackendPost* BackendChannel::addPost (const QJsonObject& postObject)
 
 void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position,
                               ChannelNewPostsChunk& currentChunk,
-                              QVector<QPair<QString, QString>>& rootLinks, bool initialLoad)
+                              QVector<QPair<QString, QString>>& rootLinks)
 {
 	const QString postId = postObject.value(QStringLiteral("id")).toString();
 	if (postId.isEmpty() || postIdToPost.contains(postId)) {
@@ -250,7 +249,6 @@ void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shar
 		newPost->hidden = true;
 		BackendPost* rootPost = findPostById(rootId);
 		if (rootPost) {
-			qDebug() << rootPost->id <<  rootPost->message;
 			// Hydrating an already existing reply body is not an edit of the
 			// root post. mergePostContext() coalesces the corresponding thread
 			// summary notification once per affected root after the whole batch.
@@ -265,10 +263,6 @@ void BackendChannel::addPost (const QJsonObject& postObject, std::list<std::shar
 		missingRootPostIds.remove(newPost->id);
 	}
 
-	if (!initialLoad) {
-		qDebug() << newPost->create_at << " " << newPost->id << " "
-		         << newPost->getDisplayAuthorName() << " " << newPost->message;
-	}
 }
 
 void BackendChannel::prependPosts (const QJsonArray& orderArray, const QJsonObject& postsObject)
@@ -347,7 +341,7 @@ void BackendChannel::mergePostContext(const QJsonArray& orderArray, const QJsonO
 
 		ChannelNewPostsChunk chunk;
 		chunk.previousPostId = previousPostId;
-		addPost(postObject, position, chunk, rootIdAndPostList, false);
+		addPost(postObject, position, chunk, rootIdAndPostList);
 		if (!chunk.postsToAdd.empty()) {
 			if (!rootId.isEmpty()) {
 				changedThreadRoots.insert(rootId);

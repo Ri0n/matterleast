@@ -242,9 +242,12 @@ bool ChannelPostSource::adoptNavigationContext(const QString& targetPostId,
     const bool selectedReachedOldest = reachedOldest && selectedFirst == 0;
     const bool selectedReachedNewest = reachedNewest && selectedLast == validCount - 1;
     const int exactSelectedFirst = fullExact ? fullExactFirst + selectedFirst : -1;
-    return placeNavigationContext(targetPostId, selected,
+    const bool placed = placeNavigationContext(targetPostId, selected,
                                   selectedReachedOldest, selectedReachedNewest,
                                   exactSelectedFirst);
+    if (placed && selectedReachedNewest && isAuthoritativePost(targetPostId))
+        startupTailSatisfied = true;
+    return placed;
 }
 
 void ChannelPostSource::requestRange(int first,
@@ -814,13 +817,16 @@ void ChannelPostSource::requestRange(int first,
             << "RANGE_TAIL requested=[" << requestedFirst << ',' << requestedLast
             << "] perPage=" << fetchCount << " expectedFirst=" << expectedFirst
             << " gated=" << gated;
+        ++tailPageRequests;
         repository_.loadChannelPage(
             channel, 0, fetchCount,
             [guard, first, last, gated](const PostRepository::Page& result) {
                 if (!guard) {
                     return;
                 }
+                --guard->tailPageRequests;
                 if (result.success) {
+                    guard->startupTailSatisfied = true;
                     if (result.postIds.empty()) {
                         guard->reconcileRootCount(0);
                     } else {
@@ -831,6 +837,10 @@ void ChannelPostSource::requestRange(int first,
                     guard->finishBoundaryRequest();
                 } else {
                     emit guard->rangeRequestFinished(first, last);
+                }
+                if (guard && guard->startupValidationDeferred && !guard->tailPageRequests) {
+                    guard->startupValidationDeferred = false;
+                    guard->validateStartupTail();
                 }
             });
         return;
@@ -1910,20 +1920,20 @@ void ChannelPostSource::hydrateCachedTail()
 
     PostRepository& repository = repository_;
     repository.recordChannelOpened(channel.id);
+    if (startupTailSatisfied) return;
     QPointer<ChannelPostSource> guard(this);
     repository.loadCachedChannelTail(
         channel, ServerPageSize,
         [guard](const PostRepository::Page& result) {
-            if (!guard) {
+            if (!guard || guard->startupTailSatisfied) {
                 return;
             }
             if (!result.success || result.postIds.isEmpty()
                 || guard->provisionalWindow.isValid()) {
                 // A cache miss/stale navigation state is not evidence that the
                 // resident source is current. Always validate the real server
-                // tail; coalescing keeps this cheap when a viewport request is
-                // already fetching page zero.
-                guard->validateCachedTail();
+                // tail; a pending viewport request can supply the same proof.
+                guard->validateStartupTail();
                 return;
             }
 
@@ -1936,7 +1946,7 @@ void ChannelPostSource::hydrateCachedTail()
                     << " reason=newest-mismatch cached="
                     << (newest ? newest->create_at : 0)
                     << " channel=" << guard->channel.last_root_post_at;
-                guard->validateCachedTail();
+                guard->validateStartupTail();
                 return;
             }
 
@@ -1963,7 +1973,7 @@ void ChannelPostSource::hydrateCachedTail()
                         << "CACHE_TAIL_SKIP channel=" << guard->channel.id
                         << " reason=identity-collision target=" << target
                         << " id=" << id;
-                    guard->validateCachedTail();
+                    guard->validateStartupTail();
                     return;
                 }
             }
@@ -1980,7 +1990,7 @@ void ChannelPostSource::hydrateCachedTail()
                 << " first=" << first
                 << " last=" << (first + usableCount - 1)
                 << " count=" << usableCount;
-            guard->validateCachedTail();
+            guard->validateStartupTail();
         });
 }
 
@@ -2071,6 +2081,17 @@ void ChannelPostSource::resyncAfterCursor(const QString& cursor)
         });
 }
 
+void ChannelPostSource::validateStartupTail()
+{
+    if (startupTailSatisfied)
+        return;
+    if (tailPageRequests) {
+        startupValidationDeferred = true;
+        return;
+    }
+    validateCachedTail();
+}
+
 void ChannelPostSource::validateCachedTail()
 {
     if (!channelGuard || !repository_.online())
@@ -2082,6 +2103,7 @@ void ChannelPostSource::validateCachedTail()
             if (!guard || !result.success) {
                 return;
             }
+            guard->startupTailSatisfied = true;
             if (result.postIds.isEmpty()) {
                 guard->reconcileRootCount(0);
                 return;
