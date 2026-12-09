@@ -30,6 +30,7 @@
 #include <QWindow>
 
 #include "backend/Backend.h"
+#include "ui_PostWidget.h"
 #include "chat-area/ChatArea.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "post/PostWidget.h"
@@ -108,6 +109,8 @@ PostListWidget::PostListWidget(QWidget* parent)
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
+    if (auto* post = qobject_cast<PostWidget*>(activeHoverPost_.data()); post && post->bubbleTheme_)
+        return Qt::transparent;
     QColor highlight = LongListWidget::hoverHighlightOverlayColor();
     // Keep the theme's selection hue, but use a slightly stronger overlay
     // than ordinary LongList rows without changing message text colors.
@@ -447,7 +450,7 @@ void PostListWidget::positionPostHoverActions(const PostWidget& post)
     const int maxX = std::max(0, viewport()->width() - toolbar_->width() - 4);
     const int maxY = std::max(0, viewport()->height() - toolbar_->height());
     toolbar_->move(
-        std::max(0, std::min(origin.x() + post.width() - toolbar_->width() - 8, maxX)),
+        std::max(0, std::min(origin.x() + (post.bubbleTheme_ ? post.ui->postBody->geometry().right() + 1 : post.width()) - toolbar_->width() - 8, maxX)),
         std::max(0, std::min(origin.y() + contentTop - toolbar_->height() / 2, maxY)));
 }
 
