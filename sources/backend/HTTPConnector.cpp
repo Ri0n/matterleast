@@ -33,6 +33,7 @@
 #include <QHttpMultiPart>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
+#include <QNetworkCacheMetaData>
 #include <QNetworkReply>
 #include <QSslError>
 #include <QStringList>
@@ -132,6 +133,23 @@ void HTTPConnector::configureAccountCache(const QString& accountIdentity)
     } else {
         qnetworkManager->setCache(createDiskCache(next));
     }
+}
+
+bool HTTPConnector::hasCompleteCachedResponse(const QUrl& url) const
+{
+    if (!qnetworkManager || !qnetworkManager->cache() || accountCacheDirectory.isEmpty())
+        return false;
+    const auto metadata = qnetworkManager->cache()->metaData(url);
+    if (!metadata.isValid())
+        return false;
+    const int status = metadata.attributes().value(QNetworkRequest::HttpStatusCodeAttribute, 200).toInt();
+    if (status != 200)
+        return false;
+    for (const auto& header : metadata.rawHeaders()) {
+        if (header.first.compare("Content-Range", Qt::CaseInsensitive) == 0)
+            return false;
+    }
+    return true;
 }
 
 HTTPConnector::~HTTPConnector ()
