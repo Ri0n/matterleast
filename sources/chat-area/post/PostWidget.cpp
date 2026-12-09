@@ -889,8 +889,8 @@ void PostWidget::paintEvent(QPaintEvent* event)
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const QColor base = palette().color(QPalette::Base);
-        const QColor tint = palette().color(post.isOwnPost() ? QPalette::Highlight : QPalette::Text);
-        const qreal amount = post.isOwnPost() ? 0.20 : 0.055;
+        const QColor tint = palette().color(bubbleOutgoing() ? QPalette::Highlight : QPalette::Text);
+        const qreal amount = bubbleOutgoing() ? 0.20 : 0.055;
         const QColor fill = QColor::fromRgbF(
             base.redF() * (1 - amount) + tint.redF() * amount,
             base.greenF() * (1 - amount) + tint.greenF() * amount,
@@ -901,7 +901,7 @@ void PostWidget::paintEvent(QPaintEvent* event)
             path.setFillRule(Qt::WindingFill);
             const qreal radius = std::min({10.0, bubble.width() / 2, bubble.height() / 2});
             path.addRoundedRect(bubble, radius, radius);
-            path.addRect(QRectF(post.isOwnPost() ? bubble.right() - radius : bubble.left(),
+            path.addRect(QRectF(bubbleOutgoing() ? bubble.right() - radius : bubble.left(),
                                 bubble.top(), radius, radius));
             painter.fillPath(path, fill);
         }
@@ -909,7 +909,7 @@ void PostWidget::paintEvent(QPaintEvent* event)
             const QRectF date(dayBoundaryLabel_->mapTo(this, QPoint(0, 0)),
                               dayBoundaryLabel_->size());
             painter.setPen(Qt::NoPen);
-            painter.setBrush(fill);
+            painter.setBrush(palette().color(QPalette::Base));
             painter.drawRoundedRect(date, 8, 8);
         }
     }
@@ -968,6 +968,7 @@ void PostWidget::setWholeMessageSelectionMode(bool enabled)
         clearTextSelection();
     }
     animateHoverActions(hovered_);
+    updateBubbleWidth();
     updateGeometry();
     update();
 }
@@ -1036,7 +1037,7 @@ void PostWidget::applyChatTheme(const QString& theme)
         if (row->itemAt(i)->spacerItem())
             delete row->takeAt(i);
     }
-    if (bubble && post.isOwnPost()) {
+    if (bubble && bubbleOutgoing()) {
         row->addStretch();
         row->addWidget(ui->postBody, 1);
         row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
@@ -1066,6 +1067,19 @@ void PostWidget::applyChatTheme(const QString& theme)
     positionHoverActions();
     update();
     emit dimensionsChanged();
+}
+
+bool PostWidget::bubbleOutgoing() const
+{
+    // Presentation direction must not depend on asynchronously hydrated
+    // author profiles or the action eligibility of a deleted post.
+    const auto* owner = _account ? _account->storage()->loginUser : nullptr;
+    return owner ? owner->id == post.user_id : post.isOwnPost();
+}
+
+int PostWidget::hoverAnchorRight() const
+{
+    return bubbleTheme_ ? ui->postBody->geometry().right() + 1 : width();
 }
 
 void PostWidget::updateBubbleWidth()
@@ -1437,7 +1451,7 @@ void PostWidget::positionHoverActions()
     const int maxY = std::max(0, host->height() - hoverActions_->height());
 
     const int x = std::max(
-        0, std::min(rowTopLeft.x() + (bubbleTheme_ ? ui->postBody->geometry().right() + 1 : width()) - hoverActions_->width() - 8,
+        0, std::min(rowTopLeft.x() + hoverAnchorRight() - hoverActions_->width() - 8,
                     maxX));
     const int y = std::max(
         0, std::min(rowTopLeft.y() + contentTop - hoverActions_->height() / 2, maxY));
