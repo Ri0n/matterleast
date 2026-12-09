@@ -46,6 +46,14 @@
 #include "backend/types/BackendFile.h"
 #include "backend/AttachmentService.h"
 #include "AttachmentSaveFile.h"
+#include "preview-window/MediaViewer.h"
+#include "chat-area/post/PostWidget.h"
+#include "chat-area/ChatLogWidget.h"
+#include "build-config.h"
+#if BUILD_MULTIMEDIA
+#include "AttachmentMediaOpener.h"
+#include <qitevideo.h>
+#endif
 #include "Settings.h"
 #include "options/MLOptions.h"
 
@@ -116,7 +124,6 @@ QPixmap roundedPixmap(const QPixmap& source, qreal radius)
 
 namespace Mattermost {
 
-std::map <const QWidget*, FilePreview*> AttachedImageFile::currentlyOpenFiles;
 
 AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
                                      const BackendFile& file,
@@ -240,7 +247,6 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
 
 AttachedImageFile::~AttachedImageFile()
 {
-    currentlyOpenFiles.erase(this);
     delete ui;
 }
 
@@ -450,76 +456,265 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
     openPreview(attachments, fileId, fileName, fileAuthor, fileMimeType, fileExtension, this);
 }
 
+namespace {
+
+bool galleryMedia(const BackendFile& file)
+{
+    if (file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive))
+        return true;
+#if BUILD_MULTIMEDIA
+    return file.mediaKind() != BackendFile::MediaKind::None;
+#else
+    return false;
+#endif
+}
+
+// Snapshot attachment identities, not PostWidget or BackendPost pointers.
+// A viewer remains usable after message virtualization. The first integration
+// only enumerates a bounded contiguous resident run of the logical source.
+QVector<BackendFile> galleryFiles(QWidget* owner, const BackendFile& selected)
+{
+    PostWidget* post = nullptr;
+    ChatLogWidget* log = nullptr;
+    for (auto* widget = owner; widget; widget = widget->parentWidget()) {
+        if (!post) post = qobject_cast<PostWidget*>(widget);
+        if (!log) log = qobject_cast<ChatLogWidget*>(widget);
+    }
+    QVector<BackendFile> files;
+    QSet<QString> seen;
+    const auto append = [&](const BackendPost& row) {
+        if (row.isDeleted) return;
+        for (const auto& file : row.files) {
+            if (galleryMedia(file) && !seen.contains(file.id)) {
+                seen.insert(file.id);
+                files.append(file);
+            }
+        }
+    };
+    auto* source = log ? log->source() : nullptr;
+    const int center = source && post ? source->indexOfPost(post->post.id) : -1;
+    if (center >= 0) {
+        int first = center;
+        int last = center;
+        while (first > qMax(0, center - 200) && source->isAvailable(first - 1)) --first;
+        while (last + 1 < source->itemCount() && last - center < 200
+               && source->isAvailable(last + 1)) ++last;
+        for (int i = first; i <= last; ++i) {
+            if (i == center) append(post->post);
+            else if (auto* row = source->postAt(i)) append(*row);
+        }
+    } else if (post) {
+        append(post->post);
+    }
+    if (!seen.contains(selected.id))
+        files.append(selected);
+    return files;
+}
+
+class AttachmentGallerySource final : public MediaNavigationSource {
+public:
+    AttachmentGallerySource(AttachmentService& service, QVector<BackendFile> files, QString selected)
+        : service_(&service), files_(std::move(files)), selected_(std::move(selected))
+    {
+        const auto closeViewer = [this] {
+            ++generation_;
+            if (auto* widget = qobject_cast<QWidget*>(parent())) widget->close();
+        };
+        connect(&service, &AttachmentService::accountDataCleared, this, closeViewer);
+        connect(&service, &QObject::destroyed, this, closeViewer);
+    }
+
+    void start() override
+    {
+        started_ = true;
+        // Explicitly opened files must remain in the initial selection.
+        for (const auto& file : files_) {
+            if (file.id != selected_) continue;
+            const auto type = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+                ? MediaFilter::Images : MediaFilter::Videos;
+            filter_.types |= type;
+            filter_.availability |= availability(file);
+            emit filterAdjustmentRequested(filter_);
+            break;
+        }
+        if (!startedLoading_) rebuild();
+    }
+
+    void setFilter(MediaFilter filter) override
+    {
+        if (filter_ == filter && startedLoading_) return;
+        filter_ = filter;
+        if (started_) rebuild();
+    }
+
+    void adjacent(int direction) override
+    {
+        if (visible_.isEmpty()) { emit changed(view_); return; }
+        const int next = qBound(0, index_ + direction, int(visible_.size()) - 1);
+        if (next == index_) { emit changed(view_); return; }
+        index_ = next;
+        load();
+    }
+
+    void retry() override { if (index_ >= 0 && index_ < visible_.size()) load(); }
+
+    bool saveAs(QWidget* parent) override
+    {
+        if (!service_ || index_ < 0 || index_ >= visible_.size()) return true;
+        const auto& file = files_[visible_[index_]];
+        QString path = service_->localFilePath(file.id);
+#if BUILD_MULTIMEDIA
+        if (path.isEmpty() && file.mediaKind() != BackendFile::MediaKind::None)
+            path = AttachmentMediaOpener::instance(*service_).cachedFilePath(AttachmentMediaOpener::sourceFor(file));
+#endif
+        AttachmentSaveFile::chooseAndSave(*service_, file.id, file.name, parent, path);
+        return true;
+    }
+
+private:
+    int availability(const BackendFile& file) const
+    {
+        if (!service_) return MediaFilter::Remote;
+        if (!service_->localFilePath(file.id).isEmpty()) return MediaFilter::Complete;
+#if BUILD_MULTIMEDIA
+        if (file.mediaKind() != BackendFile::MediaKind::None
+            && !AttachmentMediaOpener::instance(*service_).cachedFilePath(
+                AttachmentMediaOpener::sourceFor(file)).isEmpty()) return MediaFilter::Complete;
+#endif
+        return MediaFilter::Remote;
+    }
+
+    void rebuild()
+    {
+        startedLoading_ = true;
+        visible_.clear();
+        int selectedIndex = -1;
+        for (int i = 0; i < files_.size(); ++i) {
+            const auto& file = files_[i];
+            const auto type = file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+                ? MediaFilter::Images : MediaFilter::Videos;
+            if (!(filter_.types & type)) continue;
+            const int all = MediaFilter::Remote | MediaFilter::Complete;
+            if ((filter_.availability & all) != all && !(filter_.availability & availability(file))) continue;
+            if (file.id == selected_) selectedIndex = visible_.size();
+            visible_.append(i);
+        }
+        if (visible_.isEmpty()) {
+            ++generation_;
+            index_ = -1;
+            view_ = {};
+            view_.state = State::Empty;
+            view_.error = tr("No matching media");
+            emit changed(view_);
+            return;
+        }
+        index_ = selectedIndex >= 0 ? selectedIndex : 0;
+        if (view_.key == files_[visible_[index_]].id) {
+            view_.index = index_ + 1;
+            view_.total = visible_.size();
+            emit changed(view_);
+        } else {
+            load();
+        }
+    }
+
+    void load()
+    {
+        if (!service_ || index_ < 0 || index_ >= visible_.size()) return;
+        const auto file = files_[visible_[index_]];
+        const auto generation = ++generation_;
+        selected_ = file.id;
+        view_ = {};
+        view_.key = file.id;
+        view_.name = file.name;
+        view_.index = index_ + 1;
+        view_.total = visible_.size();
+        view_.revision = generation;
+        view_.path = service_->localFilePath(file.id);
+        const QPointer<AttachmentGallerySource> guard(this);
+        const QPointer<AttachmentService> service(service_);
+#if BUILD_MULTIMEDIA
+        if (file.mediaKind() != BackendFile::MediaKind::None) {
+            view_.state = State::Ready;
+            const auto url = AttachmentMediaOpener::sourceFor(file);
+            const bool audio = file.mediaKind() == BackendFile::MediaKind::Audio;
+            view_.video = [service, url, audio](QWidget* parent, std::function<void()> fullscreen) -> QWidget* {
+                return service ? ITEVideoController::createPlayer(url, &AttachmentMediaOpener::instance(*service),
+                    parent, std::move(fullscreen), 0, audio, audio, !audio) : nullptr;
+            };
+            emit changed(view_);
+            return;
+        }
+#endif
+        view_.state = State::Loading;
+        emit changed(view_);
+        const auto valid = [guard, generation] { return guard && guard->generation_ == generation; };
+        const auto finish = [guard, valid](QImage image) {
+            if (!valid()) return;
+            guard->view_.image = std::move(image);
+            ++guard->view_.revision;
+            guard->view_.state = guard->view_.image.isNull() ? State::Failed : State::Ready;
+            guard->view_.error = guard->view_.image.isNull() ? tr("Image unavailable") : QString();
+            emit guard->changed(guard->view_);
+        };
+        const auto preview = [service, valid, file, finish] {
+            if (!valid() || !service) return;
+            service->retrievePreview(file.id, [valid, finish](const QByteArray& data) {
+                if (!valid()) return;
+                if (data.isEmpty()) finish({});
+                else decodeImageAsync(data, finish);
+            });
+        };
+        if (file.mimeType.compare(QLatin1String("image/svg+xml"), Qt::CaseInsensitive) == 0
+            || file.extension.compare(QLatin1String("svg"), Qt::CaseInsensitive) == 0) {
+            // Retain the server rasterization boundary for untrusted SVGs.
+            preview();
+            return;
+        }
+        const auto original = [valid, finish, preview](const QByteArray& data) {
+            if (!valid()) return;
+            if (data.isEmpty()) { preview(); return; }
+            decodeImageAsync(data, [valid, finish, preview](QImage image) {
+                if (!valid()) return;
+                if (image.isNull()) preview();
+                else finish(std::move(image));
+            });
+        };
+        if (!view_.path.isEmpty()) {
+            const auto path = view_.path;
+            QThreadPool::globalInstance()->start(QRunnable::create([path, original] {
+                QFile file(path);
+                const auto data = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+                if (auto* app = QCoreApplication::instance())
+                    QMetaObject::invokeMethod(app, [original, data] { original(data); }, Qt::QueuedConnection);
+            }));
+        } else {
+            service_->retrieveFile(file.id, original);
+        }
+    }
+
+    QPointer<AttachmentService> service_;
+    QVector<BackendFile> files_;
+    QString selected_;
+    QVector<int> visible_;
+    int index_ = -1;
+    quint64 generation_ = 0;
+    bool started_ = false;
+    bool startedLoading_ = false;
+    MediaFilter filter_;
+    View view_;
+};
+
+} // namespace
+
 void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
                                    const QString& name, const QString& author,
                                    const QString& mimeType, const QString& extension, QWidget* owner)
 {
-    if (!owner || owner->property("attachmentPreviewPending").toBool())
-        return;
-    if (const auto existing = currentlyOpenFiles.find(owner); existing != currentlyOpenFiles.end()) {
-        existing->second->raise();
-        existing->second->activateWindow();
-        return;
-    }
-    owner->setProperty("attachmentPreviewPending", true);
-    const QPointer<QWidget> guard(owner);
-    const QPointer<AttachmentService> service(&attachments);
-    const auto showImage = [guard, service, fileId, name, author](QImage image) {
-        if (!guard) return;
-        guard->setProperty("attachmentPreviewPending", false);
-        if (image.isNull() || !service) return;
-        auto* preview = new FilePreview(image, name, author, nullptr,
-            [service, fileId](const QString& destination) {
-                if (service) AttachmentSaveFile::saveToPath(*service, fileId, destination, nullptr);
-            });
-        const QWidget* key = guard.data();
-        currentlyOpenFiles.emplace(key, preview);
-        QObject::connect(guard, &QObject::destroyed, preview, [key] { currentlyOpenFiles.erase(key); });
-        QObject::connect(preview, &QObject::destroyed, [key, preview] {
-            const auto it = currentlyOpenFiles.find(key);
-            if (it != currentlyOpenFiles.end() && it->second == preview)
-                currentlyOpenFiles.erase(it);
-        });
-        preview->setAttribute(Qt::WA_DeleteOnClose);
-        preview->show();
-    };
-    const auto requestServerPreview = [guard, service, fileId, showImage] {
-        if (!guard || !service) return;
-        service->retrievePreview(fileId, [guard, showImage](const QByteArray& bytes) {
-            if (!guard) return;
-            if (bytes.isEmpty()) showImage({});
-            else decodeImageAsync(bytes, showImage);
-        });
-    };
-    const bool svg = mimeType.compare(QStringLiteral("image/svg+xml"), Qt::CaseInsensitive) == 0
-        || extension.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
-    if (svg) {
-        // Do not decode original SVG locally: retain the rasterization safety boundary.
-        requestServerPreview();
-        return;
-    }
-    const auto decodeOriginal = [guard, showImage, requestServerPreview](const QByteArray& bytes) {
-        if (!guard) return;
-        if (bytes.isEmpty()) { requestServerPreview(); return; }
-        decodeImageAsync(bytes, [guard, showImage, requestServerPreview](QImage image) {
-            if (!guard) return;
-            if (image.isNull()) requestServerPreview();
-            else showImage(std::move(image));
-        });
-    };
-    const auto local = attachments.localFilePath(fileId);
-    if (!local.isEmpty()) {
-        // Reading and decoding a saved original can be expensive.
-        QThreadPool::globalInstance()->start(QRunnable::create([local, decodeOriginal] {
-            QFile file(local);
-            const QByteArray bytes = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-            if (auto* dispatcher = QCoreApplication::instance())
-                QMetaObject::invokeMethod(dispatcher, [decodeOriginal, bytes] { decodeOriginal(bytes); },
-                                          Qt::QueuedConnection);
-        }));
-    } else {
-        attachments.retrieveFile(fileId, decodeOriginal);
-    }
+    Q_UNUSED(author)
+    BackendFile selected(QJsonObject{{QStringLiteral("id"), fileId}, {QStringLiteral("name"), name},
+                                     {QStringLiteral("mime_type"), mimeType}, {QStringLiteral("extension"), extension}});
+    MediaViewer::showImage({}, name, new AttachmentGallerySource(attachments, galleryFiles(owner, selected), fileId));
 }
 
 } /* namespace Mattermost */
