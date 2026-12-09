@@ -249,6 +249,48 @@ private slots:
         QCOMPARE(resets.count(), 0);
     }
 
+    void mergedProjectionPreservesFavoriteAndCustomConversations()
+    {
+        SidebarTeamState state;
+        const QString favorite = QStringLiteral("favorites");
+        const QString custom = QStringLiteral("custom");
+        const QString direct = QStringLiteral("direct_messages");
+        const QString channels = QStringLiteral("channels");
+        const QString dm = QStringLiteral("favorite-dm");
+        const QString gm = QStringLiteral("favorite-gm");
+        const QString regular = QStringLiteral("regular-dm");
+        const QString self = QStringLiteral("self");
+        const QString channel = QStringLiteral("public-channel");
+        const QString customDm = QStringLiteral("custom-dm");
+        const auto add = [&](const QString& id, const QStringList& ids) {
+            SidebarCategory category;
+            category.id = id;
+            category.type = id;
+            category.channelIds = ids;
+            state.categories.insert(id, category);
+            state.order.append(id);
+        };
+        add(favorite, {dm, gm, channel, self});
+        add(custom, {customDm});
+        add(channels, {channel});
+        add(direct, {regular});
+        const auto visible = [&](const SidebarCategory& category, bool) {
+            return category.channelIds;
+        };
+        const auto isDirect = [&](const QString& id) { return id != channel; };
+        for (const bool searching : {false, true}) {
+            const auto single = projectSidebarTeam(state, false, searching, self, visible, isDirect);
+            const auto merged = projectSidebarTeam(state, true, searching, self, visible, isDirect);
+            QCOMPARE(merged.categoryOrder, (QStringList{favorite, custom, channels}));
+            QCOMPARE(merged.channelIds.value(favorite), (QStringList{dm, gm, channel}));
+            QCOMPARE(merged.channelIds.value(custom), (QStringList{customDm}));
+            QCOMPARE(merged.channelIds.value(channels), (QStringList{channel}));
+            QCOMPARE(merged.channelIds.value(favorite), single.channelIds.value(favorite));
+            QCOMPARE(merged.channelIds.value(custom), single.channelIds.value(custom));
+            QVERIFY(single.categoryOrder.contains(direct));
+        }
+    }
+
     void teamProjectionReconcilesTheActualHeadlessTree()
     {
         SidebarTreeModel model;
