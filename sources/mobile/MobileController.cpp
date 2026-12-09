@@ -53,6 +53,11 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/ServerUiService.h"
+#include "backend/KTalkService.h"
+#include <QDesktopServices>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 #include "graphics/AvatarService.h"
 #include "graphics/AvatarImage.h"
 #include "backend/types/BackendLoginData.h"
@@ -561,6 +566,51 @@ bool MobileController::canSend() const
     return _channel && _account && _account->backend()
         && _account->state() == AccountConnectionState::Connected
         && !_manager.isRetiring(_account->backend());
+}
+
+bool MobileController::ktalkAvailable() const
+{
+    const auto* session = _account ? _account->backend() : nullptr;
+    const auto* service = session ? session->findChild<KTalkService*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    return service && service->isAvailable();
+}
+
+bool MobileController::startKTalk(const QString& context, bool callEveryone)
+{
+    if (!canSend() || !ktalkAvailable() || voiceBusy() || context != composerContext())
+        return false;
+    const QPointer<Backend> session(_account->backend());
+    const QPointer<MobileController> guard(this);
+    const auto navigation = postActionContext();
+    KTalkService::instance(*session).startMeeting(channelId(), _rootId, callEveryone,
+        [guard, session, navigation](const QString& error, const QUrl& url) {
+            if (!guard || !session || !guard->conversationRequestCurrent(session, navigation)
+                || guard->_manager.isRetiring(session.data()))
+                return;
+            if (!error.isEmpty())
+                guard->setStatus(error);
+            else if (guard->_applicationActive)
+                guard->openKTalkMeeting(url);
+        });
+    return true;
+}
+
+void MobileController::openKTalkMeeting(const QUrl& url)
+{
+    if (!url.isValid() || url.host().isEmpty()
+        || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
+        return;
+#ifdef Q_OS_ANDROID
+    const bool opened = QJniObject::callStaticMethod<jboolean>(
+        "io/github/ri0n/matterleast/MatterLeastActivity", "openKTalkMeeting",
+        "(Landroid/content/Context;Ljava/lang/String;)Z",
+        QNativeInterface::QAndroidApplication::context().object(),
+        QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>());
+    if (opened)
+        return;
+#endif
+    if (!QDesktopServices::openUrl(url))
+        setStatus(tr("Could not open the KTalk meeting."));
 }
 
 bool MobileController::conversationRequestCurrent(const Backend* session, const QString& context) const
@@ -3120,11 +3170,18 @@ void MobileController::bindServerUi()
     clearConversationNotice();
     clearPostActions();
     disconnect(_serverDialogConnection);
+    disconnect(_ktalkAvailabilityConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
-    if (!session)
+    if (!session) {
+        emit ktalkChanged();
         return;
+    }
+    auto& ktalk = KTalkService::instance(*session);
+    _ktalkAvailabilityConnection = connect(&ktalk, &KTalkService::availabilityChanged,
+        this, &MobileController::ktalkChanged);
+    emit ktalkChanged();
     auto& service = ServerUiService::instance(*session);
     const QPointer<Backend> guard(session);
     _serverDialogConnection = connect(&service, &ServerUiService::scopedInteractiveDialogRequested, this,

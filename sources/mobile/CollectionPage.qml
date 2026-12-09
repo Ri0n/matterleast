@@ -91,6 +91,8 @@ Item {
                     previews: result.rowData.previews || []
                     structured: result.rowData.structured || []
                     poll: result.rowData.poll || ({})
+                    ktalk: result.rowData.ktalk || ({})
+                    onKtalkMeetingRequested: function(link) { page.controller.openKTalkMeeting(link) }
                     forwarded: result.rowData.forwarded || ""
                     onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
                     onHashtagActivated: function(link) { page.controller.openHashtagSearch(link) }

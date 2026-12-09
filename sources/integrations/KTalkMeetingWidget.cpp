@@ -15,7 +15,6 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QJsonObject>
 #include <QLabel>
 #include <QPalette>
 #include <QPushButton>
@@ -30,35 +29,22 @@ namespace Mattermost {
 
 namespace {
 
-constexpr char MeetingPostType[] = "custom_ktalk_meeting";
 constexpr int MetadataAccentWidth = 3;
 constexpr int IconExtent = 24;
-
-QUrl httpUrl(const QString& value)
-{
-    const QUrl url(value);
-    if (!url.isValid()
-        || (url.scheme() != QLatin1String("https")
-            && url.scheme() != QLatin1String("http"))) {
-        return {};
-    }
-    return url;
-}
 
 } // namespace
 
 bool KTalkMeetingWidget::supports(const BackendPost& post)
 {
-    return post.type == QLatin1String(MeetingPostType);
+    return KTalkService::supports(post);
 }
 
 KTalkMeetingWidget::KTalkMeetingWidget(Backend* backend, const BackendPost& post, QWidget* parent)
     : QFrame(parent)
 {
-    const QJsonObject props = post.props.toObject();
-    meetingLink_ = props.value(QStringLiteral("meeting_link")).toString();
-    const QUrl link = httpUrl(meetingLink_);
-    if (link.isEmpty()) {
+    const auto meeting = KTalkService::meeting(post);
+    meetingLink_ = meeting.link;
+    if (meetingLink_.isEmpty()) {
         hide();
         return;
     }
@@ -90,7 +76,7 @@ KTalkMeetingWidget::KTalkMeetingWidget(Backend* backend, const BackendPost& post
     contentLayout->setSpacing(4);
     outerLayout->addLayout(contentLayout, 1);
 
-    QString title = props.value(QStringLiteral("meeting_topic")).toString().trimmed();
+    QString title = meeting.topic;
     if (title.isEmpty()) {
         title = tr("KTalk Meeting");
     }
@@ -101,9 +87,9 @@ KTalkMeetingWidget::KTalkMeetingWidget(Backend* backend, const BackendPost& post
     titleLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     contentLayout->addWidget(titleLabel);
 
-    const QString meetingId = props.value(QStringLiteral("meeting_id")).toString().trimmed();
+    const auto& meetingId = meeting.id;
     if (!meetingId.isEmpty()) {
-        const bool personal = props.value(QStringLiteral("meeting_personal")).toBool();
+        const bool personal = meeting.personal;
         auto* idLabel = new QLabel(
             personal
                 ? tr("Personal Meeting ID (PMI): %1").arg(meetingId)
@@ -172,9 +158,8 @@ void KTalkMeetingWidget::applyIcon(const QIcon& icon)
 
 void KTalkMeetingWidget::openMeeting()
 {
-    const QUrl url = httpUrl(meetingLink_);
-    if (!url.isEmpty()) {
-        QDesktopServices::openUrl(url);
+    if (!meetingLink_.isEmpty()) {
+        QDesktopServices::openUrl(meetingLink_);
     }
 }
 

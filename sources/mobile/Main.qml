@@ -219,6 +219,79 @@ ApplicationWindow {
             serverDialogPopup.showDialog(token, presentation)
         }
     }
+    Popup {
+        id: ktalkPopup
+        objectName: "ktalkConfirmation"
+        popupType: Popup.Item
+        property BackLayer backLayer: BackLayer { surface: ktalkPopup }
+        property string context: ""
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 24)
+        padding: 16
+        modal: true
+        focus: true
+        function confirmMeeting() {
+            context = String(window.controller.composerDraft.context)
+            ktalkSound.checked = false
+            open()
+        }
+        Connections {
+            target: window.controller
+            function onAccountChanged() {
+                if (ktalkPopup.opened && (!window.controller.canSend
+                        || ktalkPopup.context !== String(window.controller.composerDraft.context)))
+                    ktalkPopup.close()
+            }
+            function onChannelChanged() {
+                if (ktalkPopup.opened && ktalkPopup.context !== String(window.controller.composerDraft.context))
+                    ktalkPopup.close()
+            }
+            function onKtalkChanged() {
+                if (!window.controller.ktalkAvailable)
+                    ktalkPopup.close()
+            }
+        }
+        background: Rectangle {
+            radius: 14
+            color: MobileTheme.surface
+            border.color: MobileTheme.divider
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Start KTalk Meeting")
+                font.bold: true
+                font.pixelSize: 20
+            }
+            Label {
+                Layout.fillWidth: true
+                text: window.controller.rootId.length
+                    ? qsTr("Are you sure you want to start a call in this thread?")
+                    : qsTr("Are you sure you want to start a call in this conversation?")
+                wrapMode: Text.Wrap
+            }
+            CheckBox {
+                id: ktalkSound
+                Layout.fillWidth: true
+                text: qsTr("Call with sound")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button { text: qsTr("Cancel"); onClicked: ktalkPopup.close() }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Call")
+                    enabled: window.controller.canSend && window.controller.ktalkAvailable
+                    onClicked: {
+                        window.controller.startKTalk(ktalkPopup.context, ktalkSound.checked)
+                        ktalkPopup.close()
+                    }
+                }
+            }
+        }
+    }
     MessagePriorityPopup {
         id: priorityPopup
         parent: Overlay.overlay
@@ -575,6 +648,14 @@ ApplicationWindow {
                         onTriggered: if (window.mobileCalls)
                             window.mobileCalls.join(window.controller.accountId,
                                 window.controller.channelId, window.controller.channelTitle)
+                    }
+                    HeaderActionItem {
+                        objectName: "ktalkCallAction"
+                        visible: window.controller.ktalkAvailable
+                        icon.source: "qrc:/sidebar-icons/call-start.svg"
+                        text: qsTr("Start KTalk Meeting")
+                        enabled: window.controller.canSend && !window.controller.voiceBusy
+                        onTriggered: ktalkPopup.confirmMeeting()
                     }
                     HeaderActionItem {
                         objectName: "messagePriorityAction"
@@ -2056,6 +2137,8 @@ ApplicationWindow {
                         previews: rowData.previews || []
                         structured: rowData.structured || []
                         poll: rowData.poll || ({})
+                        ktalk: rowData.ktalk || ({})
+                        onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
                         callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
                             && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
                             ? window.mobileCalls.cardAction(window.controller.accountId,
