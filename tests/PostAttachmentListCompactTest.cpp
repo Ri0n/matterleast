@@ -28,6 +28,7 @@ static_assert(BUILD_MULTIMEDIA == MATTERLEAST_EXPECT_MULTIMEDIA,
 #include "chat-area/post/attachments/AttachedBinaryFile.h"
 #include "chat-area/post/attachments/AttachedImageFile.h"
 #include "chat-area/post/attachments/CompactAttachmentRow.h"
+#include "preview-window/MediaViewer.h"
 #if BUILD_MULTIMEDIA
 #include "chat-area/post/attachments/AttachedVideoFile.h"
 #include "chat-area/post/attachments/AttachmentMediaOpener.h"
@@ -180,9 +181,9 @@ private slots:
         openedUrl.clear();
         QDesktopServices::setUrlHandler("file", this, "captureLocalOpen");
         open->click();
-        const auto findViewer = []() -> FilePreview* {
+        const auto findViewer = []() -> MediaViewer* {
             for (auto* window : QApplication::topLevelWidgets())
-                if (auto* preview = qobject_cast<FilePreview*>(window))
+                if (auto* preview = qobject_cast<MediaViewer*>(window))
                     return preview;
             return nullptr;
         };
