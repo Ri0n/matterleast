@@ -10,7 +10,7 @@
 #include <QSlider>
 #include <QtMath>
 #include <QComboBox>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -38,7 +38,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     QString group;
-    QFormLayout* rows = nullptr;
+    QGridLayout* rows = nullptr;
     for (const auto& entry : form.fields()) {
         const auto descriptor = entry.toMap();
         if (descriptor.value("page").toString() != page)
@@ -50,13 +50,15 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         if (!rows || section != group) {
             group = section;
             if (group.isEmpty()) {
-                rows = new QFormLayout;
+                rows = new QGridLayout;
                 layout->addLayout(rows);
             } else {
                 auto* box = new QGroupBox(group, panel);
-                rows = new QFormLayout(box);
+                rows = new QGridLayout(box);
                 layout->addWidget(box);
             }
+            rows->setColumnStretch(1, 1);
+            rows->setAlignment(Qt::AlignTop);
         }
         auto* row = new QWidget(panel);
         auto* rowLayout = new QVBoxLayout(row);
@@ -220,17 +222,32 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         if (type != QLatin1String("font") && type != QLatin1String("fontFamily")
             && !(type == QLatin1String("string") && descriptor.contains("browse")))
             control->setObjectName(descriptor.value("objectName", key).toString());
-        const auto syncEnabled = [&form, key, row] { row->setEnabled(form.enabled(key)); };
+        rowLayout->addWidget(control);
+        const bool boolean = type == QLatin1String("boolean");
+        const int index = rows->count() ? rows->rowCount() : 0;
+        QLabel* label = boolean ? nullptr : plainLabel(title, panel);
+        if (label) {
+            label->setBuddy(control);
+            rows->addWidget(label, index, 0, Qt::AlignTop);
+        }
+        rows->addWidget(row, index, boolean ? 0 : 1, 1, boolean ? 2 : 1);
+        const auto description = descriptor.value("description").toString();
+        QLabel* help = description.isEmpty() ? nullptr : plainLabel(description, panel);
+        if (help) {
+            // Keep wrapped descriptions as direct grid items. A nested
+            // QWidget in a QFormLayout field can lose height-for-width when
+            // the dialog or interface font changes.
+            help->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            rows->addWidget(help, index + 1, boolean ? 0 : 1, 1, boolean ? 2 : 1);
+        }
+        const auto syncEnabled = [&form, key, row, label, help] {
+            const bool enabled = form.enabled(key);
+            row->setEnabled(enabled);
+            if (label) label->setEnabled(enabled);
+            if (help) help->setEnabled(enabled);
+        };
         QObject::connect(&form, &Form::valuesChanged, row, syncEnabled);
         syncEnabled();
-        rowLayout->addWidget(control);
-        const auto description = descriptor.value("description").toString();
-        if (!description.isEmpty())
-            rowLayout->addWidget(plainLabel(description, row));
-        if (type == QLatin1String("boolean"))
-            rows->addRow(row);
-        else
-            rows->addRow(plainLabel(title, panel), row);
     }
     layout->addStretch(1);
     return panel;
