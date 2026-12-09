@@ -4,6 +4,8 @@
 #include <algorithm>
 
 #include <QFontDatabase>
+#include <QFontMetricsF>
+#include <QTextList>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QVector>
@@ -206,6 +208,66 @@ int fencedBlockEnd(const QString& text, int lineStart)
     // An unclosed Markdown fence owns the rest of the document. Keep it
     // untouched instead of trying to reinterpret backticks inside its body.
     return text.size();
+}
+
+// Some chat clients paste ordered-list markers as inline code. Recognize
+// only a consecutive run starting at 1, not an isolated code literal.
+QString normalizeQuotedListMarkers(const QString& text)
+{
+    static const QRegularExpression marker(QStringLiteral(R"(^`([1-9][0-9]{0,8})\.`[ \t]+)"));
+    struct Item { int line; int length; QString number; };
+    QVector<Item> items;
+    QStringList lines = text.split(QLatin1Char('\n'));
+    int offset = 0;
+    int fenceEnd = -1;
+    const auto flush = [&] {
+        if (items.size() >= 2) {
+            for (int i = 0; i < items.size(); ++i) {
+                const auto& item = items.at(i);
+                const QString prefix = item.number + QStringLiteral(". ");
+                lines[item.line].replace(0, item.length, prefix);
+                // Paragraphs and sublists between two numbered items belong
+                // to the previous item. Indent without changing their text.
+                if (i + 1 < items.size()) {
+                    for (int j = item.line + 1; j < items.at(i + 1).line; ++j) {
+                        if (lines.at(j).trimmed().isEmpty())
+                            continue;
+                        int spaces = 0;
+                        while (spaces < lines.at(j).size() && lines.at(j).at(spaces) == QLatin1Char(' '))
+                            ++spaces;
+                        if (spaces < prefix.size())
+                            lines[j].prepend(QString(prefix.size() - spaces, QLatin1Char(' ')));
+                    }
+                }
+            }
+        }
+        items.clear();
+    };
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString line = lines.at(i);
+        if (offset >= fenceEnd) {
+            fenceEnd = fencedBlockEnd(text, offset);
+            if (fenceEnd != -1)
+                flush();
+        }
+        if (fenceEnd == -1 || offset >= fenceEnd) {
+            const auto match = marker.match(line);
+            if (match.hasMatch()) {
+                const QString number = match.captured(1);
+                if (number.toInt() == 1) {
+                    flush();
+                    items.append({i, int(match.capturedLength()), number});
+                } else if (!items.isEmpty() && number.toInt() == items.size() + 1) {
+                    items.append({i, int(match.capturedLength()), number});
+                } else {
+                    flush();
+                }
+            }
+        }
+        offset += line.size() + 1;
+    }
+    flush();
+    return lines.join(QLatin1Char('\n'));
 }
 
 bool startsMarkdownBlock(const QString& line)
@@ -874,11 +936,19 @@ void separateLargeImages(QTextDocument& document)
         }
     }
 
-    // QLabel parses the generated HTML into another QTextDocument. Explicitly
-    // zero margins on every block so the Markdown -> HTML -> RichText roundtrip
-    // cannot reintroduce a large gap around image-only paragraphs.
+    // Keep compact prose and image paragraphs; actual list items need a
+    // little vertical separation and a native hanging indent.
+    const qreal listGap = std::max<qreal>(3.0, QFontMetricsF(document.defaultFont()).height() * 0.30);
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
-        clearBlockMargins(block);
+        if (block.textList()) {
+            QTextCursor cursor(block);
+            auto format = block.blockFormat();
+            format.setTopMargin(listGap);
+            format.setBottomMargin(listGap);
+            cursor.setBlockFormat(format);
+        } else {
+            clearBlockMargins(block);
+        }
     }
 }
 
@@ -894,7 +964,7 @@ void applyLinkToolTips(QTextDocument& document)
                 continue;
             const QTextCharFormat format = fragment.charFormat();
             const QString href = format.anchorHref();
-            if (format.isAnchor() && !href.isEmpty() && format.toolTip() != href)
+            if (format.isAnchor() && !href.isEmpty())
                 links.push_back({fragment.position(), fragment.length(), href});
         }
     }
@@ -906,6 +976,13 @@ void applyLinkToolTips(QTextDocument& document)
         cursor.setPosition(it->position + it->length, QTextCursor::KeepAnchor);
         QTextCharFormat tooltipFormat;
         tooltipFormat.setToolTip(it->href);
+        // Qt-created links and our fallback anchors must use the same
+        // palette role. An anchor alone does not guarantee visual styling.
+        const QUrl url(it->href);
+        if (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http")) {
+            tooltipFormat.setForeground(QGuiApplication::palette().color(QPalette::Link));
+            tooltipFormat.setFontUnderline(true);
+        }
         cursor.mergeCharFormat(tooltipFormat);
     }
 }
@@ -956,7 +1033,7 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
     // Raw HTML is disabled at the parser level instead.
     QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
     features.setFlag(QTextDocument::MarkdownNoHTML);
-    const QString markdown = promoteMultilineCodeSpans(text);
+    const QString markdown = promoteMultilineCodeSpans(normalizeQuotedListMarkers(text));
     document.setMarkdown(preserveUserLineBreaks(markdown), features);
     // Use a translucent text-color overlay so the tint follows both dark and
     // light themes, including differently colored chat bubbles and quotes.
