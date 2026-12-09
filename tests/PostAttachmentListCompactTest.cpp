@@ -165,7 +165,7 @@ private slots:
         image.fill(Qt::red);
         QVERIFY(image.save(path));
         QJsonObject json{{"id", "saved-image"}, {"name", "example.png"},
-                         {"mime_type", "image/png"}, {"size", QFileInfo(path).size()}};
+                         {"mime_type", "image/png"}, {"size", int(QFileInfo(path).size())}};
         const BackendFile file(json);
         service.rememberLocalFile(file.id, path);
         CompactAttachmentRow row(service, file);
