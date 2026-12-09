@@ -237,7 +237,10 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             // Keep wrapped descriptions as direct grid items. A nested
             // QWidget in a QFormLayout field can lose height-for-width when
             // the dialog or interface font changes.
-            help->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            // Preserve QLabel's height-for-width bit set by setWordWrap().
+            auto policy = help->sizePolicy();
+            policy.setHorizontalPolicy(QSizePolicy::Expanding);
+            help->setSizePolicy(policy);
             rows->addWidget(help, index + 1, boolean ? 0 : 1, 1, boolean ? 2 : 1);
         }
         const auto syncEnabled = [&form, key, row, label, help] {
