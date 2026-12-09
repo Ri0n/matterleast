@@ -368,7 +368,7 @@ QVariantMap MobileController::channelDetails() const
         || _channel->type == BackendChannel::privateChannel);
     return {{"context", postActionContext()}, {"title", channelTitle()},
         {"topic", _channel->header}, {"purpose", _channel->purpose},
-        {"canEdit", canSend() && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
+        {"canEdit", canSend() && teamChannel && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
         {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
         {"canConvert", canSend() && _rootId.isEmpty() && _channel->type == BackendChannel::groupChannel},
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
@@ -376,7 +376,7 @@ QVariantMap MobileController::channelDetails() const
 
 void MobileController::saveChannelTopic(const QString& context, const QString& request, const QString& topic)
 {
-    if (context != postActionContext() || !canSend() || !_rootId.isEmpty()) {
+    if (context != postActionContext() || !channelDetails().value("canEdit").toBool()) {
         emit channelActionFinished(context, request, false, tr("Conversation is no longer available."));
         return;
     }
@@ -399,8 +399,15 @@ void MobileController::setChannelFavorite(const QString& context, const QString&
     const QPointer<Backend> session(_account->backend());
     _account->conversations().setChannelFavorite(team, channelId(), favorite,
         [guard, session, context, request](bool success) {
-            if (guard && guard->conversationRequestCurrent(session.data(), context))
-                emit guard->channelActionFinished(context, request, success, success ? QString() : guard->tr("Could not update Favorites."));
+            if (!guard || !guard->conversationRequestCurrent(session.data(), context))
+                return;
+            const auto error = success ? QString() : guard->tr("Could not update Favorites.");
+            if (request.isEmpty()) {
+                if (!success) guard->setConversationNotice(error);
+                emit guard->channelChanged();
+            } else {
+                emit guard->channelActionFinished(context, request, success, error);
+            }
         });
 }
 
@@ -468,7 +475,7 @@ void MobileController::leaveCurrentChannel(const QString& context, const QString
 
 void MobileController::toggleChannelMuted()
 {
-    if (canSend())
+    if (canSend() && _rootId.isEmpty())
         _account->conversations().setChannelMuted(*_channel, !channelMuted());
 }
 
@@ -503,6 +510,47 @@ void MobileController::copyChannelReference()
     if (canCopyChannelReference())
         QGuiApplication::clipboard()->setText(
             ConversationReference::copyText(*_account->backend(), *_channel));
+}
+
+void MobileController::copyChannelLink()
+{
+    if (!canSend())
+        return;
+    const auto link = ConversationReference::webUrl(*_account->backend(), *_channel, _composerTeamContext);
+    if (!link.isEmpty())
+        QGuiApplication::clipboard()->setText(link);
+}
+
+void MobileController::searchConversation()
+{
+    if (_channel && _account)
+        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel));
+}
+
+QVariantMap MobileController::conversationMenuState() const
+{
+    if (!_channel || !_account)
+        return {};
+    const bool thread = !_rootId.isEmpty();
+    const bool direct = _channel->type == BackendChannel::directChannel;
+    const bool group = _channel->type == BackendChannel::groupChannel;
+    const bool teamChannel = _channel->type == BackendChannel::publicChannel
+        || _channel->type == BackendChannel::privateChannel;
+    const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+    const auto* state = _account->conversations().teamState(team);
+    const auto* category = state ? state->categoryForChannel(channelId()) : nullptr;
+    return {{"context", postActionContext()}, {"direct", direct}, {"group", group}, {"teamChannel", teamChannel},
+        {"copyLink", canSend() && !ConversationReference::webUrl(*_account->backend(),
+            *_channel, team).isEmpty()},
+        {"favorite", !thread && !favoriteTeamContext().isEmpty()},
+        {"isFavorite", !thread && !favoriteTeamContext().isEmpty()
+            && _account->conversations().isChannelFavorite(*_channel, favoriteTeamContext())},
+        {"categoryTarget", QVariantMap{{"account", accountId()}, {"team", team},
+            {"channel", channelId()}, {"label", channelTitle()},
+            {"canHide", !thread && _account->conversations().canHideDirectConversation(*_channel)}}},
+        {"categories", !thread && (state || !sidebarCategoryTeams(accountId(), channelId()).isEmpty())},
+        {"customCategory", !thread && category && category->isCustom()},
+        {"poll", !team.isEmpty() && _account->storage()->getTeamById(team)}};
 }
 
 void MobileController::refreshUnreadEdge()
@@ -1719,7 +1767,8 @@ void MobileController::openInvitePicker()
 
 void MobileController::openMemberDirectory()
 {
-    if (canSend() && _channel)
+    if (canSend() && _rootId.isEmpty() && (_channel->type == BackendChannel::publicChannel
+        || _channel->type == BackendChannel::privateChannel))
         _directory.openMembers(*_account, *_channel);
 }
 

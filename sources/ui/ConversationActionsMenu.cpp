@@ -37,7 +37,6 @@
 #include "mainwindow.h"
 #include "navigation/AppNavigationService.h"
 #include "navigation/ConversationReference.h"
-#include "navigation/MattermostUrlRouter.h"
 #include "ui/IconUtils.h"
 
 namespace Mattermost {
@@ -203,46 +202,7 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
                                                 const BackendChannel& channel,
                                                 const QString& preferredTeamId)
 {
-    const BackendTeam* team = channel.team;
-    if (!team) {
-        team = channel.storage.getTeamById(preferredTeamId);
-    }
-    if (!team) {
-        return {};
-    }
-
-    MattermostUrlRoute::Kind routeKind = MattermostUrlRoute::Kind::LocalOther;
-    QString target;
-    switch (channel.type) {
-    case BackendChannel::publicChannel:
-    case BackendChannel::privateChannel:
-        routeKind = MattermostUrlRoute::Kind::Channel;
-        target = channel.name;
-        break;
-    case BackendChannel::directChannel:
-        routeKind = MattermostUrlRoute::Kind::DirectMessage;
-        if (const BackendUser* peer = backend.getStorage().getUserById(channel.name)) {
-            target = peer->username;
-        }
-        break;
-    case BackendChannel::groupChannel:
-        routeKind = MattermostUrlRoute::Kind::GroupMessage;
-        target = channel.name;
-        break;
-    default:
-        return {};
-    }
-
-    const QString path =
-        MattermostUrlRouter::conversationPath(routeKind, team->name, target);
-    if (path.isEmpty()) {
-        return {};
-    }
-    QString base = backend.networkSession().host();
-    while (base.endsWith(QLatin1Char('/'))) {
-        base.chop(1);
-    }
-    return base.isEmpty() ? QString() : base + path;
+    return ConversationReference::webUrl(backend, channel, preferredTeamId);
 }
 
 void ConversationActionsMenu::populate(

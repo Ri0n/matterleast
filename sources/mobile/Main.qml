@@ -319,7 +319,7 @@ ApplicationWindow {
     }
     SettingsPopup {
         id: applicationSettingsPopup
-        parent: Overlay.overlay
+        parent: window.contentItem
         form: window.settingsForm
         fontCodec: window.fontCodec
         nativeNotifications: window.nativeNotifications
@@ -605,6 +605,17 @@ ApplicationWindow {
                     id: conversationMenu
                     property BackLayer backLayer: BackLayer { surface: conversationMenu }
                     objectName: "conversationActionsMenu"
+                    property var state: ({})
+                    readonly property bool thread: !!window.controller.rootId.length
+                    readonly property bool currentCall: !!window.mobileCalls && window.mobileCalls.active
+                        && window.mobileCalls.accountId === window.controller.accountId
+                        && window.mobileCalls.channelId === window.controller.channelId
+                    onAboutToShow: state = window.controller.conversationMenuState()
+                    Connections {
+                        target: window.controller
+                        function onChannelChanged() { conversationMenu.state = window.controller.conversationMenuState() }
+                        function onAccountChanged() { conversationMenu.state = window.controller.conversationMenuState() }
+                    }
                     popupType: Popup.Item
                     width: Math.min(280, window.width - 24)
                     x: conversationMenuButton.width - width
@@ -618,12 +629,61 @@ ApplicationWindow {
                         border.width: 1
                     }
                     HeaderActionItem {
+                        objectName: "searchConversationAction"
+                        text: qsTr("Search in conversation")
+                        icon.source: "qrc:/sidebar-icons/search.svg"
+                        enabled: window.controller.canSend
+                        onTriggered: window.controller.searchConversation()
+                    }
+                    HeaderActionItem {
+                        objectName: "copyConversationReferenceAction"
+                        visible: window.controller.canCopyChannelReference
                         icon.source: "qrc:/sidebar-icons/copy.svg"
                         text: qsTr("Copy reference")
                         enabled: window.controller.canCopyChannelReference
                         onTriggered: window.controller.copyChannelReference()
                     }
                     HeaderActionItem {
+                        objectName: "copyConversationLinkAction"
+                        icon.source: "qrc:/sidebar-icons/link.svg"
+                        text: qsTr("Copy link to chat")
+                        enabled: !!conversationMenu.state.copyLink
+                        onTriggered: window.controller.copyChannelLink()
+                    }
+                    HeaderActionItem {
+                        objectName: "toggleConversationFavoriteAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.favorite
+                        text: conversationMenu.state.isFavorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
+                        icon.source: "qrc:/sidebar-icons/heart-filled.svg"
+                        enabled: window.controller.canSend
+                        onTriggered: window.controller.setChannelFavorite(String(conversationMenu.state.context),
+                            "", !conversationMenu.state.isFavorite)
+                    }
+                    HeaderActionItem {
+                        objectName: "moveConversationToCategoryMenu"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.categories
+                        text: qsTr("Move to category…")
+                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                        enabled: window.controller.canSend
+                        onTriggered: {
+                            categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
+                            categoryPopup.mode = "move"
+                        }
+                    }
+                    HeaderActionItem {
+                        objectName: "removeConversationFromCategoryAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.customCategory
+                        text: qsTr("Remove from category")
+                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                        enabled: window.controller.canSend
+                        onTriggered: {
+                            categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
+                            categoryPopup.submit("removeCategory", "")
+                        }
+                    }
+                    HeaderActionItem {
+                        objectName: "toggleConversationMuteAction"
+                        visible: !conversationMenu.thread
                         icon.source: "qrc:/sidebar-icons/bell.svg"
                         text: window.controller.channelMuted ? qsTr("Unmute conversation")
                                                               : qsTr("Mute conversation")
@@ -639,12 +699,13 @@ ApplicationWindow {
                     }
                     HeaderActionItem {
                         objectName: "mobileCallAction"
-                        visible: !!window.mobileCalls && !window.controller.rootId.length
+                        visible: !!window.mobileCalls && !conversationMenu.thread
+                            && (conversationMenu.currentCall || !!conversationMenu.state.direct || !!conversationMenu.state.group)
                         icon.source: "qrc:/sidebar-icons/call-start.svg"
-                        text: window.mobileCalls && window.mobileCalls.active
-                              ? qsTr("Return to call") : qsTr("Join or start audio call")
-                        enabled: !!window.mobileCalls && (window.mobileCalls.active
-                            || (!window.controller.voiceBusy && window.controller.canSend))
+                        text: conversationMenu.currentCall ? qsTr("Return to call") : qsTr("Join or start audio call")
+                        enabled: !!window.mobileCalls && (conversationMenu.currentCall
+                            || (!window.mobileCalls.active && !window.mobileCalls.pending && !window.mobileCalls.incoming
+                                && !window.controller.voiceBusy && window.controller.canSend))
                         onTriggered: if (window.mobileCalls)
                             window.mobileCalls.join(window.controller.accountId,
                                 window.controller.channelId, window.controller.channelTitle)
@@ -667,22 +728,59 @@ ApplicationWindow {
                         onTriggered: priorityPopup.showEditor()
                     }
                     HeaderActionItem {
+                        objectName: "createPollAction"
                         text: qsTr("Create poll")
                         icon.source: "qrc:/sidebar-icons/menu-poll.svg"
-                        enabled: window.controller.canSend
+                        enabled: window.controller.canSend && !!conversationMenu.state.poll
+                            && !window.controller.voiceBusy && !window.controller.importingFiles
                         onTriggered: newPollPopup.showEditor()
                     }
                     HeaderActionItem {
-                        visible: !window.controller.rootId.length
-                        text: qsTr("Channel information")
-                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: channelDetailsPopup.showDetails()
+                        objectName: "viewConversationProfileAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.direct
+                        text: qsTr("View Profile")
+                        icon.source: "qrc:/sidebar-icons/members.svg"
+                        enabled: !!window.controller.channelProfileId.length
+                        onTriggered: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
                     }
                     HeaderActionItem {
-                        text: qsTr("Members")
+                        objectName: "convertGroupMessageAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.group
+                        enabled: window.controller.canSend
+                        text: qsTr("Convert to private channel…")
+                        icon.source: "qrc:/sidebar-icons/edit.svg"
+                        onTriggered: channelDetailsPopup.showDetails("convert")
+                    }
+                    HeaderActionItem {
+                        objectName: "viewChannelDetailsAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                        text: qsTr("View channel details")
+                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
+                        onTriggered: channelDetailsPopup.showDetails("")
+                    }
+                    HeaderActionItem {
+                        objectName: "viewChannelMembersAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                        text: qsTr("View channel members")
                         icon.source: "qrc:/sidebar-icons/members.svg"
                         enabled: window.controller.canSend
                         onTriggered: directoryPopup.showMembers()
+                    }
+                    HeaderActionItem {
+                        objectName: "editChannelTopicAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                        enabled: window.controller.canSend
+                        text: qsTr("Edit channel topic…")
+                        icon.source: "qrc:/sidebar-icons/edit.svg"
+                        onTriggered: channelDetailsPopup.showDetails("topic")
+                    }
+                    HeaderActionItem {
+                        objectName: "leaveConversationAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                        enabled: window.controller.canSend
+                        text: qsTr("Leave channel…")
+                        icon.source: "qrc:/sidebar-icons/menu-logout.svg"
+                        onTriggered: channelDetailsPopup.showDetails("leave")
                     }
                     HeaderActionItem {
                         visible: !window.controller.rootId.length
@@ -1398,8 +1496,8 @@ ApplicationWindow {
                 implicitHeight: 44
                 radius: 10
                 color: MobileTheme.surface
-                border.color: MobileTheme.divider
                 Row {
+                    id: sidebarModeRow
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
@@ -1461,14 +1559,30 @@ ApplicationWindow {
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
                                 topRightRadius: modeButton.index === 2 ? radius : 0
                                 bottomRightRadius: modeButton.index === 2 ? radius : 0
-                                Rectangle {
-                                    visible: modeButton.index !== 0
-                                    width: 1
-                                    height: parent.height
-                                    color: MobileTheme.divider
-                                }
                             }
                             onClicked: window.controller.setQueueMode(index)
+                        }
+                    }
+                }
+                // Draw the continuous frame and dividers above every segment,
+                // including the selected/pressed fill. No duplicate borders.
+                Rectangle {
+                    objectName: "sidebarModeFrame"
+                    anchors.fill: parent
+                    z: 1
+                    radius: parent.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: MobileTheme.divider
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            required property int index
+                            x: Math.round(sidebarModeRow.x + sidebarModeRow.width * (index + 1) / 3)
+                            y: 1
+                            width: 1
+                            height: parent.height - 2
+                            color: MobileTheme.divider
                         }
                     }
                 }
@@ -1910,6 +2024,21 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             spacing: 12
                             Item {
+                                visible: entry.section && entry.hasChildren
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 24
+                                Image {
+                                    objectName: "sidebarSectionChevron"
+                                    anchors.centerIn: parent
+                                    width: 20
+                                    height: 20
+                                    source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                    sourceSize: Qt.size(60, 60)
+                                    rotation: entry.expanded ? 90 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 120 } }
+                                }
+                            }
+                            Item {
                                 visible: !entry.section || entry.favorite
                                 Layout.preferredWidth: entry.section ? 24 : 32
                                 Layout.minimumWidth: Layout.preferredWidth
@@ -1965,6 +2094,7 @@ ApplicationWindow {
                                 }
                             }
                             Label {
+                                objectName: "sidebarEntryLabel"
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 font.pixelSize: entry.kind === 2 ? 15 : 16
@@ -1982,15 +2112,6 @@ ApplicationWindow {
                                 Layout.preferredHeight: 9
                                 radius: 4.5
                                 color: MobileTheme.senderText
-                            }
-                            Image {
-                                visible: entry.section && entry.hasChildren
-                                Layout.preferredWidth: 20
-                                Layout.preferredHeight: 20
-                                source: Qt.resolvedUrl("icons/chevron-right.svg")
-                                sourceSize: Qt.size(60, 60)
-                                rotation: entry.expanded ? 90 : 0
-                                Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
                     }

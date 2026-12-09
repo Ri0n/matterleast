@@ -868,8 +868,10 @@ QuickLongList {
             auto* modePanel = window->findChild<QQuickItem*>(QStringLiteral("sidebarModePanel"));
             auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
             auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
-            if (!unreadBadge || !attentionBadge) {
-                qWarning("Queue badge smoke: missing tab badges");
+            auto* modeFrame = findVisual(modePanel, QStringLiteral("sidebarModeFrame"));
+            if (!unreadBadge || !attentionBadge || !modeFrame || modeFrame->z() <= 0
+                || QQmlProperty::read(modeFrame, QStringLiteral("border.width")).toInt() != 1) {
+                qWarning("Queue badge smoke: missing tab badges or foreground frame");
                 app.exit(1);
                 return;
             }
@@ -913,6 +915,29 @@ QuickLongList {
                 if (!waitFor([&] { return controller.rootId() == rootId; })
                     || controller.historySwipeTitle(false) != (mode == 1 ? QStringLiteral("Unread") : QStringLiteral("Attention"))) {
                     qWarning("Queue history smoke: failed to open thread directly from list");
+                    app.exit(1);
+                    return;
+                }
+                auto* conversationMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
+                if (!conversationMenu || !QMetaObject::invokeMethod(conversationMenu, "open")
+                    || !waitFor([&] { return topBackLayer() == conversationMenu; })) {
+                    qWarning("Conversation menu smoke: could not open thread menu");
+                    app.exit(1);
+                    return;
+                }
+                for (const auto* name : {"toggleConversationMuteAction", "viewChannelDetailsAction",
+                                         "viewChannelMembersAction", "convertGroupMessageAction",
+                                         "viewConversationProfileAction", "mobileCallAction",
+                                         "moveConversationToCategoryMenu"}) {
+                    auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
+                    if (!action || action->property("visible").toBool()) {
+                        qWarning() << "Conversation menu smoke: unexpected thread action" << name;
+                        app.exit(1);
+                        return;
+                    }
+                }
+                if (!pressBack() || !waitFor([&] { return topBackLayer() != conversationMenu; })) {
+                    qWarning("Conversation menu smoke: Back did not dismiss menu");
                     app.exit(1);
                     return;
                 }
@@ -1067,8 +1092,19 @@ QuickLongList {
             if (!settingsAction || !settingsPopup || !form
                 || !QMetaObject::invokeMethod(settingsAction, "triggered")
                 || !waitFor([&] { return topBackLayer() == settingsPopup; })
-                || !settingsPopup->setProperty("currentPage", QStringLiteral("appearance"))) {
+                || !settingsPopup->property("currentPage").toString().isEmpty()) {
                 qWarning("Settings smoke: menu routing or appearance selection failed");
+                app.exit(1);
+                return;
+            }
+            auto* settingsContent = settingsPopup->property("contentItem").value<QQuickItem*>();
+            QQuickItem* appearanceSection = nullptr;
+            if (!waitFor([&] {
+                    appearanceSection = findVisual(settingsContent, QStringLiteral("settingsSection_appearance"));
+                    return appearanceSection && appearanceSection->isVisible();
+                }) || !QMetaObject::invokeMethod(appearanceSection, "clicked")
+                || settingsPopup->property("currentPage").toString() != QStringLiteral("appearance")) {
+                qWarning("Settings smoke: section list routing failed");
                 app.exit(1);
                 return;
             }
@@ -1105,6 +1141,13 @@ QuickLongList {
             if (!form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
                 || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
                 qWarning("Settings smoke: font preview not persisted");
+                app.exit(1);
+                return;
+            }
+            if (!pressBack() || topBackLayer() != settingsPopup
+                || !settingsPopup->property("currentPage").toString().isEmpty()
+                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
+                qWarning("Settings smoke: section Back discarded the editing session");
                 app.exit(1);
                 return;
             }

@@ -5,7 +5,7 @@ Each settings page is scrollable independently; the shared Form keeps a single
 editing session. The Plugins page uses the same insertion method. Section
 separators are palette-derived dotted lines drawn by the item delegate.
 Navigation width follows the current interface font and section labels.
-Android's settings UI is unchanged.
+Android now uses a full-safe-area settings section list and nested scrollable pages. A single Form transaction survives section Back; leaving Settings or Cancel rolls back, Save applies across sections. Native Android permission/folder actions retain their immediate OS-owned semantics.
 
 ## Sound themes (#516)
 

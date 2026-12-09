@@ -173,6 +173,9 @@ public:
     bool canCopyChannelReference() const;
     Q_INVOKABLE void toggleChannelMuted();
     Q_INVOKABLE void copyChannelReference();
+    Q_INVOKABLE void copyChannelLink();
+    Q_INVOKABLE void searchConversation();
+    Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
     Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
