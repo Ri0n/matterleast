@@ -577,7 +577,8 @@ private:
     int availability(const BackendFile& file) const
     {
         if (!service_) return MediaFilter::Remote;
-        if (!service_->localFilePath(file.id).isEmpty()) return MediaFilter::Complete;
+        if (!service_->localFilePath(file.id).isEmpty()
+            || service_->hasCachedOriginal(file.id)) return MediaFilter::Complete;
 #if BUILD_MULTIMEDIA
         if (file.mediaKind() != BackendFile::MediaKind::None
             && !AttachmentMediaOpener::instance(*service_).cachedFilePath(
