@@ -86,6 +86,24 @@ private slots:
         }
     }
 
+    void systemModeSelectsMappedSchemeWithoutChangingManualModes()
+    {
+        const QString system = QStringLiteral("default");
+        const QString light = QStringLiteral("lavender");
+        const QString dark = QStringLiteral("twilight");
+        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, false), light);
+        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, true), dark);
+        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, false), light);
+        for (const bool systemDark : {false, true}) {
+            QCOMPARE(AppearancePalette::effectiveScheme(QStringLiteral("forest"),
+                     light, dark, systemDark), QStringLiteral("forest"));
+            QCOMPARE(AppearancePalette::effectiveScheme(system, system, system, systemDark), system);
+            QCOMPARE(AppearancePalette::effectiveScheme(system, dark, light, systemDark), system);
+            QCOMPARE(AppearancePalette::effectiveScheme(system, QStringLiteral("invalid"),
+                     QStringLiteral("invalid"), systemDark), system);
+        }
+    }
+
     void namedSchemesHaveReadableChatColors()
     {
         const auto luminance = [](const QColor& color) {
