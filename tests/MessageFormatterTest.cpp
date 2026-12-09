@@ -3,6 +3,8 @@
 #include <QAbstractTextDocumentLayout>
 #include <QFile>
 #include <QFontMetrics>
+#include <QGuiApplication>
+#include <QPalette>
 #include <QImage>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -110,6 +112,41 @@ class MessageFormatterTest : public QObject
     Q_OBJECT
 
 private slots:
+    void pastedNumberedItemsUseNativeListAndLinkColor()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        QTextDocument document;
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral(
+            "`1.` First item with https://example.com/review.\n\n"
+            "`2.` Second item with [reference](https://example.com/other).\n\n"
+            "`3.` Third item with `literal` code."));
+        int items = 0;
+        int links = 0;
+        for (auto block = document.begin(); block.isValid(); block = block.next()) {
+            if (block.textList()) {
+                ++items;
+                QVERIFY(block.textList()->format().style() == QTextListFormat::ListDecimal);
+                QVERIFY(block.blockFormat().topMargin() > 0);
+                QVERIFY(!block.text().startsWith(QStringLiteral("1.")));
+            }
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (fragment.isValid() && fragment.charFormat().isAnchor()) {
+                    ++links;
+                    QVERIFY(fragment.charFormat().fontUnderline());
+                    QCOMPARE(fragment.charFormat().foreground().color(),
+                             QGuiApplication::palette().color(QPalette::Link));
+                }
+            }
+        }
+        QCOMPARE(items, 3);
+        QCOMPARE(links, 2);
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral("`1.` alone"));
+        QVERIFY(!document.begin().textList());
+        QVERIFY(document.toPlainText().startsWith(QStringLiteral("1.")));
+#endif
+    }
+
     void linksExposeActualTargetsAsToolTips()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)

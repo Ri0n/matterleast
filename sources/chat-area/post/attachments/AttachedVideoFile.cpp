@@ -165,6 +165,24 @@ AttachedVideoFile::~AttachedVideoFile()
     delete _ui;
 }
 
+void AttachedVideoFile::openInWindow(AttachmentService& attachments, const BackendFile& file)
+{
+    auto* window = new QWidget(nullptr, Qt::Window);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->setWindowTitle(file.name);
+    auto* layout = new QVBoxLayout(window);
+    const auto source = AttachmentMediaOpener::sourceFor(file);
+    const bool audio = file.mediaKind() == BackendFile::MediaKind::Audio;
+    auto* player = ITEVideoController::createPlayer(
+        source, &AttachmentMediaOpener::instance(attachments), window, {}, 0,
+        audio, audio, !audio);
+    new AttachmentMediaSaveMenu(attachments, source, file.name, player);
+    layout->addWidget(player);
+    QObject::connect(&attachments, &QObject::destroyed, window, &QWidget::close);
+    window->resize(audio ? 480 : 800, audio ? 180 : 480);
+    window->show();
+}
+
 void AttachedVideoFile::openMedia()
 {
     if (_player) {

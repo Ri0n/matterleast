@@ -1,5 +1,12 @@
 #include <QtTest>
 #include <QLabel>
+#include <QComboBox>
+#include <QToolButton>
+#include <QCheckBox>
+#include <QTextDocument>
+#include <QStyle>
+#include <QScrollArea>
+#include <QLayout>
 #include <QSpinBox>
 #include <QFontComboBox>
 #include <QUuid>
@@ -114,6 +121,138 @@ private slots:
         QVERIFY(form.apply());
         QVERIFY(form.discard());
         QCOMPARE(size->value(), 19);
+    }
+
+    void systemPaletteMappingsAreIndependentPreviewSettings()
+    {
+        auto* options = MLOptions::instance();
+        const QString system = QStringLiteral("default");
+        options->setValue(APPEARANCE_SCHEME, system);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, system);
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, system);
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        const auto lightKey = QString::fromLatin1(APPEARANCE_SYSTEM_LIGHT_SCHEME);
+        const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
+        const auto schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
+        auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
+        QVERIFY(lightCombo && darkCombo);
+        QVERIFY(!lightCombo->isHidden());
+        QVERIFY(!darkCombo->isHidden());
+        QVERIFY(form->enabled(lightKey));
+        QVERIFY(form->enabled(darkKey));
+        QVERIFY(form->setValue(lightKey, QStringLiteral("lavender")));
+        QVERIFY(form->setValue(darkKey, QStringLiteral("twilight")));
+        QCOMPARE(options->value<QString>(lightKey), QStringLiteral("lavender"));
+        QCOMPARE(options->value<QString>(darkKey), QStringLiteral("twilight"));
+        QCOMPARE(options->value<QString>(schemeKey), system);
+        QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
+        QVERIFY(!form->enabled(lightKey));
+        QVERIFY(!form->enabled(darkKey));
+        QVERIFY(lightCombo->isHidden());
+        QVERIFY(darkCombo->isHidden());
+        QVERIFY(form->setValue(schemeKey, system));
+        QVERIFY(!lightCombo->isHidden());
+        QVERIFY(!darkCombo->isHidden());
+        QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
+        QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
+        QVERIFY(form->discard());
+        QCOMPARE(options->value<QString>(lightKey), system);
+        QCOMPARE(options->value<QString>(darkKey), system);
+        QCOMPARE(options->value<QString>(schemeKey), system);
+        std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
+        QVERIFY(!mobile->values().contains(lightKey));
+        QVERIFY(!mobile->values().contains(darkKey));
+    }
+
+    void describedControlsHaveCompactHelpAndAlignedFields()
+    {
+        const QString firstHelp = QStringLiteral("Polling stops automatically when the live connection is restored.");
+        const QString secondHelp = QStringLiteral("Only activity and membership counters are refreshed without downloading message history.");
+        const auto field = [](const QString& key, const QString& title, const QString& help) {
+            return QVariantMap{{"key", key}, {"title", title}, {"type", "integer"},
+                {"default", 5}, {"minimum", 1}, {"maximum", 86400},
+                {"group", "HTTP fallback"}, {"description", help}, {"suffix", " s"}};
+        };
+        SettingsForm::Form form({
+            field(QStringLiteral("first"), QStringLiteral("Open conversations"), firstHelp),
+            field(QStringLiteral("second"), QStringLiteral("Other channel unread counts"), secondHelp),
+            field(QStringLiteral("third"), QStringLiteral("Other interval"), QString()),
+            QVariantMap{{"key", "enabled"}, {"title", "Enabled"}, {"type", "boolean"},
+                {"default", false}, {"group", "HTTP fallback"}, {"description", "Use <literal> syntax."}}
+        }, {}, {});
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        auto* editor = SettingsForm::renderWidgets(form, QString());
+        scroll.setWidget(editor);
+        scroll.resize(560, 260);
+        scroll.show();
+        auto* first = editor->findChild<QSpinBox*>(QStringLiteral("first"));
+        auto* second = editor->findChild<QSpinBox*>(QStringLiteral("second"));
+        auto* third = editor->findChild<QSpinBox*>(QStringLiteral("third"));
+        auto* help = editor->findChild<QLabel*>(QStringLiteral("firstHelp"));
+        auto* help2 = editor->findChild<QLabel*>(QStringLiteral("secondHelp"));
+        auto* checkbox = editor->findChild<QCheckBox*>(QStringLiteral("enabled"));
+        auto* checkHelp = editor->findChild<QLabel*>(QStringLiteral("enabledHelp"));
+        QVERIFY(first && second && third && help && help2 && checkbox && checkHelp);
+        QVERIFY(!editor->findChild<QLabel*>(QStringLiteral("thirdHelp")));
+        QVERIFY(editor->findChildren<QToolButton*>().isEmpty());
+        QCOMPARE(help->buddy(), first);
+        QCOMPARE(help2->buddy(), second);
+        QVERIFY(!help->wordWrap());
+        QVERIFY(!help2->wordWrap());
+        QTextDocument title;
+        title.setHtml(help->text());
+        QCOMPARE(title.toPlainText(), QStringLiteral("Open conversations \u24d8"));
+        title.setHtml(checkHelp->text());
+        QCOMPARE(title.toPlainText(), QStringLiteral("\u24d8"));
+        QTextDocument tooltip;
+        tooltip.setHtml(help->toolTip());
+        QCOMPARE(tooltip.toPlainText(), firstHelp);
+        tooltip.setHtml(help2->toolTip());
+        QCOMPARE(tooltip.toPlainText(), secondHelp);
+        tooltip.setHtml(checkHelp->toolTip());
+        QCOMPARE(tooltip.toPlainText(), QStringLiteral("Use <literal> syntax."));
+        for (auto* label : editor->findChildren<QLabel*>()) {
+            QVERIFY(label->text() != firstHelp);
+            QVERIFY(label->text() != secondHelp);
+        }
+        const auto verify = [&] {
+            QCoreApplication::processEvents();
+            const auto origin = [editor](QWidget* widget) { return widget->mapTo(editor, QPoint()); };
+            QCOMPARE(origin(first).x(), origin(second).x());
+            QCOMPARE(origin(first).x(), origin(third).x());
+            QCOMPARE(first->width(), second->width());
+            QVERIFY(first->height() >= first->minimumSizeHint().height());
+            QVERIFY(second->height() >= second->minimumSizeHint().height());
+            const auto nearRow = [&](QWidget* field, QWidget* button) {
+                return qAbs(origin(field).y() + field->height() / 2
+                    - origin(button).y() - button->height() / 2) <= field->fontMetrics().height();
+            };
+            QVERIFY(nearRow(first, help));
+            QVERIFY(nearRow(second, help2));
+            QVERIFY(nearRow(checkbox, checkHelp));
+            QVERIFY(origin(second).y() >= origin(first).y() + first->height());
+            QVERIFY(origin(third).y() >= origin(second).y() + second->height());
+            const int gap = qMax(0, editor->style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing, nullptr, editor));
+            const int maxGap = qMax(gap * 2, first->fontMetrics().height() * 2);
+            QVERIFY(origin(second).y() - origin(first).y() - first->height() <= maxGap);
+            QVERIFY(origin(third).y() - origin(second).y() - second->height() <= maxGap);
+        };
+        verify();
+        scroll.resize(760, 620);
+        verify();
+        QTRY_VERIFY(help->width() >= help->sizeHint().width());
+        QTRY_VERIFY(help2->width() >= help2->sizeHint().width());
+        QVERIFY(checkbox->mapTo(editor, QPoint()).y() + checkbox->height() < editor->height() / 2);
+        auto font = editor->font();
+        font.setPointSize(18);
+        editor->setFont(font);
+        scroll.resize(470, 260);
+        verify();
     }
 
     void importedSizesOutsideNormalRangeRemainEditable()

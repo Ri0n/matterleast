@@ -47,7 +47,11 @@ public:
     QImage displayedImage() const;
     QSize previewAspectSize() const;
     void setTileSize(const QSize& size);
+    void setAvailableWidth(int width);
     void saveImageAs();
+    static void openPreview(AttachmentService& attachments, const QString& fileId,
+                            const QString& name, const QString& author,
+                            const QString& mimeType, const QString& extension, QWidget* owner);
 
     // Copies the original file, falling back to an already rendered image when
     // the original cannot be downloaded or decoded.
@@ -58,8 +62,8 @@ private:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void setPreviewPixmap(QPixmap pixmap);
-    void showPreviewFallback();
-    void updatePreviewPixmap();
+    void showPreviewFallback(bool notify = true);
+    void updatePreviewPixmap(bool notify = true);
     void updateTilePreview();
 signals:
 	void dimensionsChanged ();
@@ -75,7 +79,7 @@ private:
     QPixmap                     sourcePixmap;
     QSize                       metadataSize;
     QSize                       tileSize;
-    bool                        fullPreviewDecodePending = false;
+    int                         availableWidth = QWIDGETSIZE_MAX;
     QPoint                      _pressPosition;
     AttachmentService& attachments;
 };

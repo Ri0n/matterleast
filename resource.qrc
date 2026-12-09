@@ -1,4 +1,7 @@
 <RCC>
+    <qresource prefix="/chat">
+        <file alias="chat-pattern.svg">sources/mobile/artwork/chat-pattern.svg</file>
+    </qresource>
     <qresource prefix="/sounds">
         <file alias="incoming-call.wav">resources/incoming-call.wav</file>
     </qresource>

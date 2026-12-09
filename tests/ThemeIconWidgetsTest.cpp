@@ -1,6 +1,8 @@
 #include <QtTest>
 
 #include <QApplication>
+#include <algorithm>
+#include <cmath>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QImage>
@@ -16,6 +18,7 @@
 #include "ui/TrayBadgePolicy.h"
 #include "ui/ThemeIconWidgets.h"
 #include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 
 using namespace Mattermost;
 
@@ -81,6 +84,53 @@ private slots:
             QCOMPARE(p.color(QPalette::HighlightedText), scheme.accentText);
             QCOMPARE(p.color(QPalette::Disabled, QPalette::Text), scheme.muted);
             QVERIFY(scheme.chat.incoming != scheme.chat.outgoing);
+        }
+    }
+
+    void systemModeSelectsMappedSchemeWithoutChangingManualModes()
+    {
+        const QString system = QStringLiteral("default");
+        const QString light = QStringLiteral("lavender");
+        const QString dark = QStringLiteral("twilight");
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, true), dark);
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
+        for (const bool systemDark : {false, true}) {
+            QCOMPARE(AppearanceScheme::effectiveScheme(QStringLiteral("forest"),
+                     light, dark, systemDark), QStringLiteral("forest"));
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, system, system, systemDark), system);
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, dark, light, systemDark), system);
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, QStringLiteral("invalid"),
+                     QStringLiteral("invalid"), systemDark), system);
+        }
+    }
+
+    void namedSchemesHaveReadableChatColors()
+    {
+        const auto luminance = [](const QColor& color) {
+            const auto linear = [](qreal v) {
+                return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+                + 0.0722 * linear(color.blueF());
+        };
+        const auto contrast = [&](const QColor& a, const QColor& b) {
+            const auto x = luminance(a);
+            const auto y = luminance(b);
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        for (const auto& name : {QStringLiteral("nordic"), QStringLiteral("forest"),
+                 QStringLiteral("twilight"), QStringLiteral("lagoon"),
+                 QStringLiteral("sandstone"), QStringLiteral("lavender")}) {
+            QVERIFY(AppearanceScheme::isManualScheme(name));
+            const auto p = AppearancePalette::forScheme(name);
+            QCOMPARE(p.window, p.surface);
+            QVERIFY(p.window != p.chat.background);
+            for (const auto& bg : {p.window, p.chat.background, p.chat.incoming, p.chat.outgoing}) {
+                QVERIFY2(contrast(p.text, bg) >= 4.5, qPrintable(name));
+                QVERIFY2(contrast(p.link, bg) >= 4.5, qPrintable(name));
+            }
+            QVERIFY2(contrast(p.accentText, p.accent) >= 4.5, qPrintable(name));
         }
     }
 

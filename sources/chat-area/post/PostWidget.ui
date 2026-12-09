@@ -91,7 +91,15 @@
     </widget>
    </item>
    <item>
+    <widget class="QWidget" name="postBody">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy>
+     </property>
     <layout class="QVBoxLayout" name="verticalLayout">
+     <property name="leftMargin"><number>0</number></property>
+     <property name="topMargin"><number>0</number></property>
+     <property name="rightMargin"><number>0</number></property>
+     <property name="bottomMargin"><number>0</number></property>
      <property name="spacing">
       <number>0</number>
      </property>
@@ -202,6 +210,7 @@
       </widget>
      </item>
     </layout>
+    </widget>
    </item>
     </layout>
    </item>

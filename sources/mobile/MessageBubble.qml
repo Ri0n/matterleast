@@ -11,21 +11,7 @@ Item {
     property string author: ""
     property var media: []
     property string postId: ""
-    property int previewRevision: 0
-    readonly property bool hasImages: media.some(function(file) { return !file.video })
-    readonly property bool imagePreviewsVisible: {
-        const revision = previewRevision
-        return attachmentService && postId.length
-            ? attachmentService.imagePreviewsVisible(postId, MobileTheme.automaticImagePreviews)
-            : MobileTheme.automaticImagePreviews
-    }
-    Connections {
-        target: root.attachmentService
-        function onImagePreviewVisibilityChanged(id) {
-            if (!id.length || id === root.postId)
-                root.previewRevision++
-        }
-    }
+    readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
@@ -49,6 +35,7 @@ Item {
             MobileMarkdown.openLink(link)
     }
     signal fileActivated(var file)
+    signal audioActivated(var file)
     property var attachmentService: null
     property var audioSession: null
     property var reactions: []
@@ -132,7 +119,7 @@ Item {
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
-                                 root.media.length > 0 ? (root.imagePreviewsVisible || root.media.some(function(file) { return file.video }) ? 600 : 260) + 2 * inset : 0))
+                                 root.media.length > 0 ? (root.imagePreviewsVisible ? 600 : 260) + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
         radius: 14
@@ -194,15 +181,6 @@ Item {
                 clip: true
                 onLinkActivated: function(link) { root.activateLink(link) }
             }
-            Button {
-                objectName: "imagePreviewToggle"
-                width: Math.min(implicitWidth, content.width)
-                visible: root.hasImages && !!root.attachmentService && root.postId.length > 0
-                text: root.imagePreviewsVisible ? qsTr("Hide image previews") : qsTr("Show image previews")
-                flat: true
-                height: 32
-                onClicked: root.attachmentService.setImagePreviewsVisible(root.postId, !root.imagePreviewsVisible)
-            }
             Repeater {
                 model: root.markdownProjection.parts
                 delegate: Loader {
@@ -228,6 +206,7 @@ Item {
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
+                            onFileRequested: function(file) { root.fileActivated(file) }
                         }
                     }
                 }
@@ -367,6 +346,7 @@ Item {
                 imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(root.markdownProjection.remaining[index]) }
+                onFileRequested: function(file) { root.fileActivated(file) }
             }
             Repeater {
                 model: root.attachments
@@ -375,7 +355,7 @@ Item {
                     required property var modelData
                     width: content.width
                     height: item ? item.implicitHeight : 0
-                    sourceComponent: modelData.audio ? audioAttachment : fileAttachment
+                    sourceComponent: modelData.audio && root.imagePreviewsVisible ? audioAttachment : fileAttachment
                     Component {
                         id: audioAttachment
                         InlineAudioPlayer {
@@ -414,6 +394,11 @@ Item {
                                         color: MobileTheme.secondaryText
                                         font.pixelSize: 12
                                     }
+                                }
+                                ToolButton {
+                                    visible: !!attachment.modelData.audio
+                                    text: qsTr("Open")
+                                    onClicked: root.audioActivated(attachment.modelData)
                                 }
                             }
                             onClicked: root.fileActivated(attachment.modelData)

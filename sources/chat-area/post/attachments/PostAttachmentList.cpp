@@ -159,13 +159,7 @@ PostAttachmentList::PostAttachmentList (AttachmentService& attachments, QWidget 
     // was not claimed by a Markdown image in the message body.
     setVisible(false);
 
-    _previewButton = new AttachmentExpandLink(this);
-    _previewButton->setObjectName(QStringLiteral("imagePreviewToggle"));
-    _previewButton->setAutoRaise(true);
-    _previewButton->setCursor(Qt::PointingHandCursor);
-    ui->verticalLayout->insertWidget(0, _previewButton, 0, Qt::AlignLeft);
-    _previewButton->hide();
-    connect(_previewButton, &QToolButton::clicked, this, &PostAttachmentList::imagePreviewToggleRequested);
+
 }
 
 PostAttachmentList::~PostAttachmentList()
@@ -188,13 +182,13 @@ void PostAttachmentList::setFiles(
     // The original message text may already render some attached images.
     // Those do not need duplicate file cards in its attachment section.
     QVector<const BackendFile*> visibleFiles;
-    auto* postWidget = qobject_cast<PostWidget*>(parentWidget());
+    PostWidget* postWidget = nullptr;
+    for (auto* ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
+        if ((postWidget = qobject_cast<PostWidget*>(ancestor)))
+            break;
+    }
     if (postWidget)
         postWidget->prepareInlineAttachmentContext(showImagePreviews);
-    const bool hasImages = std::any_of(files.cbegin(), files.cend(),
-        [](const BackendFile& file) { return isImage(&file); });
-    _previewButton->setText(showImagePreviews ? tr("Hide image previews") : tr("Show image previews"));
-    _previewButton->setVisible(hasImages && postWidget);
     for (const BackendFile& file : files) {
         if (!postWidget || !postWidget->isAttachmentRenderedInline(file.id)) {
             visibleFiles.push_back(&file);
@@ -205,7 +199,7 @@ void PostAttachmentList::setFiles(
     _compact = !multipleImages && files.size() > 3;
     _expanded = false;
     ui->listWidget->setSpacing(_compact ? 0 : 4);
-    setVisible(!visibleFiles.isEmpty() || (hasImages && postWidget));
+    setVisible(!visibleFiles.isEmpty());
     ui->listWidget->setVisible(!visibleFiles.isEmpty());
 
     for (int index = 0; index < visibleFiles.size(); ++index) {
@@ -228,7 +222,7 @@ void PostAttachmentList::setFiles(
             } while (index < visibleFiles.size() && isImage(visibleFiles[index]));
             --index;
             fileWidget = grid;
-        } else if (_compact || (!showImagePreviews && isImage(file))) {
+        } else if (_compact || (!showImagePreviews && (isImage(file) || file->mediaKind() != BackendFile::MediaKind::None))) {
             // Images/video are represented by their real file metadata;
             // never request image thumbnails or create media previews.
             fileWidget = new CompactAttachmentRow(attachments, *file, this);
@@ -364,6 +358,9 @@ void PostAttachmentList::refreshItemSizeHints()
             size = grid->reflow(availableWidth);
         } else if (_compact || dynamic_cast<CompactAttachmentRow*>(widget)) {
             size = QSize(availableWidth, widget->sizeHint().height());
+        } else if (auto* image = qobject_cast<AttachedImageFile*>(widget)) {
+            image->setAvailableWidth(availableWidth);
+            size = image->sizeHint().expandedTo(image->minimumSizeHint());
         } else if (qobject_cast<AttachedBinaryFile*>(widget)) {
             // QListWidgetItem caches a size hint, while wrapping QLabel has
             // height-for-width. A height calculated before the post grows

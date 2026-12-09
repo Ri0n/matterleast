@@ -36,6 +36,7 @@ public:
     void setAvailableWidth(int width);
     // Shared save action for both the post context menu and detached player.
     void saveAttachmentAs();
+    static void openInWindow(AttachmentService& attachments, const BackendFile& file);
 
 signals:
     void dimensionsChanged();

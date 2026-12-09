@@ -30,6 +30,14 @@
 #include <QWindow>
 
 #include "backend/Backend.h"
+#include "Settings.h"
+#include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
+#include "ui/ApplicationAppearance.h"
+#include "options/MLOptions.h"
+#include <QPainter>
+#include <QPixmapCache>
+#include <QSvgRenderer>
 #include "chat-area/ChatArea.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "post/PostWidget.h"
@@ -55,6 +63,11 @@ PostListWidget::PostListWidget(QWidget* parent)
     // handoff: the pointer may cross a few pixels of layout gap between posts.
     // Track the viewport lifetime as the enclosing hover session instead.
     viewport()->installEventFilter(this);
+    auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+    connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    connect(scheme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    refreshChatWallpaper();
 
     connect(qApp, &QGuiApplication::focusWindowChanged, this, [this] {
         auto* active = qobject_cast<PostWidget*>(activeHoverPost_.data());
@@ -108,6 +121,8 @@ PostListWidget::PostListWidget(QWidget* parent)
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
+    if (bubbleTheme_)
+        return Qt::transparent;
     QColor highlight = LongListWidget::hoverHighlightOverlayColor();
     // Keep the theme's selection hue, but use a slightly stronger overlay
     // than ordinary LongList rows without changing message text colors.
@@ -154,11 +169,59 @@ void PostListWidget::changeEvent(QEvent* event)
     if (type == QEvent::PaletteChange
         || type == QEvent::ApplicationPaletteChange
         || type == QEvent::StyleChange) {
+        refreshChatWallpaper();
         refreshToolbarIcons();
         if (toolbarPost_) {
             updatePostHoverActionsPalette(*toolbarPost_);
         }
     }
+}
+
+void PostListWidget::refreshChatWallpaper()
+{
+    chatWallpaper_ = {};
+    // Do not disable LongList hover tracking: the action toolbar needs it.
+    // Disable only the paint overlay, for every row of the Bubble theme.
+    bubbleTheme_ = MLOptions::instance()->value<QString>(
+        CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT)) == QLatin1String("bubble");
+    const QString scheme = effectiveApplicationColorScheme();
+    const bool manual = AppearanceScheme::isManualScheme(scheme);
+    const auto colors = AppearancePalette::forScheme(scheme);
+    chatBackground_ = manual ? colors.chat.background : QColor();
+    if (bubbleTheme_) {
+        const QColor tint = manual ? colors.text : palette().color(QPalette::Text);
+        const int opacity = manual ? qRound(colors.chat.patternOpacity * 255) : 46;
+        const QString key = QStringLiteral("matterleast-chat-wallpaper-") + tint.name() + QString::number(opacity);
+        if (!QPixmapCache::find(key, &chatWallpaper_)) {
+            QSvgRenderer svg(QStringLiteral(":/chat/chat-pattern.svg"));
+            if (svg.isValid()) {
+                QPixmap tile(640, 640);
+                tile.fill(Qt::transparent);
+                QPainter painter(&tile);
+                svg.render(&painter);
+                painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                QColor ink = tint;
+                ink.setAlpha(opacity);
+                painter.fillRect(tile.rect(), ink);
+                painter.end();
+                QPixmapCache::insert(key, tile);
+                chatWallpaper_ = tile;
+            }
+        }
+    }
+    viewport()->update();
+}
+
+void PostListWidget::paintEvent(QPaintEvent* event)
+{
+    if (chatBackground_.isValid() || !chatWallpaper_.isNull()) {
+        QPainter painter(viewport());
+        if (chatBackground_.isValid())
+            painter.fillRect(viewport()->rect(), chatBackground_);
+        if (!chatWallpaper_.isNull())
+            painter.drawTiledPixmap(viewport()->rect(), chatWallpaper_);
+    }
+    LongListWidget::paintEvent(event);
 }
 
 void PostListWidget::ensureHoverActions()
@@ -447,7 +510,7 @@ void PostListWidget::positionPostHoverActions(const PostWidget& post)
     const int maxX = std::max(0, viewport()->width() - toolbar_->width() - 4);
     const int maxY = std::max(0, viewport()->height() - toolbar_->height());
     toolbar_->move(
-        std::max(0, std::min(origin.x() + post.width() - toolbar_->width() - 8, maxX)),
+        std::max(0, std::min(origin.x() + post.hoverAnchorRight() - toolbar_->width() - 8, maxX)),
         std::max(0, std::min(origin.y() + contentTop - toolbar_->height() / 2, maxY)));
 }
 

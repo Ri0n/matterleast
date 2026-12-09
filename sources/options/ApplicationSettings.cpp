@@ -2,6 +2,7 @@
 #include "ApplicationSettings.h"
 #include "MLOptions.h"
 #include "Settings.h"
+#include "options/AppearanceScheme.h"
 
 #include "backend/emoji/EmojiDefs.h"
 #include <QCoreApplication>
@@ -62,7 +63,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
     }
     section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
-    add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Automatically show image previews"), "boolean",
+    add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show media previews"), "boolean",
         DOWNLOAD_IMAGE_PREVIEWS_DEFAULT, {{"objectName", "automaticImagePreviews"}});
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
     add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
@@ -113,21 +114,60 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
+    const QVariantMap nativeChoice{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Native"))},
+                                   {"value", QStringLiteral("default")}};
+    const QVariantList manualSchemes{
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Nordic"))}, {"value", QStringLiteral("nordic")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Forest"))}, {"value", QStringLiteral("forest")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"))}, {"value", QStringLiteral("twilight")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"))}, {"value", QStringLiteral("lagoon")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"))}, {"value", QStringLiteral("sandstone")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"))}, {"value", QStringLiteral("lavender")}}
+    };
+    QVariantList schemes{QVariantMap{{"title", features.desktop
+        ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System"))
+        : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))},
+        {"value", QStringLiteral("default")}}};
+    schemes += manualSchemes;
     add(APPEARANCE_SCHEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
         QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
-        {{"objectName", "appearanceColorScheme"}, {"preview", true},
-         {"choices", QVariantList{
-            QVariantMap{{"title", features.desktop ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System")) : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))}, {"value", QStringLiteral("default")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
+        {{"objectName", "appearanceColorScheme"}, {"preview", true}, {"choices", schemes}});
+    if (features.desktop) {
+        QVariantList lightSchemes{nativeChoice}, darkSchemes{nativeChoice};
+        for (const auto& choice : manualSchemes) {
+            const auto id = choice.toMap().value("value").toString();
+            (AppearanceScheme::isDarkScheme(id) ? darkSchemes : lightSchemes).append(choice);
+        }
+        const auto addSystemScheme = [&](const char* key, const char* title,
+                                         const char* objectName, const QVariantList& choices) {
+            add(key, title, "choice", QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
+                {{"objectName", QString::fromLatin1(objectName)}, {"preview", true},
+                 {"choices", choices}, {"enabledKey", QString::fromLatin1(APPEARANCE_SCHEME)},
+                 {"enabledValue", QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT)},
+                 {"hideWhenDisabled", true}});
+        };
+        addSystemScheme(APPEARANCE_SYSTEM_LIGHT_SCHEME,
+            QT_TRANSLATE_NOOP("ApplicationSettings", "System light scheme"), "systemLightScheme", lightSchemes);
+        addSystemScheme(APPEARANCE_SYSTEM_DARK_SCHEME,
+            QT_TRANSLATE_NOOP("ApplicationSettings", "System dark scheme"), "systemDarkScheme", darkSchemes);
+    }
+    if (features.desktop) {
+        add(CHAT_THEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat theme"), "choice",
+            QString::fromLatin1(CHAT_THEME_DEFAULT),
+            {{"objectName", "chatTheme"}, {"preview", true},
+             {"choices", QVariantList{
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Modern"))}, {"value", QStringLiteral("modern")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Bubble"))}, {"value", QStringLiteral("bubble")}}}}});
+    }
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
     add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
-        {{"objectName", "chat"}, {"preview", true},
-         {"description", QCoreApplication::translate("ApplicationSettings", "Font changes are previewed immediately. Cancel restores the previous fonts.")}});
+        {{"objectName", "chat"}, {"preview", true}});
     if (features.desktop) {
         add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
             {{"objectName", "interface"}, {"preview", true}});

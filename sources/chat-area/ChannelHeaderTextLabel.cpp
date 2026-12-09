@@ -24,6 +24,7 @@
 #include <utility>
 
 #include <QAbstractAnimation>
+#include <QApplication>
 #include <QAbstractTextDocumentLayout>
 #include <QDesktopServices>
 #include <QEasingCurve>
@@ -40,6 +41,8 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextFragment>
+#include <QVector>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -59,6 +62,37 @@
 
 namespace Mattermost {
 namespace {
+
+// Styled QLabels may not receive a widget-level palette event. Observe
+// the application event once, rather than installing a global filter for
+// every header or reparsing Markdown on every paint.
+class HeaderPaletteMonitor final : public QObject
+{
+public:
+    explicit HeaderPaletteMonitor(QApplication* app) : QObject(app)
+    {
+        app->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+            for (auto* widget : QApplication::allWidgets()) {
+                if (auto* header = qobject_cast<ChannelHeaderTextLabel*>(widget))
+                    header->refreshPalette();
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+void ensureHeaderPaletteMonitor()
+{
+    static QPointer<HeaderPaletteMonitor> monitor;
+    if (!monitor && qApp)
+        monitor = new HeaderPaletteMonitor(qApp);
+}
 
 constexpr int PopoverAnimationDurationMs = 180;
 constexpr int PopoverHorizontalMargin = 16;
@@ -94,9 +128,34 @@ const QSet<QString>& unicodeEmojiStrings()
     return emojiStrings;
 }
 
+void applyCollapsedColors(QTextDocument& document, const QPalette& palette)
+{
+    // QLabel caches exported HTML. Explicitly resolve the foreground roles
+    // against the current header palette, rather than relying on the HTML
+    // importer's default text color or the previous application scheme.
+    struct Span { int position; int length; bool link; };
+    QVector<Span> spans;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (fragment.isValid() && !fragment.charFormat().isImageFormat())
+                spans.push_back({fragment.position(), fragment.length(),
+                                 fragment.charFormat().isAnchor()});
+        }
+    }
+    for (const auto& span : spans) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(span.position);
+        cursor.setPosition(span.position + span.length, QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setForeground(palette.color(span.link ? QPalette::Link : QPalette::WindowText));
+        cursor.mergeCharFormat(format);
+    }
+}
+
 QString formatCollapsedTopic(QTextDocument& document, const QString& text,
                              const QFont& font, EmojiRegistry* registry,
-                             const QString& teamName)
+                             const QString& teamName, const QPalette& palette)
 {
     const QString html = EmojiPresentation::normalizeHtml(
         MessageFormatter::formatMessageText(text, registry),
@@ -147,6 +206,7 @@ QString formatCollapsedTopic(QTextDocument& document, const QString& text,
     // Use the same ~channel/@user linkification rules as post messages,
     // after the rich-text/emoji document has been constructed.
     UserMentionLinkifier::linkify(document, {}, teamName);
+    applyCollapsedColors(document, palette);
     return MessageFormatter::htmlWithLinkToolTips(document.toHtml());
 }
 
@@ -162,6 +222,7 @@ ChannelHeaderTextLabel::ChannelHeaderTextLabel(QWidget* parent)
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     installEventFilter(this);
+    ensureHeaderPaletteMonitor();
 
     connect(this, &QLabel::linkActivated, this, [this](const QString& href) {
         openLink(QUrl(href));
@@ -252,7 +313,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
 
     show();
     formattedText = formatCollapsedTopic(
-        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName);
+        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, QApplication::palette());
     QLabel::setText(formattedText);
     updateCollapsedHeight();
 
@@ -266,6 +327,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
                 if (sourceText.isEmpty() || !_collapsedDocument) {
                     return;
                 }
+                applyCollapsedColors(*_collapsedDocument, QApplication::palette());
                 formattedText = MessageFormatter::htmlWithLinkToolTips(
                     _collapsedDocument->toHtml());
                 QLabel::setText(formattedText);
@@ -291,6 +353,36 @@ void ChannelHeaderTextLabel::setText(const QString& text)
             hidePopover();
         }
     }
+}
+
+void ChannelHeaderTextLabel::refreshPalette()
+{
+    if (paletteRefreshPending)
+        return;
+    paletteRefreshPending = true;
+    QTimer::singleShot(0, this, [this] {
+        paletteRefreshPending = false;
+        // Stylesheets may retain a resolved local palette on QLabel.
+        // The header follows the application scheme, not that stale snapshot.
+        const QPalette current = QApplication::palette();
+        if (_collapsedDocument && !sourceText.isEmpty()) {
+            applyCollapsedColors(*_collapsedDocument, current);
+            const QString html = MessageFormatter::htmlWithLinkToolTips(_collapsedDocument->toHtml());
+            if (formattedText != html) {
+                formattedText = html;
+                QLabel::setText(formattedText);
+                updateCollapsedHeight();
+            }
+        }
+        if (popover) {
+            QPalette panelPalette = current;
+            panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
+            if (popover->palette() != panelPalette)
+                popover->setPalette(panelPalette);
+            if (popover->isVisible() && !hideAfterAnimation)
+                updatePopoverGeometry(false);
+        }
+    });
 }
 
 void ChannelHeaderTextLabel::setLinkHandler(LinkHandler handler)
@@ -385,6 +477,11 @@ void ChannelHeaderTextLabel::ensurePopover()
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     scrollArea->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    // Install the panel palette before any message children are rendered.
+    // Animation/layout updates must not trigger a palette-driven rebuild.
+    QPalette panelPalette = QApplication::palette();
+    panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
+    scrollArea->setPalette(panelPalette);
 
     auto* container = new QWidget;
     container->setObjectName(QStringLiteral("channelHeaderTextPopoverContainer"));
@@ -574,14 +671,6 @@ void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
     }
 
     updatePopoverMargins();
-
-    // This is an expansion of the ChatArea header rather than an independent
-    // card. Use the exact panel background and the entire chat-side width.
-    QPalette popoverPalette = popover->palette();
-    const QColor panelBackground = host->palette().color(QPalette::Window);
-    popoverPalette.setColor(QPalette::Base, panelBackground);
-    popoverPalette.setColor(QPalette::Window, panelBackground);
-    popover->setPalette(popoverPalette);
 
     const int contentHeight = std::max(height(), popoverContent->sizeHint().height());
     popoverContent->setMinimumHeight(contentHeight);
@@ -879,9 +968,8 @@ bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
             break;
         case QEvent::PaletteChange:
         case QEvent::ApplicationPaletteChange:
-            if (popover && popover->isVisible()) {
-                updatePopoverGeometry(false);
-            }
+            if (isLabel)
+                refreshPalette();
             break;
         default:
             break;

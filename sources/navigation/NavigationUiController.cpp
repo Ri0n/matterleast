@@ -2036,7 +2036,6 @@ void NavigationUiController::updateThreadButton(ChatArea* area)
     const QString label = detached ? tr("Attach thread") : tr("Detach thread");
     button->setToolTip(label);
     button->setAccessibleName(label);
-    button->setIcon(threadPresentationIcon(button->palette()));
 
     if (auto* tabButton = area->findChild<QToolButton*>(
             QStringLiteral("threadTabButton"))) {
@@ -2045,8 +2044,20 @@ void NavigationUiController::updateThreadButton(ChatArea* area)
                                        : tr("Open thread in new tab");
         tabButton->setToolTip(tabLabel);
         tabButton->setAccessibleName(tabLabel);
-        tabButton->setIcon(threadTabIcon(tabButton->palette()));
     }
+    refreshThreadButtonIcons(area);
+}
+
+void NavigationUiController::refreshThreadButtonIcons(ChatArea* area)
+{
+    const auto palette = QApplication::palette();
+    if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadPresentationButton")))
+        button->setIcon(threadPresentationIcon(palette));
+    if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadTabButton")))
+        button->setIcon(threadTabIcon(palette));
+    if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadCloseButton")))
+        button->setIcon(IconUtils::tintedIcon(area->style()->standardIcon(QStyle::SP_TitleBarCloseButton),
+                                              palette.color(QPalette::ButtonText)));
 }
 
 void NavigationUiController::attachThread(ChatArea* area)
@@ -2468,6 +2479,24 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
 {
     if (shuttingDown)
         return QObject::eventFilter(watched, event);
+    if (watched == qApp && event && event->type() == QEvent::ApplicationPaletteChange
+        && !headerPaletteRefreshPending_) {
+        headerPaletteRefreshPending_ = true;
+        // Child events may be masked by a stylesheet's resolved palette.
+        // Refresh once after the application palette is installed.
+        QTimer::singleShot(0, this, [this] {
+            headerPaletteRefreshPending_ = false;
+            if (shuttingDown)
+                return;
+            for (auto* widget : QApplication::allWidgets()) {
+                if (auto* area = qobject_cast<ChatArea*>(widget)) {
+                    area->refreshHeaderAppearance();
+                    if (area->isThread)
+                        refreshThreadButtonIcons(area);
+                }
+            }
+        });
+    }
     if (event && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
         auto* area = qobject_cast<ChatArea*>(watched);
         if (area && area->property("sessionTracked").toBool()

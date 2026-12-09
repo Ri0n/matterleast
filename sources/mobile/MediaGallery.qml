@@ -31,7 +31,7 @@ Popup {
     background: Rectangle { color: "#111111" }
 
     function showMedia(owner, media, index) {
-        if (!owner || index < 0 || index >= media.length || media[index].audio) return
+        if (!owner || index < 0 || index >= media.length) return
         service = owner
         files = Array.from(media)
         pages.setCurrentIndex(index)
@@ -73,7 +73,7 @@ Popup {
                         anchors.fill: parent
                         // No hidden video player or downloads on other pages.
                         active: gallery.visible && page.SwipeView.isCurrentItem && !!page.file
-                        sourceComponent: page.file && page.file.video ? videoPage : imagePage
+                        sourceComponent: page.file && (page.file.video || page.file.audio) ? videoPage : imagePage
                     }
                     Component {
                         id: imagePage

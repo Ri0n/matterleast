@@ -84,6 +84,7 @@ public:
     // Temporary accessor for navigation callers that still require a live session.
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
+    void refreshHeaderAppearance();
     QString teamContextId() const;
     ChatArea* parentChatArea() const { return parentArea.data(); }
     /** Last semantic centre captured when an inactive channel view was detached. */

@@ -32,6 +32,7 @@
 #include <QSignalBlocker>
 #include <QPropertyAnimation>
 #include <QPainter>
+#include <QPainterPath>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -68,6 +69,9 @@
 #include "MessageContentWidget.h"
 #include "ForwardPostDialog.h"
 #include "Settings.h"
+#include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
+#include "ui/ApplicationAppearance.h"
 #include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
@@ -152,13 +156,7 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
 
     QColor color = basePalette.color(QPalette::WindowText);
     if (ownPost) {
-        const QColor blue(Qt::blue);
-        const auto mix = [](int text, int accent) {
-            return (text * 3 + accent * 2) / 5;
-        };
-        color = QColor(mix(color.red(), blue.red()),
-                       mix(color.green(), blue.green()),
-                       mix(color.blue(), blue.blue()));
+        color = basePalette.color(QPalette::Link);
     }
 
     QPalette authorPalette = authorName->palette();
@@ -189,6 +187,7 @@ PostWidget::PostWidget(Account& account,
         qFatal("PostWidget requires an owned BackendPost body");
     }
     ui->setupUi(this);
+    connect(this, &PostWidget::dimensionsChanged, this, &PostWidget::updateBubbleWidth);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero
     // for this nested row unless explicitly overridden, placing text flush
@@ -434,7 +433,7 @@ PostWidget::PostWidget(Account& account,
 	connect(messageContent, &MessageContentWidget::dimensionsChanged,
 	        this, &PostWidget::dimensionsChanged);
 	connect(messageContent, &MessageContentWidget::contentRebuilt,
-            this, &PostWidget::connectMessageLinks);
+            this, [this] { connectMessageLinks(); updateBubbleWidth(); });
 	messageContent->setMessage(displayMessage(post, post.message));
     if (presentationMode_ == PresentationMode::Interactive
         && post.type == QLatin1String("custom_calls")
@@ -602,29 +601,19 @@ PostWidget::PostWidget(Account& account,
 		ui->verticalLayout->addWidget(attachments.get());
         auto* previewOption = MLOptions::instance()->optionObject<bool>(
             DOWNLOAD_IMAGE_PREVIEWS, DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
-        const bool hasImages = std::any_of(post.files.cbegin(), post.files.cend(),
+        const bool hasMedia = std::any_of(post.files.cbegin(), post.files.cend(),
             [](const BackendFile& file) {
-                return file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+                return file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+                    || file.mediaKind() != BackendFile::MediaKind::None;
             });
         const auto applyPreviewPolicy = [this, previewOption] {
-            const bool visible = attachmentService().imagePreviewsVisible(
-                this->post.id, previewOption->value().toBool());
+            const bool visible = previewOption->value().toBool();
             if (attachments->imagePreviewsVisible() == visible && attachments->filesInitialized())
                 return;
             attachments->setFiles(this->post.files, this->post.getDisplayAuthorName(), visible);
         };
-        if (hasImages) connect(previewOption, &MLOptionObject::changed, presentationConnections_,
+        if (hasMedia) connect(previewOption, &MLOptionObject::changed, presentationConnections_,
             [applyPreviewPolicy](const QVariant&) { applyPreviewPolicy(); });
-        if (hasImages) connect(&attachmentService(), &AttachmentService::imagePreviewVisibilityChanged,
-            presentationConnections_, [this, applyPreviewPolicy](const QString& id) {
-                if (id.isEmpty() || id == this->post.id)
-                    applyPreviewPolicy();
-            });
-        connect(attachments.get(), &PostAttachmentList::imagePreviewToggleRequested,
-            this, [this] {
-                attachmentService().setImagePreviewsVisible(
-                    this->post.id, !attachments->imagePreviewsVisible());
-            });
         applyPreviewPolicy();
 	}
 
@@ -653,6 +642,14 @@ PostWidget::PostWidget(Account& account,
     connect(&account, &Account::retainedDataClearing, presentationConnections_,
             [this] { retirePresentation(); });
     bindSession(account.backend());
+    auto* theme = MLOptions::instance()->optionObject<QString>(
+        CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+    connect(theme, &MLOptionObject::changed, presentationConnections_,
+            [this](const QVariant& value) { applyChatTheme(value.toString()); });
+    applyChatTheme(theme->value().toString());
+    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
+    refreshBubbleColors();
 }
 
 Account* PostWidget::account() const
@@ -801,6 +798,7 @@ void PostWidget::changeEvent(QEvent* event)
         return;
     }
 
+    refreshBubbleColors();
     updateAuthorAvatar();
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
     updateHoverActionsPalette();
@@ -879,6 +877,60 @@ void PostWidget::contextMenuEvent(QContextMenuEvent* event)
 void PostWidget::paintEvent(QPaintEvent* event)
 {
     QWidget::paintEvent(event);
+    if (bubbleTheme_) {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QColor fill = bubbleOutgoing() ? bubbleOutgoingColor_ : bubbleIncomingColor_;
+        const QColor text = palette().color(QPalette::Text);
+        const auto drawSurface = [&](const QPainterPath& path, const QColor& surface) {
+            // A thin tone-matched outline keeps near-white surfaces distinct.
+            // Two translucent offset fills give a shallow shadow without a
+            // QGraphicsEffect, intermediate pixmap or per-row blur.
+            const bool light = surface.lightnessF() > 0.5;
+            QColor shadow(Qt::black);
+            shadow.setAlpha(light ? 12 : 18);
+            painter.fillPath(path.translated(0, 2), shadow);
+            shadow.setAlpha(light ? 20 : 24);
+            painter.fillPath(path.translated(0, 1), shadow);
+            const qreal amount = light ? 0.17 : 0.12;
+            const QColor border = QColor::fromRgbF(
+                surface.redF() * (1 - amount) + text.redF() * amount,
+                surface.greenF() * (1 - amount) + text.greenF() * amount,
+                surface.blueF() * (1 - amount) + text.blueF() * amount);
+            painter.setPen(QPen(border, 1.0));
+            painter.setBrush(surface);
+            painter.drawPath(path);
+        };
+        const QRectF bubble = QRectF(ui->postBody->geometry()).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (!bubble.isEmpty()) {
+            QPainterPath path;
+            const qreal radius = std::min({10.0, bubble.width() / 2, bubble.height() / 2});
+            const qreal left = bubbleOutgoing() ? radius : 0;
+            const qreal right = bubbleOutgoing() ? 0 : radius;
+            // Trace one closed outline so the square avatar-side corner
+            // does not introduce an internal seam when stroking the path.
+            path.moveTo(bubble.left() + left, bubble.top());
+            path.lineTo(bubble.right() - right, bubble.top());
+            if (right > 0)
+                path.quadTo(bubble.topRight(), QPointF(bubble.right(), bubble.top() + right));
+            path.lineTo(bubble.right(), bubble.bottom() - radius);
+            path.quadTo(bubble.bottomRight(), QPointF(bubble.right() - radius, bubble.bottom()));
+            path.lineTo(bubble.left() + radius, bubble.bottom());
+            path.quadTo(bubble.bottomLeft(), QPointF(bubble.left(), bubble.bottom() - radius));
+            path.lineTo(bubble.left(), bubble.top() + left);
+            if (left > 0)
+                path.quadTo(bubble.topLeft(), QPointF(bubble.left() + left, bubble.top()));
+            path.closeSubpath();
+            drawSurface(path, fill);
+        }
+        if (dayBoundaryLabel_ && !dayBoundaryWidget_->isHidden()) {
+            const QRectF date(dayBoundaryLabel_->mapTo(this, QPoint(0, 0)),
+                              dayBoundaryLabel_->size());
+            QPainterPath path;
+            path.addRoundedRect(date.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+            drawSurface(path, bubbleIncomingColor_);
+        }
+    }
     if (!wholeMessageSelected_
         && !property("_mmqt_contextMenuActive").toBool()) {
         return;
@@ -917,6 +969,7 @@ void PostWidget::moveEvent(QMoveEvent* event)
 void PostWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    updateBubbleWidth();
     positionHoverActions();
 }
 
@@ -933,6 +986,7 @@ void PostWidget::setWholeMessageSelectionMode(bool enabled)
         clearTextSelection();
     }
     animateHoverActions(hovered_);
+    updateBubbleWidth();
     updateGeometry();
     update();
 }
@@ -985,8 +1039,136 @@ void PostWidget::setHovered(bool hovered, bool immediate)
     }
 }
 
+void PostWidget::applyChatTheme(const QString& theme)
+{
+    const bool bubble = theme == QLatin1String("bubble");
+    if (bubbleTheme_ == bubble)
+        return;
+    bubbleTheme_ = bubble;
+
+    auto* row = ui->horizontalLayout_2;
+    // The row retains its checkbox, avatar and the same body widgets.
+    row->removeWidget(ui->authorAvatar);
+    row->removeWidget(ui->postBody);
+    // Only the theme-owned stretch can remain beside the selection checkbox.
+    for (int i = row->count() - 1; i >= 0; --i) {
+        if (row->itemAt(i)->spacerItem())
+            delete row->takeAt(i);
+    }
+    if (bubble && bubbleOutgoing()) {
+        row->addStretch();
+        row->addWidget(ui->postBody, 1);
+        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
+    } else {
+        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
+        row->addWidget(ui->postBody, 1);
+        if (bubble)
+            row->addStretch();
+    }
+    ui->postBody->setSizePolicy(bubble ? QSizePolicy::Ignored : QSizePolicy::Expanding,
+                                QSizePolicy::Preferred);
+    ui->verticalLayout->setContentsMargins(bubble ? 10 : 0, bubble ? 6 : 0,
+                                           bubble ? 10 : 0, bubble ? 6 : 0);
+    if (!bubble)
+        ui->postBody->setMaximumWidth(QWIDGETSIZE_MAX);
+    // Bubble displays each post independently; retain the source grouping
+    // decision so switching back to Modern restores the original layout.
+    {
+        const QSignalBlocker blocker(this);
+        setAuthorRunContinuation(requestedAuthorRunContinuation_);
+    }
+    updateDayBoundaryTheme();
+    updateBubbleWidth();
+    row->invalidate();
+    row->activate();
+    updateGeometry();
+    positionHoverActions();
+    update();
+    emit dimensionsChanged();
+}
+
+void PostWidget::refreshBubbleColors()
+{
+    const QString scheme = effectiveApplicationColorScheme();
+    if (AppearanceScheme::isManualScheme(scheme)) {
+        const auto chat = AppearancePalette::forScheme(scheme).chat;
+        bubbleIncomingColor_ = chat.incoming;
+        bubbleOutgoingColor_ = chat.outgoing;
+    } else {
+        const QColor base = palette().color(QPalette::Base);
+        const auto mix = [base](const QColor& tint, qreal amount) {
+            return QColor::fromRgbF(base.redF() * (1 - amount) + tint.redF() * amount,
+                base.greenF() * (1 - amount) + tint.greenF() * amount,
+                base.blueF() * (1 - amount) + tint.blueF() * amount);
+        };
+        bubbleIncomingColor_ = mix(palette().color(QPalette::Text), 0.055);
+        bubbleOutgoingColor_ = mix(palette().color(QPalette::Highlight), 0.20);
+    }
+    update();
+}
+
+bool PostWidget::bubbleOutgoing() const
+{
+    // Presentation direction must not depend on asynchronously hydrated
+    // author profiles or the action eligibility of a deleted post.
+    const auto* owner = _account ? _account->storage()->loginUser : nullptr;
+    return owner ? owner->id == post.user_id : post.isOwnPost();
+}
+
+int PostWidget::hoverAnchorRight() const
+{
+    return bubbleTheme_ ? ui->postBody->geometry().right() + 1 : width();
+}
+
+void PostWidget::updateBubbleWidth()
+{
+    if (!bubbleTheme_ || !presentationActive() || !messageContent)
+        return;
+    const auto margins = ui->horizontalLayout_2->contentsMargins();
+    const int spacing = ui->horizontalLayout_2->spacing();
+    int available = width() - margins.left() - margins.right()
+        - ui->authorAvatar->width() - 2 * spacing;
+    if (wholeMessageCheck_ && !wholeMessageCheck_->isHidden())
+        available -= wholeMessageCheck_->sizeHint().width() + spacing;
+    const auto padding = ui->verticalLayout->contentsMargins();
+    const int horizontalPadding = padding.left() + padding.right();
+    const int textWidth = MessageContentWidget::bubbleTextWidth(chatFont_);
+    const int limit = std::max(1, std::min({available, textWidth + horizontalPadding,
+                                           width() * 85 / 100}));
+    int natural = std::max(messageContent->bubbleWidthHint() + horizontalPadding,
+                           ui->verticalLayout->sizeHint().width());
+    // Rich cards are not ordinary prose. Give them the full font-relative
+    // reading width, including bot cards installed outside messageContent.
+    const auto props = post.props.toObject();
+    const auto blocks = props.value(QStringLiteral("mm_blocks"));
+    if (attachments || quotedReplyPreview || !permalinkPreviews.empty()
+        || poll || callActions_ || ktalkMeeting_
+        || !props.value(QStringLiteral("attachments")).toArray().isEmpty()
+        || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty())
+        natural = limit;
+    const int target = std::min(limit, std::max(1, natural));
+    if (ui->postBody->maximumWidth() != target)
+        ui->postBody->setMaximumWidth(target);
+}
+
+void PostWidget::updateDayBoundaryTheme()
+{
+    if (!dayBoundaryWidget_)
+        return;
+    for (auto* rule : dayBoundaryWidget_->findChildren<QFrame*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (rule != dayBoundaryLabel_)
+            rule->setVisible(!bubbleTheme_);
+    }
+    dayBoundaryWidget_->layout()->setAlignment(dayBoundaryLabel_,
+        bubbleTheme_ ? Qt::AlignHCenter : Qt::Alignment{});
+    dayBoundaryLabel_->setContentsMargins(bubbleTheme_ ? 10 : 0, bubbleTheme_ ? 3 : 0,
+                                           bubbleTheme_ ? 10 : 0, bubbleTheme_ ? 3 : 0);
+}
+
 void PostWidget::setAuthorRunContinuation(bool continuation)
 {
+    requestedAuthorRunContinuation_ = continuation;
+    continuation = continuation && !bubbleTheme_;
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1080,6 +1262,7 @@ void PostWidget::setDayBoundary(const QDate& day)
         dayBoundaryWidget_->hide();
         dayBoundaryLabel_->setFont(chatFont_);
         updateTimestampPalette();
+        updateDayBoundaryTheme();
     }
     if (!dayBoundaryWidget_)
         return;
@@ -1188,6 +1371,7 @@ void PostWidget::updateTimestampPresentation()
 
     ui->time->setText(visibleTime);
     ui->time->setToolTip(fullTimestamp);
+    updateBubbleWidth();
     ui->time->adjustSize();
 
     if (continuationTime_) {
@@ -1315,7 +1499,7 @@ void PostWidget::positionHoverActions()
     const int maxY = std::max(0, host->height() - hoverActions_->height());
 
     const int x = std::max(
-        0, std::min(rowTopLeft.x() + width() - hoverActions_->width() - 8,
+        0, std::min(rowTopLeft.x() + hoverAnchorRight() - hoverActions_->width() - 8,
                     maxX));
     const int y = std::max(
         0, std::min(rowTopLeft.y() + contentTop - hoverActions_->height() / 2, maxY));
@@ -1918,6 +2102,7 @@ void PostWidget::setAuthor(const BackendUser* user)
 	    ui->authorAvatar->clear();
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
+    updateBubbleWidth();
     updateAuthorStatusEmoji();
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
 
@@ -2203,6 +2388,7 @@ void PostWidget::applyChatFont(const QString& serializedFont,
         attachments->setFont(chatFont_);
     }
     updateEngagementRowMetrics();
+    updateBubbleWidth();
 
     if (notifyGeometry) {
         QTimer::singleShot(0, this, [this] {

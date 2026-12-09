@@ -1,13 +1,17 @@
 #include <QtTest>
 
 #include <QFrame>
+#include <QFontMetrics>
+#include <QtMath>
 #include <QHBoxLayout>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
+#include <QJsonArray>
 #include <QLocale>
 #include <QPalette>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QScopeGuard>
 
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -22,6 +26,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/PostListWidget.h"
 #include "AccountTestSession.h"
 
 using namespace Mattermost;
@@ -338,6 +343,111 @@ private slots:
         QCOMPARE(author->font().pointSizeF(), expected.pointSizeF());
         QVERIFY(author->font().bold());
         QVERIFY(author->maximumHeight() > author->fontMetrics().height());
+    }
+
+    void desktopChatThemeRearrangesExistingMessage()
+    {
+        auto* option = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(saved); });
+        option->setValue(QStringLiteral("modern"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), ownId},
+            {QStringLiteral("username"), QStringLiteral("me")}}, true);
+        auto owner = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ownId, localMs(QDate(2026, 11, 4), QTime(13, 0))));
+        auto remote = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            QStringLiteral("vvvvvvvvvvvvvvvvvvvvvvvvvv"),
+            localMs(QDate(2026, 11, 4), QTime(13, 1))));
+        PostWidget outgoing(account, *owner, nullptr, nullptr);
+        PostWidget incoming(account, *remote, nullptr, nullptr);
+        outgoing.resize(800, 140);
+        incoming.resize(800, 140);
+        outgoing.show();
+        incoming.show();
+        outgoing.setAuthorRunContinuation(true);
+        auto* outBody = outgoing.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* inBody = incoming.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* outAvatar = outgoing.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+        auto* inAvatar = incoming.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+        QVERIFY(outBody && inBody && outAvatar && inAvatar);
+        QVERIFY(outgoing.authorRunContinuation());
+
+        option->setValue(QStringLiteral("bubble"));
+        QTRY_VERIFY(outBody->geometry().right() < outAvatar->geometry().left());
+        QTRY_VERIFY(inAvatar->geometry().right() < inBody->geometry().left());
+        QVERIFY(!outgoing.authorRunContinuation());
+        QVERIFY(outBody->width() < outgoing.width() / 2);
+        QVERIFY(inBody->width() < incoming.width() / 2);
+        outgoing.resize(300, 140);
+        QTRY_VERIFY(outAvatar->geometry().right() < outgoing.width());
+
+        option->setValue(QStringLiteral("modern"));
+        QTRY_VERIFY(outAvatar->geometry().right() < outBody->geometry().left());
+        QVERIFY(outgoing.authorRunContinuation());
+        QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
+        QCOMPARE(outBody->maximumWidth(), QWIDGETSIZE_MAX);
+
+        class HoverProbe : public PostListWidget {
+        public:
+            using PostListWidget::hoverHighlightOverlayColor;
+        protected:
+            QWidget* createItemWidget(int) override { return nullptr; }
+        } list;
+        QVERIFY(list.hoverHighlightOverlayColor().alpha() > 0);
+        option->setValue(QStringLiteral("bubble"));
+        QCOMPARE(list.hoverHighlightOverlayColor().alpha(), 0);
+
+        auto bot = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("cccccccccccccccccccccccccc"),
+            QStringLiteral("bot"), localMs(QDate(2026, 11, 4), QTime(13, 2))));
+        bot->message.clear();
+        bot->props = QJsonObject{{QStringLiteral("attachments"), QJsonArray{
+            QJsonObject{{QStringLiteral("text"), QStringLiteral(
+                "Merge request is ready, please take a look. You are listed as a reviewer.")}}
+        }}};
+        PostWidget botWidget(account, *bot, nullptr, nullptr);
+        botWidget.resize(1000, 200);
+        botWidget.show();
+        auto* botBody = botWidget.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(botBody);
+        const auto cardName = QStringLiteral("mattermostStructuredPostContent");
+        QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
+        auto* fontOption = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        const auto savedFont = fontOption->value();
+        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(savedFont); });
+        auto* author = botWidget.findChild<QLabel*>(QStringLiteral("authorName"));
+        QVERIFY(author);
+        auto font = QApplication::font();
+        font.setBold(false);
+        font.setPointSize(10);
+        fontOption->setValue(font.toString());
+        const int padding = botBody->layout()->contentsMargins().left()
+            + botBody->layout()->contentsMargins().right();
+        const auto expectedWidth = [&] {
+            return qCeil(QFontMetricsF(font).averageCharWidth() * 60) + padding;
+        };
+        QTRY_COMPARE(botBody->maximumWidth(), expectedWidth());
+        const int smallWidth = botBody->maximumWidth();
+        font.setPointSize(16);
+        fontOption->setValue(font.toString());
+        QTRY_COMPARE(botBody->maximumWidth(), expectedWidth());
+        QVERIFY(botBody->maximumWidth() > smallWidth);
+        botWidget.resize(260, 200);
+        QTRY_VERIFY(botBody->maximumWidth() <= 260 * 85 / 100);
+        // Rebuilding on palette changes must not accumulate old card widgets
+        // after they were reparented into the body by the new layout.
+        QPalette palette = botWidget.palette();
+        palette.setColor(QPalette::Window, QColor("#334455"));
+        botWidget.setPalette(palette);
+        QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
     }
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()

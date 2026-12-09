@@ -22,6 +22,8 @@
 #include <QUrl>
 
 #include "AttachmentPresentation.h"
+#include "AttachedImageFile.h"
+#include "AttachedVideoFile.h"
 #include "AttachmentSavePaths.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
@@ -115,10 +117,21 @@ CompactAttachmentRow::CompactAttachmentRow(
             beginDownload(target, false);
         }
     });
-    connect(_openButton, &QToolButton::clicked, this, [this] {
+    connect(_openButton, &QToolButton::clicked, this, [this, file] {
         if (_downloadReply) {
             return;
         }
+        if (file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)) {
+            AttachedImageFile::openPreview(_attachments, file.id, file.name, QString(),
+                                           file.mimeType, file.extension, this);
+            return;
+        }
+#if BUILD_MULTIMEDIA
+        if (file.mediaKind() != BackendFile::MediaKind::None) {
+            AttachedVideoFile::openInWindow(_attachments, file);
+            return;
+        }
+#endif
         const QString localPath = _attachments
             .localFilePath(_fileId, _fileSize);
         if (!localPath.isEmpty()) {

@@ -11,6 +11,8 @@
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPalette>
+#include <QScopeGuard>
 #include <QPropertyAnimation>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -23,6 +25,7 @@
 #include <QWidget>
 
 #include "chat-area/ChannelHeaderTextLabel.h"
+#include "graphics/AppearancePalette.h"
 #include "chat-area/post/MessageContentWidget.h"
 
 using namespace Mattermost;
@@ -63,6 +66,7 @@ private slots:
     void collapsedAndExpandedEmojiUseSameScale();
     void popoverUsesMessageCodeBlockRenderer();
     void collapsedMarkdownLinksKeepTargetTooltips();
+    void existingHeaderFollowsPaletteChanges();
     void topicLinksUsePostRendererAndNavigation();
     void collapsedLabelShowsHoveredLinkTooltip();
     void collapsedLabelClearsTooltipOnLeaveAndTextChange();
@@ -71,6 +75,57 @@ private slots:
     void newlineExpandsEvenWhenTextFits();
     void replacingLongTopicWithShortTopicUpdatesOverflow();
 };
+
+void ChannelHeaderTextLabelTest::existingHeaderFollowsPaletteChanges()
+{
+    const auto original = QApplication::palette();
+    const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+    const auto dark = AppearancePalette::forScheme(QStringLiteral("forest")).widgetPalette();
+    QApplication::setPalette(dark);
+    QWidget host;
+    host.resize(420, 220);
+    ChannelHeaderTextLabel label(&host);
+    label.setGeometry(0, 0, 180, label.sizeHint().height());
+    label.setPresenceRoutingEnabled(false);
+    label.setStyleSheet(QStringLiteral("padding-left:1px; padding-bottom: 3px"));
+    label.setText(QStringLiteral("Thread preview [reference](https://example.com)\nSecond line"));
+    host.show();
+    const auto hasColors = [&](const QPalette& expected) {
+        QTextDocument rendered;
+        rendered.setHtml(label.text());
+        bool plain = false;
+        bool link = false;
+        for (auto block = rendered.begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (!fragment.isValid())
+                    continue;
+                const auto format = fragment.charFormat();
+                if (format.isAnchor()) {
+                    if (format.foreground().color() != expected.color(QPalette::Link))
+                        return false;
+                    link = true;
+                } else if (fragment.text().contains(QStringLiteral("Thread preview"))) {
+                    if (format.foreground().color() != expected.color(QPalette::WindowText))
+                        return false;
+                    plain = true;
+                }
+            }
+        }
+        return plain && link;
+    };
+    QTRY_VERIFY(hasColors(dark));
+    QVERIFY(showPopover(label));
+    auto* popup = host.findChild<QScrollArea*>(QStringLiteral("channelHeaderTextPopover"));
+    QVERIFY(popup);
+    const auto light = AppearancePalette::forScheme(QStringLiteral("lavender")).widgetPalette();
+    QApplication::setPalette(light);
+    QTRY_VERIFY(hasColors(light));
+    QTRY_COMPARE(popup->palette().color(QPalette::Window), light.color(QPalette::Window));
+    QTRY_COMPARE(popup->palette().color(QPalette::Text), light.color(QPalette::Text));
+    QApplication::setPalette(dark);
+    QTRY_VERIFY(hasColors(dark));
+}
 
 void ChannelHeaderTextLabelTest::hoverOpensOnlyAfterTooltipDwell()
 {

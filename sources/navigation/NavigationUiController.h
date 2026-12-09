@@ -158,6 +158,8 @@ private:
     void attachThread(ChatArea* area);
     void detachThread(ChatArea* area);
     void updateThreadButton(ChatArea* area);
+    void refreshThreadButtonIcons(ChatArea* area);
+    bool headerPaletteRefreshPending_ = false;
     void syncSplitterEdgeGutters();
     void rememberThreadPaneWidth();
     void persistThreadPaneWidth();

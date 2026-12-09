@@ -65,6 +65,10 @@ static constexpr bool THREAD_RELATIVE_TIMESTAMPS_DEFAULT = true;
 
 static constexpr const char* APPEARANCE_SCHEME = "appearance/colorScheme";
 static constexpr const char* APPEARANCE_SCHEME_DEFAULT = "default";
+static constexpr const char* APPEARANCE_SYSTEM_LIGHT_SCHEME = "appearance/systemLightScheme";
+static constexpr const char* APPEARANCE_SYSTEM_DARK_SCHEME = "appearance/systemDarkScheme";
+static constexpr const char* CHAT_THEME = "appearance/chatTheme";
+static constexpr const char* CHAT_THEME_DEFAULT = "modern";
 static constexpr const char* CHAT_FONT = "font.chat";
 static constexpr const char* INTERFACE_FONT = "font.interface";
 // Family only. Empty uses the platform's installed system fixed font;

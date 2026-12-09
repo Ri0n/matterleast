@@ -10,6 +10,9 @@
 #include <QJsonDocument>
 #include <QDateTime>
 #include <QLabel>
+#include <QScopeGuard>
+#include <QPalette>
+#include <QImage>
 #include <QCryptographicHash>
 #include <QLoggingCategory>
 #include <QStandardPaths>
@@ -55,6 +58,7 @@
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "chat-area/ChatArea.h"
+#include "graphics/AppearancePalette.h"
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/PostTimestampPresentation.h"
@@ -2257,6 +2261,50 @@ private slots:
         QCOMPARE(navigationUi.findThread(other->id, rootId(111)), docked);
         QCOMPARE(threadStack->currentWidget(), static_cast<QWidget*>(docked));
         QCOMPARE(surfaceStack->currentWidget(), static_cast<QWidget*>(tabbed));
+
+        // Exercise the real navigation-owned header buttons on already-open
+        // thread tabs and docked panes, not just standalone palette helpers.
+        const auto savedPalette = QApplication::palette();
+        const auto restorePalette = qScopeGuard([&] { QApplication::setPalette(savedPalette); });
+        const auto lavender = AppearancePalette::forScheme(QStringLiteral("lavender")).widgetPalette();
+        QApplication::setPalette(lavender);
+        QCoreApplication::processEvents();
+        const auto hasTint = [](QToolButton* button, const QColor& color) {
+            const QImage image = button->icon().pixmap(16, 16).toImage();
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixelColor(x, y) == color)
+                        return true;
+            return false;
+        };
+        for (auto* area : {tabbed, docked}) {
+            for (const auto* name : {"threadTabButton", "threadPresentationButton"}) {
+                auto* button = area->findChild<QToolButton*>(QString::fromLatin1(name));
+                QVERIFY(button);
+                QTRY_VERIFY(hasTint(button, lavender.color(QPalette::ButtonText)));
+                // Explicit widget palettes can survive application palette
+                // changes (e.g. style sheets or detached-window reparenting).
+                button->setPalette(lavender);
+            }
+        }
+        for (const auto& scheme : {QStringLiteral("forest"), QStringLiteral("twilight"),
+                                   QStringLiteral("lavender")}) {
+            const auto expected = AppearancePalette::forScheme(scheme).widgetPalette();
+            QApplication::setPalette(expected);
+            for (auto* area : {tabbed, docked}) {
+                auto* title = area->findChild<QLabel*>(QStringLiteral("titleLabel"));
+                auto* topic = area->findChild<QLabel*>(QStringLiteral("statusLabel"));
+                QVERIFY(title && topic);
+                QTRY_VERIFY(title->text().contains(expected.color(QPalette::Link).name()));
+                if (!topic->text().isEmpty())
+                    QTRY_VERIFY(topic->text().contains(expected.color(QPalette::WindowText).name()));
+                for (const auto* name : {"threadTabButton", "threadPresentationButton"}) {
+                    auto* button = area->findChild<QToolButton*>(QString::fromLatin1(name));
+                    QVERIFY(button);
+                    QTRY_VERIFY(hasTint(button, expected.color(QPalette::ButtonText)));
+                }
+            }
+        }
     }
 
     void scrollingUpFromLiveEdgeRestoresMeasuredPositionAfterTabSwitch()

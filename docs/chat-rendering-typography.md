@@ -82,3 +82,66 @@ shared with jumbo-emoji detection and sizing. Link tooltips take precedence.
 No runtime custom emoji are entered into the shared reverse lookup.
 
 Channel-header link hover tests deliver local `QMouseEvent` and `QHelpEvent` directly to the real QLabel instead of moving the system cursor with `QTest::mouseMove()`. This keeps anchor hit testing, `linkHovered` and tooltip behavior under test without relying on native-window activation or pointer delivery on the Windows/offscreen CI platforms.
+
+## Desktop chat themes (#514)
+
+Appearance → Chat theme is a Widgets-only, live-preview option independent of
+Color scheme. Modern is the existing default. Bubble uses the same materialized
+PostWidget body, selection and avatar, with a compact bounded body, own posts
+on the right, palette-derived rounded background and centered date chips. No
+new post source, model, fetch or renderer/plugin ABI is introduced. Each Bubble
+post has its own header; the source's author-run decision is retained and
+restored on return to Modern. The existing dimensionsChanged/LongList geometry
+path is used. Inline text width is measured lazily on the existing document,
+with a bounded width and cached result; rich cards use a conservative width.
+The existing MIT chat wallpaper is tiled behind the list in Bubble, with a
+palette-tinted cached pixmap shared by lists. The Android QML layout is
+unchanged. Desktop visual and CI acceptance pending; precise rich-card sizing
+remains follow-up polish.
+
+- Bubble follow-up: the width policy also measures bot/webhook structured cards
+  and gives rich content the full reading width: 60 average characters of the
+  current chat font plus horizontal padding, capped by the viewport. Short
+  prose keeps its measured natural width. Font changes recalculate the cap. Discover
+  structured children by their actual layout membership, not QObject parentage;
+  resolve attachment owner through the widget hierarchy so inline images do not
+  duplicate cards. Suppress only the hover background in Bubble (keep hover
+  tracking and actions). Existing grouping and image context-menu tests cover
+  the regressions; CI/device verification pending.
+
+Named color schemes (Nordic, Forest, Twilight, Lagoon, Sandstone, Lavender)
+share sidebar/composer chrome, distinct chat backgrounds, and coordinated
+incoming/outgoing fills. Palette and chat layout remain independent. Both
+frontends consume the same palette definitions; no QML layout changes.
+Markdown lists retain native hanging indents and vertical spacing. Sequential
+pasted inline-code number markers beginning at 1 are interpreted as a list;
+isolated inline code and fenced code are unchanged. HTTP(S) anchors receive
+the palette Link foreground and underlining consistently.
+
+## Global media preview policy
+
+The existing config/imagePreviews option is now labeled Show media previews
+and applies to image, audio and video attachments. Per-post overrides and their
+UI controls are removed. Disabled previews use file metadata rows and explicit
+open/save actions, without creating preview decoders. Image open shares the
+existing FilePreview path (saved original first; server rasterization for SVG).
+Audio/video open uses Qite with the existing account-scoped source provider;
+Android uses its existing media gallery. Single inline images are scaled with
+KeepAspectRatio to the actual attachment viewport, also bounded by configured
+maximum dimensions. Multiple-image justified grids are unchanged. No migration
+of the stored setting is required. Regression checks cover saved-image opening
+and global preview state; CI and visual validation pending.
+
+### System appearance mapping (Widgets)
+
+System follows the OS color scheme but can independently map light and dark
+states to a named palette of the corresponding brightness. Native is the
+initial value for both mappings, preserving existing behavior. Manual mode
+ignores mappings, and the settings session previews/restores all three keys.
+The effective palette is transient; the saved System mode is never replaced
+by a resolved scheme. Wallpaper and bubble colors consume the same effective
+scheme. Qt 6.5+ listens to QStyleHints::colorSchemeChanged and defers applying
+until native palette propagation is complete. Qt 6.8+ clears the style hint
+override in System mode. Legacy Qt uses initial native palette and available
+theme/palette notifications as a best-effort fallback, not a guaranteed OS
+appearance signal. Android's existing independent default remains unchanged.

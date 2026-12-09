@@ -36,7 +36,13 @@ bool Form::enabled(const QString& key) const
 {
     const auto descriptor = field(key);
     const auto dependency = descriptor.value("enabledKey").toString();
-    return !descriptor.isEmpty() && (dependency.isEmpty() || values_.value(dependency).toBool());
+    if (descriptor.isEmpty())
+        return false;
+    if (dependency.isEmpty())
+        return true;
+    if (descriptor.contains("enabledValue"))
+        return values_.value(dependency) == descriptor.value("enabledValue");
+    return values_.value(dependency).toBool();
 }
 
 QVariantMap Form::field(const QString& key) const

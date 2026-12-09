@@ -295,6 +295,7 @@ public:
         }
 
         QTextDocument* target = document();
+        naturalWidth_ = -1;
         target->addResource(QTextDocument::ImageResource, resourceUrl, image);
         target->markContentsDirty(0, target->characterCount());
         viewport()->update();
@@ -325,6 +326,21 @@ public:
         finishContent(jumboEmoji);
     }
 #endif
+
+    int bubbleWidthHint()
+    {
+        if (naturalWidth_ < 0) {
+            // Only Bubble asks for this measurement. Keep the actual document
+            // and its resources; restore the wrapping width before returning.
+            auto* doc = document();
+            const qreal oldWidth = doc->textWidth();
+            const int limit = MessageContentWidget::bubbleTextWidth(doc->defaultFont());
+            doc->setTextWidth(limit);
+            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(doc->idealWidth())));
+            doc->setTextWidth(oldWidth);
+        }
+        return naturalWidth_;
+    }
 
     QSize sizeHint() const override
     {
@@ -400,6 +416,7 @@ protected:
 private:
     void finishContent(bool jumboEmoji)
     {
+        naturalWidth_ = -1;
         document()->setDefaultFont(font());
         document()->setDocumentMargin(0);
         applyEmojiPresentation(*document(), jumboEmoji, _emojiRegistry);
@@ -446,6 +463,7 @@ private:
     QPoint dragStartPosition;
     bool dragConsumed = false;
     bool updatingHeight = false;
+    int naturalWidth_ = -1;
     EmojiRegistry* _emojiRegistry = nullptr;
 };
 
@@ -1045,6 +1063,26 @@ QString MessageContentWidget::selectedText() const
         }
     }
     return selections.join(QLatin1Char('\n'));
+}
+
+int MessageContentWidget::bubbleTextWidth(const QFont& font)
+{
+    constexpr int maxTextColumns = 60;
+    return std::max(1, static_cast<int>(std::ceil(
+        QFontMetricsF(font).averageCharWidth() * maxTextColumns)));
+}
+
+int MessageContentWidget::bubbleWidthHint() const
+{
+    int width = 0;
+    for (int i = 0; i < contentLayout->count(); ++i) {
+        auto* widget = contentLayout->itemAt(i)->widget();
+        if (auto* prose = dynamic_cast<WrappedRichText*>(widget))
+            width = std::max(width, prose->bubbleWidthHint());
+        else if (widget)
+            width = std::max(width, bubbleTextWidth(font())); // Quotes and code use the full text width.
+    }
+    return width;
 }
 
 void MessageContentWidget::clearContent()

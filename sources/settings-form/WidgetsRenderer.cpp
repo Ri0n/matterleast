@@ -10,16 +10,15 @@
 #include <QSlider>
 #include <QtMath>
 #include <QComboBox>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
-#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QVBoxLayout>
+#include <QToolTip>
 
 namespace SettingsForm {
 namespace {
@@ -27,18 +26,26 @@ QLabel* plainLabel(const QString& text, QWidget* parent)
 {
     auto* label = new QLabel(text, parent);
     label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
+    // Field titles are short, single-line labels, not descriptions. With
+    // wrapping enabled the stretched editor column can reduce them to the
+    // width of the longest word even when there is ample horizontal space.
+    label->setWordWrap(false);
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     return label;
 }
+
 }
 
 QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
 {
     auto* panel = new QWidget(parent);
-    auto* layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // One grid per page: all labels and controls share the same columns.
+    // A dedicated final row absorbs extra height, not individual fields.
+    auto* rows = new QGridLayout(panel);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setColumnStretch(1, 1);
     QString group;
-    QFormLayout* rows = nullptr;
+    int index = 0;
     for (const auto& entry : form.fields()) {
         const auto descriptor = entry.toMap();
         if (descriptor.value("page").toString() != page)
@@ -47,23 +54,21 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         const auto title = descriptor.value("title").toString();
         const auto type = descriptor.value("type").toString();
         const auto section = descriptor.value("group").toString();
-        if (!rows || section != group) {
+        if (section != group) {
             group = section;
-            if (group.isEmpty()) {
-                rows = new QFormLayout;
-                layout->addLayout(rows);
-            } else {
-                auto* box = new QGroupBox(group, panel);
-                rows = new QFormLayout(box);
-                layout->addWidget(box);
+            if (!group.isEmpty()) {
+                auto* heading = plainLabel(group, panel);
+                auto font = heading->font();
+                font.setBold(true);
+                heading->setFont(font);
+                if (index)
+                    rows->setRowMinimumHeight(index++, qMax(2, panel->fontMetrics().height() / 3));
+                rows->addWidget(heading, index++, 0, 1, 2);
             }
         }
-        auto* row = new QWidget(panel);
-        auto* rowLayout = new QVBoxLayout(row);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
         QWidget* control = nullptr;
         if (type == QLatin1String("boolean")) {
-            auto* edit = new QCheckBox(title, row);
+            auto* edit = new QCheckBox(title, panel);
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 edit->setChecked(form.values().value(key).toBool());
@@ -75,7 +80,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             sync();
             control = edit;
         } else if (type == QLatin1String("integer")) {
-            auto* edit = new QSpinBox(row);
+            auto* edit = new QSpinBox(panel);
             edit->setMinimum(descriptor.value("minimum").toInt());
             edit->setSingleStep(qMax(1, descriptor.value("step", 1).toInt()));
             edit->setSuffix(descriptor.value("suffix").toString());
@@ -92,7 +97,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             sync();
             control = edit;
         } else if (type == QLatin1String("choice")) {
-            auto* edit = new QComboBox(row);
+            auto* edit = new QComboBox(panel);
             for (const auto& choice : descriptor.value("choices").toList()) {
                 const auto item = choice.toMap();
                 edit->addItem(item.value("title").toString(), item.value("value"));
@@ -110,7 +115,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         } else if (type == QLatin1String("font") || type == QLatin1String("fontFamily")) {
             const bool familyOnly = type == QLatin1String("fontFamily");
             const auto name = descriptor.value("objectName", key).toString();
-            auto* editors = new QWidget(row);
+            auto* editors = new QWidget(panel);
             auto* fontLayout = new QHBoxLayout(editors);
             fontLayout->setContentsMargins(0, 0, 0, 0);
             auto* family = new QFontComboBox(editors);
@@ -120,9 +125,9 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             if (descriptor.value("monospaced").toBool())
                 family->setFontFilters(QFontComboBox::MonospacedFonts);
             fontLayout->addWidget(family, 1);
-            const auto readFont = [&form, key, familyOnly, row] {
+            const auto readFont = [&form, key, familyOnly, panel] {
                 const auto stored = form.values().value(key).toString();
-                QFont result = familyOnly ? QFontDatabase::systemFont(QFontDatabase::FixedFont) : row->font();
+                QFont result = familyOnly ? QFontDatabase::systemFont(QFontDatabase::FixedFont) : panel->font();
                 if (familyOnly) {
                     if (!stored.isEmpty()) result.setFamily(stored);
                 } else {
@@ -181,7 +186,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             sync();
             control = editors;
         } else if (type == QLatin1String("string")) {
-            auto* edit = new QLineEdit(row);
+            auto* edit = new QLineEdit(panel);
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 if (edit->text() != form.values().value(key).toString())
@@ -194,7 +199,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             sync();
             const auto browse = descriptor.value("browse").toString();
             if (browse == QLatin1String("file") || browse == QLatin1String("directory")) {
-                auto* pathRow = new QWidget(row);
+                auto* pathRow = new QWidget(panel);
                 auto* pathLayout = new QHBoxLayout(pathRow);
                 pathLayout->setContentsMargins(0, 0, 0, 0);
                 pathLayout->addWidget(edit, 1);
@@ -214,25 +219,72 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             }
         }
         if (!control) {
-            delete row;
             continue;
         }
         if (type != QLatin1String("font") && type != QLatin1String("fontFamily")
             && !(type == QLatin1String("string") && descriptor.contains("browse")))
             control->setObjectName(descriptor.value("objectName", key).toString());
-        const auto syncEnabled = [&form, key, row] { row->setEnabled(form.enabled(key)); };
-        QObject::connect(&form, &Form::valuesChanged, row, syncEnabled);
-        syncEnabled();
-        rowLayout->addWidget(control);
+        const bool boolean = type == QLatin1String("boolean");
+        QLabel* label = boolean ? nullptr : plainLabel(title, panel);
+        if (label)
+            label->setBuddy(control);
+
+        QWidget* controlCell = control;
         const auto description = descriptor.value("description").toString();
-        if (!description.isEmpty())
-            rowLayout->addWidget(plainLabel(description, row));
-        if (type == QLatin1String("boolean"))
-            rows->addRow(row);
-        else
-            rows->addRow(plainLabel(title, panel), row);
+        QLabel* help = nullptr;
+        if (!description.isEmpty()) {
+            // Embed the info affordance in the existing title label. Only a
+            // checkbox needs a separate label because it cannot render HTML.
+            help = label ? label : plainLabel(QString(), panel);
+            help->setObjectName(descriptor.value("objectName", key).toString()
+                                + QStringLiteral("Help"));
+            help->setTextFormat(Qt::RichText);
+            help->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+            help->setOpenExternalLinks(false);
+            const QString icon = QStringLiteral("<a href=\"help\" style=\"text-decoration:none\">&#9432;</a>");
+            help->setText(label ? title.toHtmlEscaped() + QStringLiteral("&nbsp;") + icon : icon);
+            help->setAccessibleName(label ? title : QObject::tr("Help: %1").arg(title));
+            help->setAccessibleDescription(description);
+            const auto tooltip = QStringLiteral("<p>%1</p>").arg(description.toHtmlEscaped()
+                .replace(QLatin1Char('\n'), QStringLiteral("<br>")));
+            help->setToolTip(tooltip);
+            QObject::connect(help, &QLabel::linkActivated, help, [help](const QString&) {
+                QToolTip::showText(help->mapToGlobal(QPoint(0, help->height())),
+                                   help->toolTip(), help);
+            });
+            if (boolean) {
+                auto* cell = new QWidget(panel);
+                auto* line = new QHBoxLayout(cell);
+                line->setContentsMargins(0, 0, 0, 0);
+                line->setSpacing(qMax(2, panel->fontMetrics().height() / 4));
+                line->addWidget(control);
+                line->addWidget(help, 0, Qt::AlignVCenter);
+                controlCell = cell;
+            }
+        }
+        if (label)
+            rows->addWidget(label, index, 0, Qt::AlignTop);
+        // Short values do not need a full-width editor; paths remain stretchy.
+        const bool stretchControl = type == QLatin1String("string");
+        rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
+                        stretchControl ? Qt::AlignTop : Qt::AlignLeft | Qt::AlignTop);
+        const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
+        const auto syncEnabled = [&form, key, control, controlCell, label, help, hideWhenDisabled] {
+            const bool enabled = form.enabled(key);
+            control->setEnabled(enabled);
+            // Keep contextual help available even when its field is disabled.
+            if (label)
+                label->setEnabled(enabled || help);
+            if (hideWhenDisabled) {
+                controlCell->setVisible(enabled);
+                if (label)
+                    label->setVisible(enabled);
+            }
+        };
+        QObject::connect(&form, &Form::valuesChanged, control, syncEnabled);
+        syncEnabled();
     }
-    layout->addStretch(1);
+    rows->setRowStretch(index, 1);
     return panel;
 }
 

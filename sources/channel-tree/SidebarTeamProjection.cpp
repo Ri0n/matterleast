@@ -20,8 +20,10 @@ SidebarTeamProjection projectSidebarTeam(
 
         const bool directs = category->type == QLatin1String("direct_messages");
         QStringList ids = visibleChannels(*category, true);
-        if (merged) {
-            // The View's shared DM/GM branch owns these rows.
+        if (merged && directs) {
+            // The shared branch replaces only the default DM/GM category.
+            // Favorites and custom categories retain their server membership;
+            // the same conversation may also occur in the shared branch.
             ids.erase(std::remove_if(ids.begin(), ids.end(), isDirectConversation), ids.end());
         }
         if (searching && directs) {
