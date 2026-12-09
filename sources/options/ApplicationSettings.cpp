@@ -120,6 +120,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QVariantMap{{"title", features.desktop ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System")) : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))}, {"value", QStringLiteral("default")}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
+    if (features.desktop) {
+        add(CHAT_THEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat theme"), "choice",
+            QString::fromLatin1(CHAT_THEME_DEFAULT),
+            {{"objectName", "chatTheme"}, {"preview", true},
+             {"choices", QVariantList{
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Modern"))}, {"value", QStringLiteral("modern")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Bubble"))}, {"value", QStringLiteral("bubble")}}}}});
+    }
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
