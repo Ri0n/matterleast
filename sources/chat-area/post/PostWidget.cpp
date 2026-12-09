@@ -154,13 +154,7 @@ void updateAuthorNameColor(QLabel* authorName, bool ownPost,
 
     QColor color = basePalette.color(QPalette::WindowText);
     if (ownPost) {
-        const QColor blue(Qt::blue);
-        const auto mix = [](int text, int accent) {
-            return (text * 3 + accent * 2) / 5;
-        };
-        color = QColor(mix(color.red(), blue.red()),
-                       mix(color.green(), blue.green()),
-                       mix(color.blue(), blue.blue()));
+        color = basePalette.color(QPalette::Link);
     }
 
     QPalette authorPalette = authorName->palette();
