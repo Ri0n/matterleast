@@ -328,7 +328,7 @@ void AttachedImageFile::setPreviewPixmap(QPixmap pixmap)
     if (tileSize.isValid()) emit dimensionsChanged();
 }
 
-void AttachedImageFile::showPreviewFallback()
+void AttachedImageFile::showPreviewFallback(bool notify)
 {
     if (tileSize.isValid()) {
         updateTilePreview();
@@ -341,7 +341,8 @@ void AttachedImageFile::showPreviewFallback()
                 DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)
             ->value().toInt());
 
-    const int availableTextWidth = std::max(80, std::min(maxWidth, 360) - 16);
+    const int fitWidth = std::min(maxWidth, availableWidth);
+    const int availableTextWidth = std::max(1, std::min(fitWidth, 360) - 16);
     const QString displayName = fontMetrics().elidedText(
         fileName, Qt::ElideMiddle, availableTextWidth);
 
@@ -352,7 +353,7 @@ void AttachedImageFile::showPreviewFallback()
     ui->imagePreview->setStyleSheet(QStringLiteral(
         "QLabel { border: 1px solid palette(mid); border-radius: 4px; }"));
     ui->imagePreview->setFixedSize(
-        std::min(maxWidth, availableTextWidth + 16),
+        std::min(fitWidth, availableTextWidth + 16),
         fontMetrics().height() + 16);
     ui->imagePreview->show();
 
@@ -364,7 +365,7 @@ void AttachedImageFile::showPreviewFallback()
     }
 
     updateGeometry();
-    emit dimensionsChanged();
+    if (notify) emit dimensionsChanged();
 }
 
 void AttachedImageFile::setAvailableWidth(int width)
@@ -373,8 +374,12 @@ void AttachedImageFile::setAvailableWidth(int width)
     if (availableWidth == width)
         return;
     availableWidth = width;
-    if (!tileSize.isValid() && !sourcePixmap.isNull())
-        updatePreviewPixmap(false);
+    if (!tileSize.isValid()) {
+        if (!sourcePixmap.isNull())
+            updatePreviewPixmap(false);
+        else if (!ui->imagePreview->isHidden())
+            showPreviewFallback(false);
+    }
 }
 
 void AttachedImageFile::updatePreviewPixmap(bool notify)
