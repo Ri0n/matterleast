@@ -26,6 +26,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/post/MessageContentWidget.h"
 #include "chat-area/post/attachments/PostPoll.h"
 #include "backend/types/BackendPoll.h"
 #include "chat-area/PostListWidget.h"
@@ -403,6 +404,14 @@ private slots:
         const auto saved = option->value();
         const auto restore = qScopeGuard([&] { option->setValue(saved); });
         option->setValue(QStringLiteral("modern"));
+        auto* fontOption = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        const auto savedFont = fontOption->value();
+        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(savedFont); });
+        auto font = QApplication::font();
+        font.setBold(false);
+        font.setPointSize(10);
+        fontOption->setValue(font.toString());
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
         auto& [manager, account, session, backend] = fixture;
         const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
@@ -418,8 +427,11 @@ private slots:
             localMs(QDate(2026, 11, 4), QTime(13, 1))));
         PostWidget outgoing(account, *owner, nullptr, nullptr);
         PostWidget incoming(account, *remote, nullptr, nullptr);
-        outgoing.resize(800, 140);
-        incoming.resize(800, 140);
+        outgoing.setLayoutDirection(Qt::LeftToRight);
+        incoming.setLayoutDirection(Qt::LeftToRight);
+        const int threshold = 2 * (MessageContentWidget::bubbleTextWidth(font) + 20);
+        outgoing.resize(threshold, 140);
+        incoming.resize(threshold, 140);
         outgoing.show();
         incoming.show();
         outgoing.setAuthorRunContinuation(true);
@@ -436,6 +448,30 @@ private slots:
         QVERIFY(!outgoing.authorRunContinuation());
         QVERIFY(outBody->width() < outgoing.width() / 2);
         QVERIFY(inBody->width() < incoming.width() / 2);
+        outgoing.resize(threshold + 1, 140);
+        incoming.resize(threshold + 1, 140);
+        QTRY_VERIFY(outAvatar->geometry().right() < outBody->geometry().left());
+        QTRY_COMPARE(outAvatar->x(), inAvatar->x());
+
+        // A larger chat font increases the threshold without resizing the row.
+        font.setPointSize(16);
+        fontOption->setValue(font.toString());
+        QTRY_VERIFY(outBody->geometry().right() < outAvatar->geometry().left());
+        font.setPointSize(10);
+        fontOption->setValue(font.toString());
+        QTRY_VERIFY(outAvatar->geometry().right() < outBody->geometry().left());
+
+        outgoing.setLayoutDirection(Qt::RightToLeft);
+        incoming.setLayoutDirection(Qt::RightToLeft);
+        QTRY_VERIFY(outBody->geometry().right() < outAvatar->geometry().left());
+        QTRY_COMPARE(outAvatar->x(), inAvatar->x());
+        outgoing.resize(threshold, 140);
+        incoming.resize(threshold, 140);
+        QTRY_VERIFY(outAvatar->geometry().right() < outBody->geometry().left());
+        QTRY_VERIFY(inBody->geometry().right() < inAvatar->geometry().left());
+        outgoing.setLayoutDirection(Qt::LeftToRight);
+        incoming.setLayoutDirection(Qt::LeftToRight);
+        QTRY_VERIFY(outBody->geometry().right() < outAvatar->geometry().left());
         outgoing.resize(300, 140);
         QTRY_VERIFY(outAvatar->geometry().right() < outgoing.width());
 
@@ -470,13 +506,8 @@ private slots:
         QVERIFY(botBody);
         const auto cardName = QStringLiteral("mattermostStructuredPostContent");
         QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
-        auto* fontOption = MLOptions::instance()->optionObject<QString>(
-            CHAT_FONT, QApplication::font().toString());
-        const auto savedFont = fontOption->value();
-        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(savedFont); });
         auto* author = botWidget.findChild<QLabel*>(QStringLiteral("authorName"));
         QVERIFY(author);
-        auto font = QApplication::font();
         font.setBold(false);
         font.setPointSize(10);
         fontOption->setValue(font.toString());

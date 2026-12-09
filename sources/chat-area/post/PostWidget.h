@@ -229,6 +229,8 @@ private:
     void updateTimestampPalette();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
+    void rebuildPostRow(bool trailing);
+    int bubbleMaximumWidth() const;
     void refreshBubbleColors();
     bool bubbleOutgoing() const;
     int hoverAnchorRight() const;
@@ -318,6 +320,7 @@ private:
     bool                                authorRunContinuation_ = false;
     QMargins                             normalRowMargins_;
     bool                                bubbleTheme_ = false;
+    bool                                bubbleTrailing_ = false;
     QColor                              bubbleIncomingColor_;
     QColor                              bubbleOutgoingColor_;
     bool                                requestedAuthorRunContinuation_ = false;

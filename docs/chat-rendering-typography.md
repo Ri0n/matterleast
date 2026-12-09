@@ -102,7 +102,13 @@ remains follow-up polish.
 - Bubble follow-up: the width policy also measures bot/webhook structured cards
   and gives rich content the full reading width: 60 average characters of the
   current chat font plus horizontal padding, capped by the viewport. Short
-  prose keeps its measured natural width. Font changes recalculate the cap. Discover
+  prose keeps its measured natural width. Font changes recalculate the cap. When
+  the row is wider than twice the font-relative maximum bubble width (including
+  padding), both own and remote posts align at the logical leading edge; narrower
+  rows keep own posts at the trailing edge. Colors retain author identity while
+  the avatar and square corner follow the actual alignment, mirrored for RTL.
+  Only reorder the existing row layout when the alignment changes, without
+  replacing the message widget or resetting the post source. Discover
   structured children by their actual layout membership, not QObject parentage;
   resolve attachment owner through the widget hierarchy so inline images do not
   duplicate cards. Suppress only the hover background in Bubble (keep hover
