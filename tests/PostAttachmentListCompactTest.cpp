@@ -522,7 +522,7 @@ private slots:
         attachments.setFiles(media, QStringLiteral("Test"), false);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(attachments.findChildren<AttachedVideoFile*>().isEmpty());
-        QCOMPARE(attachments.findChildren<CompactAttachmentRow*>().size(), 3);
+        QCOMPARE(attachments.findChildren<QWidget*>(QStringLiteral("compactAttachmentRow")).size(), 3);
     }
 #endif
 

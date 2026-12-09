@@ -145,12 +145,6 @@ set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 option(QT_6 "Prefer Qt6" ON)
 option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
 
-# Keep configuration local to each build: Android and desktop may use the
-# same checkout with different multimedia settings. Remove the obsolete
-# generated source-tree header so quoted includes cannot resolve to it.
-file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/sources/build-config.h")
-configure_file(build-config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/build-config.h")
-include_directories(BEFORE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
     "Build only the extracted QtCore libraries and their tests (not a client)" OFF)
 option(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY
@@ -172,6 +166,24 @@ set(MATTERLEAST_WITHOUT_WIDGETS OFF)
 if(MATTERLEAST_BUILD_QUICK_FRONTEND OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
     set(MATTERLEAST_WITHOUT_WIDGETS ON)
 endif()
+# These switches control optional desktop-only implementations. Qt Quick
+# links its own Multimedia module independently. Keep cached desktop
+# preferences intact when a kit supplies them to a non-Widgets build.
+if(MATTERLEAST_WITHOUT_WIDGETS OR MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY)
+    if(BUILD_MULTIMEDIA OR MATTERLEAST_ENABLE_AI)
+        message(STATUS "Ignoring desktop multimedia and AI options in non-Widgets build")
+    endif()
+    set(BUILD_MULTIMEDIA OFF)
+    set(MATTERLEAST_ENABLE_AI OFF)
+endif()
+
+# Keep configuration local to each build: Android and desktop may use the
+# same checkout with different multimedia settings. Remove the obsolete
+# generated source-tree header so quoted includes cannot resolve to it.
+file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/sources/build-config.h")
+configure_file(build-config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/build-config.h")
+include_directories(BEFORE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 if(ANDROID)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
     set(MATTERLEAST_BUNDLED_QCA ON CACHE BOOL "Use native Android QCA" FORCE)
@@ -226,8 +238,6 @@ if(NOT MATTERLEAST_WITHOUT_WIDGETS)
             pkg_check_modules(MATTERLEAST_HUNSPELL QUIET IMPORTED_TARGET hunspell)
         endif()
     endif()
-elseif(BUILD_MULTIMEDIA OR MATTERLEAST_ENABLE_AI)
-    message(FATAL_ERROR "Non-Widgets builds exclude desktop multimedia and AI")
 endif()
 
 include(CTest)
