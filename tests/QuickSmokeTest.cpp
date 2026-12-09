@@ -614,21 +614,23 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            auto* previewSetting = Mattermost::MLOptions::instance()->optionObject<bool>(DOWNLOAD_IMAGE_PREVIEWS, DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
-            const auto savedPreviewSetting = previewSetting->value();
-            previewSetting->setValue(false);
+            auto* previewForm = qobject_cast<SettingsForm::Form*>(window->property("settingsForm").value<QObject*>());
+            const auto previewKey = QStringLiteral("config/imagePreviews");
+            if (!previewForm || !previewForm->setValue(previewKey, false)) { app.exit(1); return; }
             if (!waitFor([&] {
                 auto* item = qobject_cast<QQuickItem*>(smokeBubble.get());
                 return !smokeBubble->property("imagePreviewsVisible").toBool()
                     && !findVisual(item, QStringLiteral("imagePreviewTile"))
                     && findVisual(item, QStringLiteral("hiddenImageFile"))
-                    && !findVisual(item, QStringLiteral("videoPreviewTile"));
+                    && !findVisual(item, QStringLiteral("videoPreviewTile"))
+                    && !findVisual(item, QStringLiteral("inlineAudioPlayer"))
+                    && !findVisual(item, QStringLiteral("imagePreviewToggle"));
             })) {
                 qWarning("Image preview smoke: hidden images still have preview delegates or cross-account state");
                 app.exit(1);
                 return;
             }
-            previewSetting->setValue(true);
+            if (!previewForm->setValue(previewKey, true)) { app.exit(1); return; }
             if (!waitFor([&] {
                 return findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
             })) {
@@ -638,7 +640,8 @@ QuickLongList {
             }
             // The audio delegate is recreated when the global policy changes.
             audio = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("inlineAudioPlayer"));
-            if (!audio) { app.exit(1); return; }
+            seek = audio ? audio->findChild<QQuickItem*>(QStringLiteral("mediaSeekSlider")) : nullptr;
+            if (!audio || !seek) { app.exit(1); return; }
             const auto voiceId = QStringLiteral("voice-smoke");
             metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
             metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});
