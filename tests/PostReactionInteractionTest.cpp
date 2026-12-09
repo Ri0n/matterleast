@@ -101,20 +101,25 @@ private slots:
         row->setGeometry(0, 10, 400, 140);
         row->show();
         QApplication::processEvents();
-        // Position the cursor outside before forcing a stale hover: no Leave
-        // event is needed to reproduce the native-window regression.
-        QCursor::setPos(list.viewport()->mapToGlobal(QPoint(-30, -30)));
+        // Keep cursor coordinates inside the row, as they can remain on
+        // Wayland after a missed Leave. No delivered input must expire hover.
+        QCursor::setPos(row->mapToGlobal(QPoint(65, 70)));
         QApplication::processEvents();
         row->setHovered(true, true);
         auto* bar = list.viewport()->findChild<QFrame*>(QStringLiteral("postHoverActions"));
         QVERIFY(bar && bar->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 4000);
-        // A stationary pointer inside the chat must not lose the actions.
-        QCursor::setPos(row->mapToGlobal(QPoint(65, 70)));
-        QApplication::processEvents();
-        row->setHovered(true, true);
-        QTest::qWait(3200);
+        // The same row can be reactivated without a fresh Enter event.
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(row, &enter);
+        QVERIFY(!bar->isVisible());
+        QTest::mouseMove(row, QPoint(75, 70));
+        QTRY_VERIFY(bar->isVisible());
+        QTest::qWait(1800);
+        QTest::mouseMove(row, QPoint(85, 70));
+        QTest::qWait(1800);
         QVERIFY(bar->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
     }
 
     void oneFloatingToolbarFollowsTheHoveredPost()

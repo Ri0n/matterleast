@@ -187,6 +187,8 @@ PostWidget::PostWidget(Account& account,
         qFatal("PostWidget requires an owned BackendPost body");
     }
     ui->setupUi(this);
+    setAttribute(Qt::WA_Hover);
+    setMouseTracking(true);
     connect(this, &PostWidget::dimensionsChanged, this, &PostWidget::updateBubbleWidth);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero

@@ -23,10 +23,17 @@
 
 namespace Mattermost {
 
-DesktopActivitySource::DesktopActivitySource(UserActivityMonitor& monitor)
-    : _monitor(monitor)
+DesktopActivitySource& DesktopActivitySource::instance()
 {
-    _monitor.setIdleTimeProvider(&DesktopActivitySource::systemIdleTimeMs);
+    static QPointer<DesktopActivitySource> source;
+    if (!source)
+        source = new DesktopActivitySource(QCoreApplication::instance());
+    return *source;
+}
+
+DesktopActivitySource::DesktopActivitySource(QObject* parent)
+    : QObject(parent)
+{
     if (auto* application = QCoreApplication::instance())
         application->installEventFilter(this);
 }
@@ -35,13 +42,34 @@ DesktopActivitySource::~DesktopActivitySource()
 {
     if (auto* application = QCoreApplication::instance())
         application->removeEventFilter(this);
-    _monitor.setIdleTimeProvider({});
+    setMonitor(nullptr);
+}
+
+void DesktopActivitySource::setMonitor(UserActivityMonitor* monitor)
+{
+    if (_monitor)
+        _monitor->setIdleTimeProvider({});
+    _monitor = monitor;
+    if (_monitor)
+        _monitor->setIdleTimeProvider(&DesktopActivitySource::systemIdleTimeMs);
 }
 
 bool DesktopActivitySource::eventFilter(QObject* watched, QEvent* event)
 {
-    Q_UNUSED(watched);
     if (event) {
+        switch (event->type()) {
+        case QEvent::MouseMove:
+        case QEvent::HoverMove:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::MouseButtonDblClick:
+            emit mouseActivity(watched, event);
+            break;
+        default:
+            break;
+        }
+        if (!_monitor)
+            return false;
         switch (event->type()) {
         case QEvent::KeyPress:
         case QEvent::MouseMove:
@@ -51,7 +79,7 @@ bool DesktopActivitySource::eventFilter(QObject* watched, QEvent* event)
         case QEvent::TouchBegin:
         case QEvent::TouchUpdate:
         case QEvent::TabletPress:
-            _monitor.recordInput();
+            _monitor->recordInput();
             break;
         default:
             break;

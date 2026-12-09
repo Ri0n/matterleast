@@ -287,7 +287,13 @@ Future changes should preserve these rules:
 - composer hover must read only the bounded ranking and must not enumerate picker categories or the custom-emoji catalog;
 - unresolvable custom emoji must not block standard quick reactions.
 
-The list-owned floating toolbar also checks cursor containment every three seconds
-while visible, to recover from missing native Leave events. The check clears
-both semantic and physical hover when outside the viewport; stationary pointers
-inside the chat keep their actions. No per-post timer is introduced.
+The list-owned floating toolbar expires after three seconds without delivered
+mouse activity in its own viewport or descendants. The existing DesktopActivitySource
+observes mouse input once; the desktop post router scopes it to the receiving
+list. Native system idle time and global cursor position are not evidence of
+chat hover (especially on Wayland). Motion restores an expired hover session
+even without a fresh row Enter; synthetic Enter alone cannot revive it.
+The existing Leave handling remains the fast path. The single-shot timer is
+owned by the list, only armed while its toolbar is shown. A stationary mouse
+inside the chat also expires; input elsewhere never extends the timer.
+Presence reporting retains its original separate native/local idle policy.
