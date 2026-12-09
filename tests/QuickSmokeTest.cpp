@@ -605,6 +605,33 @@ QuickLongList {
             metadataOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("alice"));
             otherOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("bob"));
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            const auto previewPost = QStringLiteral("preview-smoke");
+            smokeBubble->setProperty("postId", previewPost);
+            if (!findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"))) {
+                qWarning("Image preview smoke: missing initial image tiles");
+                app.exit(1);
+                return;
+            }
+            metadataOwner.setImagePreviewsVisible(previewPost, false);
+            if (!waitFor([&] {
+                auto* item = qobject_cast<QQuickItem*>(smokeBubble.get());
+                return !smokeBubble->property("imagePreviewsVisible").toBool()
+                    && !findVisual(item, QStringLiteral("imagePreviewTile"))
+                    && findVisual(item, QStringLiteral("hiddenImageFile"))
+                    && findVisual(item, QStringLiteral("videoPreviewTile"));
+            }) || !otherOwner.imagePreviewsVisible(previewPost, true)) {
+                qWarning("Image preview smoke: hidden images still have preview delegates or cross-account state");
+                app.exit(1);
+                return;
+            }
+            metadataOwner.setImagePreviewsVisible(previewPost, true);
+            if (!waitFor([&] {
+                return findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
+            })) {
+                qWarning("Image preview smoke: explicit reveal did not restore tiles");
+                app.exit(1);
+                return;
+            }
             const auto voiceId = QStringLiteral("voice-smoke");
             metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
             metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});

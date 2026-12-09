@@ -601,6 +601,10 @@ PostWidget::PostWidget(Account& account,
 		ui->verticalLayout->addWidget(attachments.get());
         auto* previewOption = MLOptions::instance()->optionObject<bool>(
             DOWNLOAD_IMAGE_PREVIEWS, DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
+        const bool hasImages = std::any_of(post.files.cbegin(), post.files.cend(),
+            [](const BackendFile& file) {
+                return file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
+            });
         const auto applyPreviewPolicy = [this, previewOption] {
             const bool visible = attachmentService().imagePreviewsVisible(
                 this->post.id, previewOption->value().toBool());
@@ -608,9 +612,9 @@ PostWidget::PostWidget(Account& account,
                 return;
             attachments->setFiles(this->post.files, this->post.getDisplayAuthorName(), visible);
         };
-        connect(previewOption, &MLOptionObject::changed, presentationConnections_,
+        if (hasImages) connect(previewOption, &MLOptionObject::changed, presentationConnections_,
             [applyPreviewPolicy](const QVariant&) { applyPreviewPolicy(); });
-        connect(&attachmentService(), &AttachmentService::imagePreviewVisibilityChanged,
+        if (hasImages) connect(&attachmentService(), &AttachmentService::imagePreviewVisibilityChanged,
             presentationConnections_, [this, applyPreviewPolicy](const QString& id) {
                 if (id.isEmpty() || id == this->post.id)
                     applyPreviewPolicy();

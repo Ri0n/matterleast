@@ -259,8 +259,8 @@ void PostAttachmentList::setFiles(
                     attachments, *file, authorName, this);
                 fileWidget = imageWidget;
                 connect(imageWidget, &AttachedImageFile::dimensionsChanged,
-                        this, [this, item, fileWidget] {
-                    item->setSizeHint(fileWidget->size());
+                        this, [this] {
+                    refreshItemSizeHints();
                     updateDimensions();
                 });
             }

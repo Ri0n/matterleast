@@ -21,8 +21,9 @@ Item {
         delegate: Rectangle {
             id: tile
             required property int index
-            readonly property int mediaIndex: grid.visibleIndices[index]
+            readonly property int mediaIndex: index < grid.visibleIndices.length ? grid.visibleIndices[index] : -1
             readonly property var file: grid.media[mediaIndex]
+            objectName: file && file.video ? "videoPreviewTile" : "imagePreviewTile"
             readonly property var tileGeometry: grid.gridLayout.items[index] || ({})
             x: tileGeometry.x || 0
             y: tileGeometry.y || 0
@@ -71,13 +72,15 @@ Item {
         Repeater {
             model: grid.hiddenIndices
             delegate: Button {
+                id: hiddenFile
+                objectName: "hiddenImageFile"
                 required property int modelData
                 width: hiddenRows.width
                 height: 36
                 flat: true
-                text: String(grid.media[modelData].name || qsTr("Image"))
+                text: String((grid.media[modelData] || {}).name || qsTr("Image"))
                 contentItem: Text {
-                    text: parent.text
+                    text: hiddenFile.text
                     color: MobileTheme.senderText
                     elide: Text.ElideMiddle
                     verticalAlignment: Text.AlignVCenter
