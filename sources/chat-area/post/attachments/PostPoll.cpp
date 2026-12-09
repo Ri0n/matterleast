@@ -21,6 +21,9 @@
 #include "ui_PostPoll.h"
 
 #include <QPushButton>
+#include <QPainter>
+#include <QStyleOptionButton>
+#include <QStyle>
 #include <QSizePolicy>
 
 #include "backend/Backend.h"
@@ -32,6 +35,68 @@
 
 namespace Mattermost {
 namespace {
+
+// QPushButton's native label is single-line. Keep its input, accessibility
+// and style-controlled frame, replacing only the label and its measurement.
+class PollOptionButton final : public QPushButton
+{
+public:
+    explicit PollOptionButton(const QString& text, QWidget* parent)
+        : QPushButton(text, parent)
+    {
+        QSizePolicy policy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
+        setMinimumHeight(30);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        return style()->sizeFromContents(QStyle::CT_PushButton, &option,
+            QSize(fontMetrics().horizontalAdvance(QLatin1Char('M')), fontMetrics().height()), this)
+            .expandedTo(QSize(1, 30));
+    }
+
+    QSize sizeHint() const override
+    {
+        const auto natural = QPushButton::sizeHint();
+        return QSize(natural.width(), heightForWidth(width() > 0 ? width() : natural.width()));
+    }
+
+    int heightForWidth(int width) const override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.rect = QRect(0, 0, qMax(1, width), 1000);
+        const QRect contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+        const int available = qMax(1, contents.width() - 8);
+        const auto measured = fontMetrics().boundingRect(QRect(0, 0, available, 0),
+            Qt::AlignHCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, text());
+        return qMax(30, measured.height() + qMax(0, 1000 - contents.height()) + 8);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.text.clear();
+        QPainter painter(this);
+        style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+        auto contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this)
+            .adjusted(4, 4, -4, -4);
+        if (isDown() || isChecked()) {
+            contents.translate(style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal, &option, this),
+                style()->pixelMetric(QStyle::PM_ButtonShiftVertical, &option, this));
+        }
+        painter.setFont(font());
+        style()->drawItemText(&painter, contents,
+            Qt::AlignCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere,
+            option.palette, isEnabled(), text(), QPalette::ButtonText);
+    }
+};
 
 QString pollActionTeamContextId(QWidget* origin, Backend& backend, const BackendPost& post)
 {
@@ -95,9 +160,7 @@ PostPoll::PostPoll(Backend* backend, const BackendPost& post, BackendPoll& poll,
 	ui_->textLabel->setText (text);
 
 	for (const auto& option: poll.options) {
-		QPushButton* pushButton = new QPushButton (option.name, this);
-		pushButton->setMinimumHeight(30);
-		pushButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		auto* pushButton = new PollOptionButton(option.name, this);
 		pushButton->setToolTip (option.voters);
 
 		if (poll.hasEnded) {
