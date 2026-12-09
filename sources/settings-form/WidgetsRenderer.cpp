@@ -18,7 +18,6 @@
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QToolButton>
 #include <QToolTip>
 
 namespace SettingsForm {
@@ -227,61 +226,56 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         if (label)
             label->setBuddy(control);
 
-        QWidget* labelCell = label;
         QWidget* controlCell = control;
         const auto description = descriptor.value("description").toString();
-        QToolButton* help = nullptr;
+        QLabel* help = nullptr;
         if (!description.isEmpty()) {
-            // Put the help affordance beside the title (or checkbox), without
-            // allocating a separate description row or a global help column.
-            auto* cell = new QWidget(panel);
-            auto* line = new QHBoxLayout(cell);
-            line->setContentsMargins(0, 0, 0, 0);
-            line->setSpacing(qMax(2, panel->fontMetrics().height() / 4));
-            line->addWidget(boolean ? control : static_cast<QWidget*>(label));
-            help = new QToolButton(cell);
+            // Embed the info affordance in the existing title label. Only a
+            // checkbox needs a separate label because it cannot render HTML.
+            help = label ? label : plainLabel(QString(), panel);
             help->setObjectName(descriptor.value("objectName", key).toString()
                                 + QStringLiteral("Help"));
-            help->setText(QStringLiteral("?"));
-            help->setAutoRaise(true);
-            help->setAccessibleName(QObject::tr("Help: %1").arg(title));
+            help->setTextFormat(Qt::RichText);
+            help->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+            help->setOpenExternalLinks(false);
+            const QString icon = QStringLiteral("<a href=\"help\" style=\"text-decoration:none\">&#9432;</a>");
+            help->setText(label ? title.toHtmlEscaped() + QStringLiteral("&nbsp;") + icon : icon);
+            help->setAccessibleName(label ? title : QObject::tr("Help: %1").arg(title));
             help->setAccessibleDescription(description);
-            // Force safe, wrapped rich text even if a description contains
-            // literal markup. Both hover and keyboard/mouse activation work.
             const auto tooltip = QStringLiteral("<p>%1</p>").arg(description.toHtmlEscaped()
                 .replace(QLatin1Char('\n'), QStringLiteral("<br>")));
             help->setToolTip(tooltip);
-            QObject::connect(help, &QToolButton::clicked, help, [help] {
+            QObject::connect(help, &QLabel::linkActivated, help, [help](const QString&) {
                 QToolTip::showText(help->mapToGlobal(QPoint(0, help->height())),
                                    help->toolTip(), help);
             });
-            line->addWidget(help, 0, Qt::AlignVCenter);
-            line->addStretch(1);
-            if (boolean)
+            if (boolean) {
+                auto* cell = new QWidget(panel);
+                auto* line = new QHBoxLayout(cell);
+                line->setContentsMargins(0, 0, 0, 0);
+                line->setSpacing(qMax(2, panel->fontMetrics().height() / 4));
+                line->addWidget(control);
+                line->addWidget(help, 0, Qt::AlignVCenter);
                 controlCell = cell;
-            else
-                labelCell = cell;
+            }
         }
-        if (labelCell)
-            rows->addWidget(labelCell, index, 0, Qt::AlignTop);
+        if (label)
+            rows->addWidget(label, index, 0, Qt::AlignTop);
         // Short values do not need a full-width editor; paths remain stretchy.
         const bool stretchControl = type == QLatin1String("string");
         rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
                         stretchControl ? Qt::AlignTop : Qt::AlignLeft | Qt::AlignTop);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
-        const auto syncEnabled = [&form, key, control, controlCell, labelCell, label, help, hideWhenDisabled] {
+        const auto syncEnabled = [&form, key, control, controlCell, label, help, hideWhenDisabled] {
             const bool enabled = form.enabled(key);
             control->setEnabled(enabled);
+            // Keep contextual help available even when its field is disabled.
             if (label)
-                label->setEnabled(enabled);
-            // Leave help available for disabled settings, unless the entire
-            // setting is intentionally hidden.
-            if (help)
-                help->setEnabled(true);
+                label->setEnabled(enabled || help);
             if (hideWhenDisabled) {
                 controlCell->setVisible(enabled);
-                if (labelCell)
-                    labelCell->setVisible(enabled);
+                if (label)
+                    label->setVisible(enabled);
             }
         };
         QObject::connect(&form, &Form::valuesChanged, control, syncEnabled);
