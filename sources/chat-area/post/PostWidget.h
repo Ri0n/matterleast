@@ -229,6 +229,8 @@ private:
     void updateTimestampPalette();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
+    bool bubbleOutgoing() const;
+    int hoverAnchorRight() const;
     void updateDayBoundaryTheme();
     bool usesRelativeTimestamp() const;
     void setAuthor(const BackendUser* user);
