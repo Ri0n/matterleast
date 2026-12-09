@@ -426,3 +426,5 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 - B6 sidebar parity: live Unread/Attention tab counters from the shared queue
   projections, including count-only mode for hidden queues; see B6 detail.
   No extra polling or read-state owner. Quick smoke and device acceptance pending.
+
+- B7 APK footprint follow-up: all application-owned Quick components select the Basic controls style at compile time, including the shared settings form (previously the sole generic Controls import). Avoid pulling alternative styles through application-owned runtime style selection. No manual dependency exclusion: Qt Quick Dialogs or other Qt modules may still deploy additional styles. Measure actual APK contents before further pruning, and retain existing Quick settings smoke coverage and device acceptance.
