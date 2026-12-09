@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QLabel>
+#include <QScrollArea>
+#include <QLayout>
 #include <QSpinBox>
 #include <QFontComboBox>
 #include <QUuid>
@@ -114,6 +116,57 @@ private slots:
         QVERIFY(form.apply());
         QVERIFY(form.discard());
         QCOMPARE(size->value(), 19);
+    }
+
+    void describedControlsKeepFullHeightAndAlignedFields()
+    {
+        const QString firstHelp = QStringLiteral("Polling stops automatically when the live connection is restored.");
+        const QString secondHelp = QStringLiteral("Only activity and membership counters are refreshed without downloading message history.");
+        const auto field = [](const QString& key, const QString& title, const QString& help) {
+            return QVariantMap{{"key", key}, {"title", title}, {"type", "integer"},
+                {"default", 5}, {"minimum", 1}, {"maximum", 86400},
+                {"group", "HTTP fallback"}, {"description", help}, {"suffix", " s"}};
+        };
+        SettingsForm::Form form({
+            field(QStringLiteral("first"), QStringLiteral("Open conversations"), firstHelp),
+            field(QStringLiteral("second"), QStringLiteral("Other channel unread counts"), secondHelp)
+        }, {}, {});
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        auto* editor = SettingsForm::renderWidgets(form, QString());
+        scroll.setWidget(editor);
+        scroll.resize(560, 260);
+        scroll.show();
+        auto* first = editor->findChild<QSpinBox*>(QStringLiteral("first"));
+        auto* second = editor->findChild<QSpinBox*>(QStringLiteral("second"));
+        QVERIFY(first && second);
+        const auto findLabel = [&](const QString& text) -> QLabel* {
+            for (auto* label : editor->findChildren<QLabel*>())
+                if (label->text() == text)
+                    return label;
+            return nullptr;
+        };
+        auto* help = findLabel(firstHelp);
+        auto* help2 = findLabel(secondHelp);
+        QVERIFY(help && help2);
+        const auto verify = [&] {
+            QCoreApplication::processEvents();
+            const auto origin = [editor](QWidget* widget) { return widget->mapTo(editor, QPoint()); };
+            QCOMPARE(origin(first).x(), origin(second).x());
+            QCOMPARE(first->width(), second->width());
+            QVERIFY(first->height() >= first->minimumSizeHint().height());
+            QVERIFY(second->height() >= second->minimumSizeHint().height());
+            QVERIFY(help->height() >= help->heightForWidth(help->width()));
+            QVERIFY(help2->height() >= help2->heightForWidth(help2->width()));
+            QVERIFY(origin(help).y() >= origin(first).y() + first->height());
+            QVERIFY(origin(second).y() >= origin(help).y() + help->height());
+        };
+        verify();
+        auto font = editor->font();
+        font.setPointSize(18);
+        editor->setFont(font);
+        scroll.resize(470, 260);
+        verify();
     }
 
     void importedSizesOutsideNormalRangeRemainEditable()
