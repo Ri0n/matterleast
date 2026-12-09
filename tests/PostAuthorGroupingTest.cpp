@@ -26,6 +26,8 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/post/attachments/PostPoll.h"
+#include "backend/types/BackendPoll.h"
 #include "chat-area/PostListWidget.h"
 #include "AccountTestSession.h"
 
@@ -343,6 +345,36 @@ private slots:
         QCOMPARE(author->font().pointSizeF(), expected.pointSizeF());
         QVERIFY(author->font().bold());
         QVERIFY(author->maximumHeight() > author->fontMetrics().height());
+    }
+
+    void pollOptionsFitNarrowMessages()
+    {
+        Storage storage;
+        auto post = makePost(storage, QStringLiteral("poll"), QStringLiteral("author"), 1000);
+        const auto longText = QStringLiteral("A long answer that needs to wrap inside a narrow message bubble, without losing its beginning or end.");
+        BackendPoll poll(QStringLiteral("poll"), QJsonObject{
+            {"title", "Question"}, {"actions", QJsonArray{
+                QJsonObject{{"id", "vote0"}, {"name", "Short answer"}},
+                QJsonObject{{"id", "vote1"}, {"name", longText}}}}});
+        PostPoll card(nullptr, post, poll);
+        const auto buttons = card.findChildren<QPushButton*>();
+        QCOMPARE(buttons.size(), 2);
+        auto* button = buttons.at(1);
+        QCOMPARE(button->text(), longText);
+        QVERIFY(button->sizePolicy().hasHeightForWidth());
+        QVERIFY(button->minimumSizeHint().width() < 180);
+        QVERIFY(button->heightForWidth(180) > button->heightForWidth(700));
+        card.resize(220, 400);
+        card.show();
+        QTRY_VERIFY(button->width() <= card.width());
+        QTRY_VERIFY(button->height() >= button->heightForWidth(button->width()));
+        const int narrowHeight = button->heightForWidth(button->width());
+        card.resize(800, 400);
+        QTRY_VERIFY(button->heightForWidth(button->width()) < narrowHeight);
+        auto font = button->font();
+        font.setPointSize(20);
+        button->setFont(font);
+        QTRY_VERIFY(button->height() >= button->heightForWidth(button->width()));
     }
 
     void desktopChatThemeRearrangesExistingMessage()
