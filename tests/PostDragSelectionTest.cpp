@@ -503,16 +503,17 @@ private slots:
         const auto saved = theme->value();
         const auto restore = qScopeGuard([&] { theme->setValue(saved); });
         theme->setValue(QStringLiteral("bubble"));
+        ChatArea channelArea(thread.account, thread.area->getChannel(), QString(), nullptr);
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
-        auto* row = new PostWidget(*thread.account, thread.rootPost->post, &window, nullptr);
+        auto* row = new PostWidget(*thread.account, thread.rootPost->post, &window, &channelArea);
         layout->addWidget(row);
         window.resize(1000, 200);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto* body = row->findChild<QWidget*>(QStringLiteral("postBody"));
         QVERIFY(body);
-        QSignalSpy activation(row, &PostWidget::defaultActivated);
+        QSignalSpy activation(&channelArea, &ChatArea::threadToggleRequested);
         auto* handle = window.windowHandle();
         // Use an empty point outside the compact body, independent of RTL.
         const int outsideX = body->geometry().center().x() < row->width() / 2
@@ -526,6 +527,12 @@ private slots:
         QTest::mouseClick(handle, Qt::LeftButton, {},
             browser->viewport()->mapTo(&window, firstLineRect(browser).center().toPoint()));
         QTRY_COMPARE(activation.size(), 1);
+        QCOMPARE(activation.at(0).at(0).toString(), RootId);
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QTest::mouseClick(handle, Qt::LeftButton, {},
+            browser->viewport()->mapTo(&window, firstLineRect(browser).center().toPoint()));
+        QTRY_COMPARE(activation.size(), 2);
+        QCOMPARE(activation.at(1).at(0).toString(), RootId);
     }
 
     void clickOnImageStillOpensPreview()
