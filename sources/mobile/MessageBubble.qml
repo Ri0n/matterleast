@@ -11,21 +11,7 @@ Item {
     property string author: ""
     property var media: []
     property string postId: ""
-    property int previewRevision: 0
-    readonly property bool hasImages: media.some(function(file) { return !file.video })
-    readonly property bool imagePreviewsVisible: {
-        const revision = previewRevision
-        return attachmentService && postId.length
-            ? attachmentService.imagePreviewsVisible(postId, MobileTheme.automaticImagePreviews)
-            : MobileTheme.automaticImagePreviews
-    }
-    Connections {
-        target: root.attachmentService
-        function onImagePreviewVisibilityChanged(id) {
-            if (!id.length || id === root.postId)
-                root.previewRevision++
-        }
-    }
+    readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
@@ -49,6 +35,7 @@ Item {
             MobileMarkdown.openLink(link)
     }
     signal fileActivated(var file)
+    signal audioActivated(var file)
     property var attachmentService: null
     property var audioSession: null
     property var reactions: []
@@ -193,15 +180,6 @@ Item {
                 color: MobileTheme.primaryText
                 clip: true
                 onLinkActivated: function(link) { root.activateLink(link) }
-            }
-            Button {
-                objectName: "imagePreviewToggle"
-                width: Math.min(implicitWidth, content.width)
-                visible: root.hasImages && !!root.attachmentService && root.postId.length > 0
-                text: root.imagePreviewsVisible ? qsTr("Hide image previews") : qsTr("Show image previews")
-                flat: true
-                height: 32
-                onClicked: root.attachmentService.setImagePreviewsVisible(root.postId, !root.imagePreviewsVisible)
             }
             Repeater {
                 model: root.markdownProjection.parts
@@ -375,7 +353,7 @@ Item {
                     required property var modelData
                     width: content.width
                     height: item ? item.implicitHeight : 0
-                    sourceComponent: modelData.audio ? audioAttachment : fileAttachment
+                    sourceComponent: modelData.audio && root.imagePreviewsVisible ? audioAttachment : fileAttachment
                     Component {
                         id: audioAttachment
                         InlineAudioPlayer {
@@ -416,7 +394,7 @@ Item {
                                     }
                                 }
                             }
-                            onClicked: root.fileActivated(attachment.modelData)
+                            onClicked: attachment.modelData.audio ? root.audioActivated(attachment.modelData) : root.fileActivated(attachment.modelData)
                         }
                     }
                 }
