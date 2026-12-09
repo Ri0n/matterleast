@@ -78,7 +78,7 @@ Item {
                 width: hiddenRows.width
                 height: 36
                 flat: true
-                text: String((grid.media[modelData] || {}).name || qsTr("Image"))
+                text: String((grid.media[modelData] || {}).name || qsTr("Attachment"))
                 contentItem: Text {
                     text: hiddenFile.text
                     color: MobileTheme.senderText
