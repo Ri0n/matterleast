@@ -4,6 +4,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 
 namespace Mattermost {
 
@@ -17,7 +18,7 @@ public:
     Q_INVOKABLE QVariantMap colors(const QString& scheme) const
     {
         const auto p = AppearancePalette::forScheme(scheme);
-        return {{"dark", AppearancePalette::isDarkScheme(scheme)}, {"windowBackground", p.window}, {"surface", p.surface},
+        return {{"dark", AppearanceScheme::isDarkScheme(scheme)}, {"windowBackground", p.window}, {"surface", p.surface},
                 {"headerBackground", p.header}, {"headerText", p.headerText},
                 {"primaryText", p.text}, {"secondaryText", p.muted},
                 {"placeholderText", p.placeholder}, {"senderText", p.link},
