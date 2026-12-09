@@ -100,6 +100,7 @@ private:
     QString popoverSourceText;
     QString _hoveredLinkHref;
     bool _pointerOverLabel = false;
+    bool paletteRefreshPending = false;
     QPointer<QScrollArea> popover;
     QPointer<QWidget> popoverContainer;
     QPointer<MessageContentWidget> popoverContent;
