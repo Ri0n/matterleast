@@ -192,12 +192,14 @@ Popup {
                         color: MobileTheme.secondaryText
                     }
                 }
-                SettingsFormView {
+                Loader {
                     Layout.fillWidth: true
-                    visible: !!popup.currentPage.length
-                    form: popup.form
-                    fontCodec: popup.fontCodec
-                    page: popup.currentPage
+                    active: popup.visible && !!popup.currentPage.length
+                    sourceComponent: SettingsFormView {
+                        form: popup.form
+                        fontCodec: popup.fontCodec
+                        page: popup.currentPage
+                    }
                 }
             }
         }

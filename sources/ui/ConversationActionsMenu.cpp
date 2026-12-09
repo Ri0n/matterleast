@@ -37,7 +37,6 @@
 #include "mainwindow.h"
 #include "navigation/AppNavigationService.h"
 #include "navigation/ConversationReference.h"
-#include "navigation/MattermostUrlRouter.h"
 #include "ui/IconUtils.h"
 
 namespace Mattermost {

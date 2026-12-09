@@ -918,6 +918,29 @@ QuickLongList {
                     app.exit(1);
                     return;
                 }
+                auto* conversationMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
+                if (!conversationMenu || !QMetaObject::invokeMethod(conversationMenu, "open")
+                    || !waitFor([&] { return topBackLayer() == conversationMenu; })) {
+                    qWarning("Conversation menu smoke: could not open thread menu");
+                    app.exit(1);
+                    return;
+                }
+                for (const auto* name : {"toggleConversationMuteAction", "viewChannelDetailsAction",
+                                         "viewChannelMembersAction", "convertGroupMessageAction",
+                                         "viewConversationProfileAction", "mobileCallAction",
+                                         "moveConversationToCategoryMenu"}) {
+                    auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
+                    if (!action || action->property("visible").toBool()) {
+                        qWarning() << "Conversation menu smoke: unexpected thread action" << name;
+                        app.exit(1);
+                        return;
+                    }
+                }
+                if (!pressBack() || !waitFor([&] { return topBackLayer() != conversationMenu; })) {
+                    qWarning("Conversation menu smoke: Back did not dismiss menu");
+                    app.exit(1);
+                    return;
+                }
                 auto* headerBack = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
                 const bool returned = mode == 1 ? pressBack()
                     : headerBack && QMetaObject::invokeMethod(headerBack, "clicked");

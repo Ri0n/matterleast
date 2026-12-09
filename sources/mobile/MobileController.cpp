@@ -399,8 +399,15 @@ void MobileController::setChannelFavorite(const QString& context, const QString&
     const QPointer<Backend> session(_account->backend());
     _account->conversations().setChannelFavorite(team, channelId(), favorite,
         [guard, session, context, request](bool success) {
-            if (guard && guard->conversationRequestCurrent(session.data(), context))
-                emit guard->channelActionFinished(context, request, success, success ? QString() : guard->tr("Could not update Favorites."));
+            if (!guard || !guard->conversationRequestCurrent(session.data(), context))
+                return;
+            const auto error = success ? QString() : guard->tr("Could not update Favorites.");
+            if (request.isEmpty()) {
+                if (!success) guard->setConversationNotice(error);
+                emit guard->channelChanged();
+            } else {
+                emit guard->channelActionFinished(context, request, success, error);
+            }
         });
 }
 
@@ -532,7 +539,7 @@ QVariantMap MobileController::conversationMenuState() const
     const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
     const auto* state = _account->conversations().teamState(team);
     const auto* category = state ? state->categoryForChannel(channelId()) : nullptr;
-    return {{"direct", direct}, {"group", group}, {"teamChannel", teamChannel},
+    return {{"context", postActionContext()}, {"direct", direct}, {"group", group}, {"teamChannel", teamChannel},
         {"copyLink", canSend() && !ConversationReference::webUrl(*_account->backend(),
             *_channel, team).isEmpty()},
         {"favorite", !thread && !favoriteTeamContext().isEmpty()},

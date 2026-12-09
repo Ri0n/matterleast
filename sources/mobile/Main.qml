@@ -656,7 +656,8 @@ ApplicationWindow {
                         text: conversationMenu.state.isFavorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
                         icon.source: "qrc:/sidebar-icons/heart-filled.svg"
                         enabled: window.controller.canSend
-                        onTriggered: channelDetailsPopup.showDetails("favorite")
+                        onTriggered: window.controller.setChannelFavorite(String(conversationMenu.state.context),
+                            "", !conversationMenu.state.isFavorite)
                     }
                     HeaderActionItem {
                         objectName: "moveConversationToCategoryMenu"
@@ -667,6 +668,17 @@ ApplicationWindow {
                         onTriggered: {
                             categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
                             categoryPopup.mode = "move"
+                        }
+                    }
+                    HeaderActionItem {
+                        objectName: "removeConversationFromCategoryAction"
+                        visible: !conversationMenu.thread && !!conversationMenu.state.customCategory
+                        text: qsTr("Remove from category")
+                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                        enabled: window.controller.canSend
+                        onTriggered: {
+                            categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
+                            categoryPopup.submit("removeCategory", "")
                         }
                     }
                     HeaderActionItem {

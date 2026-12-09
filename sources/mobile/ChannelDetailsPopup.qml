@@ -61,8 +61,6 @@ Popup {
             editing = true
         else if (action === "leave" && details.canLeave)
             confirmingLeave = true
-        else if (action === "favorite" && details.canFavorite)
-            controller.setChannelFavorite(details.context, beginOperation("favorite"), !details.favorite)
         else if (action === "convert" && details.canConvert)
             beginConversion()
     }
