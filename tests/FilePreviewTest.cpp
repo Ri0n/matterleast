@@ -2,6 +2,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QPixmap>
+#include <QWheelEvent>
 #include <QtTest>
 
 #include "preview-window/FilePreview.h"
@@ -87,6 +88,26 @@ private slots:
         preview.resize(900, 600);
         QApplication::processEvents();
         QCOMPARE(displayedPixmapSize(imageLabel), large);
+
+        const auto wheel = [imageLabel](int delta, Qt::KeyboardModifiers modifiers) {
+            const QPointF center(imageLabel->rect().center());
+            QWheelEvent event(center, imageLabel->mapToGlobal(center.toPoint()),
+                              QPoint(), QPoint(0, delta), Qt::NoButton, modifiers,
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(imageLabel, &event);
+        };
+        wheel(-120, Qt::NoModifier);
+        QCOMPARE(displayedPixmapSize(imageLabel), large);
+        wheel(-120, Qt::ControlModifier);
+        QVERIFY(displayedPixmapSize(imageLabel).width() < large.width());
+        QVERIFY(sameAspectRatio(displayedPixmapSize(imageLabel), sourceSize));
+        wheel(120, Qt::ControlModifier);
+        QCOMPARE(displayedPixmapSize(imageLabel), large);
+        wheel(120, Qt::ControlModifier);
+        QCOMPARE(imageLabel->cursor().shape(), Qt::OpenHandCursor);
+        QTest::keyClick(&preview, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(displayedPixmapSize(imageLabel), large);
+        QCOMPARE(imageLabel->cursor().shape(), Qt::ArrowCursor);
     }
 };
 
