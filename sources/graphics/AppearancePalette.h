@@ -43,7 +43,7 @@ struct AppearancePalette {
     {
         if (scheme == QLatin1String("nordic")) {
             return {
-                QColor("#202E3D"), QColor("#202E3D"), QColor("#26394A"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#457F98"), QColor("#ffffff"), QColor("#40576B"), QColor("#83BCCF"),
+                QColor("#202E3D"), QColor("#202E3D"), QColor("#26394A"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#417990"), QColor("#ffffff"), QColor("#40576B"), QColor("#83BCCF"),
                 {QColor("#192531"), QColor("#304353"), QColor("#28556D"), 0.16}
             };
         }
@@ -61,13 +61,13 @@ struct AppearancePalette {
         }
         if (scheme == QLatin1String("lagoon")) {
             return {
-                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#CEE5E2"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#216B67"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
+                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#CEE5E2"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
                 {QColor("#E5F1EF"), QColor("#F8FDFC"), QColor("#B8DFD7"), 0.10}
             };
         }
         if (scheme == QLatin1String("sandstone")) {
             return {
-                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#E8DCC9"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#81502B"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
+                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#E8DCC9"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#794923"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
                 {QColor("#F2EBE0"), QColor("#FFF9F0"), QColor("#E6CFAD"), 0.10}
             };
         }
