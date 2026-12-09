@@ -1,6 +1,8 @@
 #include <QtTest>
 
 #include <QApplication>
+#include <algorithm>
+#include <cmath>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QImage>
@@ -81,6 +83,35 @@ private slots:
             QCOMPARE(p.color(QPalette::HighlightedText), scheme.accentText);
             QCOMPARE(p.color(QPalette::Disabled, QPalette::Text), scheme.muted);
             QVERIFY(scheme.chat.incoming != scheme.chat.outgoing);
+        }
+    }
+
+    void namedSchemesHaveReadableChatColors()
+    {
+        const auto luminance = [](const QColor& color) {
+            const auto linear = [](qreal v) {
+                return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+                + 0.0722 * linear(color.blueF());
+        };
+        const auto contrast = [&](const QColor& a, const QColor& b) {
+            const auto x = luminance(a);
+            const auto y = luminance(b);
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        for (const auto& name : {QStringLiteral("nordic"), QStringLiteral("forest"),
+                 QStringLiteral("twilight"), QStringLiteral("lagoon"),
+                 QStringLiteral("sandstone"), QStringLiteral("lavender")}) {
+            QVERIFY(AppearancePalette::isManualScheme(name));
+            const auto p = AppearancePalette::forScheme(name);
+            QCOMPARE(p.window, p.surface);
+            QVERIFY(p.window != p.chat.background);
+            for (const auto& bg : {p.window, p.chat.background, p.chat.incoming, p.chat.outgoing}) {
+                QVERIFY2(contrast(p.text, bg) >= 4.5, qPrintable(name));
+                QVERIFY2(contrast(p.link, bg) >= 4.5, qPrintable(name));
+            }
+            QVERIFY2(contrast(p.accentText, p.accent) >= 4.5, qPrintable(name));
         }
     }
 
