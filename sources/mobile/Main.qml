@@ -2138,6 +2138,7 @@ ApplicationWindow {
                         structured: rowData.structured || []
                         poll: rowData.poll || ({})
                         ktalk: rowData.ktalk || ({})
+                        onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
                         callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
                             && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
                             ? window.mobileCalls.cardAction(window.controller.accountId,

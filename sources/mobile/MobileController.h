@@ -191,6 +191,7 @@ public:
     bool canSend() const;
     bool ktalkAvailable() const;
     Q_INVOKABLE bool startKTalk(const QString& context, bool callEveryone);
+    Q_INVOKABLE void openKTalkMeeting(const QUrl& url);
     QVariantMap composerDraft() const;
     QVariantMap composerPriority() const;
     Q_INVOKABLE bool setComposerPriority(const QString& context, const QString& priority,
@@ -415,7 +416,6 @@ private:
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
-    QMetaObject::Connection _ktalkMeetingConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;

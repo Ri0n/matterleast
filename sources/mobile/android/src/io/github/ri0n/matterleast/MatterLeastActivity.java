@@ -301,6 +301,27 @@ public class MatterLeastActivity extends QtActivity {
             releaseDownloadFolder(context, previous);
     }
 
+    // Explicitly prefer the installed Talk app without querying the full
+    // installed-package list. If it cannot handle this URI, Qt opens it normally.
+    public static boolean openKTalkMeeting(Context context, String value) {
+        if (context == null)
+            return false;
+        try {
+            Uri uri = Uri.parse(value);
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri)
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .setPackage("ru.kontur.talk");
+            if (!(context instanceof Activity))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            android.util.Log.d("MatterLeast", "KTalk meeting opened in app");
+            return true;
+        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            android.util.Log.d("MatterLeast", "KTalk app cannot handle meeting URL; using system handler");
+            return false;
+        }
+    }
+
     public static void chooseDownloadFolder(Context context) {
         if (!(context instanceof Activity))
             return;

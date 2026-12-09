@@ -20,14 +20,12 @@
 #include "backend/types/BackendPost.h"
 #include "backend/NetworkRequest.h"
 #include "backend/QByteArrayCreator.h"
-#include "backend/ServerUiService.h"
 #include "backend/WebappPluginService.h"
 
 namespace Mattermost {
 namespace {
 
 constexpr char KTalkMarker[] = "ktalk";
-constexpr char MeetingEventSuffix[] = "_ktalk_meeting_started";
 constexpr char StartMeetingSuffix[] = "api/v1/meetings";
 constexpr char AppBarIconSuffix[] = "public/app-bar-icon.png";
 
@@ -51,14 +49,6 @@ QString pluginPath(const QString& pluginId, const QString& suffix)
         return {};
     }
     return QStringLiteral("plugins/") + pluginId + QLatin1Char('/') + suffix;
-}
-
-QString meetingStartedEvent(const QString& pluginId)
-{
-    return pluginId.isEmpty()
-        ? QString()
-        : QStringLiteral("custom_") + pluginId
-            + QLatin1String(MeetingEventSuffix);
 }
 
 QString responseError(const QByteArray& data)
@@ -111,15 +101,6 @@ KTalkService::KTalkService(Backend& backend)
     auto& plugins = WebappPluginService::instance(backend_);
     connect(&plugins, &WebappPluginService::pluginsChanged,
             this, &KTalkService::refreshAvailability);
-
-    auto& serverUi = ServerUiService::instance(backend_);
-    connect(&serverUi, &ServerUiService::customWebSocketEventReceived,
-            this,
-            [this](const QString& eventName,
-                   const QJsonObject& data,
-                   const QJsonObject&) {
-        handleCustomWebSocketEvent(eventName, data);
-    });
 
     refreshAvailability();
     plugins.ensureLoaded();
@@ -202,7 +183,7 @@ void KTalkService::startMeeting(const QString& channelId, const QString& rootId,
 {
     if (channelId.isEmpty() || !isAvailable()) {
         if (completion)
-            completion(tr("KTalk integration is not available on this server."));
+            completion(tr("KTalk integration is not available on this server."), {});
         return;
     }
     QJsonObject payload {
@@ -225,23 +206,20 @@ void KTalkService::startMeeting(const QString& channelId, const QString& rootId,
                 if (error.isEmpty())
                     error = tr("Error occurred while starting the KTalk meeting.");
             }
-            if (error.isEmpty())
-                qCDebug(lcKTalk) << "KTalk meeting creation accepted";
+            QUrl url;
+            if (error.isEmpty()) {
+                // The meeting URL belongs to this HTTP request, unlike the
+                // user-wide WebSocket event delivered to other devices.
+                url = httpUrl(QJsonDocument::fromJson(data).object()
+                    .value(QStringLiteral("meeting_url")).toString());
+                if (url.isEmpty())
+                    error = tr("KTalk did not return a valid meeting link. Check the conversation for the meeting post.");
+                else
+                    qCDebug(lcKTalk) << "KTalk meeting creation accepted";
+            }
             if (completion)
-                completion(error);
+                completion(error, url);
         }));
-}
-
-void KTalkService::handleCustomWebSocketEvent(const QString& eventName, const QJsonObject& data)
-{
-    if (!isAvailable() || eventName != meetingStartedEvent(pluginId_))
-        return;
-    const auto url = httpUrl(data.value(QStringLiteral("meeting_url")).toString());
-    if (url.isEmpty()) {
-        qCWarning(lcKTalk) << "KTalk meeting-start event has no valid meeting_url";
-        return;
-    }
-    emit meetingStarted(url);
 }
 
 } // namespace Mattermost

@@ -21,6 +21,7 @@ Item {
     property var structured: []
     property var poll: ({})
     property var ktalk: ({})
+    signal ktalkMeetingRequested(string link)
     property string callAction: ""
     signal callActionRequested(string action)
     signal pollRequested()
@@ -262,7 +263,7 @@ Item {
                 Button {
                     text: qsTr("Join meeting")
                     icon.source: "qrc:/sidebar-icons/call-start.svg"
-                    onClicked: Qt.openUrlExternally(String(root.ktalk.link))
+                    onClicked: root.ktalkMeetingRequested(String(root.ktalk.link))
                 }
             }
             Column {

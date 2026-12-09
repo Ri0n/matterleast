@@ -21,8 +21,6 @@
 #include <QUrl>
 #include "backend/HTTPConnector.h"
 
-class QJsonObject;
-
 namespace Mattermost {
 
 class Backend;
@@ -33,7 +31,7 @@ class KTalkService final : public QObject
 {
     Q_OBJECT
 public:
-    using Completion = std::function<void(const QString& error)>;
+    using Completion = std::function<void(const QString& error, const QUrl& url)>;
     struct Meeting {
         QUrl link;
         QString topic;
@@ -53,12 +51,10 @@ public:
 signals:
     void availabilityChanged(bool available);
     void iconChanged();
-    void meetingStarted(const QUrl& url);
 
 private:
     explicit KTalkService(Backend& backend);
     void refreshAvailability();
-    void handleCustomWebSocketEvent(const QString& eventName, const QJsonObject& data);
 
     Backend& backend_;
     HTTPConnector httpConnector_;

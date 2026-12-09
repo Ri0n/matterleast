@@ -56,8 +56,6 @@ KTalkIntegration::KTalkIntegration(Backend& backend)
             service_.requestIcon();
     });
     connect(&service_, &KTalkService::iconChanged, this, &KTalkIntegration::refreshIcon);
-    connect(&service_, &KTalkService::meetingStarted, this,
-            [](const QUrl& url) { QDesktopServices::openUrl(url); });
     refreshIcon();
     service_.requestIcon();
 }
@@ -106,9 +104,13 @@ void KTalkIntegration::startMeeting(QWidget* parent,
     // The web UI labels this option "Call with sound" while the plugin API
     // names the field call_everyone. Preserve that wire behaviour.
     service_.startMeeting(channelId, rootId, callWithSound->isChecked(),
-        [guard, parentGuard](const QString& error) {
-            if (guard && !error.isEmpty())
+        [guard, parentGuard](const QString& error, const QUrl& url) {
+            if (!guard)
+                return;
+            if (!error.isEmpty())
                 guard->showError(parentGuard.data(), error);
+            else if (!QDesktopServices::openUrl(url))
+                guard->showError(parentGuard.data(), tr("Could not open the KTalk meeting."));
         });
 }
 

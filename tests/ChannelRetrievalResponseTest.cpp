@@ -8,6 +8,8 @@
 #include <QTcpSocket>
 
 #include "backend/Backend.h"
+#include "backend/KTalkService.h"
+#include "backend/ServerUiService.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 
@@ -63,6 +65,65 @@ private slots:
         QVERIFY(!storage.addChannel(*team, serverError));
         QVERIFY(storage.channels.isEmpty());
         QVERIFY(team->channels.empty());
+    }
+
+    void ktalkCreationReturnsLinkOnlyToRequestingSession()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int meetings = 0;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                const auto buffer = QSharedPointer<QByteArray>::create();
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket, buffer] {
+                    buffer->append(socket->readAll());
+                    const int end = buffer->indexOf("\r\n\r\n");
+                    if (end < 0) return;
+                    const auto line = buffer->left(buffer->indexOf("\r\n"));
+                    QByteArray body = "[]";
+                    if (line.contains("/plugins/webapp")) {
+                        body = R"([{"id":"test-ktalk","name":"KTalk"}])";
+                    } else if (line.contains("/plugins/test-ktalk/api/v1/meetings")) {
+                        // Wait for the JSON request body before replying.
+                        const auto request = QJsonDocument::fromJson(buffer->mid(end + 4));
+                        if (!request.isObject()) return;
+                        ++meetings;
+                        body = R"({"meeting_url":"https://example.invalid/room?code=123"})";
+                    }
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                  "Connection: close\r\nContent-Length: "
+                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+                connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+            }
+        });
+        Backend first, second;
+        const auto origin = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        first.networkSession().setHost(origin);
+        second.networkSession().setHost(origin);
+        auto& requester = KTalkService::instance(first);
+        auto& observer = KTalkService::instance(second);
+        QTRY_VERIFY(requester.isAvailable() && observer.isAvailable());
+        int completions = 0;
+        QString error;
+        QUrl result;
+        requester.startMeeting(QStringLiteral("channel"), {}, false,
+            [&](const QString& failure, const QUrl& link) {
+                ++completions;
+                error = failure;
+                result = link;
+            });
+        const QJsonObject event{{"meeting_url", "https://example.invalid/wrong"}};
+        ServerUiService::instance(first).notifyCustomWebSocketEvent(
+            QStringLiteral("custom_test-ktalk_ktalk_meeting_started"), event, {});
+        ServerUiService::instance(second).notifyCustomWebSocketEvent(
+            QStringLiteral("custom_test-ktalk_ktalk_meeting_started"), event, {});
+        QCOMPARE(completions, 0);
+        QTRY_COMPARE(completions, 1);
+        QCOMPARE(meetings, 1);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(result, QUrl(QStringLiteral("https://example.invalid/room?code=123")));
     }
 
     void httpErrorAndMalformedSuccessAreIgnored()
