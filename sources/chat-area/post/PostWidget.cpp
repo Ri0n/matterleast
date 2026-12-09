@@ -793,6 +793,12 @@ void PostWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (!presentationActive()) return;
+    if (event && event->type() == QEvent::LayoutDirectionChange) {
+        // QHBoxLayout mirrors the logical order automatically; repaint the
+        // physical avatar-side corner after a direction change.
+        update();
+        return;
+    }
     if (!event || (event->type() != QEvent::PaletteChange
                    && event->type() != QEvent::ApplicationPaletteChange)) {
         return;
@@ -905,8 +911,10 @@ void PostWidget::paintEvent(QPaintEvent* event)
         if (!bubble.isEmpty()) {
             QPainterPath path;
             const qreal radius = std::min({10.0, bubble.width() / 2, bubble.height() / 2});
-            const qreal left = bubbleOutgoing() ? radius : 0;
-            const qreal right = bubbleOutgoing() ? 0 : radius;
+            const bool avatarOnRight = bubbleTrailing_
+                != (layoutDirection() == Qt::RightToLeft);
+            const qreal left = avatarOnRight ? radius : 0;
+            const qreal right = avatarOnRight ? 0 : radius;
             // Trace one closed outline so the square avatar-side corner
             // does not introduce an internal seam when stroking the path.
             path.moveTo(bubble.left() + left, bubble.top());
@@ -1047,30 +1055,13 @@ void PostWidget::applyChatTheme(const QString& theme)
     bubbleTheme_ = bubble;
 
     auto* row = ui->horizontalLayout_2;
-    // The row retains its checkbox, avatar and the same body widgets.
-    row->removeWidget(ui->authorAvatar);
-    row->removeWidget(ui->postBody);
-    // Only the theme-owned stretch can remain beside the selection checkbox.
-    for (int i = row->count() - 1; i >= 0; --i) {
-        if (row->itemAt(i)->spacerItem())
-            delete row->takeAt(i);
-    }
-    if (bubble && bubbleOutgoing()) {
-        row->addStretch();
-        row->addWidget(ui->postBody, 1);
-        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
-    } else {
-        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
-        row->addWidget(ui->postBody, 1);
-        if (bubble)
-            row->addStretch();
-    }
     ui->postBody->setSizePolicy(bubble ? QSizePolicy::Ignored : QSizePolicy::Expanding,
                                 QSizePolicy::Preferred);
     ui->verticalLayout->setContentsMargins(bubble ? 10 : 0, bubble ? 6 : 0,
                                            bubble ? 10 : 0, bubble ? 6 : 0);
     if (!bubble)
         ui->postBody->setMaximumWidth(QWIDGETSIZE_MAX);
+    rebuildPostRow(bubble && bubbleOutgoing() && width() <= 2 * bubbleMaximumWidth());
     // Bubble displays each post independently; retain the source grouping
     // decision so switching back to Modern restores the original layout.
     {
@@ -1085,6 +1076,37 @@ void PostWidget::applyChatTheme(const QString& theme)
     positionHoverActions();
     update();
     emit dimensionsChanged();
+}
+
+void PostWidget::rebuildPostRow(bool trailing)
+{
+    bubbleTrailing_ = trailing;
+    auto* row = ui->horizontalLayout_2;
+    // The row retains its checkbox, avatar and the same body widgets.
+    row->removeWidget(ui->authorAvatar);
+    row->removeWidget(ui->postBody);
+    // Only the theme-owned stretch can remain beside the selection checkbox.
+    for (int i = row->count() - 1; i >= 0; --i) {
+        if (row->itemAt(i)->spacerItem())
+            delete row->takeAt(i);
+    }
+    if (bubbleTrailing_) {
+        row->addStretch();
+        row->addWidget(ui->postBody, 1);
+        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
+    } else {
+        row->addWidget(ui->authorAvatar, 0, Qt::AlignTop);
+        row->addWidget(ui->postBody, 1);
+        if (bubbleTheme_)
+            row->addStretch();
+    }
+    row->invalidate();
+}
+
+int PostWidget::bubbleMaximumWidth() const
+{
+    const auto padding = ui->verticalLayout->contentsMargins();
+    return MessageContentWidget::bubbleTextWidth(chatFont_) + padding.left() + padding.right();
 }
 
 void PostWidget::refreshBubbleColors()
@@ -1132,8 +1154,14 @@ void PostWidget::updateBubbleWidth()
         available -= wholeMessageCheck_->sizeHint().width() + spacing;
     const auto padding = ui->verticalLayout->contentsMargins();
     const int horizontalPadding = padding.left() + padding.right();
-    const int textWidth = MessageContentWidget::bubbleTextWidth(chatFont_);
-    const int limit = std::max(1, std::min({available, textWidth + horizontalPadding,
+    const int maximum = bubbleMaximumWidth();
+    // Use a viewport-wide threshold, independent of individual message
+    // lengths, selection checkboxes or avatar positions.
+    const bool trailing = bubbleOutgoing() && width() <= 2 * maximum;
+    const bool alignmentChanged = trailing != bubbleTrailing_;
+    if (alignmentChanged)
+        rebuildPostRow(trailing);
+    const int limit = std::max(1, std::min({available, maximum,
                                            width() * 85 / 100}));
     int natural = std::max(messageContent->bubbleWidthHint() + horizontalPadding,
                            ui->verticalLayout->sizeHint().width());
@@ -1149,6 +1177,11 @@ void PostWidget::updateBubbleWidth()
     const int target = std::min(limit, std::max(1, natural));
     if (ui->postBody->maximumWidth() != target)
         ui->postBody->setMaximumWidth(target);
+    if (alignmentChanged) {
+        ui->horizontalLayout_2->activate();
+        positionHoverActions();
+        update();
+    }
 }
 
 void PostWidget::updateDayBoundaryTheme()
