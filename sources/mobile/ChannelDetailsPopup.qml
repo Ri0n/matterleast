@@ -45,7 +45,7 @@ Popup {
     property bool confirmingLeave: false
     property bool converting: false
     property var conversionTeams: []
-    function showDetails() {
+    function showDetails(action) {
         details = controller.channelDetails()
         if (!details.context) return
         operation = ""
@@ -57,6 +57,22 @@ Popup {
         conversionTeams = []
         topic.text = details.topic || ""
         open()
+        if (action === "topic" && details.canEdit)
+            editing = true
+        else if (action === "leave" && details.canLeave)
+            confirmingLeave = true
+        else if (action === "favorite" && details.canFavorite)
+            controller.setChannelFavorite(details.context, beginOperation("favorite"), !details.favorite)
+        else if (action === "convert" && details.canConvert)
+            beginConversion()
+    }
+    function beginConversion() {
+        converting = true
+        conversionTeams = []
+        conversionDisplay.text = ""
+        conversionName.text = ""
+        conversionName.edited = false
+        controller.requestConversionTeams(details.context, beginOperation("conversionTeams"))
     }
     onAboutToHide: {
         request = ""
@@ -186,14 +202,7 @@ Popup {
                 visible: !!popup.details.canConvert && !popup.converting
                 enabled: popup.controller.canSend && !popup.operation.length
                 text: qsTr("Convert to private channel")
-                onClicked: {
-                    popup.converting = true
-                    popup.conversionTeams = []
-                    conversionDisplay.text = ""
-                    conversionName.text = ""
-                    conversionName.edited = false
-                    popup.controller.requestConversionTeams(popup.details.context, popup.beginOperation("conversionTeams"))
-                }
+                onClicked: popup.beginConversion()
             }
             ColumnLayout {
                 Layout.fillWidth: true

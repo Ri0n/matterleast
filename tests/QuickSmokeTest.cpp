@@ -1069,8 +1069,19 @@ QuickLongList {
             if (!settingsAction || !settingsPopup || !form
                 || !QMetaObject::invokeMethod(settingsAction, "triggered")
                 || !waitFor([&] { return topBackLayer() == settingsPopup; })
-                || !settingsPopup->setProperty("currentPage", QStringLiteral("appearance"))) {
+                || !settingsPopup->property("currentPage").toString().isEmpty()) {
                 qWarning("Settings smoke: menu routing or appearance selection failed");
+                app.exit(1);
+                return;
+            }
+            auto* settingsContent = settingsPopup->property("contentItem").value<QQuickItem*>();
+            QQuickItem* appearanceSection = nullptr;
+            if (!waitFor([&] {
+                    appearanceSection = findVisual(settingsContent, QStringLiteral("settingsSection_appearance"));
+                    return appearanceSection && appearanceSection->isVisible();
+                }) || !QMetaObject::invokeMethod(appearanceSection, "clicked")
+                || settingsPopup->property("currentPage").toString() != QStringLiteral("appearance")) {
+                qWarning("Settings smoke: section list routing failed");
                 app.exit(1);
                 return;
             }
@@ -1107,6 +1118,13 @@ QuickLongList {
             if (!form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
                 || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
                 qWarning("Settings smoke: font preview not persisted");
+                app.exit(1);
+                return;
+            }
+            if (!pressBack() || topBackLayer() != settingsPopup
+                || !settingsPopup->property("currentPage").toString().isEmpty()
+                || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
+                qWarning("Settings smoke: section Back discarded the editing session");
                 app.exit(1);
                 return;
             }
