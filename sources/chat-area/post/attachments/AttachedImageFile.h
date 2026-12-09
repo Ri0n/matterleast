@@ -23,8 +23,6 @@
 #include <QPixmap>
 #include <QString>
 #include <QWidget>
-#include <map>
-#include "preview-window/FilePreview.h"
 
 namespace Ui {
 class AttachedImageFile;
@@ -34,7 +32,6 @@ namespace Mattermost {
 
 class AttachmentService;
 class BackendFile;
-class FilePreview;
 
 class AttachedImageFile: public QWidget {
     Q_OBJECT
@@ -70,7 +67,6 @@ signals:
 
 private:
     Ui::AttachedImageFile*	ui;
-    static std::map <const QWidget*, FilePreview*>	currentlyOpenFiles;
     QString                     fileId;
     QString                     fileName;
     QString                     fileAuthor;
