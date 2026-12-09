@@ -24,6 +24,7 @@
 #include <utility>
 
 #include <QAbstractAnimation>
+#include <QApplication>
 #include <QAbstractTextDocumentLayout>
 #include <QDesktopServices>
 #include <QEasingCurve>
@@ -96,6 +97,31 @@ const QSet<QString>& unicodeEmojiStrings()
     return emojiStrings;
 }
 
+void applyCollapsedColors(QTextDocument& document, const QPalette& palette)
+{
+    // QLabel caches exported HTML. Explicitly resolve the foreground roles
+    // against the current header palette, rather than relying on the HTML
+    // importer's default text color or the previous application scheme.
+    struct Span { int position; int length; bool link; };
+    QVector<Span> spans;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (fragment.isValid() && !fragment.charFormat().isImageFormat())
+                spans.push_back({fragment.position(), fragment.length(),
+                                 fragment.charFormat().isAnchor()});
+        }
+    }
+    for (const auto& span : spans) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(span.position);
+        cursor.setPosition(span.position + span.length, QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setForeground(palette.color(span.link ? QPalette::Link : QPalette::WindowText));
+        cursor.mergeCharFormat(format);
+    }
+}
+
 QString formatCollapsedTopic(QTextDocument& document, const QString& text,
                              const QFont& font, EmojiRegistry* registry,
                              const QString& teamName, const QPalette& palette)
@@ -149,27 +175,7 @@ QString formatCollapsedTopic(QTextDocument& document, const QString& text,
     // Use the same ~channel/@user linkification rules as post messages,
     // after the rich-text/emoji document has been constructed.
     UserMentionLinkifier::linkify(document, {}, teamName);
-    // QLabel caches exported HTML. Explicitly resolve the foreground roles
-    // against the current header palette, rather than relying on the HTML
-    // importer's default text color or the previous application scheme.
-    struct Span { int position; int length; bool link; };
-    QVector<Span> spans;
-    for (auto block = document.begin(); block.isValid(); block = block.next()) {
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const auto fragment = it.fragment();
-            if (fragment.isValid() && !fragment.charFormat().isImageFormat())
-                spans.push_back({fragment.position(), fragment.length(),
-                                 fragment.charFormat().isAnchor()});
-        }
-    }
-    for (const auto& span : spans) {
-        QTextCursor cursor(&document);
-        cursor.setPosition(span.position);
-        cursor.setPosition(span.position + span.length, QTextCursor::KeepAnchor);
-        QTextCharFormat format;
-        format.setForeground(palette.color(span.link ? QPalette::Link : QPalette::WindowText));
-        cursor.mergeCharFormat(format);
-    }
+    applyCollapsedColors(document, palette);
     return MessageFormatter::htmlWithLinkToolTips(document.toHtml());
 }
 
@@ -275,7 +281,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
 
     show();
     formattedText = formatCollapsedTopic(
-        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, palette());
+        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, QApplication::palette());
     QLabel::setText(formattedText);
     updateCollapsedHeight();
 
@@ -289,6 +295,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
                 if (sourceText.isEmpty() || !_collapsedDocument) {
                     return;
                 }
+                applyCollapsedColors(*_collapsedDocument, QApplication::palette());
                 formattedText = MessageFormatter::htmlWithLinkToolTips(
                     _collapsedDocument->toHtml());
                 QLabel::setText(formattedText);
@@ -314,6 +321,36 @@ void ChannelHeaderTextLabel::setText(const QString& text)
             hidePopover();
         }
     }
+}
+
+void ChannelHeaderTextLabel::refreshPalette()
+{
+    if (paletteRefreshPending)
+        return;
+    paletteRefreshPending = true;
+    QTimer::singleShot(0, this, [this] {
+        paletteRefreshPending = false;
+        // Stylesheets may retain a resolved local palette on QLabel.
+        // The header follows the application scheme, not that stale snapshot.
+        const QPalette current = QApplication::palette();
+        if (_collapsedDocument && !sourceText.isEmpty()) {
+            applyCollapsedColors(*_collapsedDocument, current);
+            const QString html = MessageFormatter::htmlWithLinkToolTips(_collapsedDocument->toHtml());
+            if (formattedText != html) {
+                formattedText = html;
+                QLabel::setText(formattedText);
+                updateCollapsedHeight();
+            }
+        }
+        if (popover) {
+            QPalette panelPalette = current;
+            panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
+            if (popover->palette() != panelPalette)
+                popover->setPalette(panelPalette);
+            if (popover->isVisible() && !hideAfterAnimation)
+                updatePopoverGeometry(false);
+        }
+    });
 }
 
 void ChannelHeaderTextLabel::setLinkHandler(LinkHandler handler)
@@ -410,7 +447,7 @@ void ChannelHeaderTextLabel::ensurePopover()
     scrollArea->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     // Install the panel palette before any message children are rendered.
     // Animation/layout updates must not trigger a palette-driven rebuild.
-    QPalette panelPalette = host->palette();
+    QPalette panelPalette = QApplication::palette();
     panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
     scrollArea->setPalette(panelPalette);
 
@@ -899,26 +936,8 @@ bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
             break;
         case QEvent::PaletteChange:
         case QEvent::ApplicationPaletteChange:
-            if (isLabel && !paletteRefreshPending) {
-                paletteRefreshPending = true;
-                // Rebuild after palette propagation completes. In particular,
-                // setText() may refresh the expanded message's child widgets.
-                QTimer::singleShot(0, this, [this] {
-                    paletteRefreshPending = false;
-                    if (!sourceText.isEmpty()) {
-                        const QString text = sourceText;
-                        setText(text);
-                    }
-                    if (popover && popover->parentWidget()) {
-                        QPalette panelPalette = popover->parentWidget()->palette();
-                        panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
-                        if (popover->palette() != panelPalette)
-                            popover->setPalette(panelPalette);
-                        if (popover->isVisible() && !hideAfterAnimation)
-                            updatePopoverGeometry(false);
-                    }
-                });
-            }
+            if (isLabel)
+                refreshPalette();
             break;
         default:
             break;
