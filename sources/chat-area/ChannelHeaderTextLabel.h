@@ -56,6 +56,7 @@ public:
     // QLabel::setText() is not virtual, but ui_ChatArea stores this concrete
     // type, so ChatArea's existing calls resolve to this formatting wrapper.
     void setText(const QString& text);
+    void refreshPalette();
     void setLinkHandler(LinkHandler handler);
     // The same team slug used to resolve ~channel references in chat posts.
     void setLinkTeamName(const QString& teamName);
