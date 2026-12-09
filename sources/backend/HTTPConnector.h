@@ -59,6 +59,8 @@ public:
     // account. A missing/failed cache path disables disk caching, never
     // falls back to another account's cache.
     void configureAccountCache(const QString& accountIdentity);
+    // Inspect the current account's response cache without fetching the body.
+    bool hasCompleteCachedResponse(const QUrl& url) const;
 	void reset ();
 	void restartTransport ();
 	static void restartAllTransports ();
