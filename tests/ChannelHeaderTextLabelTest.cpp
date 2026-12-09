@@ -25,6 +25,7 @@
 #include <QWidget>
 
 #include "chat-area/ChannelHeaderTextLabel.h"
+#include "graphics/AppearancePalette.h"
 #include "chat-area/post/MessageContentWidget.h"
 
 using namespace Mattermost;
@@ -79,17 +80,14 @@ void ChannelHeaderTextLabelTest::existingHeaderFollowsPaletteChanges()
 {
     const auto original = QApplication::palette();
     const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
-    QPalette dark = original;
-    dark.setColor(QPalette::Window, QColor("#202830"));
-    dark.setColor(QPalette::WindowText, QColor("#f0f0f0"));
-    dark.setColor(QPalette::Text, QColor("#f0f0f0"));
-    dark.setColor(QPalette::Link, QColor("#99ccee"));
+    const auto dark = AppearancePalette::forScheme(QStringLiteral("forest")).widgetPalette();
     QApplication::setPalette(dark);
     QWidget host;
     host.resize(420, 220);
     ChannelHeaderTextLabel label(&host);
     label.setGeometry(0, 0, 180, label.sizeHint().height());
     label.setPresenceRoutingEnabled(false);
+    label.setStyleSheet(QStringLiteral("padding-left:1px; padding-bottom: 3px"));
     label.setText(QStringLiteral("Thread preview [reference](https://example.com)\nSecond line"));
     host.show();
     const auto hasColors = [&](const QPalette& expected) {
@@ -120,11 +118,7 @@ void ChannelHeaderTextLabelTest::existingHeaderFollowsPaletteChanges()
     QVERIFY(showPopover(label));
     auto* popup = host.findChild<QScrollArea*>(QStringLiteral("channelHeaderTextPopover"));
     QVERIFY(popup);
-    QPalette light = dark;
-    light.setColor(QPalette::Window, QColor("#e2deef"));
-    light.setColor(QPalette::WindowText, QColor("#433650"));
-    light.setColor(QPalette::Text, QColor("#433650"));
-    light.setColor(QPalette::Link, QColor("#6b4597"));
+    const auto light = AppearancePalette::forScheme(QStringLiteral("lavender")).widgetPalette();
     QApplication::setPalette(light);
     QTRY_VERIFY(hasColors(light));
     QTRY_COMPARE(popup->palette().color(QPalette::Window), light.color(QPalette::Window));
