@@ -24,7 +24,7 @@
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/attachments/AttachedImageFile.h"
 #include "info-dialogs/UserProfileDialog.h"
-#include "preview-window/FilePreview.h"
+#include "preview-window/MediaViewer.h"
 
 using namespace Mattermost;
 
@@ -140,7 +140,7 @@ public:
 bool previewOpen()
 {
     for (QWidget* topLevel : QApplication::topLevelWidgets()) {
-        if (qobject_cast<FilePreview*>(topLevel) && topLevel->isVisible()) {
+        if (qobject_cast<MediaViewer*>(topLevel) && topLevel->isVisible()) {
             return true;
         }
     }
@@ -247,7 +247,7 @@ private slots:
     void cleanup()
     {
         for (QWidget* topLevel : QApplication::topLevelWidgets()) {
-            if (qobject_cast<FilePreview*>(topLevel)) {
+            if (qobject_cast<MediaViewer*>(topLevel)) {
                 topLevel->close();
             }
         }
