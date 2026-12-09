@@ -82,6 +82,7 @@ private:
     QColor _toolbarIconTint;
 
     bool bubbleTheme_ = false;
+    QColor chatBackground_;
     QPixmap chatWallpaper_;
     QPointer<QWidget> activeHoverPost_;
     bool hoverSessionHasPost_ = false;
